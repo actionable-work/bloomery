@@ -23,13 +23,13 @@ in {
       complete = succeeds data;
       old = succeeds (data // {version = 2;});
       missingLibrary = succeeds (data // {packages = data.packages // {"different-name-0.1.0" = builtins.removeAttrs data.packages."different-name-0.1.0" ["lib-name"];};});
-      missingEdges = succeeds (data // {packages = data.packages // {"consumer-package-0.1.0" = builtins.removeAttrs data.packages."consumer-package-0.1.0" ["dependency-edges"];};});
+      edgeWithoutPackage = succeeds (data // {packages = data.packages // {"consumer-package-0.1.0" = data.packages."consumer-package-0.1.0" // {dependency-edges = [{extern-name = "orphan";}];};};});
     };
     expected = {
       complete = true;
       old = false;
       missingLibrary = false;
-      missingEdges = false;
+      edgeWithoutPackage = false;
     };
   };
   testNamedCompilationUnitsSeparateNormalBuildAndDevEdges = {

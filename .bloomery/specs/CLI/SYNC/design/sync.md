@@ -92,18 +92,27 @@ separate from rejecting an invalid configuration file.
 
 ## Bloomery lock format and publication
 
-Emit the version-3 TOML contract consumed by the Nix builders:
+Emit the version-4 TOML contract consumed by the Nix builders. The file stores
+each resolution once; the Nix reader expands it to full records.
 
-- Generated-file header and `version = 3`.
+- Generated-file header and `version = 4`.
 - `cargo-lock-hash`: SHA-256 of final `Cargo.lock`, normalizing CRLF to LF,
   matching the Nix lock validator.
 - A `packages` table keyed by `name-version`, covering resolved packages with
-  their workspace-wide active features, activated dependencies, `proc-macro`,
-  edition metadata, optional `lib-name`, and optional `license` and
-  `license-file` metadata from the final `cargo metadata` package records.
-- A `contexts` table keyed by workspace member. Each context maps every package
-  in that member's fully-unified closure to its active features and activated
-  dependencies. Global and context records also carry `dependency-edges`.
+  their workspace-wide active `features`, activated `dependency-edges`,
+  `proc-macro`, edition metadata, optional `lib-name`, and optional `license`
+  and `license-file` metadata from the final `cargo metadata` package records.
+- A `contexts` table keyed by workspace member. Each context lists the packages
+  in that member's fully-unified closure under `packages`.
+- A package resolved differently in some context than in the global record
+  stores each such distinct resolution (`features` and `dependency-edges`) once
+  in a `variants` array of tables. Variants sort canonically. A context's
+  `variants` table maps each such package to its variant index. Listed packages
+  without an entry use the global record.
+
+Records omit an empty `features` or `dependency-edges` list. No record stores a
+`dependencies` list; readers derive it as the sorted, deduplicated package
+projection of the edges.
 
 ### Library names and dependency edges
 
@@ -112,9 +121,11 @@ metadata, including proc-macro targets. It is absent only for packages without
 a library target. A binary, example, test, or build-script target is not a
 library. Package keys remain `name-version`; library names never replace them.
 
-Each `dependency-edges` entry records `package` (the resolved package key),
-`extern-name` (Cargo's resolved dependency name), `kind` (`normal`, `build`, or
-`dev`), and optional `target` (Cargo's target condition). Derive these from
+Each `dependency-edges` entry is an inline table recording `package` (the
+resolved package key), `extern-name` (Cargo's resolved dependency name), `kind`
+(`normal`, `build`, or `dev`), and optional `target` (Cargo's target condition).
+`extern-name` is omitted when it equals the dependency's `lib-name`, and `kind`
+is omitted when it is `normal`. Derive these from
 `resolve.nodes[].deps` and its `dep_kinds`, joined by exact Cargo package
 identity. Retain distinct aliases of the same package and aliases selecting
 different package versions. Do not reconstruct these identities from a package
@@ -122,8 +133,7 @@ name or a textual manifest search. Feature activation still uses the Cargo
 dependency declaration key, which can differ from both `lib-name` and
 `extern-name`.
 
-Every global and context record contains the edges active in that resolution;
-its `dependencies` list is their sorted, deduplicated package projection.
+Every global and context record contains the edges active in that resolution.
 Keep dependency kind and target conditions until build-unit selection. An edge
 alias belongs to its consumer and never changes the dependency's artifact name.
 The graph and builder contract is defined in
@@ -147,8 +157,8 @@ license metadata from the same final locked Cargo metadata snapshot, retaining
 the edition fallback (`2021`). License metadata adds no Cargo invocation.
 Library and edge metadata use that snapshot without additional Cargo invocations.
 
-Canonical output sorts package keys, context keys, feature names, and
-deduplicated dependency identifiers and correctly escapes TOML strings.
+Canonical output sorts package keys, context keys, context package lists,
+variants, feature names, and edges, and correctly escapes TOML strings.
 Identical resolution inputs produce identical Bloomery lock bytes. If multiple
 distinct Cargo package identities collide on a `name-version` key, fail with an
 actionable unsupported-resolution error instead of silently overwriting a

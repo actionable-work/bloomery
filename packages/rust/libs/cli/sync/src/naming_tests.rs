@@ -67,9 +67,9 @@ fn real_cargo_preserves_target_names_and_resolved_edge_bindings() {
     );
     let cargo_lock = fs::read(fixture.0.join("Cargo.lock")).unwrap();
     let lock = create_lock(&metadata.stdout, &cargo_lock).expect("generated lock");
-    let text = String::from_utf8(crate::lockfile::serialize_candidate(&lock).unwrap()).unwrap();
+    let text = String::from_utf8(bloomery_lockfile::serialize_candidate(&lock).unwrap()).unwrap();
     let data: toml::Value = toml::from_str(&text).unwrap();
-    assert_eq!(data["version"].as_integer(), Some(3));
+    assert_eq!(data["version"].as_integer(), Some(4));
     assert_eq!(
         data["packages"]["different-name-1.0.0"]["lib-name"].as_str(),
         Some("actual_library")
@@ -83,18 +83,19 @@ fn real_cargo_preserves_target_names_and_resolved_edge_bindings() {
             .iter()
             .any(|edge| edge["extern-name"].as_str() == Some("renamed")
                 && edge["target"].as_str() == Some("cfg(unix)")
-                && edge["kind"].as_str() == Some("normal"))
+                && edge.get("kind").is_none())
     );
     let build_edges = data["packages"]["bin-only-0.1.0"]["dependency-edges"]
         .as_array()
         .unwrap();
-    assert!(build_edges.iter().any(
-        |edge| edge["extern-name"].as_str() == Some("actual_library")
-            && edge["kind"].as_str() == Some("build")
-    ));
+    assert!(build_edges.iter().any(|edge| edge["package"].as_str()
+        == Some("different-name-1.0.0")
+        && edge.get("extern-name").is_none()
+        && edge["kind"].as_str() == Some("build")));
+    assert!(data["contexts"]["app-0.1.0"].get("variants").is_none());
     assert_eq!(
-        data["packages"]["app-0.1.0"]["dependency-edges"],
-        data["contexts"]["app-0.1.0"]["app-0.1.0"]["dependency-edges"]
+        lock.packages["app-0.1.0"].dependency_edges,
+        lock.contexts["app-0.1.0"]["app-0.1.0"].dependency_edges
     );
     let mut shuffled: serde_json::Value = serde_json::from_slice(&metadata.stdout).unwrap();
     shuffled["packages"].as_array_mut().unwrap().reverse();
@@ -104,8 +105,8 @@ fn real_cargo_preserves_target_names_and_resolved_edge_bindings() {
         .reverse();
     let second = create_lock(&serde_json::to_vec(&shuffled).unwrap(), &cargo_lock).unwrap();
     assert_eq!(
-        crate::lockfile::serialize_candidate(&lock).unwrap(),
-        crate::lockfile::serialize_candidate(&second).unwrap()
+        bloomery_lockfile::serialize_candidate(&lock).unwrap(),
+        bloomery_lockfile::serialize_candidate(&second).unwrap()
     );
 }
 
@@ -214,7 +215,7 @@ fn exact_resolved_names_preserve_versions_features_and_member_contexts() {
         lock.packages["different-name-1.0.0"].lib_name.as_deref(),
         Some("actual_library")
     );
-    crate::lockfile::serialize_candidate(&lock).expect("valid versioned edge graph");
+    bloomery_lockfile::serialize_candidate(&lock).expect("valid versioned edge graph");
 }
 
 #[test]
@@ -227,7 +228,7 @@ fn invalid_names_references_projections_and_conflicting_aliases_are_not_publishe
         .get_mut("different-name-1.0.0")
         .unwrap()
         .lib_name = Some("bad-name".to_owned());
-    assert!(crate::lockfile::serialize_candidate(&invalid).is_err());
+    assert!(bloomery_lockfile::serialize_candidate(&invalid).is_err());
     let mut invalid = valid.clone();
     invalid
         .packages
@@ -235,7 +236,7 @@ fn invalid_names_references_projections_and_conflicting_aliases_are_not_publishe
         .unwrap()
         .dependency_edges[0]
         .extern_name = "bad-name".to_owned();
-    assert!(crate::lockfile::serialize_candidate(&invalid).is_err());
+    assert!(bloomery_lockfile::serialize_candidate(&invalid).is_err());
     let mut invalid = valid.clone();
     invalid
         .packages
@@ -243,14 +244,14 @@ fn invalid_names_references_projections_and_conflicting_aliases_are_not_publishe
         .unwrap()
         .dependencies
         .clear();
-    assert!(crate::lockfile::serialize_candidate(&invalid).is_err());
+    assert!(bloomery_lockfile::serialize_candidate(&invalid).is_err());
     let mut invalid = valid.clone();
     invalid
         .packages
         .get_mut("different-name-1.0.0")
         .unwrap()
         .lib_name = None;
-    assert!(crate::lockfile::serialize_candidate(&invalid).is_err());
+    assert!(bloomery_lockfile::serialize_candidate(&invalid).is_err());
     let mut invalid = valid;
     let app = invalid.packages.get_mut("app-0.1.0").unwrap();
     for edge in &mut app.dependency_edges {
@@ -258,7 +259,7 @@ fn invalid_names_references_projections_and_conflicting_aliases_are_not_publishe
     }
     app.dependency_edges.sort();
     assert!(
-        crate::lockfile::serialize_candidate(&invalid)
+        bloomery_lockfile::serialize_candidate(&invalid)
             .unwrap_err()
             .contains("conflicting extern")
     );

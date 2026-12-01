@@ -1,5 +1,5 @@
-use crate::lockfile::{
-    BloomeryContextPackage, BloomeryDependencyEdge, BloomeryLock, BloomeryPackage,
+use bloomery_lockfile::{
+    BloomeryContextPackage, BloomeryDependencyEdge, BloomeryLock, BloomeryPackage, LOCK_VERSION,
 };
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -357,7 +357,7 @@ pub(crate) fn create_lock(metadata_json: &[u8], cargo_lock: &[u8]) -> Result<Blo
             && previous_identity != id
         {
             return Err(format!(
-                "unsupported Cargo resolution: distinct package identities '{previous_identity}' and '{id}' both map to bloomery.lock key '{key}'. The version-3 lock format keys packages by name-version; resolve the collision before syncing."
+                "unsupported Cargo resolution: distinct package identities '{previous_identity}' and '{id}' both map to bloomery.lock key '{key}'. The Bloomery lock format keys packages by name-version; resolve the collision before syncing."
             ));
         }
         id_by_key.insert(key.clone(), id.clone());
@@ -454,7 +454,7 @@ pub(crate) fn create_lock(metadata_json: &[u8], cargo_lock: &[u8]) -> Result<Blo
     }
 
     Ok(BloomeryLock {
-        version: 3,
+        version: LOCK_VERSION,
         cargo_lock_hash: sha256_normalized_crlf(cargo_lock),
         packages: lock_packages,
         contexts,
@@ -490,7 +490,7 @@ mod tests {
     fn create_lock(
         metadata: &[u8],
         cargo_lock: &[u8],
-    ) -> Result<crate::lockfile::BloomeryLock, String> {
+    ) -> Result<bloomery_lockfile::BloomeryLock, String> {
         super::create_lock(
             &crate::naming_tests::default_target_metadata(metadata),
             cargo_lock,
@@ -636,7 +636,7 @@ mod tests {
             .expect_err("colliding package identities");
         assert!(error.contains("distinct package identities"));
         assert!(error.contains("crate-a-1.0.0"));
-        assert!(error.contains("version-3 lock format"));
+        assert!(error.contains("lock format keys packages by name-version"));
     }
 
     #[test]

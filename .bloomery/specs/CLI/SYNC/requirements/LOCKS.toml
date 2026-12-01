@@ -38,10 +38,10 @@ action = "invoke nix flake update in the workspace root"
 
 [[requirements]]
 id = "CLI-SYNC-LOCKS-004"
-title = "Every successful sync generates a version-3 Bloomery lock"
+title = "Every successful sync generates a version-4 Bloomery lock"
 manual = false
 design = "design/sync.md#bloomery-lock-format-and-publication"
-ears = { type = "ubiquitous", system = "bloomery sync", action = "generate a version-3 bloomery.lock on every successful invocation" }
+ears = { type = "ubiquitous", system = "bloomery sync", action = "generate a version-4 bloomery.lock on every successful invocation" }
 
 [[requirements]]
 id = "CLI-SYNC-LOCKS-005"
@@ -519,3 +519,38 @@ title = "Lock package records preserve Cargo license metadata"
 manual = false
 design = "design/sync.md#bloomery-lock-format-and-publication"
 ears = { type = "ubiquitous", system = "the Bloomery lock generator", action = "record each package's optional license expression and license-file path from the final Cargo metadata snapshot" }
+
+[[requirements]]
+id = "CLI-SYNC-LOCKS-048"
+title = "Context packages matching the global record store no copy"
+manual = false
+design = "design/sync.md#bloomery-lock-format-and-publication"
+ears = { type = "ubiquitous", system = "the Bloomery lock generator", action = "list a context package whose resolution matches its global record without storing a copy of that record" }
+
+[[requirements]]
+id = "CLI-SYNC-LOCKS-049"
+title = "Identical context resolutions share one package variant"
+manual = false
+design = "design/sync.md#bloomery-lock-format-and-publication"
+ears = { type = "ubiquitous", system = "the Bloomery lock generator", action = "store each distinct non-global context resolution of a package once as a package variant selected by index from every context that uses it" }
+
+[[requirements]]
+id = "CLI-SYNC-LOCKS-050"
+title = "Edges omit default extern names and kinds"
+manual = false
+design = "design/sync.md#library-names-and-dependency-edges"
+ears = { type = "ubiquitous", system = "the Bloomery lock generator", action = "omit an edge extern-name equal to the dependency lib-name and an edge kind of normal" }
+
+[[requirements]]
+id = "CLI-SYNC-LOCKS-051"
+title = "Locks omit derived dependency lists and empty lists"
+manual = false
+design = "design/sync.md#bloomery-lock-format-and-publication"
+ears = { type = "ubiquitous", system = "the Bloomery lock generator", action = "omit dependencies projections and empty features or dependency-edges lists" }
+
+[[requirements]]
+id = "CLI-SYNC-LOCKS-052"
+title = "Lock reading rejects missing variant selections"
+manual = false
+design = "design/sync.md#bloomery-lock-format-and-publication"
+ears = { type = "unwanted_behavior", trigger = "a context selects a package variant that does not exist", system = "the Bloomery lock reader", action = "reject the lock with an error naming the context, package, and variant" }

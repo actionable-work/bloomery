@@ -271,4 +271,53 @@ id = "NIXLIB-GRAPH-RESOLUTION-025"
 title = "Graph parsing accepts the library naming lock format"
 manual = false
 design = "design/resolution.md#bloomery-lock"
-ears = { type = "event", trigger = "a version-3 bloomery.lock is present", system = "the workspace builder", action = "require the version-3 lock contract and read its package metadata and per-member contexts" }
+ears = { type = "event", trigger = "a version-3 or version-4 bloomery.lock is present", system = "the workspace builder", action = "read its package metadata and per-member contexts" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-RESOLUTION-026"
+title = "Context packages without a variant use the global record"
+manual = false
+design = "design/resolution.md#bloomery-lock"
+ears = { type = "event", trigger = "a version-4 context lists a package without a variant selection", system = "the workspace builder", action = "use the global package record for that context package" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-RESOLUTION-027"
+title = "Context variant selections use the package variant"
+manual = false
+design = "design/resolution.md#bloomery-lock"
+ears = { type = "event", trigger = "a version-4 context selects a package variant", system = "the workspace builder", action = "use that variant features and dependency edges for the context package" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-RESOLUTION-028"
+title = "Edges without an extern name bind the library name"
+manual = false
+design = "design/resolution.md#bloomery-lock"
+ears = { type = "event", trigger = "a version-4 edge omits extern-name", system = "the workspace builder", action = "bind the edge under the dependency lib-name" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-RESOLUTION-029"
+title = "Edges without a kind are normal edges"
+manual = false
+design = "design/resolution.md#bloomery-lock"
+ears = { type = "event", trigger = "a version-4 edge omits kind", system = "the workspace builder", action = "treat the edge as a normal dependency" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-RESOLUTION-030"
+title = "Dependency lists derive from edges"
+manual = false
+design = "design/resolution.md#bloomery-lock"
+ears = { type = "event", trigger = "a version-4 bloomery.lock is read", system = "the workspace builder", action = "derive each record dependencies as the sorted, deduplicated package projection of its edges" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-RESOLUTION-031"
+title = "Version-3 locks remain readable"
+manual = false
+design = "design/resolution.md#bloomery-lock"
+ears = { type = "event", trigger = "a version-3 bloomery.lock is present", system = "the workspace builder", action = "read its full package and context records unchanged" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-RESOLUTION-032"
+title = "Invalid variant selections request regeneration"
+manual = false
+design = "design/resolution.md#bloomery-lock"
+ears = { type = "unwanted_behavior", trigger = "a version-4 context selects a missing variant or a package outside its list", system = "the workspace builder", action = "fail evaluation with guidance to run bloomery sync" }

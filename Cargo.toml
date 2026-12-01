@@ -30,6 +30,7 @@ bloomery-docs-consistency = { default-features = false, path = "packages/rust/li
 bloomery-docs-server = { default-features = false, path = "packages/rust/libs/docs/docs-server" }
 bloomery-glob = { default-features = false, path = "packages/rust/libs/shared/glob" }
 bloomery-init = { default-features = false, path = "packages/rust/libs/cli/init" }
+bloomery-lockfile = { default-features = false, path = "packages/rust/libs/cli/lockfile" }
 bloomery-model = { default-features = false, path = "packages/rust/libs/shared/model" }
 bloomery-nix = { default-features = false, path = "packages/rust/libs/cli/nix" }
 bloomery-nix-progress = { default-features = false, path = "packages/rust/libs/cli/nix-progress" }
