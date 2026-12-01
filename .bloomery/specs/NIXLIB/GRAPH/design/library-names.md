@@ -16,8 +16,8 @@ and build-script compilation retains its own target name.
 
 ## Lock contract
 
-The version-3 lock records optional package `lib-name` and resolved
-`dependency-edges` in global and per-member records. The
+The lock records optional package `lib-name` and resolved `dependency-edges`
+in global and per-member records. The
 [sync contract](../../../CLI/SYNC/design/sync.md#library-names-and-dependency-edges)
 defines their fields and canonical order. A missing `lib-name` denotes a package
 without a library; it does not request a package-name fallback. Proc macros use

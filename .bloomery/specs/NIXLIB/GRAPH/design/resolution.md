@@ -17,8 +17,17 @@ evaluation errors that name the offending dependency.
 
 ## bloomery.lock
 
-A version-3 `bloomery.lock` supplies the resolved global package graph and one
-resolution context per workspace member. The global `packages` view records, for
+A `bloomery.lock` supplies the resolved global package graph and one
+resolution context per workspace member. The builder reads version 4, the
+[sync format](../../../CLI/SYNC/design/sync.md#bloomery-lock-format-and-publication),
+and version 3, which stores every context record in full. Reading a version-4
+lock expands it to full records: a context package without a variant selection
+uses the global record, a selected variant replaces it, an edge without
+`extern-name` binds the dependency's `lib-name`, an edge without `kind` is
+`normal`, and `dependencies` is the sorted package projection of the edges.
+Contexts share expanded records, so a resolution repeated across contexts is
+one value. A selection naming a missing variant or an unlisted package fails
+evaluation with `bloomery sync` guidance. The global `packages` view records, for
 every package, its active features and activated dependencies as resolved with
 workspace-wide unification. Each context records the same information for one
 member's fully-unified dependency closure. The lock also records proc-macro,

@@ -49,6 +49,7 @@ The Rust workspace contains these binaries and libraries:
 | `packages/rust/libs/cli/review` | `bloomery-review` | `CLI/REVIEW` |
 | `packages/rust/libs/cli/spec` | `bloomery-spec` | `CLI/SPEC` |
 | `packages/rust/libs/cli/sync` | `bloomery-sync` | `CLI/SYNC` |
+| `packages/rust/libs/cli/lockfile` | `bloomery-lockfile` | `CLI/SYNC` |
 | `packages/rust/libs/shared/model` | `bloomery-model` | `PARSER/CONFIGURATION`, `PARSER/REQUIREMENTS` |
 | `packages/rust/libs/shared/schema` | `bloomery-schema` | `PARSER/CONFIGURATION`, `PARSER/REQUIREMENTS` |
 | `packages/rust/libs/shared/glob` | `bloomery-glob` | `CLI/CHECK`, `PARSER/WORKSPACE` |

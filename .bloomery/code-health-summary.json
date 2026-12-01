@@ -262,6 +262,19 @@
       }
     },
     {
+      "manifest_path": "packages/rust/libs/cli/lockfile/Cargo.toml",
+      "name": "bloomery-lockfile",
+      "overall_score": 98.36,
+      "sloc": 670,
+      "subscores": {
+        "complexity": 0.65,
+        "crateSize": 0.0,
+        "duplication": 0.0,
+        "nesting": 0.0,
+        "size": 0.99
+      }
+    },
+    {
       "manifest_path": "packages/rust/libs/cli/nix-progress/Cargo.toml",
       "name": "bloomery-nix-progress",
       "overall_score": 99.45,
@@ -316,14 +329,14 @@
     {
       "manifest_path": "packages/rust/libs/cli/sync/Cargo.toml",
       "name": "bloomery-sync",
-      "overall_score": 96.63,
-      "sloc": 1600,
+      "overall_score": 98.63,
+      "sloc": 1287,
       "subscores": {
-        "complexity": 0.66,
-        "crateSize": 2.0,
+        "complexity": 0.6,
+        "crateSize": 0.0,
         "duplication": 0.0,
         "nesting": 0.02,
-        "size": 0.69
+        "size": 0.74
       }
     },
     {
@@ -496,7 +509,7 @@
       }
     }
   ],
-  "input_digest": "ad157e5a644a72ba7abc57f4ff0935431c1e8d8f730f238e855cb7565b4e51ca",
+  "input_digest": "3b09ecacb9334edeca270d92f477f71554ceaf602b7e4e8ab03fb0104a29a03d",
   "policy": {
     "scoring": {
       "crateSlocLimit": 1500,
@@ -520,15 +533,15 @@
   },
   "schema_version": 4,
   "workspace": {
-    "crate_count": 38,
-    "overall_score": 94.73,
-    "sloc": 29527,
+    "crate_count": 39,
+    "overall_score": 94.88,
+    "sloc": 29884,
     "subscores": {
       "complexity": 0.48,
-      "crateSize": 4.05,
+      "crateSize": 3.89,
       "duplication": 0.03,
       "nesting": 0.0,
-      "size": 0.71
+      "size": 0.72
     }
   }
 }

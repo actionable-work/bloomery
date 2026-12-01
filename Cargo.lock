@@ -443,6 +443,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bloomery-lockfile"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "toml",
+ "toml_edit",
+]
+
+[[package]]
 name = "bloomery-model"
 version = "0.1.0"
 dependencies = [
@@ -515,6 +524,7 @@ name = "bloomery-sync"
 version = "0.1.0"
 dependencies = [
  "bloomery-cli-types",
+ "bloomery-lockfile",
  "bloomery-model",
  "serde",
  "serde_json",

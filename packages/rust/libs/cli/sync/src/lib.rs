@@ -1,4 +1,3 @@
-mod lockfile;
 mod metadata;
 #[cfg(test)]
 mod naming_tests;
@@ -15,8 +14,8 @@ pub use selection::{
     parse_update_list,
 };
 
+use bloomery_lockfile::{PublicationOutcome, publish_candidate, serialize_candidate};
 use bloomery_model::config::{LoadedConfig, load_with_raw};
-use lockfile::{PublicationOutcome, publish_candidate, serialize_candidate};
 use recommendations::{missing_recommendations, recommendation_key};
 use serde::Serialize;
 use std::ffi::{OsStr, OsString};

@@ -11,6 +11,7 @@
   builders = import ./builders {inherit pkgs lib;};
   workspace = import ./workspace {inherit pkgs lib;};
   naming = import ./workspace/dependency-bindings.nix {inherit lib;};
+  lockFormat = import ./workspace/lock-format.nix {inherit lib;};
   targetCondition = import ./workspace/target-condition.nix {inherit lib;};
   profileMod = import ./profile {inherit lib;};
   defaultOverrides = import ./overrides {inherit pkgs lib;};
@@ -368,7 +369,7 @@ in
       else "<inline>";
     lockManifest =
       if bloomeryLock == null && dependencyPolicyChecksEnabled
-      then throw "bloomery: Dependency policy checks require a version-3 bloomery.lock. Run 'bloomery sync' to generate it."
+      then throw "bloomery: Dependency policy checks require bloomery.lock. Run 'bloomery sync' to generate it."
       else if bloomeryLock != null
       then let
         lockData =
@@ -380,13 +381,13 @@ in
         expectedHash = builtins.hashString "sha256" (lib.replaceStrings ["\r\n"] ["\n"] (builtins.readFile cargoLock));
         actualHash = lockData."cargo-lock-hash" or lockData.cargo_lock_hash or null;
       in
-        if (lockData.version or null) != 3
-        then throw "bloomery: Unsupported bloomery.lock version in '${lockName}'; expected version 3. Run 'bloomery sync' to regenerate it."
+        if !(builtins.elem (lockData.version or null) lockFormat.supportedVersions)
+        then throw "bloomery: Unsupported bloomery.lock version in '${lockName}'; expected version 3 or 4. Run 'bloomery sync' to regenerate it."
         else if dependencyPolicyChecksEnabled && actualHash != expectedHash
         then throw "bloomery: Dependency policy checks require bloomery.lock to match Cargo.lock. Run 'bloomery sync' to update it."
         else if throwOnOutOfDate && actualHash != null && actualHash != expectedHash
         then throw "bloomery: Lock manifest '${lockName}' is out of date with '${toString cargoLock}'. Run 'bloomery sync' to update it."
-        else naming.validate lockData
+        else naming.validate (lockFormat.decode lockData)
       else null;
 
     # Resolve the global feature view; member contexts use separate seeds below.
