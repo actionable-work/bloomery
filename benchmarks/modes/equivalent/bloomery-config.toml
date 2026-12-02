@@ -1,14 +1,21 @@
-version = 2
+version = 3
 
 [build.flags]
-rustc = ["-Cembed-bitcode=no", "-Copt-level=3"]
-test = ["-Cembed-bitcode=no", "-Copt-level=3"]
+rustc = ["-Cembed-bitcode=no"]
+test = ["-Cembed-bitcode=no"]
+
+[build.profile.test]
+codegenUnits = 16
+debuginfo = 0
+optLevel = 3
+overflowChecks = false
 
 [build.toolchain]
 linker = "system"
 
 [checks]
 enable = true
+profile = "release"
 
 [checks.crates]
 enable = false

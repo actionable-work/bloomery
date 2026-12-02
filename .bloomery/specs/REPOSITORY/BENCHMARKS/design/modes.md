@@ -40,7 +40,7 @@ Each builder follows its documented project pattern:
 
 | Builder | Package | Checks |
 | --- | --- | --- |
-| bloomery | `mkFlake` defaults, including the lld linker | `bloomery init` compilation checks: per-crate metadata check, package, test, clippy, doc, and doctest |
+| bloomery | `mkFlake` defaults, including the lld linker | `bloomery init` compilation checks: per-crate type check, package, test, clippy, doc, and doctest |
 | crane | quick-start-workspace pattern: `buildDepsOnly`, `buildPackage` with `-p app` and `doCheck = false` | package, `cargoClippy --all-targets -- --deny warnings`, `cargoDoc` with `RUSTDOCFLAGS=--deny warnings`, `cargoNextest` |
 | naersk | `buildPackage` with `-p app` | package, `mode = "test"`, `mode = "clippy"` |
 | rustPlatform | `buildRustPackage` with the nixpkgs default `doCheck = true` | package (its check phase runs the tests) |
@@ -66,7 +66,7 @@ Builder configuration:
 
 | Builder | Package | Checks |
 | --- | --- | --- |
-| bloomery | `bloomery-config.toml`: `linker = "system"`, release flags for `rustc` and `test` | per-crate package, test, clippy, doc, and doctest; metadata checks disabled |
+| bloomery | `bloomery-config.toml`: `linker = "system"`, `-Cembed-bitcode=no` for `rustc` and `test`, `checks.profile = "release"`, and a test profile matching the release profile | per-crate package, test, clippy, doc, and doctest; type checks disabled |
 | crane | `buildPackage` with `-p app` and `doCheck = false` | package, `cargoTest`, `cargoClippy -- --deny warnings`, `cargoDoc` with `RUSTDOCFLAGS=--deny warnings` |
 | naersk | `buildPackage` with `-p app` | package, `mode = "test"`, `mode = "clippy"`, `doDoc = true` with `doDocFail` |
 | rustPlatform | `buildRustPackage` with `doCheck = false` | package, release `cargo test --workspace` in a check-phase-only derivation |
