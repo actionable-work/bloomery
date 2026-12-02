@@ -27,11 +27,7 @@ id = "REPOSITORY-BENCHMARKS-HARNESS-003"
 title = "Results aggregate into a comparison report"
 manual = false
 design = "design/harness.md#report"
-
-[requirements.ears]
-type = "ubiquitous"
-system = "the benchmark harness"
-action = "report sample count, mean, standard deviation, minimum, maximum, and the ratio to Bloomery per builder and scenario"
+ears = { type = "ubiquitous", system = "the benchmark harness", action = "report sample count, mean, median, standard deviation, minimum, maximum, and the ratio to Bloomery per mode, fixture, builder, and scenario" }
 
 [[requirements]]
 id = "REPOSITORY-BENCHMARKS-HARNESS-004"
@@ -184,12 +180,7 @@ id = "REPOSITORY-BENCHMARKS-HARNESS-018"
 title = "An interrupted run cannot corrupt the baseline snapshot"
 manual = false
 design = "design/harness.md#baseline-snapshot"
-
-[requirements.ears]
-type = "unwanted_behavior"
-trigger = "a run is interrupted after a scenario mutation is applied"
-system = "the benchmark harness"
-action = "preserve the existing baseline snapshot so the next run restores the unmutated fixture"
+ears = { type = "event", trigger = "a run is interrupted after it modifies a fixture", system = "the benchmark harness", action = "keep the unfinished-run marker and baseline snapshot so the next run restores the unmutated fixture" }
 
 [[requirements]]
 id = "REPOSITORY-BENCHMARKS-HARNESS-019"
@@ -257,3 +248,136 @@ design = "design/harness.md#derivation-expectations"
 type = "ubiquitous"
 system = "the benchmark harness"
 action = "compare the derivations each benchmark built against the names recorded in benchmarks/harness/derivations.json"
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-HARNESS-030"
+title = "Lock regeneration keeps unrelated packages"
+manual = false
+design = "design/harness.md#lock-regeneration"
+ears = { type = "event", trigger = "a scenario mutation changes a manifest", system = "the benchmark harness", action = "regenerate Cargo.lock minimally so every still-compatible locked version is kept" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-HARNESS-031"
+title = "Unexpected lock changes fail preparation"
+manual = false
+design = "design/harness.md#lock-regeneration"
+ears = { type = "unwanted_behavior", trigger = "a regenerated Cargo.lock differs from the baseline outside the scenario lock_changes", system = "the benchmark harness", action = "fail preparation" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-HARNESS-032"
+title = "Code generators run from pinned inputs"
+manual = false
+design = "design/harness.md#lock-regeneration"
+ears = { type = "ubiquitous", system = "the benchmark harness", action = "regenerate codegen builder expressions with the generate app of the measured builder subflake" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-HARNESS-033"
+title = "Generator failures fail preparation"
+manual = false
+design = "design/harness.md#lock-regeneration"
+ears = { type = "unwanted_behavior", trigger = "a code generator exits non-zero", system = "the benchmark harness", action = "fail preparation instead of timing the previous generated expression" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-HARNESS-034"
+title = "Seed failures are reported"
+manual = false
+design = "design/harness.md#preparation"
+ears = { type = "unwanted_behavior", trigger = "seeding a builder baseline fails", system = "the benchmark harness", action = "report every scenario of that builder as failed without timing it" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-HARNESS-035"
+title = "The toolchain version comes from the measured nixpkgs"
+manual = false
+design = "design/harness.md#report"
+ears = { type = "ubiquitous", system = "the benchmark report", action = "record the rustc version evaluated from the overridden nixpkgs revision" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-HARNESS-036"
+title = "Parallelism defaults to the logical core count"
+manual = false
+design = "design/harness.md#environment"
+ears = { type = "ubiquitous", system = "the benchmark harness", action = "default --max-jobs and --cores to the logical core count" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-HARNESS-037"
+title = "Hand-edited fixtures stop the run"
+manual = false
+design = "design/harness.md#baseline-snapshot"
+ears = { type = "event", trigger = "a run starts and a fixture differs from its baseline snapshot without an unfinished-run marker", system = "the benchmark harness", action = "stop before measuring and list the differing files" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-HARNESS-038"
+title = "The report covers only the run exports"
+manual = false
+design = "design/harness.md#outputs"
+ears = { type = "event", trigger = "a run completes", system = "the benchmark harness", action = "render the report from only the result exports that run wrote" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-HARNESS-039"
+title = "Seeding builds only measured variants"
+manual = false
+design = "design/harness.md#preparation"
+ears = { type = "ubiquitous", system = "the benchmark harness", action = "seed each builder baseline with only the variants the selected scenarios measure" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-HARNESS-040"
+title = "Seeding warms the code generator"
+manual = false
+design = "design/harness.md#preparation"
+ears = { type = "event", trigger = "a selected scenario mutates dependencies", system = "the benchmark harness", action = "run each codegen builder generator while seeding so preparation never builds it" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-HARNESS-041"
+title = "Declarations naming missing checks fail the builder"
+manual = false
+design = "design/modes.md#builder-declarations"
+ears = { type = "event", trigger = "a builder declaration names a check its subflake does not expose", system = "the benchmark harness", action = "report every cell of that builder in the mode as failed" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-HARNESS-042"
+title = "Run metadata records builder declarations"
+manual = false
+design = "design/modes.md#builder-declarations"
+ears = { type = "ubiquitous", system = "the benchmark harness", action = "record each measured mode and builder declaration in the run metadata" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-HARNESS-043"
+title = "The report reads hyperfine wall-clock summaries"
+manual = false
+design = "design/harness.md#report"
+ears = { type = "ubiquitous", system = "the benchmark harness", action = "read each measurement from the wall-clock summary of a hyperfine schema 2 export" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-HARNESS-044"
+title = "Seeded baselines survive garbage collection"
+manual = false
+design = "design/harness.md#store-state"
+ears = { type = "ubiquitous", system = "the benchmark harness", action = "register GC roots for every valid output of each seeded baseline closure until the run ends" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-HARNESS-045"
+title = "Eviction spares every seeded baseline"
+manual = false
+design = "design/harness.md#store-state"
+ears = { type = "ubiquitous", system = "the benchmark harness", action = "evict only outputs of derivations absent from every baseline closure seeded in the run" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-HARNESS-046"
+title = "Outputs that survive eviction fail preparation"
+manual = false
+design = "design/harness.md#store-state"
+ears = { type = "event", trigger = "an evicted output stays alive", system = "the benchmark harness", action = "fail preparation naming the output" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-HARNESS-047"
+title = "Seeding may substitute from binary caches"
+manual = false
+design = "design/harness.md#preparation"
+ears = { type = "ubiquitous", system = "the benchmark harness", action = "allow binary-cache substitution while seeding a baseline" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-HARNESS-048"
+title = "Derivation expectations leave out fixed-output fetches"
+manual = false
+design = "design/harness.md#derivation-expectations"
+ears = { type = "ubiquitous", system = "the benchmark harness", action = "leave fixed-output fetch derivations out of the built names it records and compares" }

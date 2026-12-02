@@ -19,7 +19,174 @@
     },
     "scenarios": {
       "no-change": "Unmodified workspace build."
+    },
+    "modes": {
+      "idiomatic": "Each builder configured with its documented project pattern.",
+      "equivalent": "Every builder compiled with Cargo's release flags, the stdenv linker, and a matched check scope."
+    },
+    "mode_gaps": {
+      "idiomatic": [
+        "Each builder runs the checks its own documentation recommends, so check scopes differ."
+      ],
+      "equivalent": [
+        "Build scripts and proc-macros follow each builder's own optimization level."
+      ]
     }
   },
-  "builders": {}
+  "builders": {
+    "crane": {
+      "crane": "0123456789abcdef0123456789abcdef01234567"
+    }
+  },
+  "declarations": {
+    "equivalent": {
+      "bloomery": {
+        "coverage": {
+          "clippy": [
+            "app:clippy",
+            "util:clippy"
+          ],
+          "doc": [
+            "app:doc",
+            "util:doc"
+          ],
+          "doctest": [
+            "util:doctest"
+          ],
+          "test": [
+            "app:test",
+            "util:test"
+          ]
+        },
+        "gaps": [
+          "Bloomery also runs its treefmt and lock-consistency checks."
+        ],
+        "granularity": "per-crate",
+        "settings": {
+          "codegenUnits": 16,
+          "linker": "stdenv cc",
+          "tests": "release",
+          "toolchain": "nixpkgs"
+        }
+      },
+      "crane": {
+        "coverage": {
+          "clippy": [
+            "clippy"
+          ],
+          "doc": [
+            "doc"
+          ],
+          "doctest": [
+            "test"
+          ],
+          "test": [
+            "test"
+          ]
+        },
+        "gaps": [],
+        "granularity": "workspace",
+        "settings": {
+          "codegenUnits": 16,
+          "linker": "stdenv cc",
+          "tests": "release",
+          "toolchain": "nixpkgs"
+        }
+      }
+    },
+    "idiomatic": {
+      "bloomery": {
+        "coverage": {
+          "clippy": [
+            "app:clippy",
+            "util:clippy"
+          ],
+          "doc": [
+            "app:doc",
+            "util:doc"
+          ],
+          "doctest": [
+            "util:doctest"
+          ],
+          "test": [
+            "app:test",
+            "util:test"
+          ]
+        },
+        "gaps": [
+          "Bloomery also runs its treefmt and lock-consistency checks."
+        ],
+        "granularity": "per-crate",
+        "settings": {
+          "codegenUnits": 16,
+          "linker": "lld",
+          "tests": "opt-level 0",
+          "toolchain": "nixpkgs"
+        }
+      },
+      "cargo2nix": {
+        "coverage": {
+          "clippy": [],
+          "doc": [],
+          "doctest": [],
+          "test": [
+            "app-test",
+            "util-test"
+          ]
+        },
+        "gaps": [],
+        "granularity": "per-crate",
+        "settings": {
+          "codegenUnits": 16,
+          "linker": "stdenv cc",
+          "tests": "release",
+          "toolchain": "rust-overlay"
+        }
+      },
+      "crane": {
+        "coverage": {
+          "clippy": [
+            "clippy"
+          ],
+          "doc": [
+            "doc"
+          ],
+          "doctest": [],
+          "test": [
+            "test"
+          ]
+        },
+        "gaps": [],
+        "granularity": "workspace",
+        "settings": {
+          "codegenUnits": 16,
+          "linker": "stdenv cc",
+          "tests": "release",
+          "toolchain": "nixpkgs"
+        }
+      },
+      "naersk": {
+        "coverage": {
+          "clippy": [
+            "clippy"
+          ],
+          "doc": [],
+          "doctest": [
+            "test"
+          ],
+          "test": [
+            "test"
+          ]
+        },
+        "gaps": [],
+        "granularity": "workspace",
+        "settings": {
+          "codegenUnits": 16,
+          "linker": "stdenv cc",
+          "tests": "release",
+          "toolchain": "nixpkgs"
+        }
+      }
+    }
+  }
 }

@@ -1,12 +1,10 @@
 version = 3
 
-[build]
-devPackages = true
-
 [checks]
+enable = true
 
-[checks.noDefaultFeatures]
-enable = false
+[checks.crates]
+enable = true
 
-[checks.workspaceDependencies]
-enable = false
+[checks.packages]
+enable = true

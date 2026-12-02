@@ -7,7 +7,7 @@ description: |
   and a hyperfine driver that measure incremental Rust build and `nix flake
   check` timings for Bloomery and comparable ecosystem builders over two
   fixture groups: a simple single-dependency workspace and a standard axum and
-  clap workspace. It covers alternative selection, fixtures, mutation
+  clap workspace, in an idiomatic and an equivalent comparison mode. It covers alternative selection, fixtures, mutation
   scenarios, and the measurement harness. Benchmark execution is a local
   measurement workflow and is not part of `bloomery check`.
 ---
@@ -17,11 +17,12 @@ description: |
 This feature records the repository's local benchmarking setup: two fixture
 workspaces (`simple` and `standard`), one builder subflake per ecosystem
 alternative, and a hyperfine harness that compiles the same scenarios through
-each builder for each fixture group.
+each builder for each fixture group and comparison mode.
 
 ## Design documents
 
 - [Alternative selection](design/alternatives.md)
+- [Comparison modes](design/modes.md)
 - [Benchmark fixtures](design/fixtures.md)
 - [Scenarios and mutations](design/scenarios.md)
 - [Harness and reporting](design/harness.md)

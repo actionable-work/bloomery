@@ -45,7 +45,7 @@ else let
                  if builtins.pathExists ./.cargo/config then lib.importTOML ./.cargo/config else
                  if builtins.pathExists ./.cargo/config.toml then lib.importTOML ./.cargo/config.toml else {};
   profilesByName = {
-    release = builtins.fromTOML "codegen-units = 1\nlto = \"fat\"\nopt-level = 3\n";
+    release = builtins.fromTOML "opt-level = 3\n";
   };
   rootFeatures' = expandFeatures rootFeatures;
   overridableMkRustCrate = f:

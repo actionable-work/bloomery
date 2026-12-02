@@ -1,0 +1,10 @@
+version = 2
+
+[checks]
+enable = true
+
+[checks.crates]
+enable = true
+
+[checks.packages]
+enable = true

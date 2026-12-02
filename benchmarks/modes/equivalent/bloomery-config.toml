@@ -1,0 +1,17 @@
+version = 2
+
+[build.flags]
+rustc = ["-Cembed-bitcode=no", "-Copt-level=3"]
+test = ["-Cembed-bitcode=no", "-Copt-level=3"]
+
+[build.toolchain]
+linker = "system"
+
+[checks]
+enable = true
+
+[checks.crates]
+enable = false
+
+[checks.packages]
+enable = true

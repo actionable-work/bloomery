@@ -5,3 +5,6 @@ enable = true
 
 [checks.crates]
 enable = true
+
+[checks.packages]
+enable = true

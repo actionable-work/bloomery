@@ -177,3 +177,52 @@ type = "event"
 trigger = "a scenario changes an external dependency"
 system = "the benchmark harness"
 action = "delete the changed derivations from the store before timing while keeping unchanged and fixed-output paths"
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-SCENARIOS-017"
+title = "Scenarios declare their lock changes"
+manual = false
+design = "design/scenarios.md#scenario-model"
+ears = { type = "ubiquitous", system = "each benchmark scenario", action = "declare the Cargo.lock packages and workspace members its mutation may add or re-version" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-SCENARIOS-018"
+title = "A transitive registry dependency build scenario exists"
+manual = false
+design = "design/scenarios.md#scenario-catalog"
+ears = { type = "ubiquitous", system = "the benchmark scenario catalog", action = "define a build scenario that re-versions a transitive registry crate with few dependents in Cargo.lock only" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-SCENARIOS-019"
+title = "A transitive registry dependency check scenario exists"
+manual = false
+design = "design/scenarios.md#scenario-catalog"
+ears = { type = "ubiquitous", system = "the benchmark scenario catalog", action = "measure the transitive registry dependency scenario as a check variant" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-SCENARIOS-020"
+title = "A test-only source change build scenario exists"
+manual = false
+design = "design/scenarios.md#scenario-catalog"
+ears = { type = "ubiquitous", system = "the benchmark scenario catalog", action = "define a build scenario that edits only an integration test source" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-SCENARIOS-021"
+title = "A test-only source change check scenario exists"
+manual = false
+design = "design/scenarios.md#scenario-catalog"
+ears = { type = "ubiquitous", system = "the benchmark scenario catalog", action = "measure the test-only source scenario as a check variant" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-SCENARIOS-022"
+title = "Scenarios may be limited to fixture groups"
+manual = false
+design = "design/scenarios.md#scenario-model"
+ears = { type = "event", trigger = "a scenario declares fixtures", system = "the benchmark harness", action = "measure that scenario only against the declared fixture groups" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-SCENARIOS-023"
+title = "Lock mutations re-version only their declared package"
+manual = false
+design = "design/scenarios.md#mutation-contract"
+ears = { type = "event", trigger = "a scenario applies a registry-lock mutation", system = "the benchmark harness", action = "re-version only the declared package in Cargo.lock to its declared version" }

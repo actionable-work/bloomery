@@ -7,6 +7,9 @@ benchmarks/
 ├── flake.nix                       # benchmark subflake: the bench app
 ├── run.sh                          # hyperfine entry point
 ├── harness/                        # mutation, preparation, and report helpers
+├── modes/
+│   ├── idiomatic/flake.nix         # lib.mode = "idiomatic"
+│   └── equivalent/                 # lib.mode = "equivalent" and bloomery-config.toml
 ├── fixtures/
 │   ├── simple/                     # small binary + library, one registry dependency
 │   └── standard/                   # multi-member workspace with axum and clap
@@ -22,10 +25,12 @@ benchmarks/
     └── rustPlatform/flake.nix
 ```
 
-Each subflake is a self-contained flake. It pins its builder input and takes the
-fixture workspace as a `workspace` path input. The harness overrides that input
-per fixture with `--override-input workspace path:benchmarks/fixtures/<group>`,
-so every builder compiles the same bytes for a given group.
+Each subflake is a self-contained flake. It pins its builder input, takes the
+fixture workspace as a `workspace` path input, and takes the comparison mode as
+a `mode` path input. The harness overrides those inputs with
+`--override-input workspace path:benchmarks/fixtures/<group>` and
+`--override-input mode path:benchmarks/modes/<mode>`, so every builder compiles
+the same bytes for a given group and mode.
 
 ## Fixture groups
 
@@ -44,21 +49,29 @@ The standard group is a Cargo workspace with a stable dependency graph:
 | `server` | lib | depends on `axum`, `shared`, and `leaf` |
 | `shared` | lib | depends on `util` |
 | `leaf` | lib | depends on `util` and `macros`; carries a doctest |
-| `util` | lib | internal dependency consumed by `shared` and `leaf`; carries unit tests |
+| `util` | lib | internal dependency consumed by `shared` and `leaf`; carries unit tests and an integration test |
 | `macros` | proc-macro | consumed by `leaf` to exercise the proc-macro path |
 | `build` | lib | carries a `build.rs` build script |
 
 Both groups declare their crates.io dependencies in
-`[workspace.dependencies]`, include a member with unit tests, and set the
-release profile so the fixture matches the benchmark profile. Both expose
-`crates/app` and `crates/util`, so the scenario targets are fixture-agnostic.
+`[workspace.dependencies]` and include a member with unit tests. Both carry
+`crates/util/tests/integration.rs`. In the standard group `clap_lex` is locked as
+a transitive registry crate reached only through `clap`. Their release
+profile sets only `opt-level = 3`, so every builder can honour the whole
+profile. Their `.bloomery/config.toml` files are identical to the idiomatic
+mode's config; the harness replaces them per
+[Comparison modes](modes.md#mode-selection). Both expose
+`crates/app`, `crates/util`, and the `util` integration test, so scenario
+targets are fixture-agnostic unless a scenario declares `fixtures`.
 
 ## Builder contract
 
 Every builder subflake exposes, for each selected system:
 
 - `packages.<system>.default`, the built `app` binary; and
-- `checks.<system>.*`, the builder's idiomatic check derivations.
+- `checks.<system>.*`, the check derivations its mode defines.
+
+Codegen builders also expose `apps.<system>.generate`, their pinned generator.
 
 The harness addresses only these attributes, so the same commands run against
 every builder and fixture. The default system set is the benchmark system set,
@@ -76,8 +89,10 @@ second `bench` runner app.
 
 ## Validation
 
-A structural check under `nix/checks/` evaluates the benchmark subflakes and
-asserts the builder contract: fixture input, `packages.default`, non-empty
-`checks`, pinned inputs, both fixture groups, and shared scenario targets. It
-does not run timed measurements and is the automated evidence for the fixture
-and alternative requirements.
+Structural `benchmarks:<story>` checks under `nix/checks/benchmarks/` assert
+the builder contract without timed measurements: fixture and mode inputs,
+`packages.default`, non-empty `checks`, pinned inputs, both fixture groups,
+both modes, the equivalent Bloomery config, and shared scenario targets. Each
+check covers one requirement story, so no check names more requirements than
+the repository test-breadth limit. Harness unit tests and a report rendered
+from sample results back the harness and results stories the same way.

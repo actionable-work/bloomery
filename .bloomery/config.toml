@@ -272,16 +272,6 @@ maxRequirements = 20                                                            
 path = "tests/basic-workspace/checks.nix"                                                                                              # Repository-relative path glob for this test breadth exception.
 reason = "This fixture file declares multiple evaluated package, source and build graph checks; metadata is aggregated at file scope." # Reason for this specification policy exception or ownership.
 
-[checks.specifications.testExceptions.benchmark_matrix]
-maxRequirements = 52                                                                                                           # Requirement ID limit for matching validating sites.
-path = "nix/checks/benchmarks.nix"                                                                                             # Repository-relative path glob for this test breadth exception.
-reason = "One benchmark harness runs the fixture and builder scenario matrix; its metadata aggregates those evaluated checks." # Reason for this specification policy exception or ownership.
-
-[checks.specifications.testExceptions.benchmark_report]
-maxRequirements = 15                                                                                                      # Requirement ID limit for matching validating sites.
-path = "nix/checks/benchmarks-report.nix"                                                                                 # Repository-relative path glob for this test breadth exception.
-reason = "One benchmark report artifact validates the complete scenario matrix and its serialized presentation contract." # Reason for this specification policy exception or ownership.
-
 [checks.specifications.testExceptions.built_in_catalog_covers_each_recommended_scanner_with_guidance]
 maxRequirements = 6                                                                                           # Requirement ID limit for matching validating sites.
 name = "built_in_catalog_covers_each_recommended_scanner_with_guidance"                                       # Exact test name restricted by this breadth exception.

@@ -37,9 +37,5 @@
   "core:validate-docs-consistency" = import ./validate-docs-consistency.nix {
     inherit pkgs workspace root;
   };
-  "core:benchmarks" = import ./benchmarks.nix {
-    inherit lib pkgs nixpkgs bloomery system root;
-  };
-  "core:benchmarks-report" = import ./benchmarks-report.nix {inherit pkgs root;};
-  "core:benchmarks-snapshot" = import ./benchmarks-snapshot.nix {inherit pkgs root;};
 }
+// import ./benchmarks {inherit lib pkgs nixpkgs bloomery system root;}

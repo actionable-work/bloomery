@@ -82,23 +82,28 @@ def collect_machine() -> dict:
     }
 
 
-def build_meta(environment: dict | None = None, builders: dict | None = None) -> dict:
+def build_meta(
+    environment: dict | None = None,
+    builders: dict | None = None,
+    declarations: dict | None = None,
+) -> dict:
     return {
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "machine": collect_machine(),
         "environment": environment or {},
         "builders": builders or {},
+        "declarations": declarations or {},
     }
 
 
 def load_results(paths: list[Path]) -> list[dict]:
-    """Read hyperfine exports named ``<fixture>.<builder>.<scenario>.<variant>.json``."""
+    """Read hyperfine exports named ``<mode>.<fixture>.<builder>.<scenario>.<variant>.json``."""
     results = []
     for path in paths:
         parts = path.name[: -len(".json")].split(".")
-        if len(parts) != 4:
+        if len(parts) != 5:
             raise SystemExit(f"unexpected result filename '{path.name}'")
-        fixture, builder, scenario, variant = parts
+        mode, fixture, builder, scenario, variant = parts
         text = path.read_text()
         if not text.strip():
             continue
@@ -109,25 +114,36 @@ def load_results(paths: list[Path]) -> list[dict]:
         entries = data.get("results", [])
         if not entries:
             continue
-        entry = entries[0]
-        mean = entry["mean"]
-        stddev = entry.get("stddev")
+        wall = entries[0].get("summary", {}).get("time_wall_clock")
+        if data.get("schema_version") != 2 or wall is None:
+            raise SystemExit(f"{path.name} is not a hyperfine schema 2 export with a wall-clock summary")
+        mean = wall["mean"]
+        stddev = wall.get("stddev")
         results.append(
             {
+                "mode": mode,
                 "fixture": fixture,
                 "builder": builder,
                 "scenario": scenario,
                 "variant": variant,
-                "runs": len(entry.get("times", [])) or 1,
+                "runs": wall.get("count") or 1,
                 "mean": mean,
+                "median": wall.get("median") or mean,
                 "stddev": 0.0 if stddev is None else stddev,
-                "min": entry.get("min") or mean,
-                "max": entry.get("max") or mean,
+                "min": wall.get("min") or mean,
+                "max": wall.get("max") or mean,
             }
         )
     return sorted(
         results,
-        key=lambda item: (item["fixture"], item["scenario"], item["variant"], item["builder"]),
+        key=lambda item: (
+            MODE_ORDER.get(item["mode"], len(MODE_ORDER)),
+            item["mode"],
+            item["fixture"],
+            item["scenario"],
+            item["variant"],
+            item["builder"],
+        ),
     )
 
 
@@ -137,13 +153,78 @@ def _human_bytes(value: int) -> str:
     return f"{value / (1024 ** 3):.1f} GiB"
 
 
-def _summary_table(results: list[dict]) -> list[str]:
+MODE_ORDER = {"idiomatic": 0, "equivalent": 1}
+
+COVERAGE_KINDS = ("test", "clippy", "doc", "doctest")
+COVERAGE_NAMES = {"test": "tests", "clippy": "clippy", "doc": "docs", "doctest": "doctests"}
+
+
+def _declaration(declarations: dict, mode: str, builder: str) -> dict | None:
+    """The builder's recorded ``lib.benchmark`` declaration for the mode."""
+    return declarations.get(mode, {}).get(builder)
+
+
+def _covers(declaration: dict, kind: str) -> bool:
+    return bool(declaration["coverage"].get(kind))
+
+
+def check_marker(declarations: dict, mode: str, builder: str) -> str:
+    """`*` when the check suite omits clippy or docs."""
+    declaration = _declaration(declarations, mode, builder)
+    if declaration is None:
+        return ""
+    if not (_covers(declaration, "clippy") and _covers(declaration, "doc")):
+        return "*"
+    return ""
+
+
+def _coverage(declarations: dict, mode: str, builder: str) -> str:
+    declaration = _declaration(declarations, mode, builder)
+    if declaration is None:
+        return "unknown"
+    covered = [kind for kind in COVERAGE_KINDS if _covers(declaration, kind)]
+    return ", ".join(covered) if covered else "package build only"
+
+
+def _join(items: list[str]) -> str:
+    """`a`, `a or b`, or `a, b, or c`."""
+    if len(items) <= 2:
+        return " or ".join(items)
+    return ", ".join(items[:-1]) + f", or {items[-1]}"
+
+
+def recorded_gaps(meta: dict, mode: str, builders: list[str]) -> list[str]:
+    """Mode-wide gaps, each builder's missing coverage, then its declared gaps."""
+    declarations = meta.get("declarations", {})
+    gaps = list(meta.get("environment", {}).get("mode_gaps", {}).get(mode, []))
+    for builder in builders:
+        declaration = _declaration(declarations, mode, builder)
+        if declaration is None:
+            continue
+        missing = [COVERAGE_NAMES[kind] for kind in COVERAGE_KINDS if not _covers(declaration, kind)]
+        if missing:
+            gaps.append(f"{builder} runs no {_join(missing)}.")
+        gaps.extend(declaration["gaps"])
+    return gaps
+
+
+def format_ratio(item: dict, baseline: dict | None, marker: str = "") -> str:
+    """Ratio of means to Bloomery; `~` marks a difference within one stddev."""
+    if not baseline or not baseline["mean"]:
+        return "n/a"
+    ratio = item["mean"] / baseline["mean"]
+    noise = item is not baseline and abs(item["mean"] - baseline["mean"]) < max(
+        item["stddev"], baseline["stddev"]
+    )
+    return f"{'~' if noise else ''}{ratio:.2f}x{marker}"
+
+
+def _summary_table(declarations: dict, mode: str, results: list[dict]) -> list[str]:
     builders = sorted({item["builder"] for item in results})
     others = [builder for builder in builders if builder != "bloomery"]
     scenarios = sorted({f"{item['scenario']}.{item['variant']}" for item in results})
-    means = {
-        (item["builder"], f"{item['scenario']}.{item['variant']}"): item["mean"]
-        for item in results
+    by_key = {
+        (item["builder"], f"{item['scenario']}.{item['variant']}"): item for item in results
     }
     header = ["Scenario", "Bloomery (s)", *others]
     lines = [
@@ -151,111 +232,32 @@ def _summary_table(results: list[dict]) -> list[str]:
         "|" + "|".join(" --- " for _ in header) + "|",
     ]
     for scenario in scenarios:
-        baseline = means.get(("bloomery", scenario))
+        baseline = by_key.get(("bloomery", scenario))
         check = scenario.endswith(".check")
-        row = [scenario, f"{baseline:.3f}" if baseline else "n/a"]
+        row = [scenario, f"{baseline['mean']:.3f}" if baseline else "n/a"]
         for builder in others:
-            mean = means.get((builder, scenario))
-            marker = CHECK_MARKERS.get(builder, "") if check and mean and baseline else ""
-            row.append(f"{mean / baseline:.2f}x{marker}" if mean and baseline else "n/a")
+            item = by_key.get((builder, scenario))
+            marker = check_marker(declarations, mode, builder) if check else ""
+            row.append(format_ratio(item, baseline, marker) if item else "n/a")
         lines.append("|" + "|".join(f" {cell} " for cell in row) + "|")
     return lines
 
 
-CHECK_COVERAGE = {
-    "bloomery": "tests, clippy, doc, doctest",
-    "crane": "tests, clippy, doc",
-    "naersk": "tests",
-    "rustPlatform": "tests",
-    "cargo2nix": "package build only",
-    "crate2nix": "package build only",
-}
-
-# Marker appended to `check` numbers for tools that do not run a full suite.
-# Bloomery and crane run test, clippy, and doc suites, so they carry none.
-CHECK_MARKERS = {
-    "naersk": "*",
-    "rustPlatform": "*",
-    "cargo2nix": "**",
-    "crate2nix": "**",
-}
-
-# What each tool builds for the benchmark workspace. Keys are the columns of the
-# feature matrix; `granularity` is `per-crate` or `workspace`.
-FEATURE_MATRIX = {
-    "bloomery": {
-        "package": True,
-        "test": True,
-        "clippy": True,
-        "doc": True,
-        "doctest": True,
-        "granularity": "per-crate",
-    },
-    "crane": {
-        "package": True,
-        "test": True,
-        "clippy": True,
-        "doc": True,
-        "doctest": False,
-        "granularity": "workspace",
-    },
-    "cargo2nix": {
-        "package": True,
-        "test": False,
-        "clippy": False,
-        "doc": False,
-        "doctest": False,
-        "granularity": "workspace",
-    },
-    "crate2nix": {
-        "package": True,
-        "test": False,
-        "clippy": False,
-        "doc": False,
-        "doctest": False,
-        "granularity": "workspace",
-    },
-    "naersk": {
-        "package": True,
-        "test": True,
-        "clippy": False,
-        "doc": False,
-        "doctest": False,
-        "granularity": "workspace",
-    },
-    "rustPlatform": {
-        "package": True,
-        "test": True,
-        "clippy": False,
-        "doc": False,
-        "doctest": False,
-        "granularity": "workspace",
-    },
-}
-
-
-def _feature_matrix(results: list[dict]) -> list[str]:
-    builders = sorted({item["builder"] for item in results})
+def _feature_matrix(declarations: dict, mode: str, builders: list[str]) -> list[str]:
     lines = [
-        "## Feature matrix",
+        "### Feature matrix",
         "",
-        "What each tool builds for the benchmark workspace:",
+        "What each tool's `check` variant covers in this mode:",
         "",
         "| Tool | Package | Tests | Clippy | Docs | Doctests | Granularity |",
         "| --- | --- | --- | --- | --- | --- | --- |",
     ]
     for builder in builders:
-        features = FEATURE_MATRIX.get(builder)
-        if features is None:
+        declaration = _declaration(declarations, mode, builder)
+        if declaration is None:
             continue
-        lines.append(
-            f"| {builder} | {'yes' if features['package'] else 'no'} "
-            f"| {'yes' if features['test'] else 'no'} "
-            f"| {'yes' if features['clippy'] else 'no'} "
-            f"| {'yes' if features['doc'] else 'no'} "
-            f"| {'yes' if features['doctest'] else 'no'} "
-            f"| {features['granularity']} |"
-        )
+        cells = ["yes", *("yes" if _covers(declaration, kind) else "no" for kind in COVERAGE_KINDS)]
+        lines.append(f"| {builder} | {' | '.join(cells)} | {declaration['granularity']} |")
     lines += [
         "",
         "`per-crate` tools expose a separate derivation for each workspace crate;",
@@ -265,23 +267,115 @@ def _feature_matrix(results: list[dict]) -> list[str]:
     return lines
 
 
-def _coverage_note(results: list[dict]) -> list[str]:
-    builders = sorted({item["builder"] for item in results})
-    described = "; ".join(
-        f"`{builder}` ({CHECK_COVERAGE.get(builder, 'unknown')})" for builder in builders
-    )
-    return [
-        f"Check coverage in the `check` variant: {described}.",
-        "Builders marked `package build only` do not run clippy or a test suite, so",
-        "their check timings are not comparable to the others.",
+def _compiler_settings(meta: dict, mode: str, builders: list[str]) -> list[str]:
+    declarations = meta.get("declarations", {})
+    lines = [
+        "### Compiler settings",
+        "",
+        "| Tool | Linker | Codegen units | Test binaries | Toolchain |",
+        "| --- | --- | --- | --- | --- |",
     ]
+    for builder in builders:
+        declaration = _declaration(declarations, mode, builder)
+        if declaration is None:
+            continue
+        settings = declaration["settings"]
+        lines.append(
+            f"| {builder} | {settings['linker']} | {settings['codegenUnits']} "
+            f"| {settings['tests']} | {settings['toolchain']} |"
+        )
+    lines += ["", "Recorded gaps:", ""]
+    lines += [f"- {gap}" for gap in recorded_gaps(meta, mode, builders)]
+    lines += [""]
+    return lines
+
+
+def _coverage_note(declarations: dict, mode: str, results: list[dict]) -> list[str]:
+    builders = sorted({item["builder"] for item in results})
+    described = "; ".join(f"`{builder}` ({_coverage(declarations, mode, builder)})" for builder in builders)
+    return [f"Check coverage in the `check` variant: {described}."]
+
+
+def _details_table(declarations: dict, mode: str, results: list[dict]) -> list[str]:
+    lines = [
+        "| Builder | Scenario | Runs | Mean (s) | Median (s) | Stddev (s) | Min (s) | Max (s) | Ratio to Bloomery |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    baselines = {
+        (item["scenario"], item["variant"]): item
+        for item in results
+        if item["builder"] == "bloomery"
+    }
+    for item in results:
+        baseline = baselines.get((item["scenario"], item["variant"]))
+        marker = check_marker(declarations, mode, item["builder"]) if item["variant"] == "check" else ""
+        ratio = format_ratio(item, baseline, marker)
+        scenario = f"{item['scenario']}.{item['variant']}"
+        lines.append(
+            f"| {item['builder']} | {scenario} | {item['runs']} | {item['mean']:.3f} "
+            f"| {item['median']:.3f} | {item['stddev']:.3f} | {item['min']:.3f} "
+            f"| {item['max']:.3f} | {ratio} |"
+        )
+    return lines
+
+
+def _mode_section(
+    meta: dict, mode: str, description: str, results: list[dict], fixtures: dict
+) -> list[str]:
+    declarations = meta.get("declarations", {})
+    builders = sorted({item["builder"] for item in results})
+    lines = [f"## Mode: {mode}", ""]
+    if description:
+        lines += [description, ""]
+    lines += _feature_matrix(declarations, mode, builders)
+    lines += _compiler_settings(meta, mode, builders)
+    lines += [
+        "### Summary",
+        "",
+        "Values are the ratio of means to Bloomery (lower is faster); Bloomery's",
+        "absolute mean is shown in seconds. `~` marks a ratio whose means differ by",
+        "less than the larger standard deviation. `*` marks a `check` suite without",
+        "clippy or docs.",
+        "",
+    ]
+    fixture_ids = sorted({item["fixture"] for item in results})
+    for fixture in fixture_ids:
+        subset = [item for item in results if item["fixture"] == fixture]
+        lines += [f"#### {fixture}", ""]
+        if fixtures.get(fixture):
+            lines += [fixtures[fixture], ""]
+        lines += _coverage_note(declarations, mode, subset)
+        lines += [""]
+        lines += _summary_table(declarations, mode, subset)
+        lines += [""]
+    lines += ["### Details", ""]
+    for fixture in fixture_ids:
+        subset = [item for item in results if item["fixture"] == fixture]
+        lines += [f"#### {fixture}", ""]
+        lines += _details_table(declarations, mode, subset)
+        lines += [""]
+    return lines
+
+
+def _builder_revision_lines(builders: dict) -> list[str]:
+    lines = []
+    for builder in sorted(builders):
+        inputs = ", ".join(f"{name} {rev[:12]}" for name, rev in sorted(builders[builder].items()))
+        if inputs:
+            lines.append(f"- {builder} inputs: {inputs}")
+    return lines
 
 
 def render_current(meta: dict, results: list[dict]) -> str:
     machine = meta.get("machine", {})
     environment = meta.get("environment", {})
-    descriptions = environment.get("fixtures", {})
+    fixtures = environment.get("fixtures", {})
     scenario_descriptions = environment.get("scenarios", {})
+    mode_descriptions = environment.get("modes", {})
+    modes = sorted(
+        {item["mode"] for item in results},
+        key=lambda mode: (MODE_ORDER.get(mode, len(MODE_ORDER)), mode),
+    )
     lines = [
         "# Bloomery benchmark current state",
         "",
@@ -296,6 +390,8 @@ def render_current(meta: dict, results: list[dict]) -> str:
         f"- Target system: {environment.get('system', 'unknown')}",
         f"- nixpkgs: {environment.get('nixpkgs_revision', 'unknown')}",
         f"- Rust: {environment.get('rust_version', 'unknown')}",
+        *_builder_revision_lines(meta.get("builders", {})),
+        f"- Modes: {', '.join(modes) or 'none'}",
         f"- max-jobs: {environment.get('max_jobs', 'unknown')}",
         f"- cores: {environment.get('cores', 'unknown')}",
         "",
@@ -303,9 +399,10 @@ def render_current(meta: dict, results: list[dict]) -> str:
         "",
         "Each timed run follows the same loop:",
         "",
-        "1. Seed: build the baseline package and checks once per fixture/builder (untimed).",
-        "2. Prepare: restore the baseline, apply the scenario mutation, regenerate",
-        "   locks and generated Nix, and delete changed outputs from the store (untimed).",
+        "1. Seed: build the baseline package and checks once per mode/fixture/builder (untimed).",
+        "2. Prepare: restore the baseline, apply the mode and the scenario mutation,",
+        "   regenerate locks and generated Nix, and delete changed outputs from the",
+        "   store (untimed).",
         "3. Measure: run the builder's package build or full flake check (timed).",
         "4. Repeat: `--warmup` warmups and `--runs` measured runs per builder/scenario.",
         "",
@@ -314,14 +411,17 @@ def render_current(meta: dict, results: list[dict]) -> str:
         "`build` times the default package; `check` times the builder's check suite.",
         "",
     ]
-    matrix = _feature_matrix(results)
-    process_index = lines.index("## Process")
-    lines[process_index:process_index] = matrix
-    if descriptions:
+    if mode_descriptions:
+        lines += ["Comparison modes:", ""]
+        lines += [
+            f"- `{mode}`: {mode_descriptions[mode]}" for mode in modes if mode_descriptions.get(mode)
+        ]
+        lines += [""]
+    if fixtures:
         lines += ["Fixture groups:", ""]
         lines += [
             f"- `{fixture}`: {description}"
-            for fixture, description in sorted(descriptions.items())
+            for fixture, description in sorted(fixtures.items())
             if description
         ]
         lines += [""]
@@ -329,8 +429,8 @@ def render_current(meta: dict, results: list[dict]) -> str:
         lines += [
             "## Test cases",
             "",
-            "Each scenario runs against every fixture group. `build` times the default",
-            "package; `check` times the builder's check suite.",
+            "Each scenario runs against every fixture group in every mode. `build`",
+            "times the default package; `check` times the builder's check suite.",
             "",
             "| Scenario | Variants | Description |",
             "| --- | --- | --- |",
@@ -344,56 +444,9 @@ def render_current(meta: dict, results: list[dict]) -> str:
                 f"| {scenario_descriptions[scenario]} |"
             )
         lines += [""]
-    lines += [
-        "## Summary",
-        "",
-        "Values are the ratio to Bloomery for each scenario (lower is faster).",
-        "Bloomery's absolute mean is shown in seconds. Each fixture is reported",
-        "separately.",
-        "",
-        "`*` the `check` variant runs tests only; `**` it builds the package only.",
-        "Bloomery and crane run test, clippy, and doc suites and carry no marker.",
-        "",
-    ]
-    fixture_ids = sorted({item["fixture"] for item in results})
-    for fixture in fixture_ids:
-        subset = [item for item in results if item["fixture"] == fixture]
-        lines += [f"### {fixture}", ""]
-        if descriptions.get(fixture):
-            lines += [descriptions[fixture], ""]
-        lines += _coverage_note(subset)
-        lines += [""]
-        lines += _summary_table(subset)
-        lines += [""]
-
-    lines += ["## Details", ""]
-    for fixture in fixture_ids:
-        subset = [item for item in results if item["fixture"] == fixture]
-        lines += [
-            f"### {fixture}",
-            "",
-            "| Builder | Scenario | Runs | Mean (s) | Stddev (s) | Min (s) | Max (s) | Ratio to Bloomery |",
-            "| --- | --- | --- | --- | --- | --- | --- | --- |",
-        ]
-        baselines = {
-            (item["scenario"], item["variant"]): item["mean"]
-            for item in subset
-            if item["builder"] == "bloomery"
-        }
-        for item in subset:
-            baseline = baselines.get((item["scenario"], item["variant"]))
-            marker = (
-                CHECK_MARKERS.get(item["builder"], "")
-                if item["variant"] == "check" and baseline
-                else ""
-            )
-            ratio = f"{item['mean'] / baseline:.2f}x{marker}" if baseline else "n/a"
-            scenario = f"{item['scenario']}.{item['variant']}"
-            lines.append(
-                f"| {item['builder']} | {scenario} | {item['runs']} | {item['mean']:.3f} "
-                f"| {item['stddev']:.3f} | {item['min']:.3f} | {item['max']:.3f} | {ratio} |"
-            )
-        lines.append("")
+    for mode in modes:
+        subset = [item for item in results if item["mode"] == mode]
+        lines += _mode_section(meta, mode, mode_descriptions.get(mode, ""), subset, fixtures)
     return "\n".join(lines)
 
 

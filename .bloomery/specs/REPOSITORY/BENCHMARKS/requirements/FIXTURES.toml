@@ -93,11 +93,7 @@ id = "REPOSITORY-BENCHMARKS-FIXTURES-009"
 title = "Every builder exposes a check suite"
 manual = false
 design = "design/fixtures.md#builder-contract"
-
-[requirements.ears]
-type = "ubiquitous"
-system = "each builder subflake"
-action = "expose its idiomatic test and clippy derivations under checks.<system>"
+ears = { type = "ubiquitous", system = "each builder subflake", action = "expose the check derivations its comparison mode defines under checks.<system>" }
 
 [[requirements]]
 id = "REPOSITORY-BENCHMARKS-FIXTURES-010"
@@ -131,3 +127,31 @@ design = "design/fixtures.md#fixture-groups"
 type = "ubiquitous"
 system = "the benchmark fixtures"
 action = "provide a simple single-dependency group and a standard axum and clap group with shared scenario targets"
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-FIXTURES-013"
+title = "The fixture profile is honoured by every builder"
+manual = false
+design = "design/fixtures.md#fixture-groups"
+ears = { type = "ubiquitous", system = "each fixture release profile", action = "set only opt-level 3" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-FIXTURES-014"
+title = "Builders declare their benchmark coverage"
+manual = false
+design = "design/modes.md#builder-declarations"
+ears = { type = "ubiquitous", system = "each builder subflake", action = "expose lib.benchmark with its coverage check names, granularity, compiler settings, and gaps for the selected mode" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-FIXTURES-015"
+title = "The fixture contains an integration test target"
+manual = false
+design = "design/fixtures.md#fixture-groups"
+ears = { type = "ubiquitous", system = "each benchmark fixture group", action = "include an integration test under crates/util/tests" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-FIXTURES-016"
+title = "The standard fixture has a narrow transitive registry dependency"
+manual = false
+design = "design/fixtures.md#fixture-groups"
+ears = { type = "ubiquitous", system = "the standard benchmark fixture", action = "lock clap_lex as a transitive registry dependency reached only through clap" }

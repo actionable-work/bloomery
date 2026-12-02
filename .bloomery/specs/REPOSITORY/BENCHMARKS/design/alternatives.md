@@ -9,15 +9,16 @@ Nix Rust build strategies in the ecosystem.
 | --- | --- | --- |
 | Bloomery | pure Nix `rustc` derivations from lock data | one derivation per crate |
 | crane | layered cargo derivations with cached dependency artifacts | dependency layer cached; workspace members rebuilt together |
-| cargo2nix | generated `Cargo.nix` from `Cargo.lock` | one derivation per crate |
-| crate2nix | generated `Cargo.nix` from `Cargo.lock` | one derivation per crate |
-| naersk | one cargo derivation for the whole workspace | whole workspace per derivation |
+| cargo2nix | generated `Cargo.nix` from `Cargo.lock`, one `cargo` invocation per crate | one derivation per crate |
+| crate2nix | generated `Cargo.nix` from `Cargo.lock`, built with nixpkgs `buildRustCrate` | one derivation per crate |
+| naersk | cargo derivations for dependencies and for the workspace | dependency layer cached; workspace members rebuilt together |
 
 `cargo2nix` and `crate2nix` are codegen builders; their generated expressions
-are produced during untimed preparation. `crane`, `naersk`, and `crate2nix`
-drive `cargo`; Bloomery invokes `rustc` directly. Every builder compiles with the
-nixpkgs toolchain version: the cargo-based builders use it directly, and
-`cargo2nix` selects it through `rust-overlay`.
+are produced during untimed preparation by the generator pinned in each
+builder's lockfile. `crane`, `naersk`, `rustPlatform`, and `cargo2nix` drive
+`cargo`; Bloomery and `crate2nix` invoke `rustc` directly. Every builder
+compiles with the nixpkgs toolchain version. How each builder is configured in
+each comparison mode is defined in [Comparison modes](modes.md).
 
 ## Selection criteria
 
@@ -38,7 +39,9 @@ All builders share:
   builder pins its own toolchain, in which case the pinned version is matched or
   the deviation is recorded in the report;
 - one fixture source tree, one `Cargo.toml`, and one `Cargo.lock`;
-- one Cargo profile, feature selection, target platform, and linker;
+- one Cargo profile, feature selection, and target platform;
+- in the `equivalent` mode, one set of compiler flags, one linker, and one
+  check scope, as defined in [Comparison modes](modes.md);
 - one Nix configuration: fixed `--max-jobs` and `--cores`, sandbox enabled,
   fixed substituters, and no network access during timed runs; and
 - one warm store seeded with baseline and dependency artifacts.
@@ -62,8 +65,8 @@ builders.
 
 ## Check granularity
 
-Each builder runs its idiomatic `nix flake check` suite. Bloomery exposes
-individual per-crate check, test, clippy, doc, and doctest checks. crane exposes
-workspace-level clippy and test derivations. cargo2nix, crate2nix, and naersk
-expose the checks their integrations support. The benchmark compares
-total check wall time, not per-crate parity.
+Each builder runs the `nix flake check` suite its mode defines. Bloomery exposes
+individual per-crate package, test, clippy, doc, and doctest checks. crane,
+naersk, and rustPlatform expose workspace-level derivations. cargo2nix and
+crate2nix expose per-member test derivations. The benchmark compares total
+check wall time, not per-crate parity.

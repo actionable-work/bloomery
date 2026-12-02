@@ -17,11 +17,7 @@ id = "REPOSITORY-BENCHMARKS-RESULTS-002"
 title = "The current-state report carries the timing table"
 manual = false
 design = "design/results.md#current-state-report"
-
-[requirements.ears]
-type = "ubiquitous"
-system = "the current-state report"
-action = "list builder, sample count, mean, standard deviation, minimum, maximum, and ratio to Bloomery per scenario"
+ears = { type = "ubiquitous", system = "the current-state report", action = "list builder, sample count, mean, median, standard deviation, minimum, maximum, and ratio to Bloomery per scenario" }
 
 [[requirements]]
 id = "REPOSITORY-BENCHMARKS-RESULTS-003"
@@ -84,11 +80,7 @@ id = "REPOSITORY-BENCHMARKS-RESULTS-008"
 title = "The summary states per-builder check coverage"
 manual = false
 design = "design/results.md#current-state-report"
-
-[requirements.ears]
-type = "ubiquitous"
-system = "each fixture summary"
-action = "state which checks each builder runs and call out builders whose check variant is only a package build"
+ears = { type = "ubiquitous", system = "each fixture summary", action = "state which checks each builder runs in that mode" }
 
 [[requirements]]
 id = "REPOSITORY-BENCHMARKS-RESULTS-009"
@@ -122,3 +114,24 @@ design = "design/results.md#current-state-report"
 type = "ubiquitous"
 system = "the current-state report"
 action = "show what each tool builds and mark check numbers that do not cover a full suite"
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-RESULTS-012"
+title = "The report shows median wall time"
+manual = false
+design = "design/results.md#current-state-report"
+ears = { type = "ubiquitous", system = "the current-state report", action = "list the median wall time for every measurement" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-RESULTS-013"
+title = "Noise-level ratios are marked"
+manual = false
+design = "design/results.md#current-state-report"
+ears = { type = "event", trigger = "two compared means differ by less than the larger standard deviation", system = "the current-state report", action = "mark the ratio as noise" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-RESULTS-014"
+title = "The report renders coverage from recorded declarations"
+manual = false
+design = "design/results.md#current-state-report"
+ears = { type = "ubiquitous", system = "the current-state report", action = "derive its feature matrix, compiler settings, markers, and gaps from the recorded builder declarations" }

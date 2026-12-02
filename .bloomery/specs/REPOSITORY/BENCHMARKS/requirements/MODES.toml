@@ -1,0 +1,107 @@
+schema_version = 1
+group = "MODES"
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-MODES-001"
+title = "Benchmarks measure an idiomatic and an equivalent mode"
+manual = false
+design = "design/modes.md#mode-model"
+ears = { type = "ubiquitous", system = "the benchmark suite", action = "measure every fixture, builder, and scenario in an idiomatic and an equivalent comparison mode" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-MODES-002"
+title = "Builder subflakes take the mode as an input"
+manual = false
+design = "design/modes.md#mode-selection"
+ears = { type = "ubiquitous", system = "each builder subflake", action = "take the comparison mode through a mode path input defaulting to the idiomatic mode" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-MODES-003"
+title = "The harness selects the mode by input override"
+manual = false
+design = "design/modes.md#mode-selection"
+ears = { type = "ubiquitous", system = "the benchmark harness", action = "override the mode input for every seeded, prepared, and timed command" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-MODES-004"
+title = "The mode Bloomery config follows every baseline restore"
+manual = false
+design = "design/modes.md#mode-selection"
+ears = { type = "event", trigger = "a fixture is restored from its baseline snapshot", system = "the benchmark harness", action = "replace the fixture Bloomery config with the mode bloomery-config.toml" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-MODES-005"
+title = "Idiomatic builders follow their documented pattern"
+manual = false
+design = "design/modes.md#idiomatic-mode"
+ears = { type = "state", state = "the idiomatic mode is selected", system = "each builder subflake", action = "configure its package and checks with the builder documented project pattern" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-MODES-006"
+title = "Equivalent builders share codegen flags"
+manual = false
+design = "design/modes.md#equivalent-mode"
+ears = { type = "state", state = "the equivalent mode is selected", system = "each builder subflake", action = "compile crates with opt-level 3, 16 codegen units, no embedded bitcode, and no LTO" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-MODES-007"
+title = "Equivalent builders share the stdenv linker"
+manual = false
+design = "design/modes.md#equivalent-mode"
+ears = { type = "state", state = "the equivalent mode is selected", system = "each builder subflake", action = "link with the stdenv default linker" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-MODES-008"
+title = "Equivalent builders compile tests with the release profile"
+manual = false
+design = "design/modes.md#equivalent-mode"
+ears = { type = "state", state = "the equivalent mode is selected", system = "each builder subflake", action = "compile test binaries with the release profile flags" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-MODES-009"
+title = "Equivalent builders use the nixpkgs toolchain"
+manual = false
+design = "design/modes.md#equivalent-mode"
+ears = { type = "state", state = "the equivalent mode is selected", system = "each builder subflake", action = "compile with the nixpkgs rustc and cargo" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-MODES-010"
+title = "Equivalent builders do not run tests in package builds"
+manual = false
+design = "design/modes.md#equivalent-mode"
+ears = { type = "state", state = "the equivalent mode is selected", system = "each builder subflake", action = "build its default package without running tests" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-MODES-011"
+title = "The equivalent report records check-scope gaps"
+manual = false
+design = "design/modes.md#recorded-gaps"
+ears = { type = "ubiquitous", system = "the equivalent mode report", action = "list each builder check-scope and compiler-setting deviation from the equivalent target" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-MODES-012"
+title = "The report separates modes"
+manual = false
+design = "design/results.md#current-state-report"
+ears = { type = "ubiquitous", system = "the current-state report", action = "present a separate feature matrix, compiler settings, summary, and details section for each mode" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-MODES-013"
+title = "History entries record the measured modes"
+manual = false
+design = "design/results.md#history-log"
+ears = { type = "ubiquitous", system = "each history entry", action = "record the measured modes in its environment" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-MODES-014"
+title = "The report records toolchain deviations"
+manual = false
+design = "design/modes.md#recorded-gaps"
+ears = { type = "ubiquitous", system = "the current-state report", action = "show each builder toolchain source per mode so a builder not on the nixpkgs toolchain is visible" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-MODES-015"
+title = "History samples carry their mode"
+manual = false
+design = "design/results.md#history-log"
+ears = { type = "ubiquitous", system = "each history entry", action = "key every recorded sample by its mode" }
