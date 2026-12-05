@@ -1,0 +1,29 @@
+name: Bloomery check
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  # Keep each non-PR run in its own group so pending pushes are not replaced.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}${{ github.event_name != 'pull_request' && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  bloomery-check:
+    name: bloomery check
+    runs-on: ${{ github.event_name == 'pull_request' && (github.event.pull_request.head.repo == null || github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || fromJSON('["self-hosted", "nixos"]') }}
+    steps:
+      - name: Decline fork pull requests
+        if: ${{ github.event_name == 'pull_request' && (github.event.pull_request.head.repo == null || github.event.pull_request.head.repo.full_name != github.repository) }}
+        run: |
+          echo "Fork pull requests are not checked automatically."
+          exit 1
+      - name: Check out source
+        if: ${{ success() && !(github.event_name == 'pull_request' && (github.event.pull_request.head.repo == null || github.event.pull_request.head.repo.full_name != github.repository)) }}
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Run Bloomery check
+        run: nix develop . --command nix run .#bloomery:dev -- check
