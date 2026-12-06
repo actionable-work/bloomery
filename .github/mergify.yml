@@ -1,0 +1,83 @@
+merge_protections:
+  - name: Enforce conventional commit
+    if: []
+    success_conditions:
+      - 'title ~= ^(fix|feat|docs|style|refactor|perf|test|build|ci|chore|revert)(?:\([^)]+\))?!?:'
+  - name: No running checks
+    if:
+      - queue-position = -1
+      - '-head ~= ^mergify/merge-queue/'
+    success_conditions:
+      - or:
+          - '#check-pending = 0'
+          - and:
+              - '#check-pending = 1'
+              - check-pending = @mergify/Mergify Merge Protections
+  - name: CI Success
+    if: []
+    success_conditions:
+      - check-success = bloomery check
+  - name: Resolve all review threads
+    if: []
+    success_conditions:
+      - '#review-threads-unresolved = 0'
+  - name: Ready label
+    if: []
+    success_conditions:
+      - 'label = queue:ready'
+  - name: Same-repository head
+    if: []
+    success_conditions:
+      - head-repo-full-name = actionable-work/bloomery
+  - name: Gate configuration unchanged
+    if: []
+    success_conditions:
+      - '-files ~= ^\.github/'
+      - '-files ~= ^\.mergify(\.yml$|/)'
+  - name: Readiness reset succeeded
+    if: []
+    success_conditions:
+      - or:
+          - check-success = @github-actions/queue readiness reset
+          - check-neutral = @github-actions/queue readiness reset
+          - check-skipped = @github-actions/queue readiness reset
+  - name: No conflicts
+    if: []
+    success_conditions:
+      - -conflict
+  - name: Require code review
+    if:
+      - author != tghanken
+    success_conditions:
+      - '#approved-reviews-by >= 1'
+merge_protections_settings:
+  post_comment: true
+  reporting_method: check-runs
+  auto_merge_conditions: true
+merge_queue:
+  mode: serial
+  max_parallel_checks: 5
+  queued_label: queued
+  dequeued_label: dequeued
+  reset_on_external_merge: always
+  skip_intermediate_results: false
+  status_comments: all
+  queue_controls_comment: false
+queue_rules:
+  - name: main
+    queue_conditions:
+      - base = main
+    merge_method: squash
+    update_method: merge
+    branch_protection_injection_mode: queue
+    # While batch_size or max_parallel_checks exceeds 1, the queue checks
+    # on batch branches and never pushes to PR branches. Revisit
+    # queue-ready-reset.yml before lowering both to 1.
+    batch_size: 10
+priority_rules:
+  - name: Reverts
+    conditions:
+      - base = main
+      - 'title ~= ^revert(?:\([^)]+\))?!?:'
+    priority: high
+    allow_checks_interruption: false
