@@ -41,7 +41,10 @@ manages specifications. Other projects depend on it.
 ## Workflow
 
 - We use jujutsu with conventional commits.
-- Do not create commits or push to git remotes; I do that manually.
+- When an agent is assigned a change through the team's review pipeline, it
+  commits the change and pushes its own pull request branch. In sessions I run
+  directly, don't create commits or push; I do that manually. Nobody pushes
+  `main`.
 - Other agents may work in this repository at the same time. Use a separate jj
   workspace for parallel work. Stop only your own long-running commands; never
   `pkill` shared tools.
