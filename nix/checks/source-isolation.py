@@ -1,0 +1,193 @@
+"""Compare every named mkFlake output before and after one workspace edit."""
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tomllib
+
+graph, cli, suite = sys.argv[1:]
+root = Path.cwd() / "fixture"
+manifest = root / "Cargo.toml"
+config = root / ".bloomery/config.toml"
+lock = root / "bloomery.lock"
+cargo = root / "Cargo.lock"
+app = root / "crates/app/Cargo.toml"
+
+
+def reset():
+    if root.exists():
+        shutil.rmtree(root)
+    shutil.copytree(source / "tests/source-isolation-workspace/fixtures/base", root)
+    root.chmod(0o755)
+    for path in root.rglob("*"):
+        path.chmod(0o755 if path.is_dir() else 0o644)
+    (root / "flake.nix").write_text("{}\n")
+    if suite != "config_scope":
+        append(config, "\n[formatters.taplo]\nenable = false\n[formatters.toml-sort]\nenable = false\n"
+                       "[formatters.rustfmt]\nenable = false\n")
+
+
+def append(path, text):
+    with path.open("a") as stream:
+        stream.write(text)
+
+
+def sync():
+    subprocess.run([cli, "sync"], cwd=root, check=True)
+
+
+def evaluate(error=None):
+    result = subprocess.run(
+        ["nix-instantiate", graph, "--arg", "source", source, "--arg", "fixture", root,
+         "--eval", "--strict", "--json", "--read-write-mode", "-A", "identities"],
+        capture_output=True, text=True,
+    )
+    if error:
+        assert result.returncode and error in result.stderr, result.stderr
+        return
+    assert result.returncode == 0, result.stderr
+    data = json.loads(result.stdout)
+    return data["checks"] | {"script/" + k: v for k, v in data["scripts"].items()} | {"pkg/" + k: v for k, v in data["packages"].items()}
+
+
+def changed(before, expected):
+    after = evaluate()
+    actual = {key for key in before.keys() | after.keys() if before.get(key) != after.get(key)}
+    print("changed", sorted(actual), flush=True)
+    assert actual == expected, (actual - expected, expected - actual)
+    return after
+
+
+def freshness():
+    error = "app manifest changed since bloomery.lock was generated; run bloomery sync"
+    for edit in [
+        lambda s: s.replace("2021", "2024"),
+        lambda s: s + '\n[features]\ndefault = ["extra"]\nextra = []\n',
+        lambda s: s.replace("path =", "default-features = false, path ="),
+    ]:
+        reset()
+        app.write_text(edit(app.read_text()))
+        evaluate(error)
+        sync()
+        evaluate()
+    reset()
+    text = lock.read_text()
+    missing = text[:text.index("[manifest-hashes]")] + text[text.index("[packages."):]
+    for version in (4, 5):
+        lock.write_text(missing.replace("version = 5", f"version = {version}"))
+        evaluate(error)
+    reset()
+    link = app.parent / "src/link.rs"
+    link.symlink_to("/outside/source.rs")
+    evaluate("unsupported symlink")
+    append(app, '\n[lib]\npath = "src/lib.rs"\n')
+    sync()
+    evaluate("unsupported symlink")
+
+
+def config_scope():
+    before = evaluate()
+    append(config, "\n[checks.slowTests]\nenable = false\n")
+    before = changed(before, {"core:treefmt-check"})
+    append(root / "flake.nix", "# formatting input\n")
+    changed(before, {"core:treefmt-check"})
+    append(config, '\n[formatters.taplo]\nenable = false\n[formatters.toml-sort]\nenable = false\n'
+                   '\n[checks.licenses]\nenable = true\nallow = ["MIT"]\n')
+    before = evaluate()
+    config.write_text(config.read_text().replace('"MIT"', '"Apache-2.0"'))
+    changed(before, {name + ":licenses" for name in ["app", "dep", "other"]})
+
+
+def profiles():
+    manifest.write_text('[workspace]\nmembers = ["crates/other"]\nresolver = "2"\n')
+    (root / "crates/other/src/main.rs").write_text("fn main() {}\n")
+    config.write_text('version = 3\n[build]\nlibPackages = true\n[checks]\nenable = true\n'
+                      '[checks.crates]\nenable = true\n[checks.packages]\nenable = true\n'
+                      '[formatters.taplo]\nenable = false\n[formatters.toml-sort]\nenable = false\n')
+    sync()
+    before = evaluate()
+    append(manifest, "\n[profile.dev]\nopt-level = 1\n")
+    before = changed(before, {"other:check", "other:clippy", "other:test", "other:doctest"})
+    append(manifest, "\n[profile.release]\nopt-level = 2\n")
+    changed(before, {"other:lib", "other:bin", "pkg/other", "pkg/other:lib", "pkg/default"})
+
+
+def locks():
+    before = evaluate()
+    append(lock, "# comment\n")
+    changed(before, set())
+    digest = tomllib.loads(lock.read_text())["cargo-lock-hash"]
+    append(cargo, "\n")
+    lock.write_text(lock.read_text().replace(digest, hashlib.sha256(cargo.read_bytes()).hexdigest()))
+    changed(before, set())
+    append(root / "crates/dep/Cargo.toml", "\n")
+    changed(before, {k for k in before if k.startswith(("app:", "dep:", "pkg/app", "pkg/dep"))}
+            | {"pkg/default"})
+
+
+def members():
+    before = evaluate()
+    extra = root / "crates/extra"
+    shutil.copytree(root / "crates/other", extra)
+    (extra / "Cargo.toml").write_text((extra / "Cargo.toml").read_text().replace("other", "extra"))
+    manifest.write_text(manifest.read_text().replace('"crates/app"', '"crates/extra", "crates/app"'))
+    sync()
+    after = evaluate()
+    assert after.keys() > before.keys()
+    assert all(after[k] == v for k, v in before.items())
+    assert all(k.startswith(("extra:", "pkg/extra")) for k in after.keys() - before.keys())
+    reset()
+    shutil.move(root / "crates/other", root / "tests/other")
+    manifest.write_text('[package]\nname="outer"\nversion="0.1.0"\nedition="2021"\n'
+                        '[workspace]\nmembers=["tests/other"]\nresolver="2"\n')
+    (root / "src").mkdir()
+    (root / "src/lib.rs").write_text("pub fn outer() {}\n")
+    sync()
+    before = evaluate()
+    append(root / "tests/other/src/lib.rs", "\n")
+    changed(before, {k for k in before if k.startswith(("other:", "pkg/other"))})
+
+
+def targets():
+    before = evaluate()
+    for directory in ("examples", "benches"):
+        target = app.parent / directory / "smoke.rs"
+        target.parent.mkdir()
+        target.write_text("fn main() {}\n")
+        before = changed(before, {"app:unused-dependencies"})
+        append(target, "// edited\n")
+        before = changed(before, {"app:unused-dependencies"})
+    for path in ["build.rs", "src/lib.rs"]:
+        append(app.parent / path, "// edited\n")
+        before = changed(before, {k for k in before if k.startswith(("app:", "pkg/app"))}
+                         | {"pkg/default", "script/app"})
+
+
+def registry():
+    # Supply two offline versions through Cargo directory source replacement.
+    # Only the lock selection changes between evaluations.
+    (root / ".cargo").mkdir()
+    (root / ".cargo/config.toml").write_text(
+        '[source.crates-io]\nreplace-with="local"\n[source.local]\ndirectory="vendor"\n')
+    append(root / "crates/other/Cargo.toml", '\n[dependencies]\nitoa = "1"\n')
+    for version in ("1.0.9", "1.0.10"):
+        vendor = root / "vendor" / ("itoa-" + version)
+        (vendor / "src").mkdir(parents=True)
+        (vendor / "src/lib.rs").touch()
+        (vendor / "Cargo.toml").write_text(f'[package]\nname="itoa"\nversion="{version}"\nedition="2021"\n')
+        checksum = hashlib.sha256(version.encode()).hexdigest()
+        (vendor / ".cargo-checksum.json").write_text(json.dumps({"files": {}, "package": checksum}))
+        if version == "1.0.9":
+            sync()
+            before = evaluate()
+    subprocess.run(["cargo", "update", "--offline", "-p", "itoa"], cwd=root, check=True)
+    sync()
+    changed(before, {k for k in before if k.startswith(("other:", "pkg/other"))})
+
+
+source = Path(sys.argv[0]).resolve().parents[2]
+reset()
+suites = {fn.__name__: fn for fn in (freshness, profiles, config_scope, locks, members, targets, registry)}
+suites[suite]()

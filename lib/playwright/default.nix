@@ -14,6 +14,7 @@
 }: let
   # Keep tool and browser evaluation inside the test constructor. Neither is a
   # workspace runtime dependency, and no npm install runs in the test build.
+  sources = import ../workspace/sources.nix {inherit lib pkgs;};
   browsers = pkgs.playwright-driver.selectBrowsers {
     withFirefox = false;
     withWebkit = false;
@@ -46,7 +47,7 @@ in
       export PLAYWRIGHT_BROWSERS_PATH=${browsers}
       export PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=1
       mkdir -p "$HOME" "$XDG_CACHE_HOME" "$out"
-      cp -r ${src} source
+      cp -r ${sources.materializeExplicitSource src} source
       chmod -R u+w source
       ln -s ${playwright}/lib/node_modules node_modules
       cp ${./config.cjs} playwright.config.cjs

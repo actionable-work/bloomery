@@ -85,6 +85,7 @@ in {
       migrationSources = syncOverride.test.env.BLOOMERY_SOURCE_ROOT;
     in
       workspace.checks
+      // (import ./inputs.nix {inherit pkgs workspace harnessSource;})
       // {
         source-isolation-filesets =
           pkgs.runCommand "source-isolation-filesets" {

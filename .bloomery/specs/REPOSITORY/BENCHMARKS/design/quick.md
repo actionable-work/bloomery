@@ -12,3 +12,5 @@ an explicit tolerance. Failures identify the sample and explain budget renewal.
 The manual runner warms the simple fixture and alternates baseline and working
 tree builds. Each source edit forces fresh work on each side. The report pairs
 relative median changes with median absolute deviations. Timing never gates CI.
+
+A README-only control must preserve the entire simple package closure.

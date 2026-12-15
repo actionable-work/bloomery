@@ -17,7 +17,11 @@
 @@ -4 +4 @@
 -cargo-lock-hash = "17fed0cde6ec8da9eaba182f15c8a915df4fe50bb19f644af23f41fe57c971e0"
 +cargo-lock-hash = "71609010a6efc98461d754a91089eb9d239eaa837877fc020f44ff9d41f01d1f"
-@@ -7 +7,9 @@
+@@ -7 +7,2 @@
+-app = "fa102868b494aa2ee6566386d97f6d637b79a9fb455d2a9c50e69265a6d66aea"
++app = "83da0f483ab8b6340950e8d5e6b52d9950fc8d7dcf199afad848e046a49115c7"
++extra = "45649abf3e2b94850df97105980294115c31aaea07b5296a9e87db317fad8377"
+@@ -11 +12,9 @@
 -dependency-edges = [{ package = "util-0.1.0" }]
 +dependency-edges = [
 +    { package = "extra-0.1.0" },
@@ -28,9 +32,9 @@
 +
 +[packages."extra-0.1.0"]
 +lib-name = "extra"
-@@ -26,0 +35 @@
+@@ -30,0 +40 @@
 +    "extra-0.1.0",
-@@ -29,0 +39,3 @@
+@@ -33,0 +44,3 @@
 +
 +[contexts."extra-0.1.0"]
 +packages = ["extra-0.1.0"]

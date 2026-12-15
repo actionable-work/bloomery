@@ -87,6 +87,7 @@ fn measure(name: &str, scenario: Option<&Scenario>, metrics: &mut Metrics) -> Gr
     };
     if let Some(s) = scenario {
         match s.mutation {
+            "readme" => fs::write(root.join("README.md"), "Unselected prose").unwrap(),
             "source-nonce" => edit(&root, s, "fixed"),
             "registry-version" | "member-add" => {
                 let patch = env::current_dir()
@@ -158,6 +159,16 @@ fn compare(metrics: &Metrics, budgets: &str) -> Result<(), String> {
 fn check(scenarios: &[Scenario]) {
     let mut metrics = Metrics::new();
     let base = measure("simple", None, &mut metrics);
+    let readme = Scenario {
+        id: "readme",
+        mutation: "readme",
+        target: "README.md",
+    };
+    assert_eq!(
+        base,
+        measure("simple", Some(&readme), &mut metrics),
+        "README changed the package graph"
+    );
     measure("standard", None, &mut metrics);
     measure("standard-members", None, &mut metrics);
     for s in scenarios.iter().filter(|s| s.mutation != "none") {

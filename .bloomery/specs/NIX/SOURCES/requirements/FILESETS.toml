@@ -31,7 +31,7 @@ design = "design/filesets.md#default-member-sources"
 [requirements.ears]
 type = "ubiquitous"
 system = "the Nix workspace builder"
-action = "exclude unreferenced crate-root README files, standalone documentation, Bloomery metadata, VCS and editor state, build outputs, result links, and development-environment state from default Rust sources"
+action = "exclude undeclared crate-root README files, standalone documentation, Bloomery metadata, VCS and editor state, build outputs, result links, and development-environment state from default Rust sources"
 
 [[requirements]]
 id = "NIX-SOURCES-FILESETS-004"
@@ -145,3 +145,17 @@ design = "design/filesets.md#training-inputs"
 type = "ubiquitous"
 system = "the Nix workspace builder"
 action = "keep training scripts, fixtures, and tools confined to the optimized derivations"
+
+[[requirements]]
+id = "NIX-SOURCES-FILESETS-014"
+title = "Declared README inputs"
+manual = false
+design = "design/filesets.md#default-member-sources"
+ears = { type = "ubiquitous", system = "Bloomery", action = "retain a crate-local file selected by package.readme" }
+
+[[requirements]]
+id = "NIX-SOURCES-FILESETS-015"
+title = "Unsafe source links"
+manual = false
+design = "design/filesets.md#default-member-sources"
+ears = { type = "ubiquitous", system = "Bloomery", action = "reject absolute symlinks in default src trees during evaluation" }

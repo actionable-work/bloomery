@@ -3,7 +3,7 @@
   fails = value: !(builtins.tryEval (builtins.deepSeq value true)).success;
 
   lock = {
-    version = 4;
+    version = 5;
     cargo-lock-hash = "0000000000000000000000000000000000000000000000000000000000000000";
     packages = {
       "app-0.1.0" = {
@@ -92,7 +92,7 @@ in {
     };
     expected = {
       unchanged = true;
-      supported = [3 4];
+      supported = [3 4 5];
     };
   };
 

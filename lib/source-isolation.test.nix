@@ -15,6 +15,7 @@
             throwOnOutOfDate = true;
             workspaceDependencies = true;
             noDefaultFeatures = true;
+            unusedDependencies.compiler = true;
           }
           // (args.checks or {});
       });
@@ -41,6 +42,7 @@
         throwOnOutOfDate = true;
         workspaceDependencies = true;
         noDefaultFeatures = true;
+        unusedDependencies.compiler = true;
       };
       createLibPackages = true;
       createDevPackages = true;
@@ -66,11 +68,12 @@
   base = mk "base";
   unselected = mk "unselected";
   explicitLocal = mk "explicit-local";
-  sourceChange = mk "source";
-  embeddedChange = mk "embedded";
-  testFixtureChange = mk "test-fixture";
-  crateAssetChange = mk "crate-asset";
-  workspaceAssetChange = mk "workspace-asset";
+  variants = lib.genAttrs ["source" "embedded" "test-fixture" "crate-asset" "workspace-asset"] flakeWorkspace;
+  sourceChange = variants.source;
+  embeddedChange = variants.embedded;
+  testFixtureChange = variants.test-fixture;
+  crateAssetChange = variants.crate-asset;
+  workspaceAssetChange = variants.workspace-asset;
 
   filterChecks = suffix: workspace:
     lib.filterAttrs (name: _: lib.hasSuffix suffix name) workspace.checks;
@@ -83,6 +86,8 @@
     devCrates = allDrvPaths workspace.devCrates;
     packages = allDrvPaths workspace.packages;
     apps = lib.mapAttrs (_: app: app.program) workspace.apps;
+    check = allDrvPaths (filterChecks ":check" workspace);
+    unused = allDrvPaths (filterChecks ":unused-dependencies" workspace);
     tests = allDrvPaths (filterChecks ":test" workspace);
     clippy = allDrvPaths (filterChecks ":clippy" workspace);
     doc = allDrvPaths (filterChecks ":doc" workspace);
@@ -95,12 +100,14 @@
   };
 
   mkFlake = import ./mk-flake.nix {
-    bloomeryLib = _: {mkWorkspace = rawMkWorkspace;};
+    bloomeryLib = args:
+      assert lib.assertMsg (args.pkgs ? bloomeryTestTools) "Shared build tools require the test package set";
+        import ./default.nix (args // {tools = args.pkgs.bloomeryTestTools;});
   };
 
   mockNixpkgs = {
     inherit lib;
-    legacyPackages.${pkgs.system} = pkgs;
+    legacyPackages.${pkgs.system} = pkgs // {bloomeryTestTools = tools;};
   };
 
   flakeWorkspace = name: let
@@ -108,11 +115,23 @@
       nixpkgs = mockNixpkgs;
       systems = [pkgs.system];
       root = fixtures + "/${name}";
+      # Inspect crate identities without evaluating the same variant again.
+      extraOutputs = {perSystemWorkspace, ...}: {inherit (perSystemWorkspace.${pkgs.system}) crates;};
     };
   in {
+    inherit (outputs) crates;
     packages = outputs.packages.${pkgs.system};
     checks = outputs.checks.${pkgs.system};
   };
+
+  flakeBase = subsetSignature (flakeWorkspace "base");
+  changedChecks = _: variant: let
+    before = flakeBase.checks;
+    after = allDrvPaths variant.checks;
+  in
+    builtins.filter (key: before.${key} or null != after.${key} or null)
+    (builtins.attrNames (before // after));
+  memberChecks = name: map (suffix: "${name}:${suffix}") ["check" "clippy" "doc" "doctest" "lib" "test" "unused-dependencies"];
 
   mockFlakeParts = {
     options.perSystem = lib.mkOption {
@@ -158,6 +177,7 @@
                 throwOnOutOfDate = true;
                 workspaceDependencies = true;
                 noDefaultFeatures = true;
+                unusedDependencies.compiler = true;
               };
             };
           };
@@ -281,9 +301,9 @@ in {
     expr = {
       workspaceStable = signature base == signature unselected;
       explicitLocalStable = signature base == signature explicitLocal;
-      flakeStable = subsetSignature (flakeWorkspace "base") == subsetSignature (flakeWorkspace "unselected");
+      flakeStable = flakeBase == subsetSignature (flakeWorkspace "unselected");
       moduleStable = signature (moduleWorkspace "base") == signature (moduleWorkspace "unselected");
-      flakeMatchesDirect = subsetSignature (flakeWorkspace "base") == subsetSignature base;
+      flakeMatchesDirect = flakeBase == subsetSignature base;
       moduleMatchesDirect = signature (moduleWorkspace "base") == signature base;
     };
     expected = {
@@ -293,6 +313,19 @@ in {
       moduleStable = true;
       flakeMatchesDirect = true;
       moduleMatchesDirect = true;
+    };
+  };
+
+  testFlakeCheckInvalidation = {
+    expr = lib.mapAttrs changedChecks variants;
+    expected = let
+      app = ["app:bin"] ++ memberChecks "app";
+    in {
+      source = app ++ memberChecks "dep";
+      embedded = app;
+      test-fixture = ["app:test" "app:unused-dependencies"];
+      crate-asset = app;
+      workspace-asset = ["app:bin"];
     };
   };
 

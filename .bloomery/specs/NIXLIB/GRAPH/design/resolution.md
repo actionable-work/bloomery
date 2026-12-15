@@ -18,9 +18,11 @@ evaluation errors that name the offending dependency.
 ## bloomery.lock
 
 A `bloomery.lock` supplies the resolved global package graph and one
-resolution context per workspace member. The builder reads version 4, the
-[sync format](../../../CLI/SYNC/design/sync.md#bloomery-lock-format-and-publication),
-and version 3, which stores every context record in full. Reading a version-4
+resolution context per workspace member. The builder reads the version 5
+[sync format](../../../CLI/SYNC/design/sync.md#bloomery-lock-format-and-publication).
+Before consuming locked metadata, compare each raw member manifest with
+its recorded digest. A missing or different digest fails evaluation with
+the member name and instructions to run `bloomery sync`. Reading a version-5
 lock expands it to full records: a context package without a variant selection
 uses the global record, a selected variant replaces it, an edge without
 `extern-name` binds the dependency's `lib-name`, an edge without `kind` is

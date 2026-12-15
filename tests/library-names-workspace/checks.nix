@@ -56,7 +56,8 @@
     fetchedChecks = lib.concatMap (kind: let
       unlocked = fetched kind null;
       fixture = fetched kind ((import ../../lib/test-lock.nix {inherit lib;}) {
-        version = 4;
+        version = 5;
+        manifest-hashes.fetched-consumer = import ../../lib/workspace/manifest-hash.nix {} (builtins.fromTOML (builtins.readFile ./fixtures/fetched/Cargo.toml));
         packages."fetched-consumer-0.1.0" = {
           lib-name = "fetched_consumer";
           dependency-edges = [{package = "different-name-0.1.0";}];

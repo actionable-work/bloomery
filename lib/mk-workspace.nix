@@ -385,10 +385,16 @@ in
           then builtins.fromTOML (builtins.readFile bloomeryLock)
           else throw "bloomery: Invalid bloomeryLock argument: expected path or attribute set.";
         expectedHash = builtins.hashString "sha256" (lib.replaceStrings ["\r\n"] ["\n"] (builtins.readFile cargoLock));
+        manifestHash = import ./workspace/manifest-hash.nix (rootToml.workspace or {});
+        stale = lib.findFirst (member:
+          (lockData.manifest-hashes.${member.package.name} or null) != manifestHash member)
+        null (map workspace.sources.readManifest (builtins.attrValues discoveredWorkspaceMembers));
         actualHash = lockData."cargo-lock-hash" or lockData.cargo_lock_hash or null;
       in
-        if !(builtins.elem (lockData.version or null) lockFormat.supportedVersions)
-        then throw "bloomery: Unsupported bloomery.lock version in '${lockName}'; expected version 3 or 4. Run 'bloomery sync' to regenerate it."
+        if stale != null
+        then throw "bloomery: ${stale.package.name} manifest changed since bloomery.lock was generated; run bloomery sync"
+        else if !(builtins.elem (lockData.version or null) lockFormat.supportedVersions)
+        then throw "bloomery: Unsupported bloomery.lock version in '${lockName}'; expected version 5. Run 'bloomery sync' to regenerate it."
         else if dependencyPolicyChecksEnabled && actualHash != expectedHash
         then throw "bloomery: Dependency policy checks require bloomery.lock to match Cargo.lock. Run 'bloomery sync' to update it."
         else if throwOnOutOfDate && actualHash != null && actualHash != expectedHash

@@ -5,12 +5,13 @@
   treefmtNix ? null,
   flakeParts ? null,
 }: let
-  bloomeryLib = {
-    pkgs,
-    lib,
-  }: {
-    mkWorkspace = import ./mk-workspace.nix {inherit pkgs lib tools treefmtNix;};
-  };
+  bloomeryLib = args:
+    assert lib.assertMsg (args.pkgs ? bloomeryTestTools) "Shared build tools require the test package set";
+      import ./default.nix (args
+        // {
+          tools = args.pkgs.bloomeryTestTools;
+          inherit treefmtNix;
+        });
   bloomeryApi = {inherit mkFlake;};
   mkFlake = import ./mk-flake.nix {
     inherit bloomeryLib;
@@ -34,14 +35,14 @@
   mockNixpkgs = {
     inherit lib;
     legacyPackages = {
-      ${pkgs.system} = pkgs;
+      ${pkgs.system} = pkgs // {bloomeryTestTools = tools;};
     };
   };
   mockNixpkgsTwoSystems = {
     inherit lib;
     legacyPackages = {
-      aarch64-linux = pkgs;
-      x86_64-linux = pkgs;
+      aarch64-linux = pkgs // {bloomeryTestTools = tools;};
+      x86_64-linux = pkgs // {bloomeryTestTools = tools;};
     };
   };
 

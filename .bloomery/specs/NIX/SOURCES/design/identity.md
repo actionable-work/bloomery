@@ -58,3 +58,19 @@ Realize representative fixtures to verify embedded content, test fixtures,
 symlink targets, and installed assets survive filtering. With baseline outputs
 already realized, building an unchanged derivation reuses Nix's store result;
 wall-clock timing and build-log counts are not the primary regression oracle.
+
+Exercise the following boundaries through paired derivation graphs.
+
+- Isolate local Playwright source strings from enclosing snapshots.
+- Confine example and benchmark edits to whole-target dependency analysis.
+- Isolate members beneath a root package tests directory.
+- Confine unrelated configuration edits to formatting checks.
+- Confine license policy changes to license checks when formatting excludes TOML.
+- Confine unrelated Nix file edits to treefmt.
+- Invalidate only development checks for development profile edits.
+- Invalidate only release outputs for release profile edits.
+- Preserve derivations across synchronized lock whitespace and comment edits.
+- Limit manifest whitespace invalidation to the owning member and dependents.
+- Limit registry lock updates to consumers.
+- Preserve existing derivations when adding an unused member.
+- Invalidate build script derivations on selected script or source edits.

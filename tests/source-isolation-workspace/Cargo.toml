@@ -3,6 +3,7 @@
 [package]
 edition = "2021"
 name = "isolation-harness"
+readme = "README.md"
 version = "0.1.0"
 
 [workspace]

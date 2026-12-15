@@ -2,11 +2,12 @@
   pkgs,
   lib ? pkgs.lib,
   cratesIoIndex ? null,
+  tools ? import ./builders/build-tools.nix {inherit pkgs;},
   treefmtNix ? null,
   flakeParts ? null,
 }: rec {
   # Submodules
-  builders = import ./builders {inherit pkgs lib;};
+  builders = import ./builders {inherit pkgs lib tools;};
   workspace = import ./workspace {inherit pkgs lib;};
   options = import ./workspace/options.nix {inherit pkgs lib;};
   profile = import ./profile {inherit lib;};
@@ -20,7 +21,7 @@
 
   # High-level workspace builder
   mkWorkspace = import ./mk-workspace.nix {
-    inherit pkgs lib cratesIoIndex treefmtNix;
+    inherit pkgs lib cratesIoIndex treefmtNix tools;
   };
 
   # Zero-boilerplate flake builder

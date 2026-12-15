@@ -21,6 +21,17 @@ Use `bloomery sync --update=rust` for Rust dependencies within manifest
 constraints, `bloomery sync --update=nix` for flake inputs or
 `bloomery sync --update` for both. Review affected `flake.lock` files too.
 
+Bloomery lock version 5 records member manifest hashes. After upgrading,
+run `bloomery sync` with the updated CLI and commit the regenerated locks.
+If evaluation reports `<member> manifest changed since bloomery.lock was generated`,
+rerun sync even if Cargo left `Cargo.lock` unchanged. Edition, target, feature
+and dependency settings can all affect locked metadata.
+
+For `#![doc = include_str!("../README.md")]`, set `readme = "README.md"`
+under `[package]`. Default sources include an explicitly named crate-local
+README. Other crate-root prose requires an explicit fileset. Use regular
+files under `src/` or supply an explicit `src` override for symlinked trees.
+
 ## Change configuration
 
 Discover keys with `bloomery config list` and inspect one with

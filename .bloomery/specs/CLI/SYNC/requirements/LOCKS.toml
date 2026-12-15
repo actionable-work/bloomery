@@ -38,10 +38,10 @@ action = "invoke nix flake update in the workspace root"
 
 [[requirements]]
 id = "CLI-SYNC-LOCKS-004"
-title = "Every successful sync generates a version-4 Bloomery lock"
+title = "Every successful sync generates a version-5 Bloomery lock"
 manual = false
 design = "design/sync.md#bloomery-lock-format-and-publication"
-ears = { type = "ubiquitous", system = "bloomery sync", action = "generate a version-4 bloomery.lock on every successful invocation" }
+ears = { type = "ubiquitous", system = "bloomery sync", action = "generate a version-5 bloomery.lock on every successful invocation" }
 
 [[requirements]]
 id = "CLI-SYNC-LOCKS-005"
@@ -561,3 +561,10 @@ title = "External library target metadata"
 manual = false
 design = "design/sync.md#bloomery-lock-format-and-publication"
 ears = { type = "ubiquitous", system = "the lock generator", action = "record external library compilation inputs using package-relative target paths" }
+
+[[requirements]]
+id = "CLI-SYNC-LOCKS-054"
+title = "Member manifest fingerprints"
+manual = false
+design = "design/sync.md#bloomery-lock-format-and-publication"
+ears = { type = "ubiquitous", system = "Bloomery", action = "record normalized member manifest hashes during sync" }

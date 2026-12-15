@@ -136,6 +136,17 @@ built from the `[formatters]` table, which enables and orders Bloomery's
 built-in formatters (including `toml-sort`) and any formatters supplied through
 `extraFormatters`.
 
+Bloomery lock version 5 records member manifest hashes. After upgrading,
+run `bloomery sync` with the updated CLI and commit the regenerated locks.
+If evaluation reports `<member> manifest changed since bloomery.lock was generated`,
+rerun sync even if Cargo left `Cargo.lock` unchanged. Edition, target, feature
+and dependency settings can all affect locked metadata.
+
+For `#![doc = include_str!("../README.md")]`, set `readme = "README.md"`
+under `[package]`. Default sources include an explicitly named crate-local
+README. Other crate-root prose requires an explicit fileset. Use regular
+files under `src/` or supply an explicit `src` override for symlinked trees.
+
 Synchronize locks from a workspace with the Bloomery CLI package, for example
 `nix run github:actionable-work/bloomery#bloomery-wrapped -- sync`. `bloomery sync`
 reconciles `Cargo.lock` and writes `bloomery.lock` in the root and each Cargo

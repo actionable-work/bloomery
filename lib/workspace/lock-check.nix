@@ -58,6 +58,10 @@
     then bloomeryLockData."cargo-lock-hash" or bloomeryLockData.cargo_lock_hash or null
     else null;
 
+  # mkWorkspace validates raw manifests before passing a decoded lock. When
+  # used standalone, compare the discovered manifests here as well.
+  manifestHash = import ./manifest-hash.nix (rootToml.workspace or {});
+
   # 2. Check each discovered workspace member against Cargo.lock
   memberChecks =
     lib.mapAttrsToList (
@@ -129,6 +133,12 @@
       in {
         inherit cname pkgName pkgVersion;
         manifestExists = hasManifest;
+        staleManifest =
+          lockManifest
+          == null
+          && bloomeryLockExists
+          && hasManifest
+          && (bloomeryLockData.manifest-hashes.${pkgName} or null) != manifestHash toml;
         inCargoLock = anyLockedPkg != null;
         versionMatches =
           if pkgVersion != null && anyLockedPkg != null
@@ -165,7 +175,8 @@
       "The following packages in Cargo.lock are missing from bloomery.lock: ${builtins.concatStringsSep ", " missingFromBloomery}. Run 'bloomery sync' to update it.")
     ++ (lib.concatMap (
         mc:
-          (lib.optional (!mc.inCargoLock)
+          (lib.optional mc.staleManifest "${mc.pkgName} manifest changed since bloomery.lock was generated; run bloomery sync")
+          ++ (lib.optional (!mc.inCargoLock)
             "Workspace member '${mc.pkgName}' is declared in Cargo.toml but missing from Cargo.lock. Run 'bloomery sync' to reconcile Cargo.lock and generate bloomery.lock.")
           ++ (lib.optional (mc.inCargoLock && !mc.versionMatches)
             "Workspace member '${mc.pkgName}' version '${mc.pkgVersion}' in Cargo.toml does not match Cargo.lock ('${mc.cargoLockVersion}'). Run 'bloomery sync' to reconcile Cargo.lock and generate bloomery.lock.")

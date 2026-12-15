@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Deserialize)]
 struct CargoMetadata {
+    workspace_root: Option<std::path::PathBuf>,
     packages: Vec<CargoPackage>,
     resolve: Option<Resolve>,
     #[serde(default)]
@@ -438,6 +439,25 @@ pub(crate) fn create_lock(metadata_json: &[u8], cargo_lock: &[u8]) -> Result<Blo
 
     let contexts = resolver.resolve_contexts();
 
+    let mut manifest_hashes = BTreeMap::new();
+    if let Some(root) = metadata.workspace_root {
+        let workspace = crate::manifest::read(&root.join("Cargo.toml"))?;
+        for id in &resolver.workspace_members {
+            let member = resolver
+                .packages_by_id
+                .get(id)
+                .ok_or_else(|| format!("missing metadata for workspace member {id}"))?;
+            let path = member
+                .manifest_path
+                .as_deref()
+                .ok_or_else(|| format!("missing manifest path for {id}"))?;
+            manifest_hashes.insert(
+                member.name.clone(),
+                crate::manifest::hash(&workspace, &crate::manifest::read(path)?),
+            );
+        }
+    }
+
     let mut lock_packages = BTreeMap::new();
     for (id, package) in &resolver.packages_by_id {
         let key = resolver.key_by_id[id].clone();
@@ -497,6 +517,7 @@ pub(crate) fn create_lock(metadata_json: &[u8], cargo_lock: &[u8]) -> Result<Blo
 
     Ok(BloomeryLock {
         version: LOCK_VERSION,
+        manifest_hashes,
         cargo_lock_hash: sha256_normalized_crlf(cargo_lock),
         packages: lock_packages,
         contexts,

@@ -24,6 +24,8 @@ struct FileLock {
     version: u32,
     #[serde(rename = "cargo-lock-hash")]
     cargo_lock_hash: String,
+    #[serde(rename = "manifest-hashes", default)]
+    manifest_hashes: BTreeMap<String, String>,
     #[serde(default)]
     packages: BTreeMap<String, FilePackage>,
     #[serde(default)]
@@ -95,6 +97,12 @@ pub(crate) fn encode(lock: &BloomeryLock) -> String {
         "cargo-lock-hash",
         Item::Value(Value::from(lock.cargo_lock_hash.as_str())),
     );
+
+    let mut hashes = Table::new();
+    for (name, hash) in &lock.manifest_hashes {
+        hashes.insert(name, Item::Value(Value::from(hash.as_str())));
+    }
+    document.insert("manifest-hashes", Item::Table(hashes));
 
     let mut packages = implicit_table();
     for (key, package) in &lock.packages {
@@ -182,7 +190,7 @@ pub fn decode(text: &str) -> Result<BloomeryLock, String> {
         toml::from_str(text).map_err(|error| format!("invalid bloomery.lock TOML: {error}"))?;
     if file.version != LOCK_VERSION {
         return Err(format!(
-            "unsupported Bloomery lock version {}; expected version {LOCK_VERSION}",
+            "unsupported Bloomery lock version {}; expected version {LOCK_VERSION}; run bloomery sync",
             file.version
         ));
     }
@@ -269,6 +277,7 @@ pub fn decode(text: &str) -> Result<BloomeryLock, String> {
     Ok(BloomeryLock {
         version: file.version,
         cargo_lock_hash: file.cargo_lock_hash,
+        manifest_hashes: file.manifest_hashes,
         packages,
         contexts,
     })

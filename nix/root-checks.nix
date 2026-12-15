@@ -45,6 +45,12 @@ in
     };
     "billet:diagnostics" = import ../lib/billets-diagnostics.test.nix {inherit pkgs;};
   }
+  // lib.optionalAttrs (system == "x86_64-linux") (import ./checks/source-isolation {
+    inherit pkgs;
+    source = self.outPath;
+    cli = self.apps.${system}."bloomery:dev".program;
+    treefmtNix = self.inputs.treefmt-nix;
+  })
   // lib.optionalAttrs (system == "x86_64-linux") {
     "benchmarks:quick" =
       (import ./checks/quick-benchmark.nix {

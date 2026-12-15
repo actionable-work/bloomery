@@ -147,16 +147,23 @@
     rootDeclared = builtins.filter (path: builtins.dirOf path == ".") declared;
     declaredDirs =
       lib.unique (builtins.filter (dir: dir != ".") (map builtins.dirOf declared));
+    readme = manifest.package.readme or false;
+    localReadme =
+      builtins.isString readme
+      && !(lib.hasPrefix "/" readme)
+      && !(builtins.elem ".." (lib.splitString "/" readme))
+      && relativeEntryType crateDir readme == "regular";
+    srcDir = crateDir + "/src";
     sourceDirs =
-      ["src"]
-      ++ lib.optional includeTests "tests"
+      lib.optional includeTests "tests"
       ++ lib.optionals includeAllTargets ["examples" "benches"]
       ++ ["assets" "static" "public"]
       ++ assetDirs;
     moduleDirs = rootModuleDirs crateDir;
     maybePath = path: lib.fileset.maybeMissing path;
     selection = lib.fileset.unions (
-      [(maybePath (crateDir + "/Cargo.toml"))]
+      [(maybePath (crateDir + "/Cargo.toml")) (maybePath srcDir)]
+      ++ lib.optional localReadme (maybePath (crateDir + "/${readme}"))
       ++ map (name: maybePath (crateDir + "/${name}")) rootRsFiles
       ++ map (path: maybePath (crateDir + "/${path}")) rootDeclared
       ++ map (dir: maybePath (crateDir + "/${dir}")) declaredDirs
@@ -164,10 +171,23 @@
       ++ map (dir: maybePath (crateDir + "/${dir}")) moduleDirs
       ++ lib.optional (extraFileset != null) extraFileset
     );
+    selected =
+      if excludeDirs == []
+      then selection
+      else lib.fileset.difference selection (lib.fileset.unions (map maybePath excludeDirs));
+    # Check the final selection. A second selection of src (e.g. lib.path)
+    # can subsume a fileFilter inside the union. Nix preserves symlinks but
+    # exposes no readlink primitive to distinguish absolute destinations.
+    links =
+      if builtins.pathExists srcDir
+      then
+        lib.fileset.toList (lib.fileset.intersection selected
+          (lib.fileset.fileFilter (file: file.type == "symlink") srcDir))
+      else [];
   in
-    if excludeDirs == []
-    then selection
-    else lib.fileset.difference selection (lib.fileset.unions (map maybePath excludeDirs));
+    if links != []
+    then throw "bloomery: unsupported symlink in src: ${toString (builtins.head links)}; use regular files or an explicit src override"
+    else selected;
 
   # Accepted local inputs may be path values or context-bearing absolute
   # path strings. Both are isolated the same way.

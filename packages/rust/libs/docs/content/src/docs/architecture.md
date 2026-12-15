@@ -16,6 +16,17 @@ In traditional Nix-Rust tools, determining which optional features and dependenc
 
 ---
 
+Bloomery lock version 5 records member manifest hashes. After upgrading,
+run `bloomery sync` with the updated CLI and commit the regenerated locks.
+If evaluation reports `<member> manifest changed since bloomery.lock was generated`,
+rerun sync even if Cargo left `Cargo.lock` unchanged. Edition, target, feature
+and dependency settings can all affect locked metadata.
+
+For `#![doc = include_str!("../README.md")]`, set `readme = "README.md"`
+under `[package]`. Default sources include an explicitly named crate-local
+README. Other crate-root prose requires an explicit fileset. Use regular
+files under `src/` or supply an explicit `src` override for symlinked trees.
+
 ## Per-Crate Derivation Graph
 
 Every crate in `Cargo.lock` is compiled by `builderCrate` into a dedicated Nix store derivation:

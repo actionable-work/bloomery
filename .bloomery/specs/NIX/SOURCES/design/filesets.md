@@ -21,7 +21,7 @@ The common compilation fileset includes:
 Custom asset directories are combined from default, colocated, and explicit
 overrides, keeping the first occurrence of each directory.
 
-A supported entrypoint that is a symlink is selected like any other entrypoint.
+A supported entrypoint outside `src/` that is a symlink is selected like any other entrypoint.
 Because filesets preserve symlinks but cannot select their targets, and
 unresolved targets would leave the build source dangling, the build source also
 materializes each link's dereferenced content at the link's in-crate target
@@ -34,7 +34,13 @@ inputs. Test-only trees and auxiliary inputs do not enter production compilation
 or packaging unless explicitly declared as common inputs. Clippy, rustdoc, and
 doctests receive the inputs consumed by their respective builder phases.
 
-Unreferenced crate-root README files, standalone documentation, Bloomery
+A string `package.readme` selects that crate-relative file, including for
+`#![doc = include_str!("../README.md")]`. Selection never scans Rust or
+infers a README from its filename. Use a custom fileset for other inputs.
+Default source trees reject symlinks under `src/` because Nix
+preserves absolute links and cannot inspect their destinations at evaluation.
+
+Undeclared crate-root README files, standalone documentation, Bloomery
 specifications and run data, VCS metadata, editor state, build outputs, result
 links, and development-environment state are excluded from default Rust inputs.
 A root package follows the same policy as a nested member; the workspace root

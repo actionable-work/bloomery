@@ -92,10 +92,16 @@ separate from rejecting an invalid configuration file.
 
 ## Bloomery lock format and publication
 
-Emit the version-4 TOML contract consumed by the Nix builders. The file stores
+Emit the version-5 TOML contract consumed by the Nix builders. The file stores
 each resolution once; the Nix reader expands it to full records.
 
-- Generated-file header and `version = 4`.
+- Generated-file header and `version = 5`.
+- `manifest-hashes` maps member names to SHA-256 digests of compact,
+  key-sorted JSON. Include package identity, edition, license fields, links,
+  build script, target discovery flags, library and binary declarations,
+  features, normal, build, dev and target-specific dependencies, and the
+  workspace declarations inherited by that member. Ignore TOML trivia,
+  profiles, and unrelated workspace declarations.
 - `cargo-lock-hash`: SHA-256 of final `Cargo.lock`, normalizing CRLF to LF,
   matching the Nix lock validator.
 - A `packages` table keyed by `name-version`, covering resolved packages with
