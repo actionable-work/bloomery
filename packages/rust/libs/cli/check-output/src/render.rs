@@ -1,5 +1,7 @@
 use bloomery_check_support::{context::CheckError, model::truncate_utf8};
 use bloomery_cli_output as terminal_output;
+use bloomery_cli_output::{Status, success_envelope};
+use serde_json::{Value, json};
 use std::io::Write;
 use std::process::ExitCode;
 
@@ -51,4 +53,55 @@ pub fn report_error(
             terminal_output::write_error(stderr, &error.message, terminal_output::ColorMode::Auto);
     }
     ExitCode::from(2)
+}
+
+pub fn hunt(
+    failed: Vec<Value>,
+    rows: Vec<Value>,
+    errors: Vec<String>,
+    variants: usize,
+    json_mode: bool,
+    stdout: &mut impl Write,
+) -> Result<ExitCode, CheckError> {
+    let (status, exit) = if !errors.is_empty() {
+        (Status::Error, ExitCode::from(2))
+    } else if failed.is_empty() {
+        (Status::Succeeded, ExitCode::SUCCESS)
+    } else {
+        (Status::Failed, ExitCode::FAILURE)
+    };
+    let text = if json_mode {
+        let result = json!({
+            "variants":variants, "tests":rows, "failed_variants":failed, "errors":errors
+        });
+        success_envelope("check", Some("flakes"), status, result, vec![]).to_string()
+    } else {
+        let mut text = format!("{variants} variants, {} tests", rows.len());
+        for row in rows {
+            let field = |key: &str| row[key].as_str().unwrap_or_default();
+            text.push_str(&format!(
+                "\n{} {} {} {} passed {} failed {} failed seeds {}",
+                field("check"),
+                field("kind"),
+                field("source"),
+                field("test"),
+                row["passes"],
+                row["failures"],
+                row["failed_seeds"]
+            ));
+        }
+        for failure in failed {
+            text.push_str(&format!(
+                "\nFailed {}\nReplay: {}",
+                failure["derivation"],
+                failure["replay"].as_str().unwrap()
+            ));
+        }
+        for error in errors {
+            text.push_str(&format!("\n{error}"));
+        }
+        text
+    };
+    writeln!(stdout, "{text}").map_err(|e| CheckError::operational(e.to_string()))?;
+    Ok(exit)
 }

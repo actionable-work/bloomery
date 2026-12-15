@@ -90,6 +90,8 @@ pub struct RecordedFormatter {
 /// Catalog facts available only from a flake's `bloomeryCatalog.<system>`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RecordedCatalog {
+    /// Absent on older Bloomery flakes.
+    pub project_checks: Option<BTreeSet<String>>,
     /// The evaluated native formatter check, when the catalog has one.
     pub format_check: Option<CheckPlan>,
     pub formatter: Option<RecordedFormatter>,
@@ -103,6 +105,33 @@ pub struct SystemCatalog {
     pub attributes: Vec<String>,
     /// `None` for flakes without Bloomery catalog outputs.
     pub recorded: Option<RecordedCatalog>,
+}
+
+impl SystemCatalog {
+    /// Split the selected plan into project measurements and a shared generated
+    /// derivation. Profiling must never force a deselected check.
+    pub fn evaluation_targets<'a>(
+        &self,
+        names: &'a [String],
+    ) -> Result<(Vec<&'a String>, Vec<String>), String> {
+        let Some(record) = &self.recorded else {
+            return Ok((names.iter().collect(), Vec::new()));
+        };
+        let project = record.project_checks.as_ref().ok_or(
+            "Update the Bloomery flake input to expose projectChecks before enabling checks.evalCost",
+        )?;
+        let checks = names
+            .iter()
+            .filter(|name| project.contains(*name))
+            .collect();
+        let anchor = names
+            .iter()
+            .find(|name| !project.contains(*name))
+            .cloned()
+            .into_iter()
+            .collect();
+        Ok((checks, anchor))
+    }
 }
 
 /// The selected attributes one system's plan must cover.
@@ -143,8 +172,52 @@ pub struct BatchRealization {
     pub operational_error: Option<String>,
 }
 
+#[derive(Clone, Copy, Default)]
+pub struct BatchOptions {
+    pub fail_fast: bool,
+    pub rebuild: bool,
+}
+
+#[derive(Clone, Copy, Default, Debug)]
+pub struct EvalCost {
+    pub thunks: u64,
+    pub bytes: u64,
+    pub cpu_ms: u64,
+}
+
+impl EvalCost {
+    pub fn marginal(self, common: Self) -> Self {
+        Self {
+            thunks: self.thunks.saturating_sub(common.thunks),
+            bytes: self.bytes.saturating_sub(common.bytes),
+            cpu_ms: self.cpu_ms.saturating_sub(common.cpu_ms),
+        }
+    }
+}
+
+pub use bloomery_check_support::model::HuntVariant;
+
 pub trait NixBackend: Send + Sync {
+    fn eval_cost(
+        &self,
+        _root: &Path,
+        _system: &str,
+        _names: &[String],
+        _stats: &Path,
+    ) -> Result<EvalCost, String> {
+        Err("this backend cannot measure Nix evaluation".into())
+    }
     fn host_system(&self, root: &Path) -> Result<String, String>;
+    fn hunt(
+        &self,
+        _root: &Path,
+        _system: &str,
+        _attributes: &[&str],
+        _first: u64,
+        _repeat: u32,
+    ) -> Result<Vec<HuntVariant>, String> {
+        Err("Nix backend does not support seeded builds".into())
+    }
     /// Read one system's check catalog.
     fn catalog(&self, root: &Path, system: &str) -> Result<SystemCatalog, String>;
     /// Resolve derivation paths and output metadata for the requested
@@ -171,7 +244,7 @@ pub trait NixBackend: Send + Sync {
         &self,
         root: &Path,
         plans: &[CheckPlan],
-        fail_fast: bool,
+        options: BatchOptions,
         log_path: &Path,
         cancellation: CancellationToken,
         progress: &ProgressSink,
@@ -505,7 +578,110 @@ impl NixCli {
     }
 }
 
+pub fn hunt_expression(attributes: &[&str], first: u64, repeat: u32) -> String {
+    let names = attributes
+        .iter()
+        .map(|name| nix_string_literal(name))
+        .collect::<Vec<_>>()
+        .join(" ");
+    format!(
+        r#"checks: builtins.concatMap (name:
+            let check = builtins.getAttr name checks; in
+            if check ? hunt then builtins.genList (i:
+                let seed = {first} + i; variant = check.hunt seed; in
+                [name seed variant.drvPath variant.outPath]) {repeat}
+            else []) [{names}]"#
+    )
+}
+
 impl NixBackend for NixCli {
+    fn eval_cost(
+        &self,
+        root: &Path,
+        system: &str,
+        names: &[String],
+        stats: &Path,
+    ) -> Result<EvalCost, String> {
+        let output = Command::new(&self.executable)
+            .current_dir(root)
+            .args(plan_args(system, names))
+            .arg("--no-eval-cache")
+            .env("NIX_SHOW_STATS", "1")
+            .env("NIX_SHOW_STATS_PATH", stats)
+            .output()
+            .map_err(|e| nix_start_error("evaluation profiling", e))?;
+        if !output.status.success() {
+            return Err(catalog_failure("evaluation profiling", &output));
+        }
+        let plan: Value = serde_json::from_slice(&output.stdout).map_err(|e| e.to_string())?;
+        for name in names {
+            if plan["plan"][name]["success"] != true {
+                return Err(format!("could not evaluate {system}.{name} for profiling"));
+            }
+        }
+        let bytes = fs::read(stats).map_err(|e| format!("cannot read NIX_SHOW_STATS_PATH: {e}"))?;
+        fs::remove_file(stats).map_err(|e| e.to_string())?;
+        let data: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+        Ok(EvalCost {
+            thunks: data["nrThunks"].as_u64().ok_or("missing Nix nrThunks")?,
+            bytes: data["gc"]["totalBytes"]
+                .as_u64()
+                .ok_or("missing Nix gc.totalBytes")?,
+            cpu_ms: (data["cpuTime"]
+                .as_f64()
+                .or_else(|| data["time"]["cpu"].as_f64())
+                .ok_or("missing Nix CPU time")?
+                * 1000.0)
+                .round() as u64,
+        })
+    }
+
+    fn hunt(
+        &self,
+        root: &Path,
+        system: &str,
+        attributes: &[&str],
+        first: u64,
+        repeat: u32,
+    ) -> Result<Vec<HuntVariant>, String> {
+        let projection = hunt_expression(attributes, first, repeat);
+        let mut args = eval_base_args();
+        args.extend([
+            "--json".into(),
+            format!(".#checks.{system}").into(),
+            "--apply".into(),
+            projection.into(),
+        ]);
+        let bytes = self.run_catalog_command(root, &args, "hunt planning")?;
+        let plans: Vec<(String, u64, String, String)> =
+            serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+        let mut variants = Vec::new();
+        // Bound argv size while letting Nix schedule the variants concurrently.
+        for batch in plans.chunks(512) {
+            let paths: Vec<_> = batch.iter().map(|p| p.2.clone()).collect();
+            if !paths.iter().all(|path| valid_derivation_path(path)) {
+                return Err("invalid hunting derivation".into());
+            }
+            let output =
+                self.run_catalog_output(root, &batch_build_args(&paths, false), "hunt builds")?;
+            let valid = if output.status.success() {
+                None
+            } else {
+                let outputs: Vec<_> = batch.iter().map(|p| p.3.clone()).collect();
+                Some(self.validate_outputs(root, &outputs)?)
+            };
+            for (name, seed, drv, out) in batch {
+                variants.push(HuntVariant {
+                    check: nix_check_id(system, name),
+                    seed: *seed,
+                    derivation: drv.clone(),
+                    passed: valid.as_ref().is_none_or(|paths| paths.contains(out)),
+                });
+            }
+        }
+        Ok(variants)
+    }
+
     fn host_system(&self, _root: &Path) -> Result<String, String> {
         bloomery_nix::host_nix_system()
     }
@@ -681,7 +857,7 @@ impl NixBackend for NixCli {
         &self,
         root: &Path,
         plans: &[CheckPlan],
-        fail_fast: bool,
+        options: BatchOptions,
         log_path: &Path,
         cancellation: CancellationToken,
         progress: &ProgressSink,
@@ -695,7 +871,7 @@ impl NixBackend for NixCli {
         }
         let collector = NixProgressCollector::new(progress.clone());
         let active = collector.is_active();
-        if active {
+        if progress.is_enabled() {
             let mut metadata = progress.output_metadata();
             for plan in plans {
                 for output in &plan.outputs {
@@ -707,7 +883,10 @@ impl NixBackend for NixCli {
             collector.set_output_metadata(metadata);
             collector.defer_unmapped_substitutions();
         }
-        let mut args = batch_build_args(&derivations, fail_fast);
+        let mut args = batch_build_args(&derivations, options.fail_fast);
+        if options.rebuild {
+            args.push("--rebuild".into());
+        }
         if active {
             args.push(OsString::from("--log-format"));
             args.push(OsString::from("internal-json"));
@@ -736,6 +915,10 @@ impl NixBackend for NixCli {
             NixTaskResult::Failed { .. } => {
                 collector.finish_failure();
                 let text = String::from_utf8_lossy(&retained);
+                // A failed rebuild can leave every original output valid.
+                let operational_error = options.rebuild.then(|| {
+                    "Duration initialization rebuild failed. See nix-batch.log".to_owned()
+                });
                 BatchRealization {
                     failures: segment_failure_blocks(&text)
                         .into_iter()
@@ -743,7 +926,7 @@ impl NixBackend for NixCli {
                         .collect(),
                     dependencies,
                     canceled: false,
-                    operational_error: None,
+                    operational_error,
                 }
             }
             NixTaskResult::Canceled => {
@@ -1036,6 +1219,10 @@ fn parse_recorded_catalog(value: &Value) -> Result<SystemCatalog, String> {
     Ok(SystemCatalog {
         attributes,
         recorded: Some(RecordedCatalog {
+            project_checks: value
+                .get("projectChecks")
+                .map(|v| string_list(v, "project checks").map(|names| names.into_iter().collect()))
+                .transpose()?,
             format_check,
             formatter,
             health_sources,
@@ -1599,7 +1786,7 @@ mod tests {
             &self,
             _root: &Path,
             _plans: &[super::CheckPlan],
-            _fail_fast: bool,
+            _options: super::BatchOptions,
             _log_path: &Path,
             _cancellation: CancellationToken,
             _progress: &bloomery_check_support::progress::ProgressSink,
@@ -1671,11 +1858,13 @@ mod tests {
     #[test]
     #[cfg_attr(any(), bloomery("CLI-CHECK-NIX-033"))]
     #[cfg_attr(any(), bloomery("CLI-CHECK-NIX-039"))]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-002"))]
     fn recorded_catalogs_carry_names_formatter_check_formatter_and_health_sources() {
         let drv = "/nix/store/0123456789abcdfghijklmnpqrsvwxyz-treefmt-check.drv";
         let formatter = "/nix/store/0123456789abcdfghijklmnpqrsvwxyz-treefmt.drv";
         let value = serde_json::json!({
             "checks": ["core:treefmt-check", "unit-tests"],
+            "projectChecks":["unit-tests"],
             "legacy": true,
             "formatCheck": {"success": true, "drvPath": drv},
             "formatter": {"drvPath": formatter, "program": "/nix/store/x-treefmt/bin/treefmt"},
@@ -1690,7 +1879,22 @@ mod tests {
             catalog.attributes,
             ["core:treefmt-check", "unit-tests", LEGACY_CHECK_ATTRIBUTE]
         );
+        let selected = vec!["generated".to_owned(), "unit-tests".to_owned()];
+        let (checks, anchor) = catalog.evaluation_targets(&selected).unwrap();
+        assert_eq!(checks, [&selected[1]]);
+        assert_eq!(anchor, ["generated"]);
+        assert!(
+            catalog
+                .evaluation_targets(&selected[1..])
+                .unwrap()
+                .1
+                .is_empty()
+        );
         let recorded = catalog.recorded.expect("recorded facts");
+        assert_eq!(
+            recorded.project_checks,
+            Some(["unit-tests".to_owned()].into())
+        );
         assert_eq!(
             recorded.format_check.and_then(|plan| plan.derivation),
             Some(drv.to_owned())

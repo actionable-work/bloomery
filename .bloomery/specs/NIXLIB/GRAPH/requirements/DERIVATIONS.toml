@@ -112,14 +112,10 @@ action = "pass each active feature to rustc as a feature cfg flag"
 
 [[requirements]]
 id = "NIXLIB-GRAPH-DERIVATIONS-011"
-title = "Implied features are expanded at compile time"
+title = "Evaluation resolves implied features"
 manual = false
 design = "design/derivations.md#feature-compilation"
-
-[requirements.ears]
-type = "ubiquitous"
-system = "the crate builder"
-action = "expand features implied through the features table and skip features that only reference absent optional dependencies"
+ears = { type = "ubiquitous", system = "the crate builder", action = "compile with the transitive feature set supplied by resolution without expanding manifest directives" }
 
 [[requirements]]
 id = "NIXLIB-GRAPH-DERIVATIONS-012"
@@ -244,19 +240,19 @@ action = "compile a proc-macro fixture crate and assert its derived crate type"
 
 [[requirements]]
 id = "NIXLIB-GRAPH-DERIVATIONS-023"
-title = "Context variants compile independently"
+title = "Distinct features compile independently"
 manual = false
 design = "design/derivations.md#feature-compilation"
 
 [requirements.ears]
 type = "event"
-trigger = "a package is reachable from more than one resolution context"
+trigger = "contexts select different features for the same package"
 system = "the crate builder"
-action = "emit a separate crate derivation for each context"
+action = "emit a separate crate derivation for each feature set"
 
 [[requirements]]
 id = "NIXLIB-GRAPH-DERIVATIONS-024"
-title = "Context variants have distinct identifiers"
+title = "Context nodes have distinct keys"
 manual = false
 design = "design/derivations.md#feature-compilation"
 
@@ -264,7 +260,7 @@ design = "design/derivations.md#feature-compilation"
 type = "event"
 trigger = "a package is reachable from more than one resolution context"
 system = "the crate builder"
-action = "give each context variant a distinct deterministic identifier derived from the context and the package ID"
+action = "key each graph node by context and package ID"
 
 [[requirements]]
 id = "NIXLIB-GRAPH-DERIVATIONS-025"
@@ -301,7 +297,7 @@ id = "NIXLIB-GRAPH-DERIVATIONS-028"
 title = "Crate metadata advertises the archives"
 manual = false
 design = "design/crate-archives.md#archive-layout"
-ears = { type = "ubiquitous", system = "the crate builder", action = "publish each archive path and the primary archive member for each staging mode through the crate's metadata script" }
+ears = { type = "ubiquitous", system = "the crate builder", action = "publish each archive path and primary member in versioned nix-support/meta.json" }
 
 [[requirements]]
 id = "NIXLIB-GRAPH-DERIVATIONS-029"
@@ -526,3 +522,129 @@ title = "Integration test compile failures stop the run"
 manual = false
 design = "design/derivations.md#checks"
 ears = { type = "event", system = "the test builder", trigger = "an integration test fails to compile", action = "report every compile failure and fail before running integration tests" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-052"
+title = "Integration binaries run concurrently"
+manual = false
+design = "design/derivations.md#checks"
+ears = { type = "ubiquitous", system = "the test builder", action = "run integration binaries concurrently by default with at most one active binary per build core" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-053"
+title = "Members can serialize integration binaries"
+manual = false
+design = "design/derivations.md#checks"
+ears = { type = "state", state = "the member sets test.parallelIntegrationTests to false", system = "the test builder", action = "run that member’s integration binaries one at a time without serializing compilation" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-054"
+title = "Integration output follows file order"
+manual = false
+design = "design/derivations.md#checks"
+ears = { type = "ubiquitous", system = "the test builder", action = "replay each binary’s combined stdout and stderr in discovery order after all runs finish, prefixed by Running integration test <name>..." }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-055"
+title = "Integration failures are collected"
+manual = false
+design = "design/derivations.md#checks"
+ears = { type = "unwanted_behavior", trigger = "one or more integration binaries fail", system = "the test builder", action = "finish the suite and fail with a final list naming every failed binary" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-056"
+title = "Test binaries have a deadline"
+manual = false
+design = "design/derivations.md#checks"
+ears = { type = "unwanted_behavior", trigger = "a unit or integration binary reaches the member’s test.timeoutSeconds limit or its default of 900 seconds", system = "the test builder", action = "kill the binary, report its kind, name and timeout in seconds and fail the check" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-057"
+title = "Individual Rust test durations"
+manual = false
+design = "design/derivations.md#checks"
+ears = { type = "event", trigger = "libtest prints a unit or integration result in pretty output", system = "the test builder", action = "log one @bloomery-test JSON record with binary kind and name, test path, status and exec_time_ms from the reported seconds or zero for ignored tests" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-058"
+title = "Binary wall times"
+manual = false
+design = "design/derivations.md#checks"
+ears = { type = "event", trigger = "a unit or integration binary exits or times out", system = "the test builder", action = "log one @bloomery-test-binary JSON record with its kind, name, status and wall_time_ms measured with a monotonic clock around execution" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-059"
+title = "Readable Rust test logs"
+manual = false
+design = "design/derivations.md#checks"
+ears = { type = "ubiquitous", system = "the test builder", action = "preserve native libtest pretty output including per-test times, failure sections and suite summaries alongside timing records" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-060"
+title = "Unfinished tests on timeout"
+manual = false
+design = "design/derivations.md#checks"
+ears = { type = "unwanted_behavior", trigger = "a binary times out after libtest warns about long-running tests", system = "the test builder", action = "name each warned test without a reported result in the timeout diagnostic" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-061"
+title = "Timing data stays in the log"
+manual = false
+design = "design/derivations.md#checks"
+ears = { type = "ubiquitous", system = "the test builder", action = "keep timing records in the build log and install only test-summary.txt for successful test runs" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-062"
+title = "Library paths are scoped to the library target"
+manual = false
+design = "design/derivations.md#manifest-inputs"
+ears = { type = "ubiquitous", system = "the builders", action = "select the library table path or src/lib.rs independently of binary and dependency paths" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-063"
+title = "Omitted editions default to 2015"
+manual = false
+design = "design/derivations.md#manifest-inputs"
+ears = { type = "event", trigger = "the package omits its edition", system = "the builders", action = "use Rust 2015 for compilation and checks" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-064"
+title = "Build script selection follows package metadata"
+manual = false
+design = "design/derivations.md#manifest-inputs"
+ears = { type = "ubiquitous", system = "the builders", action = "use the resolved build script path and respect explicit disabling of automatic discovery" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-065"
+title = "External targets require metadata"
+manual = false
+design = "design/derivations.md#manifest-inputs"
+ears = { type = "unwanted_behavior", trigger = "an external crate lacks locked target metadata", system = "Bloomery", action = "fail evaluation naming the crate and directing the user to run bloomery sync" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-066"
+title = "Independent artifacts tool lookup"
+manual = false
+design = "design/derivations.md#manifest-inputs"
+ears = { type = "event", trigger = "a builder selects the artifacts tool", system = "Bloomery", action = "provide the bootstrap binary without evaluating the tool workspace" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-067"
+title = "Members share identical library builds"
+manual = false
+design = "design/derivations.md#feature-compilation"
+ears = { type = "event", trigger = "two member contexts resolve identical build inputs for a library", system = "the crate builder", action = "produce the same derivation path for both nodes" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-068"
+title = "Library names identify the package"
+manual = false
+design = "design/derivations.md#feature-compilation"
+ears = { type = "ubiquitous", system = "the crate builder", action = "name library derivations by package name and version with an optional PGO stage and no resolving member suffix" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-069"
+title = "Child wait interval"
+manual = false
+design = "design/derivations.md#checks"
+ears = { type = "ubiquitous", system = "Bloomery", action = "space child status polls by 50 ms capped by the remaining deadline" }

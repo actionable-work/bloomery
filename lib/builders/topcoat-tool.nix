@@ -1,12 +1,8 @@
-{pkgs}: let
-  workspace = import ../mk-workspace.nix {pkgs = pkgs.buildPackages;};
-  bundler =
-    (workspace {
-      root = ../..;
-      source.members = ["bloomery-topcoat-bundler"];
-      checks.enable = false;
-      devShell.enable = false;
-    }).packages.bloomery-topcoat-bundler;
+{
+  pkgs,
+  tools ? import ./build-tools.nix {inherit pkgs;},
+}: let
+  bundler = tools.bloomery-topcoat-bundler;
 in {
   executable = "${bundler}/bin/bloomery-topcoat-bundler";
 

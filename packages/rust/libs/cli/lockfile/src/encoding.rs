@@ -24,6 +24,8 @@ struct FileLock {
     version: u32,
     #[serde(rename = "cargo-lock-hash")]
     cargo_lock_hash: String,
+    #[serde(rename = "manifest-hashes", default)]
+    manifest_hashes: BTreeMap<String, String>,
     #[serde(default)]
     packages: BTreeMap<String, FilePackage>,
     #[serde(default)]
@@ -33,6 +35,15 @@ struct FileLock {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FilePackage {
+    #[serde(rename = "git-subdir")]
+    git_subdir: Option<String>,
+    #[serde(rename = "lib-path")]
+    lib_path: Option<String>,
+    #[serde(default, rename = "crate-types")]
+    crate_types: Vec<String>,
+    #[serde(rename = "build-script")]
+    build_script: Option<String>,
+    links: Option<String>,
     #[serde(rename = "lib-name")]
     lib_name: Option<String>,
     #[serde(default)]
@@ -89,11 +100,33 @@ pub(crate) fn encode(lock: &BloomeryLock) -> String {
         Item::Value(Value::from(lock.cargo_lock_hash.as_str())),
     );
 
+    let mut hashes = Table::new();
+    for (name, hash) in &lock.manifest_hashes {
+        hashes.insert(name, Item::Value(Value::from(hash.as_str())));
+    }
+    document.insert("manifest-hashes", Item::Table(hashes));
+
     let mut packages = implicit_table();
     for (key, package) in &lock.packages {
         let mut table = Table::new();
         if let Some(lib_name) = &package.lib_name {
             table.insert("lib-name", Item::Value(Value::from(lib_name.as_str())));
+        }
+        for (field, value) in [
+            ("git-subdir", &package.git_subdir),
+            ("lib-path", &package.lib_path),
+            ("build-script", &package.build_script),
+            ("links", &package.links),
+        ] {
+            if let Some(value) = value {
+                table.insert(field, Item::Value(Value::from(value.as_str())));
+            }
+        }
+        if !package.crate_types.is_empty() {
+            table.insert(
+                "crate-types",
+                Item::Value(Value::Array(string_array(&package.crate_types))),
+            );
         }
         insert_resolution(
             &mut table,
@@ -160,7 +193,7 @@ pub fn decode(text: &str) -> Result<BloomeryLock, String> {
         toml::from_str(text).map_err(|error| format!("invalid bloomery.lock TOML: {error}"))?;
     if file.version != LOCK_VERSION {
         return Err(format!(
-            "unsupported Bloomery lock version {}; expected version {LOCK_VERSION}",
+            "unsupported Bloomery lock version {}; expected version {LOCK_VERSION}; run bloomery sync",
             file.version
         ));
     }
@@ -190,6 +223,11 @@ pub fn decode(text: &str) -> Result<BloomeryLock, String> {
         packages.insert(
             key.clone(),
             BloomeryPackage {
+                git_subdir: package.git_subdir.clone(),
+                lib_path: package.lib_path.clone(),
+                crate_types: package.crate_types.clone(),
+                build_script: package.build_script.clone(),
+                links: package.links.clone(),
                 lib_name: package.lib_name.clone(),
                 features: package.features.clone(),
                 dependencies: projection(&dependency_edges),
@@ -243,6 +281,7 @@ pub fn decode(text: &str) -> Result<BloomeryLock, String> {
     Ok(BloomeryLock {
         version: file.version,
         cargo_lock_hash: file.cargo_lock_hash,
+        manifest_hashes: file.manifest_hashes,
         packages,
         contexts,
     })

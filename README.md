@@ -5,7 +5,7 @@ A pure Nix library for building Rust applications and workspaces directly from `
 Inspired by `oxalica/nocargo`, this flake:
 - **Direct `Cargo.lock` parsing**: Reads package versions and dependency trees purely in Nix using `builtins.fromTOML` (no external code generation).
 - **Zero Git index inputs**: Eliminates the multi-gigabyte `crates.io-index` git repository input entirely.
-- **Isolated resolution via `bloomery.lock`**: The `bloomery sync` CLI generates a static, lightweight lock manifest pinning active features and dependencies for instant (<1ms) evaluation.
+- **Isolated resolution via `bloomery.lock`**: The `bloomery sync` CLI generates a static, lightweight lock manifest pinning active features and dependencies and external target metadata for evaluation without Cargo.
 - **Direct source fetching with zero IFD**: Downloads crates.io dependencies via `pkgs.fetchurl` using the SHA-256 checksums already recorded in `Cargo.lock`.
 - **Pure `rustc` compiler driver**:
   - Compiles `.rlib` dependencies and `proc-macro` crates independently.
@@ -15,6 +15,112 @@ Inspired by `oxalica/nocargo`, this flake:
 - **Built-in DevShell & Apps**: Every workspace automatically generates a development shell (with `rustc`, `cargo`, `clippy`, `nix-fast-build`, the Bloomery CLI, direnv support) and runnable apps for its binaries and documentation.
 
 ---
+
+## Check progress
+
+In CI, with redirected stderr or with `TERM=dumb`, `bloomery check` prints
+plain progress to stderr at each stage, every 30 seconds and at completion.
+Set `BLOOMERY_PROGRESS_INTERVAL` to whole seconds or `0` to silence these lines.
+Interactive terminals keep the live status line. `--json` suppresses both modes.
+
+## Upgrading to the unreleased version
+
+1. Run `bloomery sync` with the updated CLI and commit the regenerated locks.
+   Missing external target metadata now stops evaluation even when Cargo.lock
+   is unchanged. If the workspace cannot evaluate, use a standalone CLI.
+2. Fix scripts that exit unsuccessfully or emit `cargo::error`. Their stderr
+   is in the build log. Declare required tools and inputs in `overrides.nix`.
+   Rename dependency assets that collide at the same relative path with
+   different content or types. Identical files still merge.
+3. Isolate shared test state. Playwright now runs files concurrently using
+   one worker per build core (up to four). Set `workers = 1;` in
+   `playwrightTest` to serialize them. Rust integration binaries also run in
+   parallel. Use `test.parallelIntegrationTests = false;` in the member's
+   `overrides.nix` to serialize execution. Investigate hangs before changing
+   the new 900-second per-binary deadline via `test.timeoutSeconds`.
+4. Preview `bloomery config upgrade --dry-run` before applying recommendations.
+   Templates and upgrades enable slow-wait detection and both budgets below.
+   Omitted switches stay off. With `checks.slowTests.enable`, the
+   `static:slow-tests` check rejects literal Rust sleeps and Playwright
+   timers at or above 1000 ms by default. Prefer a controlled clock or a
+   condition wait. For a timing contract use
+   `#[cfg_attr(any(), bloomery(slow = "Measures timer drift"))]` or
+   `tag: ['@bloomery:slow Measures timer drift']`.
+5. Initialize both budgets before editing tests. Bloomery itself commits
+   both summaries, including Playwright measurements.
+6. Expect one full rebuild. Library derivations are no longer named after the
+   workspace member that resolves them, so members that resolve a dependency
+   identically now share one build, and store path names change.
+
+## Inspecting a run
+
+Use `bloomery check timings` for build and evaluation costs, add `--tests`
+for individual Rust and Playwright cases or `--binaries` for Rust binaries
+and Playwright suites. Select an older run with `--run RUN`. Cached
+derivations produce no new build times.
+
+Review local pass/fail pairs with `bloomery check flakes`. Try
+`bloomery check flakes --repeat 8 --check '*:my-crate:test'` and replay
+a failure with `--repeat 1 --seed 3` and the same selector, substituting
+the reported seed. Set `checks.soak` for extra passes of freshly built
+Rust binaries (default zero). Preview all four agent guides with
+`bloomery skill export` or install with `bloomery skill export --out .agents/skills`.
+
+## Adopting test duration budgets
+
+Set `checks.testDuration.enable = true` in `.bloomery/config.toml`. Before
+editing tests, run `bloomery check --init-durations` on each CI system and
+commit `.bloomery/test-duration-summary.json` (or your configured baseline).
+This builds all selected Nix checks and uses `nix build --rebuild` for cache
+hits, including Rust and Playwright checks. Use `--check` to limit the scope.
+
+Run `bloomery check --no-write` in CI. First measurements above budget produce
+notices in CI. A local write run accepts them, including slow tests added in
+the same edit that first measures a check. Commit baseline updates so CI can
+enforce subsequent regressions and new slow tests. Repeating initialization
+keeps existing limits in force.
+
+Defaults allow 5 s per Rust test, 15 s per Rust binary, 10 s per browser
+test and 180 s per derivation including compilation. After adoption, the
+reference is the larger of the configured limit and accepted time. A finding
+requires exceeding it by more than the larger of `regressionPercent` (50%)
+and `regressionMs` (2000 ms). Meeting the limit retires the allowance.
+Inspect findings with
+`bloomery check details f1 --run RUN`. Reduce fixtures, share setup or
+split independent cases. A justified slow-test exception exempts only
+the individual case. Aggregate budgets still apply.
+
+## Budgeting Nix evaluation
+
+Set `checks.evalCost.enable = true`, run `bloomery check --init-eval-costs`
+on each system and commit `.bloomery/eval-cost-summary.json`. This file is
+independent of build durations because evaluation can regress without changing
+a derivation. First measurements grandfather existing excesses per check.
+Use `--no-write` in CI to report first excesses without accepting them.
+Repeated initialization refreshes measurements and enforces existing budgets.
+
+The defaults are `thunks = 2000000`, `allocatedBytes = 268435456` (256 MiB)
+and `regressionPercent = 10`. Each accepted excess may grow by that percentage
+until it meets its limit, which retires the allowance. CPU is diagnostic only.
+Use `bloomery check timings` to see the uncached plan total and the largest
+project checks by allocation. Use `check details fN` for remediation.
+
+A cold profile adds one uncached Nix evaluation for the selected plan, one
+shared evaluation and one per selected project check per system. The shared
+projection forces the first selected generated check when available. Subtracting it
+from each isolated projection discounts common workspace and nixpkgs work.
+Work shared only among project checks can appear in several estimates.
+A project-only selection subtracts discovery alone, so it can include more
+shared work. Initialize and refresh with the same selection for comparisons.
+Small differences include evaluator and allocator overhead. Negative deltas
+are clamped to zero. Totals are measured separately.
+
+Unchanged selections reuse committed measurements after hashing `*.nix` and
+`flake.lock` files outside VCS, target, node_modules and .direnv directories.
+A new selection needs a fresh plan total. Force a refresh for Nix upgrades,
+imported data or changes behind directory symlinks. Older Bloomery flakes
+need an updated catalog with project check names. Plain flakes treat all
+non-formatter checks as project checks.
 
 ## Consumer API
 
@@ -82,6 +188,45 @@ across the selected systems (`x86_64-linux`, `aarch64-linux`, and
 built from the `[formatters]` table, which enables and orders Bloomery's
 built-in formatters (including `toml-sort`) and any formatters supplied through
 `extraFormatters`.
+
+Bloomery lock version 5 records local package manifest hashes and the exact
+directory of each Git dependency (`git-subdir`, with `.` for the checkout root).
+After upgrading, run `bloomery sync` and commit the regenerated locks, even
+for earlier v5 locks. Git builds use the entire pinned package subtree,
+including README files, symlinks and build inputs such as `proto/`, except
+nested members, `target/` and `.git`. Keep links within that subtree.
+Use `overrides.<name>.src` or `fileset` to replace the selection.
+
+Edition, target, feature and dependency edits can invalidate metadata even
+when `Cargo.lock` stays unchanged. A stale manifest fails `bloomery check`
+through the `workspace:lock` check and blocks member builds. By default,
+run `nix develop . --command bloomery sync` to recover. Only strict mode
+(`checks.throwOnOutOfDate` in Nix, `checks.lockFreshness.enable` in TOML)
+rejects stale manifests at evaluation. In strict mode use a standalone CLI.
+
+For workspace members using `#![doc = include_str!("../README.md")]`, set
+`readme = "README.md"` under `[package]`. Other crate-root prose requires
+an explicit fileset. Use regular files under a member’s `src/` or supply
+an explicit `src` override for symlinked trees.
+
+Default member builds regenerate `Cargo.toml` without dev dependencies,
+tests, examples or benches. Tests and unused dependency checks keep the
+original file. Doctests still link their resolved dev dependencies.
+Library builds omit `src/main.rs`, `src/bin/` and separate binary entrypoints.
+Bloomery compiles build scripts with their sibling Rust modules, then runs
+them against the selected crate tree. Even a binary edit can rerun a script
+and invalidate its library. Bloomery ignores `rerun-if-changed` hints.
+
+For `include!("src/cli.rs")`, `#[path]` modules or embedded data in
+`build.rs`, add crate-relative compile inputs in the Nix overrides.
+
+```nix
+overrides.my-crate.buildScript.extraSources = [ "src/cli.rs" "schema.json" ];
+```
+
+This keeps the projected manifest and library selection intact. If a library
+includes binary sources or code reads the original manifest bytes, supply
+an explicit `fileset` or `src` override that includes those inputs.
 
 Synchronize locks from a workspace with the Bloomery CLI package, for example
 `nix run github:actionable-work/bloomery#bloomery-wrapped -- sync`. `bloomery sync`

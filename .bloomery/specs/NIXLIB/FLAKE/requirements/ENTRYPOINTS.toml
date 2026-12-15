@@ -284,7 +284,7 @@ id = "NIXLIB-FLAKE-ENTRYPOINTS-027"
 title = "mkFlake accepts the pinned RustSec database source"
 manual = false
 design = "design/entry-points.md#rustsec-advisory-database"
-ears = { type = "event", trigger = "checks.enable and checks.vulnerabilities.enable are true", system = "the mkFlake constructor", action = "require the rustsecAdvisoryDb source path and read the supplied pinned database" }
+ears = { type = "event", trigger = "checks.enable and checks.vulnerabilities.enable are true", system = "the mkFlake constructor", action = "require the rustsecAdvisoryDb source path and pass it to each vulnerability check" }
 
 [[requirements]]
 id = "NIXLIB-FLAKE-ENTRYPOINTS-028"

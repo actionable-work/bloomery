@@ -3,9 +3,10 @@
   pkgs,
   lib,
 }: rec {
-  builders = import ../../../lib/builders/default.nix {inherit pkgs lib;};
+  builders = import ../../../lib/builders/default.nix {inherit pkgs lib tools;};
   buildCrate = builders.buildCrateWith {};
-  staging = import ../../../lib/builders/dependencies.nix {inherit lib;} {};
+  tools = import ../../../lib/builders/build-tools.nix {inherit pkgs;};
+  staging = import ../../../lib/builders/dependencies.nix {inherit lib tools;} {};
 
   # d -> {b, c}, b -> {a, m}, c -> a.
   crate = name: text: args:
@@ -16,7 +17,11 @@
           crateName = name;
           isWorkspace = true;
         };
-        src = pkgs.writeTextDir "src/lib.rs" text;
+        src = pkgs.runCommand "${name}-source" {} ''
+          mkdir -p "$out/src"
+          printf '[package]\nname = "${name}"\nversion = "0.1.0"\n' > "$out/Cargo.toml"
+          cp ${pkgs.writeText "lib.rs" text} "$out/src/lib.rs"
+        '';
         edition = "2021";
       }
       // args);
@@ -44,7 +49,7 @@
 
   check = name: attrs: script:
     pkgs.runCommand "bloomery-crate-archives-${name}" ({
-        nativeBuildInputs = [pkgs.rustc pkgs.stdenv.cc pkgs.lld pkgs.zstd pkgs.diffutils];
+        nativeBuildInputs = [pkgs.rustc pkgs.stdenv.cc pkgs.lld pkgs.zstd pkgs.diffutils pkgs.jq];
       }
       // attrs) ''
       set -euo pipefail

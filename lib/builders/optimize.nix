@@ -31,7 +31,9 @@
   # A toolchain without `passthru.llvmPackages`, or a set that lacks the `llvm`
   # or `bolt` members, fails evaluation instead of silently skipping
   # optimization.
-  resolveTools = {rustc ? pkgs.rustc}: let
+  resolveTools = {
+    rustc ? pkgs.rustc,
+  }: let
     llvmPackages =
       if rustc ? passthru && rustc.passthru ? llvmPackages
       then rustc.passthru.llvmPackages
@@ -369,10 +371,9 @@
             --instrumentation-file=profile/bolt.fdata \
             -o "$out/bin/${binName}"
           chmod +x "$out/bin/${binName}"
-          for dir in ${lib.escapeShellArgs (lib.unique (["assets" "static" "public"] ++ (override.assetDirs or [])))}; do
-            if [ -d "${boltInput}/bin/$dir" ] && [ ! -e "$out/bin/$dir" ]; then
-              mkdir -p "$(dirname "$out/bin/$dir")"
-              ln -s "${boltInput}/bin/$dir" "$out/bin/$dir"
+          for dir in "${boltInput}/bin/"*/; do
+            if [ -d "$dir" ]; then
+              ln -s "$dir" "$out/bin/"
             fi
           done
         '';

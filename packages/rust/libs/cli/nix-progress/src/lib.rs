@@ -1,6 +1,6 @@
 //! Parses Nix internal-json build logs into Bloomery derivation progress.
 
-use bloomery_check_support::progress::{DerivationEvent, ProgressEvent, ProgressSink};
+use bloomery_check_support::progress::{DerivationEvent, ProgressEvent, ProgressSink, TestTiming};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -8,6 +8,8 @@ use std::sync::{Arc, Mutex};
 const BUILD_ACTIVITY: u64 = 105;
 const SUBSTITUTE_ACTIVITY: u64 = 108;
 const COPY_PATH_ACTIVITY: u64 = 100;
+const BUILD_LOG_LINE: u64 = 101;
+const MAX_TEST_BYTES: usize = 64 * 1024;
 const BUILD_RESULT: u64 = 110;
 const MAX_RECORD_BYTES: usize = 1 << 20;
 
@@ -34,7 +36,7 @@ pub(crate) struct NixRecord {
 }
 
 impl NixRecord {
-    fn path(&self) -> Option<&str> {
+    fn first_string(&self) -> Option<&str> {
         self.fields.first().and_then(Value::as_str)
     }
 }
@@ -108,6 +110,7 @@ pub struct NixProgressCollector {
 }
 
 struct CollectorState {
+    starts: BTreeMap<String, (Option<u64>, std::time::Instant)>,
     sink: ProgressSink,
     parser: InternalJsonParser,
     output_to_drv: BTreeMap<String, String>,
@@ -127,6 +130,7 @@ impl NixProgressCollector {
         Self {
             inner: Arc::new(Mutex::new(CollectorState {
                 sink,
+                starts: BTreeMap::new(),
                 parser: InternalJsonParser::default(),
                 output_to_drv: BTreeMap::new(),
                 assigned: BTreeMap::new(),
@@ -143,7 +147,7 @@ impl NixProgressCollector {
     pub fn is_active(&self) -> bool {
         self.inner
             .lock()
-            .map(|state| state.sink.is_enabled())
+            .map(|state| state.sink.collects_activity())
             .unwrap_or(false)
     }
 
@@ -178,7 +182,7 @@ impl NixProgressCollector {
         let Ok(mut state) = self.inner.lock() else {
             return;
         };
-        if !state.sink.is_enabled() {
+        if !state.sink.collects_activity() {
             return;
         }
         let mut records = Vec::new();
@@ -191,7 +195,16 @@ impl NixProgressCollector {
                 "result" => observe_result(&mut state, record),
                 // Stop records alone do not establish success, and message or
                 // phase records carry no work information.
-                "stop" | "msg" | "setPhase" => {}
+                "stop" => {
+                    if let Some(id) = record.id
+                        && let Some(drv) = state.activity_work.get(&id)
+                        && matches!(state.starts.get(drv), Some((Some(build_id), _)) if *build_id == id)
+                    {
+                        let drv = drv.clone();
+                        finish_build(&mut state, drv);
+                    }
+                }
+                "msg" | "setPhase" => {}
                 _ => mark_incomplete(&mut state),
             }
         }
@@ -208,6 +221,13 @@ impl NixProgressCollector {
         let Ok(mut state) = self.inner.lock() else {
             return;
         };
+        // A failed batch can end without closing a test build's activity.
+        // Keep results already attributed to that build without inferring success.
+        for (drv, (_, start)) in std::mem::take(&mut state.starts) {
+            if state.sink.has_test_results(&drv) {
+                state.sink.record_build(drv, start);
+            }
+        }
         finish(&mut state, Finish::Failure);
     }
 
@@ -222,7 +242,7 @@ impl NixProgressCollector {
 fn observe_start(state: &mut CollectorState, record: NixRecord) {
     match record.kind {
         Some(BUILD_ACTIVITY) => {
-            let Some(path) = record.path().map(str::to_owned) else {
+            let Some(path) = record.first_string().map(str::to_owned) else {
                 mark_incomplete(state);
                 return;
             };
@@ -234,6 +254,9 @@ fn observe_start(state: &mut CollectorState, record: NixRecord) {
             if let Some(id) = record.id {
                 state.activity_work.insert(id, path.clone());
             }
+            state
+                .starts
+                .insert(path.clone(), (record.id, std::time::Instant::now()));
             // A build for a derivation that was previously assigned to
             // substitution is a cache fallback.
             if state.assigned.get(&path) == Some(&AssignedWork::Substitute) {
@@ -245,7 +268,7 @@ fn observe_start(state: &mut CollectorState, record: NixRecord) {
             state.sink.work(DerivationEvent::BuildStarted { drv: path });
         }
         Some(SUBSTITUTE_ACTIVITY) | Some(COPY_PATH_ACTIVITY) => {
-            let Some(path) = record.path().map(str::to_owned) else {
+            let Some(path) = record.first_string().map(str::to_owned) else {
                 mark_incomplete(state);
                 return;
             };
@@ -277,7 +300,94 @@ fn observe_start(state: &mut CollectorState, record: NixRecord) {
     }
 }
 
+fn finish_build(state: &mut CollectorState, drv: String) {
+    if let Some((_, start)) = state.starts.remove(&drv) {
+        state.sink.record_build(drv, start);
+    }
+}
+
+fn parse_test(payload: &str, binary: bool) -> Option<TestTiming> {
+    let value: Value = serde_json::from_str(payload).ok()?;
+    let field = |key: &str| {
+        value
+            .get(key)?
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    };
+    let kind = field("kind")?;
+    let (source, test, duration) = match kind.as_str() {
+        "unit" | "integration" if binary => (field("binary")?, None, "wall_time_ms"),
+        "unit" | "integration" => (field("binary")?, Some(field("test")?), "exec_time_ms"),
+        "playwright" if !binary => (field("file")?, Some(field("title")?), "duration_ms"),
+        "playwright-suite" => (
+            field("suite")
+                .or_else(|| field("file"))
+                .or_else(|| field("title"))
+                .unwrap_or_else(|| "Playwright".to_owned()),
+            None,
+            "duration_ms",
+        ),
+        _ => return None,
+    };
+    let duration_ms = value.get(duration)?.as_f64()?;
+    if !duration_ms.is_finite() || duration_ms < 0.0 {
+        return None;
+    }
+    let tags = if kind == "playwright" {
+        value
+            .get("tags")?
+            .as_array()?
+            .iter()
+            .map(|tag| tag.as_str().map(str::to_owned))
+            .collect::<Option<Vec<_>>>()?
+    } else {
+        Vec::new()
+    };
+    let status = match field("status") {
+        Some(status) => status,
+        None if kind == "playwright-suite" && value.get("status").is_none() => "unknown".into(),
+        None => return None,
+    };
+    Some(TestTiming {
+        kind,
+        source,
+        test,
+        tags,
+        status,
+        duration_ms,
+    })
+}
+
+fn observe_log_line(state: &CollectorState, record: &NixRecord) {
+    let (Some(id), Some(line)) = (record.id, record.first_string()) else {
+        return;
+    };
+    let Some(drv) = state.activity_work.get(&id) else {
+        return;
+    };
+    if !matches!(state.starts.get(drv), Some((Some(active), _)) if *active == id) {
+        return;
+    }
+    let (prefix, payload) = line.split_once(' ').unwrap_or((line, ""));
+    let binary = match prefix {
+        "@bloomery-test" => false,
+        "@bloomery-test-binary" => true,
+        _ => return,
+    };
+    let timing = if line.len() <= MAX_TEST_BYTES {
+        parse_test(payload, binary)
+    } else {
+        None
+    };
+    state.sink.record_test(drv, timing);
+}
+
 fn observe_result(state: &mut CollectorState, record: NixRecord) {
+    if record.kind == Some(BUILD_LOG_LINE) {
+        observe_log_line(state, &record);
+        return;
+    }
     if record.kind != Some(BUILD_RESULT) {
         return;
     }
@@ -287,6 +397,15 @@ fn observe_result(state: &mut CollectorState, record: NixRecord) {
     };
     let success = payload.get("success").and_then(Value::as_bool);
     let status = payload.get("status").and_then(Value::as_str);
+    let derivation = result_derivation(state, &payload, record.id);
+    if let Some(drv) = &derivation {
+        match status {
+            Some("Substituted" | "AlreadyValid" | "ResolvesToAlreadyValid") => {
+                state.starts.remove(drv);
+            }
+            _ => finish_build(state, drv.clone()),
+        }
+    }
     let (Some(true), Some(status)) = (success, status) else {
         // Failure evidence leaves unfinished work outstanding; it does not
         // establish success or repair incomplete collection.
@@ -295,7 +414,7 @@ fn observe_result(state: &mut CollectorState, record: NixRecord) {
         }
         return;
     };
-    let Some(drv) = result_derivation(state, &payload, record.id) else {
+    let Some(drv) = derivation else {
         mark_incomplete(state);
         return;
     };
@@ -356,7 +475,7 @@ enum Finish {
 }
 
 fn finish(state: &mut CollectorState, outcome: Finish) {
-    if !state.sink.is_enabled() {
+    if !state.sink.collects_activity() {
         return;
     }
     if state.incomplete || state.parser.has_pending() || !state.deferred_substitutions.is_empty() {
@@ -435,6 +554,30 @@ mod tests {
             }))
         );
         assert!(!events.contains(&ProgressEvent::DerivationMetricsIncomplete));
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-TIMING-001"))]
+    fn hidden_progress_times_overlapping_builds_by_activity() {
+        let (sender, receiver) = mpsc::channel();
+        let start = std::time::Instant::now() - std::time::Duration::from_millis(10);
+        let sink = ProgressSink::new(sender, false).with_run_start(start);
+        let collector = NixProgressCollector::new(sink.clone());
+        assert!(collector.is_active());
+        collector.consume(frame(105, "a.drv").as_bytes());
+        collector.consume(
+            frame(105, "b.drv")
+                .replace("\"id\":1", "\"id\":2")
+                .as_bytes(),
+        );
+        collector.consume(b"@nix {\"action\":\"stop\",\"id\":2}\n");
+        assert!(sink.timing("b.drv").unwrap().started_ms >= 10);
+        assert!(sink.timing("a.drv").is_none());
+        collector.consume(build_result(1, "a.drv", "Built").as_bytes());
+        collector.consume(build_result(3, "c.drv", "Substituted").as_bytes());
+        assert!(sink.timing("a.drv").is_some());
+        assert!(sink.timing("c.drv").is_none());
+        assert!(receiver.try_recv().is_err());
     }
 
     fn frame(kind: u64, path: &str) -> String {
@@ -693,6 +836,25 @@ mod tests {
                 drv: "/nix/store/dep.drv".to_owned(),
             }))
         );
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-TIMING-001"))]
+    fn substitution_stop_does_not_finish_a_fallback_build() {
+        let (sink, _) = sink();
+        let sink = sink.with_run_start(std::time::Instant::now());
+        let collector = NixProgressCollector::new(sink.clone());
+        collector.set_output_metadata(BTreeMap::from([("out".to_owned(), "a.drv".to_owned())]));
+        collector.consume(frame(108, "out").as_bytes());
+        collector.consume(
+            frame(105, "a.drv")
+                .replace("\"id\":1", "\"id\":2")
+                .as_bytes(),
+        );
+        collector.consume(b"@nix {\"action\":\"stop\",\"id\":1}\n");
+        assert!(sink.timing("a.drv").is_none());
+        collector.consume(b"@nix {\"action\":\"stop\",\"id\":2}\n");
+        assert!(sink.timing("a.drv").is_some());
     }
 
     #[test]

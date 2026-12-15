@@ -1,0 +1,58 @@
+schema_version = 1
+group = "SLOW"
+
+[[requirements]]
+id = "CLI-CHECK-SLOW-001"
+title = "Select the slow test check"
+manual = false
+design = "design/slow-tests.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "offer static:slow-tests only when checks.slowTests.enable is true and fail it for unexcepted waits" }
+
+[[requirements]]
+id = "CLI-CHECK-SLOW-002"
+title = "Rust literal sleeps"
+manual = false
+design = "design/slow-tests.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "detect literal thread and Tokio sleeps at or above the threshold in integration tests and cfg(test) code" }
+
+[[requirements]]
+id = "CLI-CHECK-SLOW-003"
+title = "Playwright literal delays"
+manual = false
+design = "design/slow-tests.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "detect literal waitForTimeout and setTimeout delays at or above the threshold in Playwright specs and suite helpers" }
+
+[[requirements]]
+id = "CLI-CHECK-SLOW-004"
+title = "Actionable wait diagnostics"
+manual = false
+design = "design/slow-tests.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "identify the repository path, line, call and a suggested alternative for each slow wait" }
+
+[[requirements]]
+id = "CLI-CHECK-SLOW-005"
+title = "Slow test configuration"
+manual = false
+design = "design/slow-tests.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "accept a positive checks.slowTests.thresholdMs defaulting to 1000 and recommend enabling the check" }
+
+[[requirements]]
+id = "CLI-CHECK-SLOW-006"
+title = "Path exceptions"
+manual = false
+design = "design/slow-tests.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "exempt only exact configured source paths with nonblank reasons" }
+
+[[requirements]]
+id = "CLI-CHECK-SLOW-007"
+title = "Rust inline exception"
+manual = false
+design = "design/slow-tests.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "honor a reasoned bloomery slow attribute within its Rust function without recording evidence" }
+
+[[requirements]]
+id = "CLI-CHECK-SLOW-008"
+title = "Playwright inline exception"
+manual = false
+design = "design/slow-tests.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "honor a reasoned @bloomery:slow tag within its Playwright test without recording evidence" }

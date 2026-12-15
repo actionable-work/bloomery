@@ -45,6 +45,9 @@ fn static_check_ids(root: &Path) -> Result<Vec<String>, CheckError> {
     if health.enabled {
         checks.push("static:code-health".to_owned());
     }
+    if bloomery_model::slow_tests::SlowTests::from_raw(loaded.raw.as_ref()).enabled {
+        checks.push("static:slow-tests".to_owned());
+    }
     let clippy = bloomery_model::clippy::ClippySuppressionConfig::from_raw(loaded.raw.as_ref())
         .map_err(|diagnostic| CheckError::operational(diagnostic.message))?;
     if clippy.enabled {
@@ -92,6 +95,9 @@ pub fn missing_check_controls(
             "nix:workspace-dependencies",
         ),
         ("checks.noDefaultFeatures.enable", "nix:no-default-features"),
+        ("checks.testDuration.enable", "nix:*"),
+        ("checks.evalCost.enable", "nix:*"),
+        ("checks.slowTests.enable", "static:slow-tests"),
         ("checks.codeHealth.enable", "static:code-health"),
         (
             "checks.clippySuppressions.enable",
@@ -114,6 +120,7 @@ pub fn missing_check_controls(
         .filter(|(key, _)| {
             !(nix_checks_explicitly_disabled
                 && *key != "checks.enable"
+                && *key != "checks.slowTests.enable"
                 && *key != "checks.codeHealth.enable"
                 && *key != "checks.clippySuppressions.enable"
                 && *key != "checks.unusedDependencies.enable"

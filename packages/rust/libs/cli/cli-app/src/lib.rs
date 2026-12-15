@@ -35,7 +35,8 @@ pub fn run() -> ExitCode {
         .with_writer(io::stderr)
         .try_init();
     let mut stdout = io::stdout().lock();
-    let mut stderr = io::stderr().lock();
+    // Check workers can also write tracing warnings while the caller reports progress.
+    let mut stderr = io::stderr();
     let root = match std::env::current_dir() {
         Ok(root) => root,
         Err(error) => {
@@ -91,6 +92,14 @@ fn run_invocation_at(
         );
     }
     match invocation.command {
+        CliCommand::SkillExport { out, force } => commands::skill::run(
+            root,
+            out.as_deref(),
+            force,
+            invocation.json_mode,
+            stdout,
+            stderr,
+        ),
         CliCommand::Init(args) => {
             run_init_at(args, invocation.json_mode, color, root, stdout, stderr)
         }
@@ -120,6 +129,7 @@ fn run_invocation_at(
 fn write_required_operation(command: &CliCommand) -> Option<String> {
     use bloomery_cli_types::{CheckOperation, ConfigOperation, SpecOperation};
     let writes = match command {
+        CliCommand::SkillExport { out, .. } => out.as_ref().map(|_| "skill export --out"),
         CliCommand::Init(_) | CliCommand::Sync { .. } => Some(command.name()),
         CliCommand::Config(args) => match &args.operation {
             ConfigOperation::Set { .. }
@@ -193,9 +203,8 @@ fn color_mode(choice: ColorChoice) -> output::ColorMode {
     }
 }
 
-/// Commands exempt from the required-configuration preflight. `init` is listed
-/// ahead of the command existing so it is exempt as soon as it is implemented.
-pub(crate) const CONFIGURATION_EXEMPT_COMMANDS: &[&str] = &["help", "init"];
+/// Commands exempt from the required-configuration preflight.
+pub(crate) const CONFIGURATION_EXEMPT_COMMANDS: &[&str] = &["help", "init", "skill"];
 
 fn configuration_exempt(command: &str) -> bool {
     CONFIGURATION_EXEMPT_COMMANDS.contains(&command)
@@ -271,8 +280,7 @@ fn report_configuration_error(
 }
 
 /// Configuration preflight shared by every repository command that loads a
-/// workspace. Parser help and the future `init` command are exempt, so this is
-/// only called on the command paths that need configuration.
+/// workspace.
 fn load_configuration_preflight(
     command: Option<&str>,
     root: &Path,
@@ -357,6 +365,7 @@ fn run_workspace_command_at_with_mode(
         CliCommand::Disk(args) => run_disk_at(args, json_mode, color, root, stdout, stderr),
         CliCommand::Review => run_review_at(root, json_mode, color, stdout, stderr),
         CliCommand::Spec(args) => run_spec_at(args, json_mode, color, root, stdout, stderr),
+        CliCommand::SkillExport { .. } => unreachable!("skill export needs no workspace"),
         CliCommand::Init(_) => unreachable!("init is dispatched before workspace loading"),
         CliCommand::Sync { .. } => unreachable!("sync is dispatched before workspace loading"),
         CliCommand::Config(_) => unreachable!("config is dispatched before workspace loading"),
@@ -551,7 +560,7 @@ mod tests {
         parse_from(args).map(|invocation| invocation.color)
     }
 
-    fn fixture_root(name: &str) -> PathBuf {
+    pub(super) fn fixture_root(name: &str) -> PathBuf {
         let suffix = FIXTURE_COUNTER.fetch_add(1, Ordering::Relaxed);
         std::env::temp_dir().join(format!(
             "bloomery-cli-{name}-{}-{suffix}",

@@ -28,11 +28,11 @@
       });
   };
   configures = names: text: lib.all (name: lib.hasInfix text phases.${name}.configurePhase) names;
+  driver = builtins.readFile ../../../lib/builders/artifacts.rs;
   contracts = {
-    "fixed zstd compression" = lib.hasInfix "--use-compress-program='zstd -3 -T1 -q'" d.installPhase;
+    "fixed zstd compression" = lib.hasInfix "--use-compress-program=zstd -3 -T1 -q" driver;
     "parallel extraction bounded by build cores" =
-      configures ["crate"] ''xargs -0 -n 1 -P "$jobs"''
-      && configures ["crate"] "NIX_BUILD_CORES";
+      lib.hasInfix "archives.chunks(cores)" driver && lib.hasInfix "NIX_BUILD_CORES" driver;
     "rlib crates stage metadata" =
       configures ["crate"] "STAGING_MODE=meta"
       && configures ["crate"] ''_deps "$STAGING_MODE" $dependencies'';
@@ -41,10 +41,7 @@
       configures ["crate"] "STAGING_MODE=link"
       && configures ["crate"] "EXTRA_CRATE_TYPES[@]";
     "binaries, tests, and doctests stage libraries" = configures ["bin" "test" "doctest"] "_deps link $dependencies $crateDrv";
-    "build scripts stage libraries" = configures ["crate" "check" "clippy" "doc" "test" "doctest" "bin"] "_deps_bs link $buildScriptDependencies";
-    "integration tests compile in parallel before running" =
-      lib.hasInfix ''compile_integration_test "$testfile" &'' phases.test.checkPhase
-      && lib.hasInfix ''while [ "$(jobs -rp | wc -l)" -ge "$jobs_limit" ]'' phases.test.checkPhase;
+    "build scripts stage libraries" = lib.all (phase: lib.hasInfix "_deps_bs link $buildScriptDependencies" phase.buildScript.compiled.buildPhase) (lib.attrValues phases);
   };
   broken = lib.attrNames (lib.filterAttrs (_: holds: !holds) contracts);
 in
@@ -54,7 +51,6 @@ in
       "NIXLIB-GRAPH-ARCHIVES-011"
       "NIXLIB-GRAPH-ARCHIVES-015"
       "NIXLIB-GRAPH-ARCHIVES-016"
-      "NIXLIB-GRAPH-DERIVATIONS-050"
     ];
   } ''
     ${lib.concatMapStrings (contract: "echo ${lib.escapeShellArg "broken contract: ${contract}"} >&2\n") broken}

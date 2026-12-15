@@ -9,11 +9,12 @@
   env ? {},
   serverTimeout ? 30000,
   testTimeout ? 30000,
-  workers ? 1,
+  workers ? null,
   fullyParallel ? false,
 }: let
   # Keep tool and browser evaluation inside the test constructor. Neither is a
   # workspace runtime dependency, and no npm install runs in the test build.
+  sources = import ../workspace/sources.nix {inherit lib pkgs;};
   browsers = pkgs.playwright-driver.selectBrowsers {
     withFirefox = false;
     withWebkit = false;
@@ -32,7 +33,7 @@
   });
 in
   assert lib.assertMsg (serverTimeout > 0 && testTimeout > 0) "playwrightTest: timeouts must be positive milliseconds";
-  assert lib.assertMsg (builtins.isInt workers && workers > 0) "playwrightTest: workers must be a positive integer";
+  assert lib.assertMsg (workers == null || (builtins.isInt workers && workers > 0)) "playwrightTest: workers must be a positive integer";
   assert lib.assertMsg (builtins.isBool fullyParallel) "playwrightTest: fullyParallel must be a boolean";
     pkgs.runCommand name {
       nativeBuildInputs = [pkgs.nodejs];
@@ -46,13 +47,18 @@ in
       export PLAYWRIGHT_BROWSERS_PATH=${browsers}
       export PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=1
       mkdir -p "$HOME" "$XDG_CACHE_HOME" "$out"
-      cp -r ${src} source
+      cp -r ${sources.materializeExplicitSource src} source
       chmod -R u+w source
       ln -s ${playwright}/lib/node_modules node_modules
       cp ${./config.cjs} playwright.config.cjs
       cp ${settings} settings.json
       export BLOOMERY_PLAYWRIGHT_REPORT_DIR="$PWD/artifacts"
+      status=0
       node ${playwright}/lib/node_modules/@playwright/test/cli.js test \
-        --config=playwright.config.cjs
-      node ${./report.cjs} "$BLOOMERY_PLAYWRIGHT_REPORT_DIR/results.json" "$out"
+        --config=playwright.config.cjs || status=$?
+      report="$BLOOMERY_PLAYWRIGHT_REPORT_DIR/results.json"
+      if [ "$status" -eq 0 ] || [ -f "$report" ]; then
+        node ${./report.cjs} "$report" "$out" ${lib.escapeShellArg name}
+      fi
+      exit "$status"
     ''

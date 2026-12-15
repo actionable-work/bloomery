@@ -4,7 +4,7 @@
 }: let
   inherit (builtins) attrNames elem filter isAttrs isInt isList isString;
   currentConfigVersion = 3;
-  licenses = import ./workspace/licenses.nix {inherit lib;};
+  licenses = import ./workspace/license-config.nix {inherit lib;};
   packageSelectorPattern = "[A-Za-z0-9][A-Za-z0-9_-]*(@[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?)?";
   advisoryIdPattern = "RUSTSEC-[0-9]{4}-[0-9]{4}";
 
@@ -51,7 +51,7 @@
     ];
     flags = ["rustc" "test" "clippy" "doc" "doctest"];
     devShell = ["enable" "packages" "shellHook"];
-    checks = ["enable" "profile" "crates" "packages" "lockFreshness" "workspaceDependencies" "noDefaultFeatures" "vulnerabilities" "licenses" "bans" "codeHealth" "specifications" "clippySuppressions" "unusedDependencies"];
+    checks = ["soak" "enable" "profile" "crates" "packages" "lockFreshness" "workspaceDependencies" "noDefaultFeatures" "vulnerabilities" "licenses" "bans" "codeHealth" "specifications" "clippySuppressions" "slowTests" "testDuration" "evalCost" "unusedDependencies"];
     features = ["cratesIoIndex"];
   };
 
@@ -73,7 +73,9 @@
     else config;
 
   checkCheckProfile = checks:
-    if checks ? profile && !(elem checks.profile ["dev" "cargo" "release"])
+    if checks ? soak && !(isInt checks.soak && checks.soak >= 0)
+    then throw "bloomery: checks.soak must be a nonnegative integer"
+    else if checks ? profile && !(elem checks.profile ["dev" "cargo" "release"])
     then throw "bloomery: checks.profile must be one of \"dev\", \"cargo\", or \"release\""
     else checks;
 
@@ -209,6 +211,39 @@
 
   checkSpecifications = import ./specification-policy.nix {inherit lib;};
 
+  checkDuration = healthBaseline: value: let
+    limits = ["rustTestMs" "binaryMs" "playwrightTestMs" "checkMs"];
+    margins = ["regressionPercent" "regressionMs" "maxExceptionsPerCrate"];
+    config = checkTable "checks.testDuration" (["enable" "baseline"] ++ limits ++ margins) value;
+    baseline = config.baseline or ".bloomery/test-duration-summary.json";
+    positive = key: let n = config.${key} or 1; in isInt n && n > 0;
+    unsigned = key: let n = config.${key} or 0; in isInt n && n >= 0 && n <= 4294967295;
+  in
+    if !(builtins.isBool (config.enable or false))
+    then throw "bloomery: checks.testDuration.enable must be a boolean"
+    else if !(builtins.all positive limits && builtins.all unsigned margins)
+    then throw "bloomery: checks.testDuration requires positive integer limits and unsigned margins and cap"
+    else if !(isString baseline && baseline != healthBaseline && lib.hasSuffix ".json" baseline && builtins.all (part: builtins.match "[[:space:]]*" part == null && !(elem part ["." ".."])) (lib.splitString "/" baseline))
+    then throw "bloomery: checks.testDuration.baseline must be a repository-relative .json file"
+    else config;
+
+  checkSlowTests = value: let
+    config = checkTable "checks.slowTests" ["enable" "thresholdMs" "playwrightRoots" "exceptions"] value;
+    roots = config.playwrightRoots or [];
+    exceptions = config.exceptions or {};
+    nonblank = s: isString s && builtins.match "[[:space:]]*" s == null;
+    validPath = s: isString s && builtins.all (part: nonblank part && !(elem part ["." ".."])) (lib.splitString "/" s);
+  in
+    if !(builtins.isBool (config.enable or false))
+    then throw "bloomery: checks.slowTests.enable must be a boolean"
+    else if !(isInt (config.thresholdMs or 1000)) || (config.thresholdMs or 1000) <= 0
+    then throw "bloomery: checks.slowTests.thresholdMs must be a positive integer"
+    else if !(isList roots && builtins.all validPath roots)
+    then throw "bloomery: checks.slowTests.playwrightRoots must contain repository-relative directories"
+    else if !(isAttrs exceptions && builtins.all (file: validPath file && nonblank exceptions.${file}) (attrNames exceptions))
+    then throw "bloomery: checks.slowTests.exceptions must map repository-relative files to nonblank reasons"
+    else config;
+
   checkClippySuppressions = value: let
     config = checkTable "checks.clippySuppressions" ["enable" "allow"] value;
     allow = config.allow or [];
@@ -290,7 +325,7 @@
     deny = checkStringList "checks.licenses.deny" (config.deny or []);
     exceptions = checkPackageSelectors "checks.licenses.exceptions" (config.exceptions or []);
     overrides = config.overrides or {};
-    invalidEntries = filter (entry: licenses.compatibilityEntry entry == null) (allow ++ deny);
+    invalidEntries = filter (entry: !(licenses.validEntry entry)) (allow ++ deny);
     overrideNames = attrNames overrides;
     invalidOverrides = filter (selector: builtins.match packageSelectorPattern selector == null || !(isString overrides.${selector}) || !(licenses.validExpression overrides.${selector})) overrideNames;
   in
@@ -512,9 +547,21 @@
     checkedLicenses = checkLicenses (rawChecks.licenses or {});
     checkedHealth = lib.optionalAttrs (rawChecks ? codeHealth) {codeHealth = checkCodeHealth rawChecks.codeHealth;};
     checkedSpecifications = lib.optionalAttrs (rawChecks ? specifications) {specifications = checkSpecifications rawChecks.specifications;};
+    checkedEval = let
+      config = checkTable "checks.evalCost" ["enable" "thunks" "allocatedBytes" "regressionPercent"] (rawChecks.evalCost or {});
+      positive = key: let n = config.${key} or 1; in isInt n && n > 0;
+      percent = config.regressionPercent or 0;
+    in
+      if !(builtins.isBool (config.enable or false) && positive "thunks" && positive "allocatedBytes" && isInt percent && percent >= 0 && percent <= 4294967295)
+      then throw "bloomery: checks.evalCost requires boolean enable, positive integer limits and unsigned regressionPercent"
+      else if (config.enable or false) && elem ".bloomery/eval-cost-summary.json" [(rawChecks.codeHealth.baseline or null) (rawChecks.testDuration.baseline or null)]
+      then throw "bloomery: evaluation costs require a distinct baseline"
+      else config;
+    checkedDuration = checkDuration (rawChecks.codeHealth.baseline or ".bloomery/code-health-summary.json") (rawChecks.testDuration or {});
+    checkedSlowTests = checkSlowTests (rawChecks.slowTests or {});
     checkedClippySuppressions = lib.optionalAttrs (rawChecks ? clippySuppressions) {clippySuppressions = checkClippySuppressions rawChecks.clippySuppressions;};
     checkedUnusedDependencies = lib.optionalAttrs (rawChecks ? unusedDependencies) {unusedDependencies = checkUnusedDependencies rawChecks.unusedDependencies;};
-    checks = builtins.deepSeq [checkedCrates checkedPackages checkedLockFreshness checkedWorkspaceDependencies checkedNoDefaultFeatures checkedVulnerabilities checkedBans checkedLicenses checkedHealth checkedSpecifications checkedClippySuppressions checkedUnusedDependencies] (
+    checks = builtins.deepSeq [checkedCrates checkedPackages checkedLockFreshness checkedWorkspaceDependencies checkedNoDefaultFeatures checkedVulnerabilities checkedBans checkedLicenses checkedHealth checkedSpecifications checkedEval checkedDuration checkedSlowTests checkedClippySuppressions checkedUnusedDependencies] (
       builtins.removeAttrs rawChecks [
         "crates"
         "packages"
@@ -526,6 +573,9 @@
         "licenses"
         "codeHealth"
         "specifications"
+        "slowTests"
+        "testDuration"
+        "evalCost"
         "clippySuppressions"
         "unusedDependencies"
       ]

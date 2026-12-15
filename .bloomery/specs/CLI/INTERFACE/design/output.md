@@ -1,6 +1,6 @@
 # Human and machine-readable output
 
-Every application command (`init`, `check`, `build`, `disk`, `review`, `sync`,
+Every application command (`skill`, `init`, `check`, `build`, `disk`, `review`, `sync`,
 `spec`, and `config`) accepts the same global `--json` flag, before or after the
 subcommand. No command has a separate JSON flag or format selector. Human output
 is the default; `--json` selects the machine contract. Usage and operational
@@ -12,6 +12,7 @@ normal exit codes.
 Human output follows the shared [presentation grammar](presentation.md): one root
 heading, the shared tree grammar for hierarchy, the shared status vocabulary and
 semantic color palette, notices on stderr, and one closing summary line.
+Skill previews emit raw Markdown so redirects preserve the documents.
 Command-specific designs describe only their content, not a separate visual
 style.
 
@@ -30,6 +31,7 @@ check records by default. The build command prints each realized package with
 its output store path and a pass/fail summary; it likewise does not stream raw
 build logs. Live check metrics use one transient stderr line only on eligible
 user terminals, never in CI or JSON mode, and redraw only when metrics change.
+CI, redirected stderr and dumb terminals receive plain progress in human mode.
 Redirecting stdout alone does not suppress terminal stderr progress; `NO_COLOR`
 disables its styling, not the updates. See
 [check progress](../../CHECK/design/progress.md) and
@@ -88,6 +90,9 @@ them.
   and `check details` carry bounded pages with continuation metadata. See the
   [check schema](../../CHECK/design/diagnostics.md) and
   [retrieval contract](../../CHECK/design/details.md).
+- `check timings` ranks retained builds, individual cases or binary and suite
+  durations. `check flakes` lists local witness pairs or reports seeded hunt
+  outcomes with failed seeds. See [execution](../../CHECK/design/execution.md).
 - `build` carries the selected `systems` and a `packages` array whose entries
   carry name, system, status, and realized store path, plus a derivation path
   when the package failed. When `--check` is selected it also carries the gate

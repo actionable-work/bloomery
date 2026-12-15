@@ -1,8 +1,9 @@
 {
   pkgs,
+  tools ? import ./builders/build-tools.nix {inherit pkgs;},
   lib ? pkgs.lib,
 }: let
-  rawMkWorkspace = import ./mk-workspace.nix {inherit pkgs lib;};
+  rawMkWorkspace = import ./mk-workspace.nix {inherit pkgs lib tools;};
   mkWorkspace = args:
     rawMkWorkspace (args
       // {
@@ -18,10 +19,8 @@
           // (args.checks or {});
       });
   parseLock = import ./workspace/parse-lock.nix {inherit lib;};
-  # Overrides use the expanded version-3 shape, so expand the fixture first.
   fixtureLock = content: let
-    lockFormat = import ./workspace/lock-format.nix {inherit lib;};
-    base = builtins.removeAttrs (lockFormat.decode (builtins.fromTOML (builtins.readFile ../tests/basic-workspace/bloomery.lock))) ["cargo-lock-hash"];
+    base = builtins.removeAttrs (builtins.fromTOML (builtins.readFile ../tests/basic-workspace/bloomery.lock)) ["cargo-lock-hash"];
   in
     (import ./test-lock.nix {inherit lib;}) (lib.recursiveUpdate base (builtins.fromTOML content));
   metadataWorkspace = mkWorkspace {
@@ -88,7 +87,7 @@
   lockDrivenWorkspace = mkWorkspace {
     root = ../tests/basic-workspace;
     source.bloomeryLock = fixtureLock ''
-      version = 3
+      version = 5
 
       [packages."bin-calc-0.1.0"]
       features = [ "custom-feature" ]
@@ -97,115 +96,38 @@
       proc-macro = false
       edition = "2018"
 
-      [contexts."bin-calc-0.1.0"."bin-calc-0.1.0"]
-      features = [ "custom-feature" ]
-      dependencies = [ ]
-      dependency-edges = [  ]
-
+      [contexts."bin-calc-0.1.0"]
+      packages = ["bin-calc-0.1.0"]
     '';
   };
+  multiContextLock = fixtureLock ''
+    [packages."lib-calc-0.1.0"]
+    features = ["alpha", "beta"]
+    variants = [
+      { features = ["alpha"], dependency-edges = [{ package = "lib-core-0.1.0" }] },
+      { features = ["beta"], dependency-edges = [{ package = "lib-core-0.1.0" }] },
+    ]
+
+    [contexts."lib-calc-0.1.0".variants]
+    "lib-calc-0.1.0" = 0
+
+    [contexts."bin-calc-0.1.0".variants]
+    "lib-calc-0.1.0" = 1
+  '';
   multiContextWorkspace = mkWorkspace {
     root = ../tests/basic-workspace;
-    source.bloomeryLock = fixtureLock ''
-      version = 3
-
-      [packages."lib-calc-0.1.0"]
-      lib-name = "lib_calc"
-      features = [ "alpha", "beta" ]
-      dependencies = [ "lib-core-0.1.0" ]
-      dependency-edges = [ { package = "lib-core-0.1.0", extern-name = "lib_core", kind = "normal" } ]
-      proc-macro = false
-      edition = "2021"
-
-      [packages."lib-core-0.1.0"]
-      lib-name = "lib_core"
-      features = [ ]
-      dependencies = [ ]
-      dependency-edges = [  ]
-      proc-macro = false
-      edition = "2021"
-
-      [contexts."lib-calc-0.1.0"."lib-calc-0.1.0"]
-      features = [ "alpha" ]
-      dependencies = [ "lib-core-0.1.0" ]
-      dependency-edges = [ { package = "lib-core-0.1.0", extern-name = "lib_core", kind = "normal" } ]
-
-      [contexts."lib-calc-0.1.0"."lib-core-0.1.0"]
-      features = [ ]
-      dependencies = [ ]
-      dependency-edges = [  ]
-
-      [contexts."bin-calc-0.1.0"."bin-calc-0.1.0"]
-      features = [ ]
-      dependencies = [ "lib-calc-0.1.0", "lib-core-0.1.0" ]
-      dependency-edges = [ { package = "lib-calc-0.1.0", extern-name = "lib_calc", kind = "normal" }, { package = "lib-core-0.1.0", extern-name = "lib_core", kind = "normal" } ]
-
-      [contexts."bin-calc-0.1.0"."lib-calc-0.1.0"]
-      features = [ "beta" ]
-      dependencies = [ "lib-core-0.1.0" ]
-      dependency-edges = [ { package = "lib-core-0.1.0", extern-name = "lib_core", kind = "normal" } ]
-
-      [contexts."bin-calc-0.1.0"."lib-core-0.1.0"]
-      features = [ ]
-      dependencies = [ ]
-      dependency-edges = [  ]
-
-    '';
+    source.bloomeryLock = multiContextLock;
   };
   nonUnifiedWorkspace = mkWorkspace {
     root = ../tests/basic-workspace;
     build.unify = false;
     createLibPackages = true;
-    source.bloomeryLock = fixtureLock ''
-      version = 3
-
-      [packages."lib-calc-0.1.0"]
-      lib-name = "lib_calc"
-      features = [ "alpha", "beta" ]
-      dependencies = [ "lib-core-0.1.0" ]
-      dependency-edges = [ { package = "lib-core-0.1.0", extern-name = "lib_core", kind = "normal" } ]
-      proc-macro = false
-      edition = "2021"
-
-      [packages."lib-core-0.1.0"]
-      lib-name = "lib_core"
-      features = [ ]
-      dependencies = [ ]
-      dependency-edges = [  ]
-      proc-macro = false
-      edition = "2021"
-
-      [contexts."lib-calc-0.1.0"."lib-calc-0.1.0"]
-      features = [ "alpha" ]
-      dependencies = [ "lib-core-0.1.0" ]
-      dependency-edges = [ { package = "lib-core-0.1.0", extern-name = "lib_core", kind = "normal" } ]
-
-      [contexts."lib-calc-0.1.0"."lib-core-0.1.0"]
-      features = [ ]
-      dependencies = [ ]
-      dependency-edges = [  ]
-
-      [contexts."bin-calc-0.1.0"."bin-calc-0.1.0"]
-      features = [ ]
-      dependencies = [ "lib-calc-0.1.0", "lib-core-0.1.0" ]
-      dependency-edges = [ { package = "lib-calc-0.1.0", extern-name = "lib_calc", kind = "normal" }, { package = "lib-core-0.1.0", extern-name = "lib_core", kind = "normal" } ]
-
-      [contexts."bin-calc-0.1.0"."lib-calc-0.1.0"]
-      features = [ "beta" ]
-      dependencies = [ "lib-core-0.1.0" ]
-      dependency-edges = [ { package = "lib-core-0.1.0", extern-name = "lib_core", kind = "normal" } ]
-
-      [contexts."bin-calc-0.1.0"."lib-core-0.1.0"]
-      features = [ ]
-      dependencies = [ ]
-      dependency-edges = [  ]
-
-    '';
+    source.bloomeryLock = multiContextLock;
   };
   fallbackWorkspace = mkWorkspace {
     root = ../tests/basic-workspace;
     source.bloomeryLock = fixtureLock ''
-      version = 3
+      version = 5
 
       [packages."bin-calc-0.1.0"]
       features = []
@@ -225,7 +147,7 @@
   featureOverrideWorkspace = mkWorkspace {
     root = ../tests/basic-workspace;
     source.bloomeryLock = fixtureLock ''
-      version = 3
+      version = 5
 
       [packages."lib-calc-0.1.0"]
       lib-name = "lib_calc"
@@ -254,7 +176,7 @@
       checksum = "0000000000000000000000000000000000000000000000000000000000000000"
     '';
     source.bloomeryLock = fixtureLock ''
-      version = 3
+      version = 5
 
       [packages."unsupported-dep-1.0.0"]
       lib-name = "unsupported_dep"
@@ -308,7 +230,7 @@ in {
       drv = lockDrivenWorkspace.crates."bin-calc-0.1.0";
     in {
       featureApplied = lib.hasInfix "custom-feature" drv.configurePhase;
-      editionApplied = lib.hasInfix "EDITION=\"2018\"" drv.configurePhase;
+      editionApplied = lib.hasInfix "EDITION=2018" drv.configurePhase;
       depsFiltered = drv.dependencies == [];
     };
     expected = {
@@ -318,17 +240,14 @@ in {
     };
   };
 
-  testIndexFallbackBuildsGraph = {
+  testIndexFallbackRequiresExternalTargets = {
     expr = {
-      hasExternalCrate =
-        builtins.isString indexWorkspace.crates.${indexItoa.id}.drvPath;
-      hasLocalBinary = builtins.isString indexWorkspace.packages."bin-calc".drvPath;
-      resolvedIndexDemand = lib.hasInfix "default" indexWorkspace.crates.${indexItoa.id}.configurePhase;
+      external = evaluationFails indexWorkspace.crates.${indexItoa.id}.drvPath;
+      dependent = evaluationFails indexWorkspace.packages."bin-calc".drvPath;
     };
     expected = {
-      hasExternalCrate = true;
-      hasLocalBinary = true;
-      resolvedIndexDemand = true;
+      external = true;
+      dependent = true;
     };
   };
 
@@ -623,11 +542,11 @@ in {
   testIndexFallbackBuildsContexts = {
     expr = {
       hasContexts = indexWorkspace.lockContexts != {};
-      hasGlobalCrate = builtins.isString indexWorkspace.crates.${indexItoa.id}.drvPath;
+      resolvedIndexDemand = builtins.elem "default" indexWorkspace.lockContexts."bin-calc-0.1.0".${indexItoa.id}.features;
     };
     expected = {
       hasContexts = true;
-      hasGlobalCrate = true;
+      resolvedIndexDemand = true;
     };
   };
 
@@ -659,14 +578,28 @@ in {
     };
   };
 
-  testContextVariantsQualifyDerivations = {
-    expr = {
-      libName = nonUnifiedWorkspace.contextCrates."lib-calc-0.1.0"."lib-calc-0.1.0".name;
-      binName = nonUnifiedWorkspace.contextCrates."bin-calc-0.1.0"."lib-calc-0.1.0".name;
+  testIdenticalContextInputsShareDerivation = {
+    expr = let
+      contexts = nonUnifiedWorkspace.contextCrates;
+    in
+      contexts."lib-calc-0.1.0"."lib-core-0.1.0".drvPath
+      == contexts."bin-calc-0.1.0"."lib-core-0.1.0".drvPath;
+    expected = true;
+  };
+
+  testDifferentContextFeaturesStayDistinct = {
+    expr = let
+      alpha = nonUnifiedWorkspace.contextCrates."lib-calc-0.1.0"."lib-calc-0.1.0";
+      beta = nonUnifiedWorkspace.contextCrates."bin-calc-0.1.0"."lib-calc-0.1.0";
+    in {
+      inherit (alpha) name;
+      sameName = alpha.name == beta.name;
+      distinct = alpha.drvPath != beta.drvPath;
     };
     expected = {
-      libName = "rust-crate-lib-calc-0.1.0-lib-calc-0.1.0";
-      binName = "rust-crate-lib-calc-0.1.0-bin-calc-0.1.0";
+      name = "rust-crate-lib-calc-0.1.0";
+      sameName = true;
+      distinct = true;
     };
   };
 

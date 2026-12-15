@@ -1,5 +1,6 @@
 {
   pkgs,
+  tools ? import ./build-tools.nix {inherit pkgs;},
   lib,
   rustc ? pkgs.rustc,
   stdenv ? pkgs.stdenv,
@@ -38,11 +39,36 @@
     then dependencies
     else map (binding: binding.dependency) buildScriptBindings
   ),
+  features ? [],
+  defaultRustcFlags ? [],
+  scriptProfile ? "debug",
   override ? {},
   defaultRustdocFlags ? [],
   edition ? null,
   isProcMacro ? null,
 }: let
+  script = import ./build-script.nix {
+    inherit
+      pkgs
+      lib
+      tools
+      rustc
+      stdenv
+      mold
+      lld
+      defaultLinker
+      pkg
+      src
+      edition
+      dependencies
+      buildScriptDependencies
+      buildScriptBindings
+      override
+      features
+      scriptProfile
+      ;
+    rustFlags = (override.rustcFlags or []) ++ defaultRustcFlags;
+  };
   compilerFlags = import ./compiler-flags.nix {inherit pkgs lib stdenv;};
   pname = pkg.name;
   version = pkg.version;
@@ -71,6 +97,7 @@ in
 
       nativeBuildInputs = nativeBuildInputs;
       buildInputs = buildInputs;
+      passthru.buildScript = script.drv;
       inherit dependencies buildScriptDependencies;
       crateDrv =
         if crateDrv != null
@@ -104,60 +131,20 @@ in
           cd src
           chmod -R u+w .
         fi
-        runHook postUnpack
+        ${pkg.metadata.installManifest or ""}runHook postUnpack
       '';
 
       configurePhase = ''
         runHook preConfigure
 
         export CARGO_MANIFEST_DIR="$PWD"
-        ${import ./library-metadata.nix {inherit lib;} {inherit pkg;}}
-
-        EDITION="${
-          if edition != null
-          then edition
-          else "2021"
-        }"
-        if [ "${
-          if edition != null
-          then "1"
-          else "0"
-        }" = "0" ] && [ -f Cargo.toml ]; then
-          DETECTED_EDITION=$(sed -n -E 's/^[[:space:]]*edition[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' Cargo.toml | head -n 1)
-          if [ -n "$DETECTED_EDITION" ]; then
-            EDITION="$DETECTED_EDITION"
-          fi
-        fi
-        EDITION_FLAG="--edition=$EDITION"
+        ${import ./library-metadata.nix {inherit lib;} {inherit pkg src edition isProcMacro;}}
 
         ENTRY=""
-        if [ -f Cargo.toml ]; then
-          LIB_PATH=$(sed -n -E '/^[[:space:]]*\[lib\]/,/^[[:space:]]*\[/ s/^[[:space:]]*path[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' Cargo.toml | head -n 1)
-          if [ -n "$LIB_PATH" ] && [ -f "$LIB_PATH" ]; then
-            ENTRY="$LIB_PATH"
-          fi
-        fi
-        if [ -z "$ENTRY" ]; then
-          if [ -f src/lib.rs ]; then
-            ENTRY="src/lib.rs"
-          elif [ -f lib.rs ]; then
-            ENTRY="lib.rs"
-          fi
-        fi
-
-        IS_PROC_MACRO=${
-          if isProcMacro == true
-          then "1"
-          else "0"
-        }
-        if [ "${
-          if isProcMacro != null
-          then "1"
-          else "0"
-        }" = "0" ] && [ -f Cargo.toml ] && grep -q -E 'proc-macro[[:space:]]*=[[:space:]]*true' Cargo.toml; then
-          IS_PROC_MACRO=1
-        fi
         CRATE_TYPE="lib"
+        if [ -f "$LIB_PATH" ]; then
+          ENTRY="$LIB_PATH"
+        fi
         PROC_MACRO_FLAGS=()
         if [ "$IS_PROC_MACRO" = "1" ]; then
           CRATE_TYPE="proc-macro"
@@ -171,14 +158,10 @@ in
           exit 0
         fi
 
-        ${import ./dependencies.nix {inherit lib;} {inherit dependencyBindings buildScriptBindings;}}
+        ${import ./dependencies.nix {inherit lib tools;} {inherit dependencyBindings;}}
         EXTERN_FLAGS=()
         EXTRA_LINK_FLAGS=()
         resolve_deps EXTERN_FLAGS EXTRA_LINK_FLAGS _deps link $dependencies $crateDrv
-        BUILD_SCRIPT_DEPS_DIR="_deps_bs"
-        BUILD_SCRIPT_EXTERN_FLAGS=()
-        BUILD_SCRIPT_DEP_LINK_FLAGS=()
-        resolve_deps BUILD_SCRIPT_EXTERN_FLAGS BUILD_SCRIPT_DEP_LINK_FLAGS _deps_bs link $buildScriptDependencies
 
         runHook postConfigure
       '';
@@ -186,55 +169,7 @@ in
       buildPhase = ''
         runHook preBuild
 
-        BUILD_SCRIPT_FLAGS=()
-        if [ -f build.rs ]; then
-          mkdir -p _build_script
-          CARGO_CRATE_NAME=build_script_build $BUILD_RUSTC build.rs \
-            ${lib.escapeShellArgs compilerFlags.buildScript} \
-            --crate-name build_script_build \
-            --crate-type bin \
-            $EDITION_FLAG \
-            -L dependency=$BUILD_SCRIPT_DEPS_DIR \
-            "''${BUILD_SCRIPT_EXTERN_FLAGS[@]}" \
-            ${lib.escapeShellArgs linkerFlags} \
-            -o _build_script/build_script_build
-
-          export OUT_DIR="$PWD/_build_script/out"
-          mkdir -p "$OUT_DIR"
-          export TARGET="${stdenv.hostPlatform.rust.rustcTarget or stdenv.hostPlatform.config}"
-          export HOST="${stdenv.buildPlatform.rust.rustcTarget or stdenv.buildPlatform.config}"
-          export NUM_JOBS="$NIX_BUILD_CORES"
-          export OPT_LEVEL="0"
-          export PROFILE="release"
-          export CARGO_PKG_NAME="$PKG_NAME"
-          export CARGO_PKG_VERSION="$PKG_VERSION"
-          export CARGO_MANIFEST_DIR="$PWD"
-
-          ./_build_script/build_script_build > _build_script/stdout.txt || true
-
-          while IFS= read -r raw_line; do
-            line="''${raw_line#cargo::}"
-            if [ "$line" = "$raw_line" ]; then
-              line="''${raw_line#cargo:}"
-            fi
-            case "$line" in
-              rustc-flags=*)
-                flags="''${line#rustc-flags=}"
-                BUILD_SCRIPT_FLAGS+=($flags)
-                ;;
-              rustc-cfg=*)
-                BUILD_SCRIPT_FLAGS+=("--cfg" "''${line#rustc-cfg=}")
-                ;;
-              rustc-check-cfg=*)
-                BUILD_SCRIPT_FLAGS+=("--check-cfg" "''${line#rustc-check-cfg=}")
-                ;;
-              rustc-env=*)
-                env_val="''${line#rustc-env=}"
-                export "$env_val"
-                ;;
-            esac
-          done < _build_script/stdout.txt
-        fi
+        ${script.consume "rustdoc"}
 
         runHook postBuild
       '';
@@ -242,7 +177,7 @@ in
       checkPhase = ''
         runHook preCheck
         echo "Running doctests for $CRATE_NAME..."
-        $RUSTDOC --test "$ENTRY" \
+        ${script.environment}$RUSTDOC --test "$ENTRY" \
           --crate-name "$CRATE_NAME" \
           --crate-type "$CRATE_TYPE" \
           "''${PROC_MACRO_FLAGS[@]}" \
@@ -250,7 +185,7 @@ in
           -L dependency=_deps \
           "''${EXTERN_FLAGS[@]}" \
           "''${BUILD_SCRIPT_FLAGS[@]}" \
-          ${lib.escapeShellArgs (extraRustdocFlags ++ compilerFlags.target)}
+          ${lib.escapeShellArgs (script.featureFlags ++ extraRustdocFlags ++ compilerFlags.target)}
 
         runHook postCheck
       '';

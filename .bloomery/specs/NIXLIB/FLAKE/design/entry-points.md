@@ -26,7 +26,7 @@ each sub-flake's inputs and forwards them to the sub-flake's `outputs`; see
 The consuming flake pins the RustSec advisory database as a flake input and
 passes its source path as `rustsecAdvisoryDb`. The argument is required when
 both `checks.enable` and `checks.vulnerabilities.enable` are true. Bloomery
-reads the pinned tree during Nix evaluation and never fetches advisory data
+reads the pinned tree when the check runs and never fetches advisory data
 itself.
 
 ## Configuration requirement

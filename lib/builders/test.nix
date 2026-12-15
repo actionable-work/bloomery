@@ -1,6 +1,7 @@
 {
   pkgs,
   lib,
+  tools ? import ./build-tools.nix {inherit pkgs;},
   rustc ? pkgs.rustc,
   stdenv ? pkgs.stdenv,
   mold ? pkgs.mold,
@@ -38,11 +39,37 @@
     then dependencies
     else map (binding: binding.dependency) buildScriptBindings
   ),
+  features ? [],
+  scriptProfile ? "debug",
   override ? {},
+  soak ? 0,
   defaultRustcFlags ? [],
   edition ? null,
   isProcMacro ? null,
 }: let
+  script = import ./build-script.nix {
+    fullManifest = true;
+    inherit
+      pkgs
+      lib
+      tools
+      rustc
+      stdenv
+      mold
+      lld
+      defaultLinker
+      pkg
+      src
+      edition
+      dependencies
+      buildScriptDependencies
+      buildScriptBindings
+      override
+      features
+      scriptProfile
+      ;
+    rustFlags = extraRustcFlags;
+  };
   compilerFlags = import ./compiler-flags.nix {inherit pkgs lib stdenv;};
   pname = pkg.name;
   version = pkg.version;
@@ -67,14 +94,40 @@
   extraRustcFlags = (override.rustcFlags or []) ++ defaultRustcFlags ++ linkerFlags;
   tailwind = (import ./tailwind.nix {inherit pkgs lib;}).forBuildScript buildScriptDependencies;
   userEnv = tailwind.env // (override.env or {});
+  parallel = let
+    value = override.test.parallelIntegrationTests or null;
+  in
+    if value == null
+    then true
+    else if builtins.isBool value
+    then value
+    else throw "bloomery: ${pname} test.parallelIntegrationTests must be a boolean";
+  mode =
+    if parallel
+    then "parallel"
+    else "serial";
+  timeout = override.test.timeoutSeconds or null;
+  timeoutSeconds =
+    if timeout == null
+    then 900
+    else if builtins.isInt timeout && timeout > 0
+    then timeout
+    else throw "bloomery: ${pname} test.timeoutSeconds must be a positive integer";
 in
-  stdenv.mkDerivation (_finalAttrs:
+  stdenv.mkDerivation (finalAttrs: let
+    runner =
+      if finalAttrs ? BLOOMERY_SCHEDULE
+      then tools.seededRunner
+      else tools.bloomery-test-runner;
+  in
     {
+      passthru.hunt = seed: finalAttrs.finalPackage.overrideAttrs {BLOOMERY_SCHEDULE = "hunt:${toString seed}";};
       name = "${pname}-${version}-test";
       inherit pname version src crateDrv;
 
       nativeBuildInputs = nativeBuildInputs;
       buildInputs = buildInputs;
+      passthru.buildScript = script.drv;
       inherit dependencies buildScriptDependencies;
 
       RUSTC = "${rustc}/bin/rustc";
@@ -110,58 +163,25 @@ in
         runHook preConfigure
 
         export CARGO_MANIFEST_DIR="$PWD"
-        ${import ./library-metadata.nix {inherit lib;} {inherit pkg;}}
+        ${import ./library-metadata.nix {inherit lib;} {
+          inherit pkg src edition isProcMacro;
+        }}
 
-        EDITION="${
-          if edition != null
-          then edition
-          else "2021"
-        }"
-        if [ "${
-          if edition != null
-          then "1"
-          else "0"
-        }" = "0" ] && [ -f Cargo.toml ]; then
-          DETECTED_EDITION=$(sed -n -E 's/^[[:space:]]*edition[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' Cargo.toml | head -n 1)
-          if [ -n "$DETECTED_EDITION" ]; then
-            EDITION="$DETECTED_EDITION"
-          fi
-        fi
-        EDITION_FLAG="--edition=$EDITION"
-
-        IS_PROC_MACRO=${
-          if isProcMacro == true
-          then "1"
-          else "0"
-        }
-        if [ "${
-          if isProcMacro != null
-          then "1"
-          else "0"
-        }" = "0" ] && [ -f Cargo.toml ] && grep -q -E 'proc-macro[[:space:]]*=[[:space:]]*true' Cargo.toml; then
-          IS_PROC_MACRO=1
-        fi
+        ENTRY=""
         CRATE_TYPE="rlib"
+        if [ -f "$LIB_PATH" ]; then
+          ENTRY="$LIB_PATH"
+        elif [ -f src/main.rs ]; then
+          ENTRY="src/main.rs"
+          CRATE_TYPE="bin"
+        elif [ -f main.rs ]; then
+          ENTRY="main.rs"
+          CRATE_TYPE="bin"
+        fi
         PROC_MACRO_FLAGS=()
         if [ "$IS_PROC_MACRO" = "1" ]; then
           CRATE_TYPE="proc-macro"
           PROC_MACRO_FLAGS+=("--extern" "proc_macro")
-        fi
-
-        ENTRY=""
-        if [ -f src/lib.rs ]; then
-          ENTRY="src/lib.rs"
-        elif [ -f lib.rs ]; then
-          ENTRY="lib.rs"
-        elif [ -f src/main.rs ]; then
-          ENTRY="src/main.rs"
-        elif [ -f main.rs ]; then
-          ENTRY="main.rs"
-        elif [ -f Cargo.toml ]; then
-          LIB_PATH=$(sed -n -E 's/^[[:space:]]*path[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' Cargo.toml | head -n 1)
-          if [ -n "$LIB_PATH" ] && [ -f "$LIB_PATH" ]; then
-            ENTRY="$LIB_PATH"
-          fi
         fi
 
         if [ -z "$ENTRY" ] && [ ! -d tests ]; then
@@ -171,14 +191,10 @@ in
           exit 0
         fi
 
-        ${import ./dependencies.nix {inherit lib;} {inherit dependencyBindings buildScriptBindings;}}
+        ${import ./dependencies.nix {inherit lib tools;} {inherit dependencyBindings;}}
         EXTERN_FLAGS=()
         EXTRA_LINK_FLAGS=()
         resolve_deps EXTERN_FLAGS EXTRA_LINK_FLAGS _deps link $dependencies $crateDrv
-        BUILD_SCRIPT_DEPS_DIR="_deps_bs"
-        BUILD_SCRIPT_EXTERN_FLAGS=()
-        BUILD_SCRIPT_DEP_LINK_FLAGS=()
-        resolve_deps BUILD_SCRIPT_EXTERN_FLAGS BUILD_SCRIPT_DEP_LINK_FLAGS _deps_bs link $buildScriptDependencies
 
         runHook postConfigure
       '';
@@ -186,64 +202,11 @@ in
       buildPhase = ''
         runHook preBuild
 
-        BUILD_SCRIPT_FLAGS=()
-        BUILD_SCRIPT_LINK_FLAGS=()
-        if [ -f build.rs ]; then
-          mkdir -p _build_script
-          CARGO_CRATE_NAME=build_script_build $BUILD_RUSTC build.rs \
-            ${lib.escapeShellArgs compilerFlags.buildScript} \
-            --crate-name build_script_build \
-            --crate-type bin \
-            $EDITION_FLAG \
-            -L dependency=$BUILD_SCRIPT_DEPS_DIR \
-            "''${BUILD_SCRIPT_EXTERN_FLAGS[@]}" \
-            ${lib.escapeShellArgs linkerFlags} \
-            -o _build_script/build_script_build
-
-          export OUT_DIR="$PWD/_build_script/out"
-          mkdir -p "$OUT_DIR"
-          export TARGET="${stdenv.hostPlatform.rust.rustcTarget or stdenv.hostPlatform.config}"
-          export HOST="${stdenv.buildPlatform.rust.rustcTarget or stdenv.buildPlatform.config}"
-          export NUM_JOBS="$NIX_BUILD_CORES"
-          export OPT_LEVEL="0"
-          export PROFILE="debug"
-          export CARGO_PKG_NAME="$PKG_NAME"
-          export CARGO_PKG_VERSION="$PKG_VERSION"
-          export CARGO_MANIFEST_DIR="$PWD"
-
-          ./_build_script/build_script_build > _build_script/stdout.txt || true
-
-          while IFS= read -r line; do
-            case "$line" in
-              cargo:rustc-cfg=*|cargo::rustc-cfg=*)
-                BUILD_SCRIPT_FLAGS+=("--cfg" "''${line#*rustc-cfg=}")
-                ;;
-              cargo:rustc-link-lib=*|cargo::rustc-link-lib=*)
-                lib_val="''${line#*rustc-link-lib=}"
-                BUILD_SCRIPT_FLAGS+=("-l" "''$lib_val")
-                BUILD_SCRIPT_LINK_FLAGS+=("-l" "''$lib_val")
-                ;;
-              cargo:rustc-link-search=*|cargo::rustc-link-search=*)
-                search_val="''${line#*rustc-link-search=}"
-                BUILD_SCRIPT_FLAGS+=("-L" "''$search_val")
-                BUILD_SCRIPT_LINK_FLAGS+=("-L" "''$search_val")
-                ;;
-              cargo:rustc-env=*|cargo::rustc-env=*)
-                env_val="''${line#*rustc-env=}"
-                export "''$env_val"
-                ;;
-              cargo:rustc-flags=*|cargo::rustc-flags=*)
-                flags_val="''${line#*rustc-flags=}"
-                BUILD_SCRIPT_FLAGS+=(''${flags_val})
-                BUILD_SCRIPT_LINK_FLAGS+=(''${flags_val})
-                ;;
-            esac
-          done < _build_script/stdout.txt
-        fi
+        ${script.consume "tests"}
 
         if [ -n "$ENTRY" ]; then
           echo "Compiling test binary for $CRATE_NAME..."
-          $RUSTC --test "$ENTRY" \
+          ${script.environment}$RUSTC --test "$ENTRY" \
             --crate-name "$CRATE_NAME" \
             --crate-type "$CRATE_TYPE" \
             "''${PROC_MACRO_FLAGS[@]}" \
@@ -252,7 +215,7 @@ in
             "''${EXTERN_FLAGS[@]}" \
             "''${BUILD_SCRIPT_FLAGS[@]}" \
             "''${EXTRA_LINK_FLAGS[@]}" \
-            ${lib.escapeShellArgs (extraRustcFlags ++ compilerFlags.target)} \
+            ${lib.escapeShellArgs (script.featureFlags ++ extraRustcFlags ++ compilerFlags.target)} \
             -o _unit_test_runner
         fi
 
@@ -261,62 +224,17 @@ in
 
       checkPhase = ''
         runHook preCheck
-        if [ -f _unit_test_runner ]; then
-          echo "Running unit tests for $CRATE_NAME..."
-          ./_unit_test_runner --color always
-        fi
 
-        # Integration tests are tests/*.rs and tests/*/main.rs. Compile them
-        # in parallel, bounded by the build cores, then run them in order.
-        INTEGRATION_TESTS=()
-        if [ -d tests ]; then
-          for testfile in tests/*.rs tests/*/main.rs; do
-            if [ -f "$testfile" ]; then INTEGRATION_TESTS+=("$testfile"); fi
-          done
-        fi
-        integration_test_name() {
-          case "$1" in
-            */main.rs) basename "$(dirname "$1")" ;;
-            *) basename "$1" .rs ;;
-          esac
-        }
-        compile_integration_test() {
-          local testfile="$1" testname status=0
-          testname=$(integration_test_name "$testfile")
-          CARGO_CRATE_NAME="$testname" $RUSTC --test "$testfile" \
-            --crate-name "$testname" \
-            $EDITION_FLAG \
-            -L dependency=_deps \
-            "''${EXTERN_FLAGS[@]}" \
-            "''${BUILD_SCRIPT_FLAGS[@]}" \
-            "''${EXTRA_LINK_FLAGS[@]}" \
-            ${lib.escapeShellArgs (extraRustcFlags ++ compilerFlags.target)} \
-            -o "_test_$testname" > "_test_$testname.log" 2>&1 || status=$?
-          echo "$status" > "_test_$testname.status"
-        }
-        jobs_limit="''${NIX_BUILD_CORES:-1}"
-        if [ "$jobs_limit" -lt 1 ]; then jobs_limit=1; fi
-        for testfile in "''${INTEGRATION_TESTS[@]}"; do
-          while [ "$(jobs -rp | wc -l)" -ge "$jobs_limit" ]; do wait -n || true; done
-          echo "Compiling integration test $(integration_test_name "$testfile") from $testfile..."
-          compile_integration_test "$testfile" &
+        tests=()
+        for file in tests/*.rs tests/*/main.rs; do
+          if [ -f "$file" ]; then tests+=("$file"); fi
         done
-        wait
-        compile_failed=0
-        for testfile in "''${INTEGRATION_TESTS[@]}"; do
-          testname=$(integration_test_name "$testfile")
-          cat "_test_$testname.log"
-          if [ "$(cat "_test_$testname.status")" != 0 ]; then
-            echo "Integration test $testname failed to compile" >&2
-            compile_failed=1
-          fi
-        done
-        if [ "$compile_failed" = 1 ]; then exit 1; fi
-        for testfile in "''${INTEGRATION_TESTS[@]}"; do
-          testname=$(integration_test_name "$testfile")
-          echo "Running integration test $testname..."
-          "./_test_$testname" --color always
-        done
+        ${script.environment}${runner}/bin/bloomery-test-runner \
+          ${toString timeoutSeconds} ${mode} \
+          "''${tests[@]}" -- "$EDITION_FLAG" -L dependency=_deps \
+          "''${EXTERN_FLAGS[@]}" "''${BUILD_SCRIPT_FLAGS[@]}" "''${EXTRA_LINK_FLAGS[@]}" \
+          ${lib.escapeShellArgs (script.featureFlags ++ extraRustcFlags ++ compilerFlags.target)}
+
         runHook postCheck
       '';
 
@@ -327,4 +245,5 @@ in
         runHook postInstall
       '';
     }
-    // userEnv)
+    // userEnv
+    // lib.optionalAttrs (soak > 0) {BLOOMERY_SCHEDULE = "soak:${toString soak}";})

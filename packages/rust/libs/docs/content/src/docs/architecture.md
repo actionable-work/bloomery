@@ -10,11 +10,57 @@ In traditional Nix-Rust tools, determining which optional features and dependenc
 2. `bloomery.lock` captures:
    - Activated features per crate
    - Exact resolved runtime dependencies
-   - Proc-macro flags and Rust editions
+   - External library and build-script targets, proc-macro flags and editions
    - SHA-256 digest of `Cargo.lock`
 3. During evaluation, `mkFlake` reads `bloomery.lock` via pure `builtins.fromTOML` with zero IFD. Lock validation is read-only; repair it by rerunning `bloomery sync`.
 
 ---
+
+Nix resolves manifest inputs and implied features during evaluation. Missing
+external target metadata stops evaluation. Run `bloomery sync` even when
+the Cargo lock digest matches. Rust tools stage dependencies and package
+archives. The unused dependency analyzer interprets compiler evidence, and
+Rust policy checks evaluate vulnerabilities and licenses at build time.
+The builder tools are selected lazily and shared across compatible fixtures.
+
+Bloomery lock version 5 records local package manifest hashes and the exact
+directory of each Git dependency (`git-subdir`, with `.` for the checkout root).
+After upgrading, run `bloomery sync` and commit the regenerated locks, even
+for earlier v5 locks. Git builds use the entire pinned package subtree,
+including README files, symlinks and build inputs such as `proto/`, except
+nested members, `target/` and `.git`. Keep links within that subtree.
+Use `overrides.<name>.src` or `fileset` to replace the selection.
+
+Edition, target, feature and dependency edits can invalidate metadata even
+when `Cargo.lock` stays unchanged. A stale manifest fails `bloomery check`
+through the `workspace:lock` check and blocks member builds. By default,
+run `nix develop . --command bloomery sync` to recover. Only strict mode
+(`checks.throwOnOutOfDate` in Nix, `checks.lockFreshness.enable` in TOML)
+rejects stale manifests at evaluation. In strict mode use a standalone CLI.
+
+For workspace members using `#![doc = include_str!("../README.md")]`, set
+`readme = "README.md"` under `[package]`. Other crate-root prose requires
+an explicit fileset. Use regular files under a member’s `src/` or supply
+an explicit `src` override for symlinked trees.
+
+Default member builds regenerate `Cargo.toml` without dev dependencies,
+tests, examples or benches. Tests and unused dependency checks keep the
+original file. Doctests still link their resolved dev dependencies.
+Library builds omit `src/main.rs`, `src/bin/` and separate binary entrypoints.
+Bloomery compiles build scripts with their sibling Rust modules, then runs
+them against the selected crate tree. Even a binary edit can rerun a script
+and invalidate its library. Bloomery ignores `rerun-if-changed` hints.
+
+For `include!("src/cli.rs")`, `#[path]` modules or embedded data in
+`build.rs`, add crate-relative compile inputs in the Nix overrides.
+
+```nix
+overrides.my-crate.buildScript.extraSources = [ "src/cli.rs" "schema.json" ];
+```
+
+This keeps the projected manifest and library selection intact. If a library
+includes binary sources or code reads the original manifest bytes, supply
+an explicit `fileset` or `src` override that includes those inputs.
 
 ## Per-Crate Derivation Graph
 
@@ -24,14 +70,14 @@ Every crate in `Cargo.lock` is compiled by `builderCrate` into a dedicated Nix s
 crates.io tarball (.crate)
          │
          ▼
-  [builderCrate] ──> /nix/store/...-crate-0.1.0/lib/libcrate.rlib
-         │                                       /nix/support/meta.sh
+  [builderCrate] ──> /nix/store/...-crate-0.1.0/lib.tar.zst
+         │                                       /nix-support/meta.json
          ▼
   [builderBin]   ──> /nix/store/...-binary-0.1.0/bin/binary
                                                  /nix/store/...-binary-0.1.0/bin/assets/
 ```
 
-- **Metadata Propagation**: Each compiled crate emits a `nix-support/meta.sh` script containing its crate name, library archive path, and sys-crate `DEP_<LINKS>_<KEY>` variables.
+- **Metadata Propagation**: Each compiled crate emits a `nix-support/meta.json` document with version 1, crate and package names, archive paths, primary members, link flags and asset directories. Sys-crate metadata lives in `nix-support/build-script.json`.
 - **Transitive Closure**: Each crate lists the crate outputs a consumer must stage in `nix-support/deps-closure`. Builders extract each listed archive once, in parallel, so `rustc` resolves indirect dependencies without re-scanning the tree.
 - **Split Archives**: Crates publish compile-time artifacts (`.rmeta`, proc-macro libraries, native libraries) in `meta.tar.zst` and linkable `.rlib` outputs in `lib.tar.zst`. Compilations that do not link stage only the metadata archives. Archives are byte-reproducible.
 
@@ -39,7 +85,10 @@ crates.io tarball (.crate)
 
 ## Modern Build Script Directives
 
-Bloomery compiles and executes build scripts in isolated sandbox environments, extracting both legacy (`cargo:`) and modern (`cargo::`) compiler directives:
+A shared Rust runner compiles and executes host scripts in the sandbox.
+Consumers with identical inputs reuse the script output. A nonzero exit or
+an error directive fails the build. Check stderr and supply missing tools
+or files through the member override. Both `cargo:` and `cargo::` work.
 
 - `cargo::rustc-cfg=...` (propagated to rustc `--cfg`)
 - `cargo::rustc-link-lib=...` (propagated to rustc `-l`)
@@ -56,9 +105,9 @@ Modern Rust GUI, game, and web frameworks (such as Topcoat, Dioxus, Bevy, or Lep
 
 Bloomery solves this natively inside `builderCrate` and `builderBin`:
 
-1. **Automatic Library Export**: When a library crate contains `assets/`, `static/`, or `public/` directories, `builderCrate` installs them into the crate derivation and sets `DEP_HAS_ASSETS=1` in `nix-support/meta.sh`.
-2. **Binary Aggregation**: When compiling a binary, `builderBin` automatically scans its direct and transitive dependency closure. Any assets discovered in upstream libraries are copied into `$out/bin/assets/` and `$out/share/<binName>/assets/`.
-3. **Workspace & Custom Overrides**: Workspace-level assets and crate-specific directories (`assetDirs = [ "templates" ];` or `assets = [ ./data.txt ];`) are seamlessly bundled into the final executable package.
+1. **Automatic Library Export**: When a library crate contains `assets/`, `static/`, or `public/` directories, `builderCrate` installs them into the crate derivation and lists their names in `nix-support/meta.json`.
+2. **Binary aggregation** reads asset directories from dependency metadata in sorted crate output path order. Each directory is installed beside the executable and under `$out/share/<binName>/`. Identical files merge. If two dependencies provide different files at the same path, move one into a distinct subdirectory and update its references.
+3. **Overrides** apply after the dependency merge. Workspace files fill gaps, binary-local files take precedence, and explicit entries such as `assets = [ ./data.txt ];` win last. Use `assetDirs = [ "templates" ];` to publish a custom directory.
 4. **Zero-Configuration Serving**: Binary executables can find their bundled assets alongside their executable path (`std::env::current_exe().parent().join("assets")`) in development and production alike.
 5. **Topcoat Bundles**: Each crate derivation indexes the files its Topcoat `asset!` declarations resolve to by asset ID, including files its build script generates in `OUT_DIR`. `builderBin` resolves every declaration in the executable through those indexes and writes content-hashed files plus a Topcoat `manifest.toml` into `$out/bin/assets/`, failing the build on any declaration it cannot resolve.
 6. **Native Tailwind**: Build scripts that depend on `topcoat` with its `tailwind` feature get nixpkgs `tailwindcss_4` on `PATH` and `TAILWIND_CLI` set, in builds and in the development shell. Select it with `topcoat::tailwind::BuildConfig::new().executable_env("TAILWIND_CLI").render()`.
@@ -77,6 +126,7 @@ The Bloomery repository is itself a Rust workspace, a reusable Nix library, and 
 | `CLI/CHECK` | `packages/rust/libs/cli/check-command`, `check-*`, `nix`, `packages/rust/libs/shared/check`, `glob` |
 | `CLI/DISK` | `packages/rust/libs/cli/disk`, `nix` |
 | `CLI/REVIEW` | `packages/rust/libs/cli/review` |
+| `CLI/SKILL` | `packages/rust/libs/cli/cli-app/src/commands/skill.rs` |
 | `CLI/SPEC` | `packages/rust/libs/cli/spec` |
 | `CLI/CONFIG` | `packages/rust/libs/cli/config` |
 | `CLI/SYNC` | `packages/rust/libs/cli/sync` |
@@ -94,3 +144,20 @@ The Bloomery repository is itself a Rust workspace, a reusable Nix library, and 
 | `DOCS/CONSISTENCY` | `packages/rust/libs/docs/consistency` and `nix/checks/validate-docs-consistency.nix` |
 | `REPOSITORY/LAYOUT` | `.bloomery/specs/`, `.bloomery/docs.manifest.toml`, and `lib/repository-layout.test.nix` |
 | `REPOSITORY/BENCHMARKS` | `benchmarks/` |
+
+## Exporting agent skills
+
+Run `bloomery skill export` anywhere to preview the embedded Markdown. Each
+workflow has its own skill so an agent can load just the instructions it needs.
+
+- `bloomery-checks` covers verification, failure logs, timings, budgets and flakes.
+- `bloomery-nix-checks` covers module isolation, Billet validation and profiling.
+- `bloomery-specs` covers requirements and test traceability.
+- `bloomery-workspace` covers dependencies, locks and configuration upgrades.
+
+Choose your agent's skills directory explicitly, for example
+`bloomery skill export --out .agents/skills`. This writes one
+`<skill-name>/SKILL.md` per workflow. Review local edits before refreshing
+with `bloomery skill export --out .agents/skills --force`. Existing documents
+block the entire export by default. Use `--json` for preview content or
+written paths.

@@ -1,5 +1,6 @@
 {
   pkgs,
+  tools ? import ./build-tools.nix {inherit pkgs;},
   lib,
   topcoat ? import ./topcoat-tool.nix {inherit pkgs;},
   rustc ? pkgs.rustc,
@@ -44,6 +45,8 @@ in
       then dependencies
       else map (binding: binding.dependency) buildScriptBindings
     ),
+    features ? [],
+    scriptProfile ? "release",
     override ? {},
     profile ? {},
     defaultRustcFlags ? ["-Copt-level=3"],
@@ -58,6 +61,28 @@ in
     # Assets installed alongside the executable before it was optimized.
     assetsFrom ? null,
   }: let
+    script = import ./build-script.nix {
+      inherit
+        pkgs
+        lib
+        tools
+        rustc
+        stdenv
+        mold
+        lld
+        defaultLinker
+        pkg
+        src
+        edition
+        dependencies
+        buildScriptDependencies
+        buildScriptBindings
+        override
+        features
+        scriptProfile
+        ;
+      rustFlags = extraRustcFlags;
+    };
     compilerFlags = import ./compiler-flags.nix {inherit pkgs lib stdenv;};
     tailwind = (import ./tailwind.nix {inherit pkgs lib;}).forBuildScript buildScriptDependencies;
     assetDeps = dependencies ++ lib.optional (crateDrv != null) crateDrv;
@@ -109,6 +134,7 @@ in
 
         nativeBuildInputs = nativeBuildInputs;
         buildInputs = buildInputs;
+        passthru.buildScript = script.drv;
         inherit dependencies buildScriptDependencies;
 
         RUSTC = "${rustc}/bin/rustc";
@@ -152,7 +178,7 @@ in
               cd ${sourceDir}
               chmod -R u+w .
             fi
-            runHook postUnpack
+            ${pkg.metadata.installManifest or ""}runHook postUnpack
           '';
 
         configurePhase =
@@ -166,23 +192,10 @@ in
 
                 export CARGO_MANIFEST_DIR="$PWD"
 
-                # Determine Edition
-                EDITION="${
-              if edition != null
-              then edition
-              else "2021"
-            }"
-                if [ "${
-              if edition != null
-              then "1"
-              else "0"
-            }" = "0" ] && [ -f Cargo.toml ]; then
-                  DETECTED_EDITION=$(sed -n -E 's/^[[:space:]]*edition[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' Cargo.toml | head -n 1)
-                  if [ -n "$DETECTED_EDITION" ]; then
-                    EDITION="$DETECTED_EDITION"
-                  fi
-                fi
-                EDITION_FLAG="--edition=$EDITION"
+                ${import ./library-metadata.nix {inherit lib;} {
+              inherit pkg src edition;
+              binary = true;
+            }}
 
                 # Find binary entrypoint
                 ENTRY="${
@@ -205,14 +218,10 @@ in
                   exit 1
                 fi
 
-            ${import ./dependencies.nix {inherit lib;} {inherit dependencyBindings buildScriptBindings;}}
+            ${import ./dependencies.nix {inherit lib tools;} {inherit dependencyBindings;}}
             EXTERN_FLAGS=()
             EXTRA_LINK_FLAGS=()
             resolve_deps EXTERN_FLAGS EXTRA_LINK_FLAGS _deps link $dependencies $crateDrv
-            BUILD_SCRIPT_DEPS_DIR="_deps_bs"
-            BUILD_SCRIPT_EXTERN_FLAGS=()
-            BUILD_SCRIPT_DEP_LINK_FLAGS=()
-            resolve_deps BUILD_SCRIPT_EXTERN_FLAGS BUILD_SCRIPT_DEP_LINK_FLAGS _deps_bs link $buildScriptDependencies
 
                 runHook postConfigure
           '';
@@ -229,67 +238,12 @@ in
           else ''
             runHook preBuild
 
-            # Handle build script (build.rs)
-            BUILD_SCRIPT_FLAGS=()
-            BUILD_SCRIPT_LINK_FLAGS=()
-            if [ -f build.rs ]; then
-              echo "Compiling build script for $PKG_NAME..."
-              mkdir -p _build_script
-              CARGO_CRATE_NAME=build_script_build $BUILD_RUSTC build.rs \
-                ${lib.escapeShellArgs compilerFlags.buildScript} \
-            --crate-name build_script_build \
-                --crate-type bin \
-                $EDITION_FLAG \
-                -L dependency=$BUILD_SCRIPT_DEPS_DIR \
-                "''${BUILD_SCRIPT_EXTERN_FLAGS[@]}" \
-                -o _build_script/build_script_build
-
-              export OUT_DIR="$PWD/_build_script/out"
-              mkdir -p "$OUT_DIR"
-              export TARGET="${stdenv.hostPlatform.rust.rustcTarget or stdenv.hostPlatform.config}"
-              export HOST="${stdenv.buildPlatform.rust.rustcTarget or stdenv.buildPlatform.config}"
-              export NUM_JOBS="$NIX_BUILD_CORES"
-              export OPT_LEVEL="3"
-              export PROFILE="release"
-              export CARGO_PKG_NAME="$PKG_NAME"
-              export CARGO_PKG_VERSION="$PKG_VERSION"
-              export CARGO_MANIFEST_DIR="$PWD"
-
-              echo "Executing build script for $PKG_NAME..."
-              ./_build_script/build_script_build > _build_script/stdout.txt || true
-
-              while IFS= read -r line; do
-                case "$line" in
-                  cargo:rustc-cfg=*|cargo::rustc-cfg=*)
-                    BUILD_SCRIPT_FLAGS+=("--cfg" "''${line#*rustc-cfg=}")
-                    ;;
-                  cargo:rustc-link-lib=*|cargo::rustc-link-lib=*)
-                    lib_val="''${line#*rustc-link-lib=}"
-                    BUILD_SCRIPT_FLAGS+=("-l" "''$lib_val")
-                    BUILD_SCRIPT_LINK_FLAGS+=("-l" "''$lib_val")
-                    ;;
-                  cargo:rustc-link-search=*|cargo::rustc-link-search=*)
-                    search_val="''${line#*rustc-link-search=}"
-                    BUILD_SCRIPT_FLAGS+=("-L" "''$search_val")
-                    BUILD_SCRIPT_LINK_FLAGS+=("-L" "''$search_val")
-                    ;;
-                  cargo:rustc-env=*|cargo::rustc-env=*)
-                    env_val="''${line#*rustc-env=}"
-                    export "''$env_val"
-                    ;;
-                  cargo:rustc-flags=*|cargo::rustc-flags=*)
-                    flags_val="''${line#*rustc-flags=}"
-                    BUILD_SCRIPT_FLAGS+=(''${flags_val})
-                    BUILD_SCRIPT_LINK_FLAGS+=(''${flags_val})
-                    ;;
-                esac
-              done < _build_script/stdout.txt
-            fi
+            ${script.consume "bins"}
 
             mkdir -p $out/bin
             echo "Compiling binary $BIN_NAME from $ENTRY..."
 
-            $RUSTC "$ENTRY" \
+            ${script.environment}$RUSTC "$ENTRY" \
               --crate-name "$CRATE_NAME" \
               --crate-type bin \
               $EDITION_FLAG \
@@ -297,7 +251,7 @@ in
               "''${EXTERN_FLAGS[@]}" \
               "''${BUILD_SCRIPT_FLAGS[@]}" \
               "''${EXTRA_LINK_FLAGS[@]}" \
-              ${lib.escapeShellArgs (extraRustcFlags ++ compilerFlags.target)} \
+              ${lib.escapeShellArgs (script.featureFlags ++ extraRustcFlags ++ compilerFlags.target)} \
               -o "$out/bin/$BIN_NAME"
 
             runHook postBuild
@@ -313,86 +267,34 @@ in
           ${
             if assetsFrom != null
             then ''
-              for dir in ${lib.escapeShellArgs assetDirs}; do
-                if [ -d "${assetsFrom}/bin/$dir" ] && [ ! -d "$out/bin/$dir" ]; then
-                  mkdir -p "$(dirname "$out/bin/$dir")"
-                  cp -r "${assetsFrom}/bin/$dir" "$out/bin/$dir"
+              # The compiled binary may include custom directories declared
+              # only by transitive dependencies.
+              for dir in "${assetsFrom}/bin/"*/; do
+                if [ -d "$dir" ]; then
+                  cp -r "$dir" "$out/bin/"
                 fi
               done
               cp -r "${assetsFrom}/share/$BIN_NAME/." "$out/share/$BIN_NAME/"
+              chmod -R u+w "$out/bin" "$out/share"
             ''
             else ''
-                # 1. Collect assets from dependencies (libraries, UI crates, asset packs)
-                for dep in $dependencies $crateDrv; do
-                  if [ -d "$dep/assets" ]; then
-                    mkdir -p "$out/bin/assets" "$out/share/$BIN_NAME/assets"
-                    cp -rn "$dep/assets"/* "$out/bin/assets/" 2>/dev/null || cp -r "$dep/assets"/* "$out/bin/assets/" 2>/dev/null || true
-                    cp -rn "$dep/assets"/* "$out/share/$BIN_NAME/assets/" 2>/dev/null || cp -r "$dep/assets"/* "$out/share/$BIN_NAME/assets/" 2>/dev/null || true
-                  fi
-                  if [ -d "$dep/static" ]; then
-                    mkdir -p "$out/bin/static" "$out/share/$BIN_NAME/static"
-                    cp -rn "$dep/static"/* "$out/bin/static/" 2>/dev/null || cp -r "$dep/static"/* "$out/bin/static/" 2>/dev/null || true
-                    cp -rn "$dep/static"/* "$out/share/$BIN_NAME/static/" 2>/dev/null || cp -r "$dep/static"/* "$out/share/$BIN_NAME/static/" 2>/dev/null || true
-                  fi
-                  if [ -d "$dep/public" ]; then
-                    mkdir -p "$out/bin/public" "$out/share/$BIN_NAME/public"
-                    cp -rn "$dep/public"/* "$out/bin/public/" 2>/dev/null || cp -r "$dep/public"/* "$out/bin/public/" 2>/dev/null || true
-                    cp -rn "$dep/public"/* "$out/share/$BIN_NAME/public/" 2>/dev/null || cp -r "$dep/public"/* "$out/share/$BIN_NAME/public/" 2>/dev/null || true
-                  fi
-                done
-
-                # 2. Collect workspace-level assets (if present at workspace root)
-                ${lib.optionalString (workspaceAssets != null) ''
-                if [ -d "${workspaceAssets}" ]; then
-                  mkdir -p "$out/bin/assets" "$out/share/$BIN_NAME/assets"
-                  cp -rn "${workspaceAssets}"/* "$out/bin/assets/" 2>/dev/null || cp -r "${workspaceAssets}"/* "$out/bin/assets/" 2>/dev/null || true
-                  cp -rn "${workspaceAssets}"/* "$out/share/$BIN_NAME/assets/" 2>/dev/null || cp -r "${workspaceAssets}"/* "$out/share/$BIN_NAME/assets/" 2>/dev/null || true
-                fi
-              ''}
-                ${lib.optionalString (workspaceStatic != null) ''
-                if [ -d "${workspaceStatic}" ]; then
-                  mkdir -p "$out/bin/static" "$out/share/$BIN_NAME/static"
-                  cp -rn "${workspaceStatic}"/* "$out/bin/static/" 2>/dev/null || cp -r "${workspaceStatic}"/* "$out/bin/static/" 2>/dev/null || true
-                  cp -rn "${workspaceStatic}"/* "$out/share/$BIN_NAME/static/" 2>/dev/null || cp -r "${workspaceStatic}"/* "$out/share/$BIN_NAME/static/" 2>/dev/null || true
-                fi
-              ''}
-                ${lib.optionalString (workspacePublic != null) ''
-                if [ -d "${workspacePublic}" ]; then
-                  mkdir -p "$out/bin/public" "$out/share/$BIN_NAME/public"
-                  cp -rn "${workspacePublic}"/* "$out/bin/public/" 2>/dev/null || cp -r "${workspacePublic}"/* "$out/bin/public/" 2>/dev/null || true
-                  cp -rn "${workspacePublic}"/* "$out/share/$BIN_NAME/public/" 2>/dev/null || cp -r "${workspacePublic}"/* "$out/share/$BIN_NAME/public/" 2>/dev/null || true
-                fi
-              ''}
-
-                # 3. Collect binary crate's own assets (takes precedence over dependency assets)
-              for adir in ${lib.escapeShellArgs assetDirs}; do
-                  if [ -d "$adir" ]; then
-                    mkdir -p "$out/bin/$adir" "$out/share/$BIN_NAME/$adir"
-                    cp -r "$adir"/* "$out/bin/$adir/" 2>/dev/null || true
-                    cp -r "$adir"/* "$out/share/$BIN_NAME/$adir/" 2>/dev/null || true
-                  fi
-                done
-
-                # 4. Explicit extra asset paths from overrides.nix. Entries are
-                # normally { path, name } after workspace materialization; raw paths
-                # are accepted for direct builder use.
-                ${lib.concatMapStringsSep "\n" (entry: let
-                asset =
+              ${tools.artifacts}/bin/bloomery-artifacts assets ${lib.escapeShellArg (builtins.toJSON {
+                local = assetDirs;
+                workspace = filterNullAttrs {
+                  assets = workspaceAssets;
+                  static = workspaceStatic;
+                  public = workspacePublic;
+                };
+                extra = map (entry:
                   if builtins.isAttrs entry && entry ? path
-                  then entry
+                  then {inherit (entry) path name;}
                   else {
                     path = entry;
                     name = builtins.baseNameOf (toString entry);
-                  };
-              in ''
-                if [ -e "${asset.path}" ]; then
-                  mkdir -p "$out/bin/assets" "$out/share/$BIN_NAME/assets"
-                  cp -r "${asset.path}" "$out/bin/assets/${asset.name}" 2>/dev/null || true
-                  cp -r "${asset.path}" "$out/share/$BIN_NAME/assets/${asset.name}" 2>/dev/null || true
-                fi
-              '') (override.assets or [])}
+                  }) (override.assets or []);
+              })} $dependencies $crateDrv
 
-                # 5. Topcoat asset bundling: resolve every asset! declaration in the
+                # Topcoat asset bundling: resolve every asset! declaration in the
                 # binary by asset ID through the dependency asset indexes and the
                 # binary crate's own declarations.
                 ${lib.optionalString hasTopcoatAssets ''
@@ -404,9 +306,6 @@ in
               ''}
             ''
           }
-
-          # Ensure copied assets have standard write permissions in derivation
-          chmod -R u+w "$out/bin/assets" "$out/bin/static" "$out/bin/public" "$out/share" 2>/dev/null || true
 
           ${lib.optionalString (runtimeDependencies != []) ''
             # Wrap the executable so declared runtime tools are on PATH. Wrapping

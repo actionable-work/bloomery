@@ -15,6 +15,7 @@ features = [
   "CLI/CONFIG",
   "CLI/DISK",
   "CLI/REVIEW",
+  "CLI/SKILL",
   "CLI/SPEC",
   "DOCS/CONSISTENCY",
   "DOCS/CONTENT",

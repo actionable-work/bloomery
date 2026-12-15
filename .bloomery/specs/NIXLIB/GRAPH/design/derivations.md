@@ -1,5 +1,24 @@
 # Derivation contracts
 
+## Manifest inputs
+
+Nix resolves compiler inputs once per package from Cargo target metadata and
+structured workspace manifests. Builders consume those inputs without parsing
+manifest text. The edition defaults to 2015. Only the library table selects a
+custom library path, otherwise Cargo uses `src/lib.rs`. The same target supplies
+the library name, proc-macro flag and crate types. Package `build` selects a
+script path, false disables it, and automatic discovery uses `build.rs`.
+Package `links` supplies the build script's native library identity.
+
+The lock supplies target metadata for external crates. Missing metadata fails
+evaluation with the crate ID and a request to run `bloomery sync`.
+
+The test runner, Topcoat bundler, unused dependency analyzer and dependency
+policy tool share one build-platform workspace with checks and dev shells disabled.
+Each workspace tool is selected lazily. The standalone artifacts binary can
+be selected without evaluating that workspace. Evaluation tests reuse one
+tool set for fixtures with the same package set.
+
 ## Crate compilation
 
 A crate derivation invokes `rustc` directly. It builds an `rlib` for libraries
@@ -13,38 +32,47 @@ covered independently of evidence annotations.
 ## Dependency wiring and metadata
 
 Direct dependencies are exposed with `--extern <edge-name>=<artifact-path>`
-using resolved edge names and each dependency's `nix-support/meta.sh`, following
+using resolved edge names and each dependency's `nix-support/meta.json`, following
 [Library names and dependency aliases](library-names.md). Each
-crate records its name, library path, proc-macro flag, link flags, assets, and
-sys-crate `DEP_<LINKS>_<KEY>` values in that metadata, and publishes a
+crate records its name, library path, proc-macro flag, link flags and assets.
+It publishes sys-crate `DEP_<LINKS>_<KEY>` values in `nix-support/build-script.json` and a
 `deps-closure` of the crates downstream compilation stages, as described in
 [Crate archives and dependency staging](crate-archives.md).
 
 ## Build scripts
 
-A crate or binary with a build script compiles and executes it before the
-target. The script receives the `OUT_DIR`, `TARGET`, `HOST`, `NUM_JOBS`,
-`OPT_LEVEL`, `PROFILE`, `CARGO_CFG_*`, and `CARGO_FEATURE_*` environment that
-Cargo exposes. The crate builder also sets `CARGO_MANIFEST_LINKS` to the
-manifest's `links` value when that key is present. A build script that exits
-unsuccessfully fails the derivation and does not fall through to compilation,
-and the script's captured output is reported in the build log. Both legacy
-`cargo:` and modern `cargo::` directives are parsed; cfg, link-lib, link-search,
-rustc-env, and rustc-flags directives are applied to the target compilation. A
-`links` crate publishes its metadata keys as `DEP_<LINKS>_<KEY>` for dependent
-build scripts. Native link inputs produced by build scripts are installed and
-propagated as described in [Build-script native artifacts](native-artifacts.md).
+A host compiler derivation builds the script from its local modules and build dependencies.
+A separate Rust runner executes it against the selected crate source. Builders
+share its derivation and immutable OUT_DIR for identical source, features,
+profile, toolchain, overrides and dependency inputs. Unused-dependency analysis
+also compiles the script for diagnostics. Prebuilt installation skips compilation.
+
+Scripts receive Cargo package identity, CARGO_MANIFEST_LINKS, HOST, TARGET,
+NUM_JOBS, RUSTC, resolved features and target rustc cfg values. PROFILE follows
+the release or debug graph. OPT_LEVEL and DEBUG follow compiler settings.
+Checks, documentation and tests use the debug family. Nix tracks inputs and
+schedules jobs, so rerun hints have no effect and no Cargo jobserver is exposed.
+
+Both cargo: and cargo:: emit ordered JSON data for cfg, check-cfg, compiler
+environment, native libraries, searches, restricted rustc-flags and scoped linker
+arguments. Only matching targets receive linker arguments. Warnings and unknown
+directives are visible. Script failure or an error directive stops every consumer
+and reports script output including stderr. Explicit metadata and legacy keys
+from links crates reach immediate dependent scripts as DEP_<LINKS>_<KEY>.
+Script values never become shell source. Native link inputs follow
+[Build-script native artifacts](native-artifacts.md).
 
 ## Feature compilation
 
-Active features become `--cfg feature="..."` flags. Features implied through a
-crate's `[features]` table are expanded, and features that only reference
-optional dependencies absent from the graph are skipped. With non-unified
-resolution a package reachable from more than one context produces one crate
-derivation per context. Each context variant carries a distinct deterministic
-identifier derived from the context and the package ID; that identifier
-qualifies its graph node key and derivation name. A package resolved by a single
-context keeps its package-based identifier.
+Only resolved features become `--cfg feature="..."` flags and build script
+feature variables. Evaluation closes local implications transitively.
+`dep:` activates a dependency and `?/` forwards a feature only to an active
+dependency. Neither directive becomes a local feature. With non-unified
+resolution each member selects its own features and dependency bindings.
+Context and package ID identify a graph node. Nix shares library and build-script
+derivations across nodes with identical build inputs, including bound dependency
+paths. Library names contain the package name and version and may identify a
+PGO stage. The resolving member contributes no name suffix.
 
 ## Binary derivations
 
@@ -79,13 +107,19 @@ binary's compilation inputs.
 
 ## Assets
 
-Crate derivations install local `assets`, `static`, and `public` directories
-plus configured asset directories, and forward dependency assets. Binary
-derivations bundle dependency, workspace, and crate-local assets into
-`$out/bin/<dir>` and `$out/share/<bin>/<dir>`; explicit override assets are
-bundled under `assets/`. Crate-local assets take precedence over dependency
-assets. Topcoat `asset!` declarations are indexed and bundled as described in
-[Topcoat assets](topcoat-assets.md).
+Crates publish local and forwarded asset directories in versioned metadata.
+The Rust artifact tool visits the binary's dependency closure in sorted output
+path order and traverses asset trees in sorted name order. Equal files at the
+same relative path share one destination. Different contents or incompatible
+file types fail with both sources and the path.
+
+Workspace files fill gaps. Binary-local directories (`assets`, `static`,
+`public` and configured names) override dependency and workspace files.
+Explicit overrides under `assets/` take final precedence in declaration order.
+The tool installs the result beside the executable at `$out/bin/<dir>` for
+runtime discovery and at `$out/share/<bin>/<dir>` for package consumers.
+Optimized binaries reuse both trees. Topcoat `asset!` declarations are indexed
+and bundled as described in [Topcoat assets](topcoat-assets.md).
 
 ## Compressed crate artifacts
 
@@ -97,8 +131,37 @@ Crate outputs are compressed archives staged per compilation mode; see
 `<crate>:check` type-checks a workspace crate with `rustc --emit=metadata`.
 `<crate>:test` compiles and runs unit tests and integration tests with
 `rustc --test` and test overrides. Integration test binaries compile in
-parallel, bounded by the build cores, before any of them runs; they then run in
-file order. `<crate>:clippy` runs `clippy-driver` with
+parallel before any runs. Execution also runs in parallel by default.
+Each phase uses at most one job per build core. A member's `overrides.nix`
+can set `test.parallelIntegrationTests = false;` to serialize execution.
+After all runs finish, the builder prints `Running integration test <name>...`
+and the combined output of each binary in file order, then lists all failures.
+Each unit or integration binary has 900 seconds to finish, configurable with
+`test.timeoutSeconds` (positive integer). On expiry the builder kills the
+binary and reports its kind, name and time limit. Any failure fails the check.
+Poll active children at intervals of 50 ms capped by the remaining deadline.
+Timeout diagnostics name tests with a libtest long-running warning and
+no subsequent result. Short deadlines can expire before any warning.
+
+Only the running test binary receives `RUSTC_BOOTSTRAP=1` for libtest's
+`--report-time -Z unstable-options`. The test builder uses a plain build of
+`bloomery-test-runner` from a checks-disabled build-platform workspace.
+This Rust runner measures execution with a monotonic clock, preserves
+native pretty output including failure sections and parses result lines
+before the failure sections. Each record is a single-line JSON object
+after the literal prefix and space below.
+
+- `@bloomery-test ` identifies a libtest result. Fields are `kind` (`unit` or
+  `integration`), `binary` (crate or integration target name), `test` (full
+  path), `status` (`ok`, `failed` or `ignored`) and `exec_time_ms` (zero for
+  ignored tests).
+- `@bloomery-test-binary ` identifies a binary run. Fields are `kind`,
+  `binary`, `status` (`ok`, `failed` or `timeout`) and `wall_time_ms`.
+
+Durations are numeric milliseconds with fractional precision. Timing data
+stays in the build log. Successful runs install only `test-summary.txt`.
+
+`<crate>:clippy` runs `clippy-driver` with
 warnings denied by default. `<crate>:doc` builds rustdoc output.
 `<crate>:doctest` runs rustdoc tests for library crates.
 `<crate>:unused-dependencies` compiles every target with rustc's

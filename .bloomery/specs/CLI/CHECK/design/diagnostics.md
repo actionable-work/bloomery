@@ -89,8 +89,8 @@ notice.
 Failure-detail and continuation commands likewise carry the run ID without a
 separate run footer. When no retrieval command is present, show the run ID once.
 Subset runs identify partial scope. Eligible user terminals display one transient stderr
-line for changing check and derivation metrics; CI, non-TTY, and JSON output have
-no progress stream. See [terminal progress](progress.md). Transient updates are
+line for changing check and derivation metrics. CI, dumb terminals and redirected
+stderr receive plain lines. JSON suppresses both modes. See [check progress](progress.md). Transient updates are
 separate from the bounded final summary and do not retain a line per task.
 
 Default failure page is at most 20 records and 8 KiB for the whole serialized

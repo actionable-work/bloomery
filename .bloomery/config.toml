@@ -71,6 +71,12 @@ size = 20        # Relative code health score weight for callable body size.
 [checks.crates]
 enable = true # Generate per-crate type-check entries.
 
+[checks.evalCost]
+allocatedBytes = 268435456
+enable = true
+regressionPercent = 10
+thunks = 2000000
+
 [checks.licenses]
 allow = [
   "Apache-2.0",
@@ -93,6 +99,11 @@ enable = true # Require default features to be disabled on workspace dependencie
 [checks.packages]
 enable = false # Include binary and library build checks.
 
+[checks.slowTests]
+enable = true
+playwrightRoots = ["packages/playwright"]
+thresholdMs = 1000
+
 # Authored-link policies run in static:traceability.
 # A validating site is a Rust test function, Playwright call, or Nix evidence file.
 # Limit both tests per requirement and requirement IDs per test to five.
@@ -113,8 +124,14 @@ maxUntiedTests = 0           # Maximum nonexempt untied sites in deny mode.
 requireCrateOwnership = true # Require an ownership mapping or exclusion for every selected workspace crate.
 untiedTests = "report"       # Untied-test policy: off, advisory reporting, or a failing budget.
 
+[checks.specifications.crates."packages/rust/bins/build-script/Cargo.toml"]
+features = ["NIXLIB/GRAPH"]
+
 [checks.specifications.crates."packages/rust/bins/cli/Cargo.toml"]
 features = ["CLI/INTERFACE"] # Feature identifiers owned by this crate.
+
+[checks.specifications.crates."packages/rust/bins/dependency-policy/Cargo.toml"]
+features = ["NIXLIB/GRAPH"]
 
 [checks.specifications.crates."packages/rust/bins/docs-check/Cargo.toml"]
 features = ["DOCS/CONSISTENCY"] # Feature identifiers owned by this crate.
@@ -122,7 +139,13 @@ features = ["DOCS/CONSISTENCY"] # Feature identifiers owned by this crate.
 [checks.specifications.crates."packages/rust/bins/docs/Cargo.toml"]
 features = ["DOCS/SERVER"] # Feature identifiers owned by this crate.
 
+[checks.specifications.crates."packages/rust/bins/test-runner/Cargo.toml"]
+features = ["NIXLIB/GRAPH"]
+
 [checks.specifications.crates."packages/rust/bins/topcoat-bundler/Cargo.toml"]
+features = ["NIXLIB/GRAPH"]
+
+[checks.specifications.crates."packages/rust/bins/unused-analyzer/Cargo.toml"]
 features = ["NIXLIB/GRAPH"]
 
 [checks.specifications.crates."packages/rust/libs/cli/build-command/Cargo.toml"]
@@ -153,7 +176,10 @@ features = ["CLI/CHECK"] # Feature identifiers owned by this crate.
 features = ["CLI/CHECK"] # Feature identifiers owned by this crate.
 
 [checks.specifications.crates."packages/rust/libs/cli/cli-app/Cargo.toml"]
-features = ["CLI/INTERFACE"] # Feature identifiers owned by this crate.
+features = [
+  "CLI/INTERFACE",
+  "CLI/SKILL",
+] # Feature identifiers owned by this crate.
 
 [checks.specifications.crates."packages/rust/libs/cli/cli-output/Cargo.toml"]
 features = ["CLI/INTERFACE"] # Feature identifiers owned by this crate.
@@ -240,6 +266,9 @@ features = [
 [checks.specifications.crates."packages/rust/libs/shared/test-macros/Cargo.toml"]
 exclude = true                                                                 # Exclude this crate from ownership gates with a reason.
 reason = "Test attribute support; this crate provides no production behavior." # Reason for this specification policy exception or ownership.
+
+[checks.specifications.crates."packages/rust/libs/shared/test-syntax/Cargo.toml"]
+features = ["CLI/CHECK", "PARSER/SCANNING"]
 
 [checks.specifications.crates."packages/rust/libs/shared/unused-deps/Cargo.toml"]
 features = ["CLI/CHECK"] # Feature identifiers owned by this crate.
@@ -480,6 +509,17 @@ maxRequirements = 7                                                             
 name = "upgrade_adds_absent_recommended_keys_in_sorted_order"                                                       # Exact test name restricted by this breadth exception.
 path = "packages/rust/libs/cli/config/src/lib.rs"                                                                   # Repository-relative path glob for this test breadth exception.
 reason = "One complete upgrade verifies recommended defaults, opt-in controls and stable insertion order together." # Reason for this specification policy exception or ownership.
+
+[checks.testDuration]
+baseline = ".bloomery/test-duration-summary.json"
+binaryMs = 15000
+checkMs = 180000
+enable = true
+maxExceptionsPerCrate = 5
+playwrightTestMs = 10000
+regressionMs = 2000
+regressionPercent = 50
+rustTestMs = 5000
 
 [checks.unusedDependencies]
 compiler = true # Generate per-crate Nix checks that confirm dependency use with rustc.

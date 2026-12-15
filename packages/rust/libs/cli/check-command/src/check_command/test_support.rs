@@ -250,7 +250,7 @@ impl NixBackend for FakeNix {
         &self,
         _root: &Path,
         plans: &[CheckPlan],
-        _fail_fast: bool,
+        options: super::catalog::BatchOptions,
         log_path: &Path,
         cancellation: CancellationToken,
         progress: &ProgressSink,
@@ -349,7 +349,7 @@ impl NixBackend for FakeNix {
                         excerpt: Vec::new(),
                     },
                 );
-                if _fail_fast {
+                if options.fail_fast {
                     break;
                 }
             } else if !dependency_failed {

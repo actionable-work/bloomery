@@ -2,9 +2,10 @@
 # workspaces.
 {
   pkgs,
+  tools,
   lib,
 }: let
-  workspaceTests = import ../../../lib/mk-workspace.test.nix {inherit pkgs lib;};
+  workspaceTests = import ../../../lib/mk-workspace.test.nix {inherit pkgs lib tools;};
   configTests = import ../../../lib/build-config.test.nix {inherit pkgs lib;};
   failures = lib.runTests {
     inherit (workspaceTests) testUnusedDependencyChecksResolveWithoutLock;

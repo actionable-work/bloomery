@@ -8,6 +8,9 @@ commands:
 | Command | Option | Accepted values | Default |
 | --- | --- | --- | --- |
 | `check` and nested commands | `--json` | flag | human-readable text |
+| `skill export` | `--json` | flag | Markdown preview or silent file export |
+| `skill export` | `--out` | directory path | stdout |
+| `skill export` | `--force` | flag | protect existing documents |
 | `init` | `--json` | flag | human-readable text |
 | `init` | `--template` | `basic`, `axum`, or `topcoat` | `basic` workspace template |
 | `init` | `--force` | flag | refuse a non-empty target |
@@ -19,8 +22,14 @@ commands:
 | `build` | `--system` | repeatable system name | host Nix system |
 | `build` | `--check` | flag | realize without running the check suite |
 | `build` | `--json` | flag | human-readable text |
-| `check failures`, `check details` | `--run` | retained run ID | latest completed workspace run |
-| `check list`, `check failures` | `--offset`, `--limit` | nonnegative offset, positive limit | offset 0, limit 20 |
+| `check` | `--init-durations` | write mode, duration policy and Nix selection required | use fresh builds only |
+| `check` | `--init-eval-costs` | write mode, evaluation policy and Nix selection required | reuse unchanged profiles |
+| `check timings` | `--tests` or `--binaries` | mutually exclusive views | builds and evaluation |
+| `check timings` | `--limit` | positive count | 20 |
+| `check flakes` | `--repeat` and `--check` | positive variant count and Rust test selector, together without pagination | list evidence |
+| `check flakes` | `--seed` | starting seed with `--repeat`, all seeds in 0 through 9223372036854775807 | runner selects seed |
+| `check failures`, `check details`, `check timings`, `check health`, `check health update` | `--run` | retained run ID | latest completed workspace run |
+| `check list`, `check failures`, `check flakes`, `check health` | `--offset`, `--limit` | nonnegative offset, positive limit | offset 0, limit 20 |
 | `check details` | `--offset`, `--limit` | nonnegative offset, positive limit | failure-focused offset, limit 40 |
 | `review` | `--json` | flag | human-readable text |
 | `sync` | `--json` | flag | human-readable text |
@@ -72,13 +81,12 @@ Bloomery does not expose a command-specific repository-root flag. Check and
 review use the current working directory, as does sync. Init instead accepts an
 optional positional target directory that defaults to the current working
 directory, and its `--template` value names a bundled template. Init refuses a
-non-empty target unless `--force` is supplied. Every recognized
-application command request, including nested check retrieval, requires the
-shared root `flake.nix` preflight; the workspace-bootstrap `init` command is
-exempt, and parser help and version output is served without a preflight.
-Check, build, disk, review, sync, and spec additionally require `.bloomery/config.toml`;
-parser help
-and `init` are exempt from the configuration requirement. The CLI parser also
+non-empty target unless `--force` is supplied.
+
+Skill export uses the explicit output directory or stdout. It requires no
+workspace. Check, build, disk, review, sync and spec require both a root
+`flake.nix` and `.bloomery/config.toml`. Init, config, parser help and version
+output are exempt. The CLI parser also
 supplies the `help` subcommand for displaying command help.
 
 Check selectors form a union and must each match. `*` and `?` are the supported
@@ -111,8 +119,9 @@ For spec, `--area`, `--feature`, and `--group` are accepted only by `spec list`
 and restrict the listing to records matching every supplied filter; an unmatched
 filter yields an empty listing. `spec add` requires `--title` and `--ears` and
 accepts at most one `--design` value and the `--manual` flag. `spec set` takes a
-positional field and value rather than flags, and `spec remove`, `spec trace`,
-and `spec candidates` take only positional arguments. Filter flags are usage
+positional field and value rather than flags, and `spec remove` takes an ID.
+Use `spec trace` with IDs or `--report` for a complete report. Only report
+mode accepts an explicit `--rust-cfg` JSON analysis context. Filter flags are usage
 errors on every spec subcommand except `spec list`. See the
 [spec editing contract](../../SPEC/design/editing.md) and
 [traceability contract](../../SPEC/design/trace.md).

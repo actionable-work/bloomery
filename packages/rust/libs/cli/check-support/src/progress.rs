@@ -1,9 +1,10 @@
-use crate::model::Outcome;
+use crate::model::{BuildTiming, Outcome};
 use bloomery_cli_output::TransientLine;
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 /// A normalized progress event. Check finalization and derivation work share
 /// one channel so a single consumer owns ordering and rendering.
@@ -41,11 +42,28 @@ pub enum DerivationEvent {
     OutputsValid { drv: String },
 }
 
+#[derive(Default)]
+pub struct TestTimings {
+    pub by_derivation: BTreeMap<String, Vec<TestTiming>>,
+    pub incomplete: bool,
+}
+
+pub struct TestTiming {
+    pub kind: String,
+    pub source: String,
+    pub test: Option<String>,
+    pub tags: Vec<String>,
+    pub status: String,
+    pub duration_ms: f64,
+}
+
 /// Cloneable, thread-safe event sink used by the Nix backend and the scheduler.
-/// A disabled sink drops events, which lets callers skip expensive progress
-/// collection when live rendering is suppressed.
+/// Retained runs collect build timings independently of live event delivery.
 #[derive(Clone)]
 pub struct ProgressSink {
+    run_start: Option<Instant>,
+    tests: Arc<Mutex<TestTimings>>,
+    timings: Arc<Mutex<BTreeMap<String, BuildTiming>>>,
     sender: Arc<Mutex<mpsc::Sender<ProgressEvent>>>,
     enabled: bool,
     checks: Arc<BTreeMap<String, Vec<String>>>,
@@ -56,10 +74,75 @@ impl ProgressSink {
     pub fn new(sender: mpsc::Sender<ProgressEvent>, enabled: bool) -> Self {
         Self {
             sender: Arc::new(Mutex::new(sender)),
+            run_start: None,
+            tests: Arc::default(),
+            timings: Arc::default(),
             enabled,
             checks: Arc::new(BTreeMap::new()),
             outputs: Arc::new(BTreeMap::new()),
         }
+    }
+
+    pub fn with_run_start(mut self, start: Instant) -> Self {
+        self.run_start = Some(start);
+        self
+    }
+
+    pub fn collects_activity(&self) -> bool {
+        self.enabled || self.run_start.is_some()
+    }
+
+    pub fn record_test(&self, drv: &str, timing: Option<TestTiming>) {
+        if self.run_start.is_none() || !self.checks.contains_key(drv) {
+            return;
+        }
+        if let Ok(mut tests) = self.tests.lock() {
+            if let Some(timing) = timing {
+                tests
+                    .by_derivation
+                    .entry(drv.to_owned())
+                    .or_default()
+                    .push(timing);
+            } else {
+                tests.incomplete = true;
+            }
+        }
+    }
+
+    pub fn has_test_results(&self, drv: &str) -> bool {
+        self.tests
+            .lock()
+            .is_ok_and(|tests| tests.by_derivation.contains_key(drv))
+    }
+
+    pub fn take_test_timings(&self) -> TestTimings {
+        self.tests
+            .lock()
+            .map(|mut tests| std::mem::take(&mut *tests))
+            .unwrap_or_else(|_| TestTimings {
+                incomplete: true,
+                ..Default::default()
+            })
+    }
+
+    pub fn record_build(&self, drv: String, start: Instant) {
+        if let Some(origin) = self.run_start
+            && let Ok(mut timings) = self.timings.lock()
+        {
+            timings.insert(
+                drv.clone(),
+                BuildTiming {
+                    build_outcome: Outcome::NotRun,
+                    derivation: Some(drv),
+                    started_ms: start.duration_since(origin).as_millis() as u64,
+                    duration_ms: start.elapsed().as_millis() as u64,
+                },
+            );
+        }
+    }
+
+    pub fn timing(&self, drv: &str) -> Option<BuildTiming> {
+        self.timings.lock().ok()?.get(drv).cloned()
     }
 
     pub fn with_metadata(
@@ -324,10 +407,18 @@ impl ProgressReducer {
     }
 }
 
-/// Owns the reducer and the single transient terminal line for one run.
+pub struct PlainUpdate {
+    pub stage: Option<&'static str>,
+    pub snapshot: ProgressSnapshot,
+    pub failed: usize,
+}
+
+/// Owns the reducer and publishes its snapshots to the selected renderer.
 pub struct ProgressReporter<W: Write> {
     reducer: ProgressReducer,
     line: TransientLine<W>,
+    plain: Option<mpsc::Sender<PlainUpdate>>,
+    dirty: bool,
     width: usize,
 }
 
@@ -341,8 +432,34 @@ impl<W: Write> ProgressReporter<W> {
     ) -> Self {
         Self {
             reducer,
+            plain: None,
+            dirty: false,
             line: TransientLine::new(writer, enabled, width, styled),
             width,
+        }
+    }
+
+    pub fn with_plain(mut self, sender: Option<mpsc::Sender<PlainUpdate>>) -> Self {
+        self.plain = sender;
+        self
+    }
+
+    pub fn stage(&self, stage: &'static str) {
+        self.publish(Some(stage));
+    }
+
+    fn publish(&self, stage: Option<&'static str>) {
+        if let Some(sender) = &self.plain {
+            let _ = sender.send(PlainUpdate {
+                stage,
+                snapshot: self.reducer.snapshot(),
+                failed: self
+                    .reducer
+                    .finalized
+                    .values()
+                    .filter(|&&outcome| outcome == Outcome::Failed)
+                    .count(),
+            });
         }
     }
 
@@ -354,18 +471,44 @@ impl<W: Write> ProgressReporter<W> {
     pub fn apply(&mut self, event: ProgressEvent) {
         let check_completed = matches!(event, ProgressEvent::CheckFinalized { .. });
         self.reducer.apply(event);
-        if check_completed {
+        self.dirty = true;
+        if check_completed && self.plain.is_none() {
             self.refresh();
         }
     }
 
+    pub fn watch(
+        &mut self,
+        tracker: &crate::scheduler::WorkerTracker,
+        events: &mpsc::Receiver<ProgressEvent>,
+    ) {
+        while !tracker.wait_timeout(std::time::Duration::from_millis(5)) {
+            self.drain(events);
+        }
+        self.drain(events);
+    }
+
+    pub fn drain(&mut self, events: &mpsc::Receiver<ProgressEvent>) {
+        while let Ok(event) = events.try_recv() {
+            self.apply(event);
+        }
+        self.refresh();
+    }
+
     pub fn refresh(&mut self) {
+        if self.plain.is_some() {
+            if self.dirty {
+                self.publish(None);
+                self.dirty = false;
+            }
+            return;
+        }
         let text = format_progress_snapshot(&self.reducer.snapshot(), self.width);
         self.line.update(&text);
     }
 
     pub fn is_enabled(&self) -> bool {
-        self.line.is_enabled()
+        self.plain.is_some() || self.line.is_enabled()
     }
 
     /// Final work metrics. Unfinished work remains visible as pending after

@@ -54,7 +54,7 @@ id = "NIXLIB-GRAPH-POLICY-008"
 title = "Unsupported advisory data fails closed"
 manual = false
 design = "design/dependency-policy-checks.md#vulnerability-scan"
-ears = { type = "unwanted_behavior", trigger = "the advisory database contains an unsupported schema or version selector", system = "the vulnerability check", action = "fail evaluation instead of omitting the advisory" }
+ears = { type = "unwanted_behavior", trigger = "the advisory database contains an unsupported schema or version selector", system = "the vulnerability check", action = "fail the check even when no dependency matches the advisory" }
 
 [[requirements]]
 id = "NIXLIB-GRAPH-POLICY-009"
@@ -93,10 +93,10 @@ ears = { type = "event", trigger = "a dependency violates an enabled policy", sy
 
 [[requirements]]
 id = "NIXLIB-GRAPH-POLICY-014"
-title = "Dependency policy checks do not build crates or run Cargo tools"
+title = "Dependency policy checks avoid building inspected crates and running Cargo tools"
 manual = false
 design = "design/dependency-policy-checks.md#check-selection"
-ears = { type = "ubiquitous", system = "the dependency policy checks", action = "evaluate lock graph metadata and policy data without building Rust crate derivations or invoking Cargo, cargo-audit, or cargo-deny" }
+ears = { type = "ubiquitous", system = "the dependency policy checks", action = "evaluate lock graph metadata and policy data without building the inspected crates or invoking Cargo, cargo-audit, or cargo-deny" }
 
 [[requirements]]
 id = "NIXLIB-GRAPH-POLICY-015"

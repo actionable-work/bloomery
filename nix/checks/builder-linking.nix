@@ -59,7 +59,14 @@
     EOF
   '';
   args = {
-    inherit pkg src;
+    inherit src;
+    pkg =
+      pkg
+      // {
+        metadata = (import ../../lib/workspace/cargo-targets.nix {inherit lib;}).metadata {
+          manifest.lib.crate-type = ["rlib" "cdylib"];
+        };
+      };
     edition = "2021";
   };
   linked = {

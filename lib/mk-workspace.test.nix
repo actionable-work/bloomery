@@ -1,9 +1,10 @@
 {
   pkgs,
+  tools ? import ./builders/build-tools.nix {inherit pkgs;},
   lib ? pkgs.lib,
   treefmtNix ? null,
 }: let
-  rawMkWorkspace = import ./mk-workspace.nix {inherit pkgs lib treefmtNix;};
+  rawMkWorkspace = import ./mk-workspace.nix {inherit pkgs lib tools treefmtNix;};
   mkWorkspace = args:
     rawMkWorkspace (args
       // {
@@ -17,10 +18,8 @@
           }
           // (args.checks or {});
       });
-  # Overrides use the expanded version-3 shape, so expand the fixture first.
   fixtureLock = content: let
-    lockFormat = import ./workspace/lock-format.nix {inherit lib;};
-    base = builtins.removeAttrs (lockFormat.decode (builtins.fromTOML (builtins.readFile ../tests/basic-workspace/bloomery.lock))) ["cargo-lock-hash"];
+    base = builtins.removeAttrs (builtins.fromTOML (builtins.readFile ../tests/basic-workspace/bloomery.lock)) ["cargo-lock-hash"];
   in
     (import ./test-lock.nix {inherit lib;}) (lib.recursiveUpdate base (builtins.fromTOML content));
   library = import ./default.nix {inherit pkgs lib;};
@@ -67,7 +66,10 @@
     root = ../tests/basic-workspace;
     checks.noDefaultFeatures = false;
   };
-  crossPkgs = pkgs.pkgsCross.aarch64-multiplatform;
+  crossPkgs =
+    if pkgs.stdenv.hostPlatform.system == "aarch64-linux"
+    then pkgs.pkgsCross.gnu64
+    else pkgs.pkgsCross.aarch64-multiplatform;
   crossLibrary = import ./default.nix {
     pkgs = crossPkgs;
     inherit lib;
@@ -138,6 +140,10 @@
   overridesExplicitWorkspace = mkWorkspace {
     root = ../tests/overrides-workspace;
     overrides.bin-calc.env.SHARED_OVERRIDE_VAR = "explicit";
+    overrides.bin-calc.test = {
+      parallelIntegrationTests = false;
+      timeoutSeconds = 42;
+    };
   };
   customDevShellWorkspace = mkWorkspace {
     root = ../tests/basic-workspace;
@@ -152,7 +158,7 @@
     devShell.enable = false;
   };
   staleLock = fixtureLock ''
-    version = 3
+    version = 5
     cargo-lock-hash = "0000000000000000000000000000000000000000000000000000000000000000"
 
     [packages."bin-calc-0.1.0"]
@@ -188,7 +194,7 @@
               ${itoa.id} = builtins.removeAttrs base.packages.${itoa.id} ["license" "license-file"];
             };
         });
-    rustsecAdvisoryDb = ./workspace/fixtures/rustsec-db;
+    rustsecAdvisoryDb = ../packages/rust/bins/dependency-policy/src/rustsec-db;
     checks.bans.enable = true;
     checks.licenses.enable = true;
     checks.vulnerabilities.enable = true;
@@ -301,20 +307,29 @@ in {
     };
   };
 
-  testLicensePolicyFindingsIncludeTheOwningMember = let
-    command = allPolicyWorkspace.checks."bin-calc:licenses".passthru.policyBuildCommand;
+  testPolicyToolsReceiveMemberInputs = let
+    inputs = family: builtins.fromJSON (builtins.unsafeDiscardStringContext allPolicyWorkspace.checks."bin-calc:${family}".policyJSON);
+    license = inputs "licenses";
+    vulnerability = inputs "vulnerabilities";
+    dependency = input: lib.findFirst (entry: entry.name == "itoa") null input.entries;
   in {
     expr = {
-      identifiesMemberAndPackage = lib.hasInfix "bin-calc-0.1.0 policy finding: ${itoa.id}" command;
-      reportsMissingLicense = lib.hasInfix "has no SPDX license expression" command;
-      reportsDependencyPath = lib.hasInfix "path: bin-calc (0.1.0) -> lib-core (0.1.0) -> itoa (${itoa.version})" command;
-      failsTheCheck = lib.hasInfix "exit 1" command;
+      inherit (license) member;
+      inherit (dependency license) name version license pathText isWorkspace;
+      inherit (dependency vulnerability) source;
+      families = [license.policy.family vulnerability.policy.family];
+      hasDatabase = lib.hasSuffix "rustsec-db" vulnerability.policy.config.database;
     };
     expected = {
-      identifiesMemberAndPackage = true;
-      reportsMissingLicense = true;
-      reportsDependencyPath = true;
-      failsTheCheck = true;
+      member = "bin-calc-0.1.0";
+      name = "itoa";
+      version = itoa.version;
+      license = null;
+      isWorkspace = false;
+      pathText = "bin-calc (0.1.0) -> lib-core (0.1.0) -> itoa (${itoa.version})";
+      source = "registry+https://github.com/rust-lang/crates.io-index";
+      families = ["licenses" "vulnerabilities"];
+      hasDatabase = true;
     };
   };
 
@@ -508,6 +523,13 @@ in {
       hasWorkspaceDependencyRepair = true;
       hasDefaultFeaturesRepair = true;
     };
+  };
+
+  testCrossContextCrateDiffersFromNative = {
+    expr =
+      crossWorkspace.contextCrates."lib-calc-0.1.0"."lib-core-0.1.0".drvPath
+      != metadataWorkspace.contextCrates."lib-calc-0.1.0"."lib-core-0.1.0".drvPath;
+    expected = true;
   };
 
   testMkWorkspaceOmitsRecursiveCheckOnCrossSystems = {
@@ -736,11 +758,15 @@ in {
       colocatedEnv = overridesWorkspace.packages."bin-calc".COLOCATED_OVERRIDE_VAR == "injected_from_member_override";
       sharedColocated = overridesWorkspace.packages."bin-calc".SHARED_OVERRIDE_VAR == "colocated";
       sharedExplicit = overridesExplicitWorkspace.packages."bin-calc".SHARED_OVERRIDE_VAR == "explicit";
+      serial = lib.hasInfix "42 serial" overridesExplicitWorkspace.checks."bin-calc:test".checkPhase;
+      timeout = lib.hasInfix "42 " overridesExplicitWorkspace.checks."bin-calc:test".checkPhase;
     };
     expected = {
       colocatedEnv = true;
       sharedColocated = true;
       sharedExplicit = true;
+      serial = true;
+      timeout = true;
     };
   };
 

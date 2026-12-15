@@ -2,18 +2,18 @@
 # package and context record carries `features`, `dependencies`, and complete
 # `dependency-edges`.
 #
-# Version 4 stores each resolution once. Edges omit `extern-name` when it is
+# Version 5 stores each resolution once. Edges omit `extern-name` when it is
 # the dependency's `lib-name` and `kind` when it is `normal`; `dependencies` is
 # the edge projection; a context lists its packages and selects a package
 # variant only where its resolution differs from the global record. Contexts
 # share the decoded records, so a package resolved the same way in several
-# contexts is one value. Version 3 is already expanded and passes through.
+# contexts is one value.
 {lib}: let
-  supportedVersions = [3 4];
+  supportedVersions = [5];
   invalid = message: throw "bloomery: Invalid bloomery.lock: ${message}. Run 'bloomery sync' to regenerate it.";
   projection = edges: lib.sort builtins.lessThan (lib.unique (map (edge: edge.package) edges));
 
-  decodeV4 = data: let
+  expand = data: let
     rawPackages = data.packages or {};
     libNames = lib.mapAttrs (_: package: package.lib-name or null) rawPackages;
     expandEdge = owner: edge: let
@@ -75,9 +75,8 @@
 in {
   inherit supportedVersions;
 
-  # Expand lock data; callers check `version` against supportedVersions first.
   decode = data:
-    if (data.version or null) == 4
-    then decodeV4 data
-    else data;
+    if builtins.elem (data.version or null) supportedVersions
+    then expand data
+    else invalid "expected version 5";
 }

@@ -41,10 +41,24 @@ pub fn module_tree_scopes(
     visited: &mut BTreeSet<PathBuf>,
     confines: &dyn Fn(&TokenStream) -> bool,
 ) -> Vec<Result<(Rc<ParsedRustFile>, bool), ModuleSourceError>> {
+    named_files(entry, session, visited, confines)
+        .into_iter()
+        .map(|file| file.map(|(parsed, confined, _)| (parsed, confined)))
+        .collect()
+}
+
+type NamedFile = (Rc<ParsedRustFile>, bool, String);
+
+pub(crate) fn named_files(
+    entry: &Path,
+    session: &AnalysisSession,
+    visited: &mut BTreeSet<PathBuf>,
+    confines: &dyn Fn(&TokenStream) -> bool,
+) -> Vec<Result<NamedFile, ModuleSourceError>> {
     let mut results = Vec::new();
     let entry_dir = entry.parent().unwrap_or(Path::new(".")).to_path_buf();
-    let mut pending = vec![(entry.to_path_buf(), entry_dir, false)];
-    while let Some((path, module_dir, inherited)) = pending.pop() {
+    let mut pending = vec![(entry.to_path_buf(), entry_dir, false, String::new())];
+    while let Some((path, module_dir, inherited, prefix)) = pending.pop() {
         let parsed = match session.rust_file(&path) {
             Ok(parsed) => parsed,
             Err(message) => {
@@ -57,6 +71,7 @@ pub fn module_tree_scopes(
         }
         let confined = inherited || is_confined(&parsed.syntax.attrs, confines);
         let mut collector = ModuleCollector {
+            prefix: prefix.clone(),
             module_dir,
             confined,
             confines,
@@ -64,7 +79,7 @@ pub fn module_tree_scopes(
         };
         collector.visit_file(&parsed.syntax);
         pending.extend(collector.children.into_iter().rev());
-        results.push(Ok((parsed, confined)));
+        results.push(Ok((parsed, confined, prefix)));
     }
     results
 }
@@ -79,24 +94,29 @@ struct ModuleCollector<'a> {
     module_dir: PathBuf,
     confined: bool,
     confines: &'a dyn Fn(&TokenStream) -> bool,
-    children: Vec<(PathBuf, PathBuf, bool)>,
+    prefix: String,
+    children: Vec<(PathBuf, PathBuf, bool, String)>,
 }
 
 impl<'ast> Visit<'ast> for ModuleCollector<'_> {
     fn visit_item_mod(&mut self, item: &'ast syn::ItemMod) {
         let confined = self.confined || is_confined(&item.attrs, self.confines);
+        let prefix = format!("{}{}::", self.prefix, item.ident);
         if item.content.is_some() {
             let previous = (self.module_dir.clone(), self.confined);
             self.module_dir = previous.0.join(item.ident.to_string());
             self.confined = confined;
+            let parent = std::mem::replace(&mut self.prefix, prefix);
             visit::visit_item_mod(self, item);
+            self.prefix = parent;
             (self.module_dir, self.confined) = previous;
             return;
         }
         for path in module_paths(item, &self.module_dir, Path::is_file) {
             if path.is_file() {
                 let child_dir = module_child_dir(&path);
-                self.children.push((path, child_dir, confined));
+                self.children
+                    .push((path, child_dir, confined, prefix.clone()));
             }
         }
     }

@@ -19,5 +19,9 @@ enable = true
 [checks.packages]
 enable = true
 
+[checks.unusedDependencies]
+compiler = true
+enable = true
+
 [checks.workspaceDependencies]
 enable = true

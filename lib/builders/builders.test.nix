@@ -1,8 +1,9 @@
 {
   pkgs,
+  tools ? import ./build-tools.nix {inherit pkgs;},
   lib ? pkgs.lib,
 }: let
-  builderExports = import ./default.nix {inherit pkgs lib;};
+  builderExports = import ./default.nix {inherit pkgs lib tools;};
   policyFinding = {
     member = "app-0.1.0";
     name = "serde";
@@ -26,7 +27,7 @@
     crateName = "proc_macro_fixture";
   };
   source = ./.;
-  procMacroWorkspace = (import ../mk-workspace.nix {inherit pkgs lib;}) {
+  procMacroWorkspace = (import ../mk-workspace.nix {inherit pkgs lib tools;}) {
     root = ../../packages/rust/libs/shared/test-macros;
     checks.enable = true;
     source.cargoLock = builtins.toFile "proc-macro-builder-tests-Cargo.lock" ''
@@ -82,8 +83,6 @@
     (builderPhases: !(lib.hasInfix text builderPhases.${phaseName}))
     (builtins.attrValues phases);
 
-  manifestFallback = "if [ \"0\" = \"0\" ] && [ -f Cargo.toml ] && grep -q -E 'proc-macro[[:space:]]*=[[:space:]]*true' Cargo.toml; then";
-  fallbackDisabled = "if [ \"1\" = \"0\" ] && [ -f Cargo.toml ] && grep -q -E 'proc-macro[[:space:]]*=[[:space:]]*true' Cargo.toml; then";
   procMacroFlag = "PROC_MACRO_FLAGS+=(\"--extern\" \"proc_macro\")";
   passedProcMacroFlags = "\"\${PROC_MACRO_FLAGS[@]}\"";
   workspaceProcMacroPhases = {
@@ -107,6 +106,10 @@
   crateDrv = (builderExports.buildCrateWith {defaultLinker = null;}) {
     pkg = {
       name = "crate-fixture";
+      metadata = (import ../workspace/cargo-targets.nix {inherit lib;}).metadata {
+        manifest.lib.crate-type = ["cdylib" "staticlib"];
+        manifest.package.links = "native";
+      };
       version = "0.1.0";
       crateName = "crate_fixture";
       id = "crate-fixture-0.1.0";
@@ -240,7 +243,7 @@ in {
       (builtins.unsafeDiscardStringContext prebuiltWithAssets.installPhase);
   in {
     expr = {
-      usesCompiledBundle = contains "${binDrv}/bin/$dir";
+      usesCompiledBundle = contains "${binDrv}/bin/";
       usesPublishedShare = contains "${binDrv}/share/$BIN_NAME/.";
       skipsBundling = !(contains "TOPCOAT_INDEX");
     };
@@ -274,7 +277,7 @@ in {
       phases = phasesFor null;
     in
       allPhasesContain phases "configure" "IS_PROC_MACRO=0"
-      && allPhasesContain phases "configure" manifestFallback
+      && allPhasesExclude phases "configure" "Cargo.toml"
       && allPhasesContain phases "configure" procMacroFlag
       && allPhasesContain phases "invoke" passedProcMacroFlags;
     expected = true;
@@ -285,7 +288,7 @@ in {
       phases = phasesFor true;
     in
       allPhasesContain phases "configure" "IS_PROC_MACRO=1"
-      && allPhasesContain phases "configure" fallbackDisabled
+      && allPhasesExclude phases "configure" "Cargo.toml"
       && allPhasesContain phases "configure" procMacroFlag
       && allPhasesContain phases "invoke" passedProcMacroFlags;
     expected = true;
@@ -296,15 +299,14 @@ in {
       phases = phasesFor false;
     in
       allPhasesContain phases "configure" "IS_PROC_MACRO=0"
-      && allPhasesContain phases "configure" fallbackDisabled
-      && allPhasesExclude phases "configure" manifestFallback;
+      && allPhasesExclude phases "configure" "Cargo.toml";
     expected = true;
   };
 
   testWorkspaceProcMacroFallbackWithoutLockMetadata = {
     expr =
-      allPhasesContain workspaceProcMacroPhases "configure" "IS_PROC_MACRO=0"
-      && allPhasesContain workspaceProcMacroPhases "configure" manifestFallback
+      allPhasesContain workspaceProcMacroPhases "configure" "IS_PROC_MACRO=1"
+      && allPhasesExclude workspaceProcMacroPhases "configure" "Cargo.toml"
       && allPhasesContain workspaceProcMacroPhases "configure" procMacroFlag
       && allPhasesContain workspaceProcMacroPhases "invoke" passedProcMacroFlags;
     expected = true;
@@ -365,87 +367,39 @@ in {
   testCrateBuilderDependencyWiringAndMetadata = {
     expr = {
       wiresExterns = lib.hasInfix "--extern" crateDrv.configurePhase;
-      handlesRenamedDependencies = lib.hasInfix "add_extern_bindings" crateDrv.configurePhase;
-      writesMeta = lib.hasInfix "nix-support/meta.sh" crateDrv.installPhase;
-      propagatesLibraryArchive = lib.hasInfix "DEP_LIB_ARCHIVE" crateDrv.installPhase;
-      propagatesLibraryName = lib.hasInfix "DEP_LIB_NAME" crateDrv.installPhase;
-      compressesLibrary = lib.hasInfix "lib.tar.zst" crateDrv.installPhase;
-      extractsDependencyArchives = lib.hasInfix "tar --zstd" crateDrv.configurePhase;
-      propagatesLinkFlags = lib.hasInfix "DEP_RUSTC_LINK_FLAGS" crateDrv.installPhase;
-      publishesClosure = lib.hasInfix "deps-closure" crateDrv.installPhase;
+      stages = lib.hasInfix "bloomery-artifacts stage" crateDrv.configurePhase;
+      packages = lib.hasInfix "bloomery-artifacts package" crateDrv.installPhase;
     };
     expected = {
       wiresExterns = true;
-      handlesRenamedDependencies = true;
-      writesMeta = true;
-      propagatesLibraryArchive = true;
-      propagatesLibraryName = true;
-      compressesLibrary = true;
-      extractsDependencyArchives = true;
-      propagatesLinkFlags = true;
-      publishesClosure = true;
+      stages = true;
+      packages = true;
     };
   };
 
   testCrateBuilderBuildScriptHandling = {
     expr = {
-      setsOutDir = lib.hasInfix "OUT_DIR" crateDrv.buildPhase;
-      setsTarget = lib.hasInfix "TARGET" crateDrv.buildPhase;
-      setsNumJobs = lib.hasInfix "NUM_JOBS" crateDrv.buildPhase;
-      setsCargoCfg = lib.hasInfix "CARGO_CFG_" crateDrv.buildPhase;
-      setsCargoFeature = lib.hasInfix "CARGO_FEATURE_" crateDrv.buildPhase;
-      parsesLegacyDirectives = lib.hasInfix "cargo:rustc-cfg=" crateDrv.buildPhase;
-      parsesModernDirectives = lib.hasInfix "cargo::rustc-cfg=" crateDrv.buildPhase;
-      propagatesLinksMetadata = lib.hasInfix "DEP_" crateDrv.buildPhase;
-      setsManifestLinks = lib.hasInfix "CARGO_MANIFEST_LINKS" crateDrv.buildPhase;
+      consumesResult = lib.hasInfix (builtins.unsafeDiscardStringContext "${crateDrv.buildScript}/result.json") crateDrv.buildPhase;
+      features = crateDrv.buildScript.ACTIVE_FEATURES;
+      profile = crateDrv.buildScript.PROFILE;
+      optimization = crateDrv.buildScript.OPT_LEVEL;
+      setsManifestLinks = lib.hasInfix "CARGO_MANIFEST_LINKS" crateDrv.buildScript.buildPhase;
     };
     expected = {
-      setsOutDir = true;
-      setsTarget = true;
-      setsNumJobs = true;
-      setsCargoCfg = true;
-      setsCargoFeature = true;
-      parsesLegacyDirectives = true;
-      parsesModernDirectives = true;
-      propagatesLinksMetadata = true;
+      consumesResult = true;
+      features = "alpha beta";
+      profile = "release";
+      optimization = "3";
       setsManifestLinks = true;
-    };
-  };
-
-  testCrateBuilderBuildScriptFailureIsNotSwallowed = {
-    expr = {
-      doesNotSwallowFailure = !(lib.hasInfix "stdout.txt || true" crateDrv.buildPhase);
-      guardsExecution = lib.hasInfix "if ! ./_build_script/build_script_build > _build_script/stdout.txt" crateDrv.buildPhase;
-      reportsCapturedOutput =
-        lib.hasInfix "Build script for $PKG_NAME failed" crateDrv.buildPhase
-        && lib.hasInfix "cat _build_script/stdout.txt" crateDrv.buildPhase;
-      abortsDerivation = lib.hasInfix "exit 1" crateDrv.buildPhase;
-    };
-    expected = {
-      doesNotSwallowFailure = true;
-      guardsExecution = true;
-      reportsCapturedOutput = true;
-      abortsDerivation = true;
     };
   };
 
   testCrateBuilderNativeArtifactPropagation = {
     expr = {
-      rewritesOutDirSearch =
-        lib.hasInfix "prop_search" crateDrv.buildPhase
-        && lib.hasInfix "search_val//$OUT_DIR/_deps" crateDrv.buildPhase;
-      keepsOwnSearch = lib.hasInfix "rustc-link-search" crateDrv.buildPhase;
-      installsNativeLibraries =
-        lib.hasInfix "-name '*.a'" crateDrv.installPhase
-        && lib.hasInfix "-name '*.so'" crateDrv.installPhase
-        && lib.hasInfix "-name '*.dylib'" crateDrv.installPhase;
-      archivesNativeLibraries = lib.hasInfix "lib.tar.zst" crateDrv.installPhase;
+      suppliesScriptResult = lib.hasInfix ''SCRIPT_RESULT="$SCRIPT_RESULT"'' crateDrv.installPhase;
     };
     expected = {
-      rewritesOutDirSearch = true;
-      keepsOwnSearch = true;
-      installsNativeLibraries = true;
-      archivesNativeLibraries = true;
+      suppliesScriptResult = true;
     };
   };
 
@@ -453,14 +407,12 @@ in {
     expr = {
       emitsFeatureCfgs = lib.hasInfix "--cfg=feature=" crateDrv.configurePhase;
       listsActiveFeatures = lib.hasInfix "alpha" crateDrv.configurePhase && lib.hasInfix "beta" crateDrv.configurePhase;
-      expandsImpliedFeatures = lib.hasInfix "for pass in 1 2 3" crateDrv.configurePhase;
-      skipsMissingOptionalDeps = lib.hasInfix "is_missing_optional_dep" crateDrv.configurePhase;
+      readsManifest = lib.hasInfix "Cargo.toml" (crateDrv.configurePhase + crateDrv.buildPhase);
     };
     expected = {
       emitsFeatureCfgs = true;
       listsActiveFeatures = true;
-      expandsImpliedFeatures = true;
-      skipsMissingOptionalDeps = true;
+      readsManifest = false;
     };
   };
 
@@ -481,14 +433,12 @@ in {
 
   testBinaryBuilderBuildScriptAndEntrypoint = {
     expr = {
-      setsOutDir = lib.hasInfix "OUT_DIR" binDrv.buildPhase;
-      parsesDirectives = lib.hasInfix "cargo::rustc-cfg=" binDrv.buildPhase;
+      skipsAbsentScript = binDrv.buildScript == null;
       invokesRustc = lib.hasInfix "$RUSTC" binDrv.buildPhase;
       setsCrateName = lib.hasInfix "--crate-name" binDrv.buildPhase;
     };
     expected = {
-      setsOutDir = true;
-      parsesDirectives = true;
+      skipsAbsentScript = true;
       invokesRustc = true;
       setsCrateName = true;
     };

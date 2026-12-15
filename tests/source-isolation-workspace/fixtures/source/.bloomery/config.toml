@@ -1,0 +1,27 @@
+version = 3
+
+[build]
+devPackages = true
+libPackages = true
+
+[checks]
+enable = true
+
+[checks.crates]
+enable = true
+
+[checks.lockFreshness]
+enable = true
+
+[checks.noDefaultFeatures]
+enable = true
+
+[checks.packages]
+enable = true
+
+[checks.unusedDependencies]
+compiler = true
+enable = true
+
+[checks.workspaceDependencies]
+enable = true

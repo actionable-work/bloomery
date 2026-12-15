@@ -65,6 +65,27 @@ manages specifications. Other projects depend on it.
   noisy. Compare builds side by side or on an idle machine before drawing
   performance conclusions.
 
+### Investigate a regression
+
+- Bloomery enables `checks.slowTests`, `checks.testDuration` and
+  `checks.evalCost`. Keep reviewed changes to both cost summaries in
+  `.bloomery/` alongside the health summary. Duration coverage includes
+  Playwright. Use `check --init-durations` to rebuild cached selections
+  and `check --init-eval-costs` after Nix upgrades or imported data changes.
+  Neither resets accepted limits.
+- Use `check timings --run RUN`, then `--tests` or `--binaries` to locate
+  slow cases. Fix `static:slow-tests` with condition waits or controlled
+  clocks. Playwright files share one server across up to four workers.
+- Read `check flakes` before hunting with `check flakes --repeat 8 --check
+  '*:crate:test'`. Replay with the printed seed. Keep routine extra passes
+  opt-in via `checks.soak`.
+- Preview `bloomery skill export` before editing the embedded guides. Cover
+  new command paths and config tables in inline code. Follow the Nix checks
+  guide for module tests. Compare a compatible Git revision with
+  `nix run .#bench-quick -- REV`.
+- Run `bloomery sync` for missing external target metadata. Check stderr
+  for failed build scripts and resolve dependency asset conflicts at source.
+
 ## Specifications
 
 - Reflect every change in the `.bloomery/specs` design and requirement files.

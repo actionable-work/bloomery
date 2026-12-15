@@ -1,3 +1,4 @@
+mod manifest;
 mod metadata;
 #[cfg(test)]
 mod naming_tests;

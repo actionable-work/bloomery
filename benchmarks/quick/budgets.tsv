@@ -1,0 +1,13 @@
+simple.checks	2416	1
+simple.member-add.new-drvs	2	0
+simple.member-dependency-source.new-drvs	2	0
+simple.member-source.new-drvs	1	0
+simple.packages	989	1
+simple.registry-dependency.new-drvs	4	0
+simple.thunks	976078	5
+standard.checks	2626	1
+standard.packages	1130	1
+standard.thunks	1155973	5
+standard-members.checks	2626	1
+standard-members.packages	1130	1
+standard-members.thunks	1192875	5

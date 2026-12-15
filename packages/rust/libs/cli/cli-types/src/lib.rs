@@ -34,6 +34,7 @@ pub enum ColorChoice {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CliCommand {
+    SkillExport { out: Option<PathBuf>, force: bool },
     Init(InitArgs),
     Check(CheckArgs),
     Build(BuildArgs),
@@ -135,6 +136,8 @@ pub struct CheckArgs {
     pub systems: Vec<String>,
     pub jobs: Option<usize>,
     pub fail_fast: bool,
+    pub init_durations: bool,
+    pub init_eval_costs: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -142,8 +145,32 @@ pub enum CheckOperation {
     List(ListArgs),
     Failures(FailureArgs),
     Details(DetailsArgs),
+    Hunt {
+        check: String,
+        repeat: u32,
+        seed: Option<u64>,
+    },
+    Flakes {
+        offset: usize,
+        limit: usize,
+    },
+    Timings(TimingsArgs),
     Health(HealthArgs),
     HealthUpdate(HealthUpdateArgs),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TimingView {
+    Checks,
+    Tests,
+    Binaries,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TimingsArgs {
+    pub view: TimingView,
+    pub run: Option<String>,
+    pub limit: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -216,6 +243,7 @@ impl CliCommand {
     /// Top-level command name as typed after `bloomery`.
     pub fn name(&self) -> &'static str {
         match self {
+            Self::SkillExport { .. } => "skill",
             Self::Init(_) => "init",
             Self::Check(_) => "check",
             Self::Build(_) => "build",
@@ -235,6 +263,8 @@ impl CheckOperation {
             Self::List(_) => "check list",
             Self::Failures(_) => "check failures",
             Self::Details(_) => "check details",
+            Self::Hunt { .. } | Self::Flakes { .. } => "check flakes",
+            Self::Timings(_) => "check timings",
             Self::Health(_) => "check health",
             Self::HealthUpdate(_) => "check health update",
         }

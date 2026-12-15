@@ -1,0 +1,58 @@
+schema_version = 1
+group = "SCRIPTS"
+
+[[requirements]]
+id = "NIXLIB-GRAPH-SCRIPTS-001"
+title = "Shared build script results"
+manual = false
+design = "design/derivations.md#build-scripts"
+ears = { type = "event", trigger = "builders have identical script inputs", system = "Bloomery", action = "reuse one derivation containing generated files and ordered JSON results" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-SCRIPTS-002"
+title = "Script failures stop all builders"
+manual = false
+design = "design/derivations.md#build-scripts"
+ears = { type = "unwanted_behavior", trigger = "a build script exits unsuccessfully", system = "Bloomery", action = "fail every consuming builder and show script stderr and captured stdout" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-SCRIPTS-003"
+title = "Cargo compiler directives"
+manual = false
+design = "design/derivations.md#build-scripts"
+ears = { type = "event", trigger = "a script emits legacy or modern cfg, check-cfg or rustc-env directives", system = "Bloomery", action = "apply the supplied values literally to target compilation" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-SCRIPTS-004"
+title = "Direct links metadata"
+manual = false
+design = "design/derivations.md#build-scripts"
+ears = { type = "event", trigger = "a links script emits explicit metadata or legacy key-value directives", system = "Bloomery", action = "expose normalized DEP variables to immediate dependent scripts without shell evaluation" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-SCRIPTS-005"
+title = "Cargo script environment"
+manual = false
+design = "design/derivations.md#build-scripts"
+ears = { type = "event", trigger = "a script runs", system = "Bloomery", action = "provide the profile, optimization level, debug information setting, host, target, target cfgs and resolved features" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-SCRIPTS-006"
+title = "Scoped linker arguments"
+manual = false
+design = "design/derivations.md#build-scripts"
+ears = { type = "event", trigger = "a script emits linker arguments", system = "Bloomery", action = "apply each argument only to matching targets in directive order" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-SCRIPTS-007"
+title = "Build script error diagnostics"
+manual = false
+design = "design/derivations.md#build-scripts"
+ears = { type = "unwanted_behavior", trigger = "a script emits an error directive", system = "Bloomery", action = "report the diagnostic and fail even on a successful exit" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-SCRIPTS-008"
+title = "Build script warnings"
+manual = false
+design = "design/derivations.md#build-scripts"
+ears = { type = "event", trigger = "a script emits warnings or unknown directives", system = "Bloomery", action = "display warnings without failing the build" }

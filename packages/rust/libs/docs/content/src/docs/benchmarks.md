@@ -1,12 +1,16 @@
-Bloomery is engineered to resolve common pain points of existing Nix-Rust solutions: slow cache thrashing, fragile JSON lock synchronizations, and unmanageable monolithic derivations.
+## Measuring a change
 
----
+From the Bloomery repository run `nix run .#bench-quick -- HEAD`. Substitute
+a compatible Git revision for HEAD. The runner warms both versions and
+alternates builds of the simple fixture for no change, app edits and library
+edits. Compare median changes with the median absolute deviation. Repeat
+small differences on a quiet machine.
 
-## Performance Comparison
-
-- **CI Cold Build Time**: Up to **42% reduction** in cold GitHub Actions runs compared to monolithic builders.
-- **Cachix / Attic Hit Rate**: **94% layer reuse** across monorepo crates by compiling 3rd-party dependencies as independent `.rlib` store derivations.
-- **Code Scaffolding Overhead**: **0 LoC generated Nix** checked into git (no `cargo2nix` JSON or vendor tarballs).
+On x86_64-linux, `benchmarks:quick` gates thunk and derivation counts for
+simple and standard plus new package derivations after simple fixture edits.
+Timing is advisory. Inspect `benchmarks/quick/budgets.tsv` before updating
+a measured baseline. The separate `checks.evalCost` policy profiles the
+selected workspace plan and individual project checks.
 
 ---
 

@@ -2,13 +2,14 @@
   pkgs,
   lib ? pkgs.lib,
   cratesIoIndex ? null,
+  tools ? import ./builders/build-tools.nix {inherit pkgs;},
   # Optional treefmt-nix input used to build the default formatter output.
   treefmtNix ? null,
   # Seam for the pinned-Git fetch so source-isolation tests can exercise the
   # production selection and build branch against a deterministic local tree.
   gitFetch ? args: builtins.fetchGit (args // {allRefs = true;}),
 }: let
-  builders = import ./builders {inherit pkgs lib;};
+  builders = import ./builders {inherit pkgs lib tools;};
   workspace = import ./workspace {inherit pkgs lib;};
   naming = import ./workspace/dependency-bindings.nix {inherit lib;};
   lockFormat = import ./workspace/lock-format.nix {inherit lib;};
@@ -111,7 +112,10 @@ in
     # generate outputs; unselected members remain available as dependency
     # sources for selected members. Unknown member names are evaluation errors
     # so a partial build cannot silently drop a requested member.
-    discoveredWorkspaceMembers = workspace.discoverWorkspaceCrates {inherit root cargoTomlPath;};
+    discoveredWorkspaceMembers = workspace.discoverWorkspaceCrates {
+      inherit root cargoTomlPath;
+      lockedByName = parsed.byName;
+    };
     selectedWorkspaceMembers =
       if workspaceMembers != null
       then let
@@ -151,6 +155,14 @@ in
     colocatedOverrides = lib.mapAttrs (_cname: crateDir: loadColocatedOverride crateDir) discoveredWorkspaceMembers;
 
     mergeTestOverrides = a: b: {
+      parallelIntegrationTests =
+        if b.parallelIntegrationTests or null != null
+        then b.parallelIntegrationTests
+        else a.parallelIntegrationTests or null;
+      timeoutSeconds =
+        if b.timeoutSeconds or null != null
+        then b.timeoutSeconds
+        else a.timeoutSeconds or null;
       nativeBuildInputs = (a.nativeBuildInputs or []) ++ (b.nativeBuildInputs or []);
       buildInputs = (a.buildInputs or []) ++ (b.buildInputs or []);
       env = (a.env or {}) // (b.env or {});
@@ -185,6 +197,7 @@ in
           nativeBuildInputs = (a.nativeBuildInputs or []) ++ (b.nativeBuildInputs or []);
           buildInputs = (a.buildInputs or []) ++ (b.buildInputs or []);
           runtimeDependencies = (a.runtimeDependencies or []) ++ (b.runtimeDependencies or []);
+          buildScript.extraSources = lib.unique ((a.buildScript.extraSources or []) ++ (b.buildScript.extraSources or []));
           assetDirs = lib.unique ((a.assetDirs or []) ++ (b.assetDirs or []));
           rustcFlags = (a.rustcFlags or []) ++ (b.rustcFlags or []);
           rustdocFlags = (a.rustdocFlags or []) ++ (b.rustdocFlags or []);
@@ -286,31 +299,29 @@ in
     discoveredMembers = lib.mapAttrs (_: info: info.evalSrc) memberSourceInfo;
     # `src` is the build source; it may materialize symlinked entrypoint
     # targets, so evaluation keeps using `discovered*` (the `evalSrc` trees).
-    buildMembers = lib.mapAttrs (_: info: info.src) memberSourceInfo;
-    buildTestMembers = lib.mapAttrs (_: info: info.src) testMemberSourceInfo;
+    # Feature unification can affect any member. Keep discovery and the shell
+    # evaluable, but require the failing lock check before compiling any member.
+    staleManifests = lockManifest != null && lockManifest.hasStaleManifest;
+    checkedSource = src:
+      if staleManifests
+      then workspaceLockCheck."workspace:lock"
+      else src;
+    buildMembers = lib.mapAttrs (_: info: checkedSource info.production) memberSourceInfo;
+    libraryMembers = lib.mapAttrs (_: info: checkedSource info.library) memberSourceInfo;
+    buildTestMembers = lib.mapAttrs (_: info: checkedSource info.src) testMemberSourceInfo;
     memberHasLib = name: (memberSourceInfo.${name} or {}).hasLibrary or false;
     testMemberHasLib = name: (testMemberSourceInfo.${name} or {}).hasLibrary or false;
-    # Whether a member declares or conventionally provides a build script. The
-    # manifest is read purely, so registry crates cannot be inspected this way.
-    memberHasBuildScript = name: let
-      crateDir = discoveredWorkspaceMembers.${name} or null;
-      manifestPath =
-        if crateDir != null
-        then crateDir + "/Cargo.toml"
-        else null;
-      manifest =
-        if manifestPath != null && builtins.pathExists manifestPath
-        then builtins.fromTOML (builtins.readFile manifestPath)
-        else {};
-      declared = manifest.build or null;
-    in
-      if crateDir == null
-      then false
-      else if declared == false
-      then false
-      else if builtins.isString declared
-      then builtins.pathExists (crateDir + "/${declared}")
-      else builtins.pathExists (crateDir + "/build.rs");
+    memberHasBuildScript = name: (memberMetadata.${name}.buildPath or null) != null;
+    memberMetadata =
+      lib.mapAttrs (name: src:
+        cargoTargets.metadata {
+          crateDir =
+            if lib.isDerivation src
+            then discoveredWorkspaceMembers.${name}
+            else src;
+          workspacePackage = rootToml.workspace.package or {};
+        })
+      discoveredMembers;
 
     builderCrate = builders.buildCrateWith {inherit rustc stdenv mold lld defaultLinker;};
     builderBin = builders.buildBinWith {inherit rustc stdenv mold lld defaultLinker;};
@@ -324,12 +335,7 @@ in
     cargoTargets = import ./workspace/cargo-targets.nix {inherit lib;};
     builderLockCheck = import ./workspace/lock-check.nix {inherit pkgs lib;};
     builderManifestCheck = import ./workspace/manifest-check.nix {inherit pkgs lib;};
-    builderDependencyPolicyCheck = builders.dependencyPolicyCheck;
-    dependencyPolicy = import ./workspace/dependency-policy.nix {
-      inherit lib;
-      licenses = import ./workspace/licenses.nix {inherit lib;};
-    };
-    vulnerabilityPolicy = import ./workspace/vulnerabilities.nix {inherit lib;};
+    dependencyPolicy = import ./workspace/dependency-policy.nix {inherit lib;};
 
     mkCheckName = crateName: checkType: "${crateName}:${checkType}";
 
@@ -342,14 +348,28 @@ in
         if lockManifest != null
         then lockManifest.packages.${pkg.id} or {}
         else {};
-      manifest =
-        if pkg.isWorkspace && discoveredMembers ? ${pkg.name}
-        then builtins.fromTOML (builtins.readFile (discoveredMembers.${pkg.name} + "/Cargo.toml"))
-        else {};
-      libName =
-        if lockManifest != null
-        then locked.lib-name or null
-        else manifest.lib.name or null;
+      metadata =
+        if pkg.isWorkspace && memberMetadata ? ${pkg.name}
+        then let
+          local = memberMetadata.${pkg.name};
+        in
+          local
+          // lib.optionalAttrs (!staleManifests) memberSourceInfo.${pkg.name}.buildMetadata
+          // {
+            edition = locked.edition or local.edition;
+            procMacro = locked.proc-macro or locked.procMacro or local.procMacro;
+            libName = locked.lib-name or local.libName;
+          }
+        else if pkg.isWorkspace
+        then
+          cargoTargets.metadata {
+            inherit locked;
+            crateDir = resolveCrateSrc pkg;
+          }
+        else if locked ? lib-path && locked ? edition
+        then cargoTargets.metadata {inherit locked;}
+        else throw "bloomery: missing target metadata for ${pkg.id} in bloomery.lock. Run 'bloomery sync' to resolve external targets.";
+      inherit (metadata) libName;
     in
       pkg
       // {
@@ -357,8 +377,8 @@ in
           if libName != null
           then libName
           else lib.replaceStrings ["-"] ["_"] pkg.name;
-        inherit libName;
-        procMacro = locked."proc-macro" or manifest.lib.proc-macro or false;
+        inherit libName metadata;
+        inherit (metadata) procMacro;
       };
     selectedWorkspacePackages = map namedPackage (builtins.filter (pkg: selectedWorkspaceMembers ? ${pkg.name}) parsed.workspacePackages);
 
@@ -379,15 +399,22 @@ in
           then builtins.fromTOML (builtins.readFile bloomeryLock)
           else throw "bloomery: Invalid bloomeryLock argument: expected path or attribute set.";
         expectedHash = builtins.hashString "sha256" (lib.replaceStrings ["\r\n"] ["\n"] (builtins.readFile cargoLock));
+        manifestHash = import ./workspace/manifest-hash.nix (rootToml.workspace or {});
+        stale =
+          lib.findFirst (member:
+            (lockData.manifest-hashes.${member.package.name} or null) != manifestHash member)
+          null (map workspace.sources.readManifest (builtins.attrValues discoveredWorkspaceMembers));
         actualHash = lockData."cargo-lock-hash" or lockData.cargo_lock_hash or null;
       in
         if !(builtins.elem (lockData.version or null) lockFormat.supportedVersions)
-        then throw "bloomery: Unsupported bloomery.lock version in '${lockName}'; expected version 3 or 4. Run 'bloomery sync' to regenerate it."
+        then throw "bloomery: Unsupported bloomery.lock version in '${lockName}'; expected version 5. Run 'bloomery sync' to regenerate it."
+        else if throwOnOutOfDate && stale != null
+        then throw "bloomery: ${stale.package.name} manifest changed since bloomery.lock was generated; run bloomery sync"
         else if dependencyPolicyChecksEnabled && actualHash != expectedHash
         then throw "bloomery: Dependency policy checks require bloomery.lock to match Cargo.lock. Run 'bloomery sync' to update it."
         else if throwOnOutOfDate && actualHash != null && actualHash != expectedHash
         then throw "bloomery: Lock manifest '${lockName}' is out of date with '${toString cargoLock}'. Run 'bloomery sync' to update it."
-        else naming.validate (lockFormat.decode lockData)
+        else (naming.validate (lockFormat.decode lockData)) // {hasStaleManifest = stale != null;}
       else null;
 
     # Resolve the global feature view; member contexts use separate seeds below.
@@ -458,51 +485,48 @@ in
     devCrateRustcFlags = profileMod.profileToCrateRustcFlags effectiveDevBinaryProfile ++ extraRustcFlags;
     testCrateRustcFlags = profileMod.profileToCrateRustcFlags effectiveTestProfile ++ extraRustcFlags;
 
-    # Active dependencies for the global unified package view.
-
-    fetchGitCrate = {
-      url,
-      rev,
-      name,
-    }: let
-      repo = gitFetch {inherit url rev;};
-      rootToml = repo + "/Cargo.toml";
-      isRoot =
-        builtins.pathExists rootToml
-        && ((builtins.fromTOML (builtins.readFile rootToml)).package.name or null) == name;
-
-      # Search up to 2 levels deep for nested crates (e.g. crates/<name>/Cargo.toml or packages/<name>/Cargo.toml)
-      scanDir = dir: depth:
-        if depth > 2
+    # Only descend through actual directories within the pinned checkout.
+    fetchGitCrate = pkg: let
+      inherit (workspace.sources.parseGitSource pkg.source) url rev;
+      subdir = lockManifest.packages.${pkg.id}.git-subdir or null;
+      fail = reason: throw "bloomery: Git package ${pkg.name} from ${url} at ${rev}: ${reason}; run bloomery sync";
+      # fetchGit returns an attrset, while filesets require a path.
+      repo = /. + builtins.unsafeDiscardStringContext (toString (gitFetch {inherit url rev;}));
+      parts =
+        if subdir == "."
         then []
-        else let
-          entries = builtins.readDir dir;
-          hasToml = entries ? "Cargo.toml" && entries."Cargo.toml" == "regular";
-          tomlMatches =
-            hasToml
-            && ((builtins.fromTOML (builtins.readFile (dir + "/Cargo.toml"))).package.name or null) == name;
-        in
-          if tomlMatches
-          then [dir]
-          else let
-            subdirs =
-              builtins.filter (d: !lib.hasPrefix "." d && d != "target" && d != "result")
-              (builtins.attrNames (lib.filterAttrs (_: t: t == "directory") entries));
-          in
-            lib.concatMap (sub: scanDir (dir + "/${sub}") (depth + 1)) subdirs;
-
-      matches = scanDir repo 1;
+        else lib.splitString "/" subdir;
+      descend = dir: part:
+        if (builtins.readDir dir).${part} or null == "directory"
+        then dir + "/${part}"
+        else fail "missing directory '${subdir}'";
+      crateDir = lib.foldl' descend repo parts;
+      manifest = workspace.sources.readManifest crateDir;
+      # A Git checkout can contain a workspace below the repository root.
+      membersAt = dir:
+        if (workspace.sources.readManifest dir) ? workspace
+        then workspace.discoverWorkspaceCrates {root = dir;}
+        else if dir == repo
+        then {}
+        else membersAt (builtins.dirOf dir);
     in
-      if isRoot
-      then repo
-      else if matches != []
-      then builtins.head matches
-      else repo;
+      if !builtins.isString subdir || builtins.any (part: builtins.elem part ["" "." ".."]) parts
+      then fail "missing or invalid git-subdir in bloomery.lock"
+      else if (manifest.package.name or null) != pkg.name
+      then fail "missing or mismatched ${subdir}/Cargo.toml"
+      else
+        (workspace.sources.resolve {
+          inherit crateDir;
+          override = getCrateOverride pkg.id pkg.name;
+          pinned = true;
+          sourceRoot = repo;
+          excludeDirs = workspace.sources.nestedMemberPaths crateDir (membersAt crateDir);
+        }).src;
 
     # Select the source for a locked package.
     resolveCrateSrc = pkg:
       if pkg.isWorkspace
-      then buildMembers.${pkg.name} or (throw "Workspace crate '${pkg.name}' path not found in workspace")
+      then libraryMembers.${pkg.name} or (throw "Workspace crate '${pkg.name}' path not found in workspace")
       else if pkg.isRegistry
       then
         pkgs.fetchurl {
@@ -511,13 +535,7 @@ in
           sha256 = pkg.checksum;
         }
       else if pkg.isGit
-      then let
-        gitInfo = workspace.sources.parseGitSource pkg.source;
-      in
-        fetchGitCrate {
-          inherit (gitInfo) url rev;
-          name = pkg.name;
-        }
+      then fetchGitCrate pkg
       else throw "Unsupported source for package ${pkg.name}: ${builtins.toString pkg.source}";
 
     edgesFor = rootId: package:
@@ -547,7 +565,7 @@ in
       else
         (import ./builders {
           pkgs = pkgs.buildPackages;
-          inherit lib;
+          inherit lib tools;
         }).buildCrateWith {defaultLinker = null;};
 
     # Build one crate node from a resolved entry.
@@ -556,6 +574,7 @@ in
       package,
       features ? null,
       rustFlags,
+      scriptProfile ? "release",
       resolveDep,
       variantName ? null,
       edges ? null,
@@ -586,7 +605,7 @@ in
         if edges != null
         then edges
         else edgesFor null package;
-      isProcMacro = pkgLock."proc-macro" or pkgLock.procMacro or (namedPackage pkg).procMacro;
+      isProcMacro = pkg.procMacro;
       forHost = hostUnit || isProcMacro;
       platform =
         if forHost
@@ -613,20 +632,19 @@ in
         override = cOverride;
         features = pkgFeatures;
         defaultRustcFlags = rustFlags;
-        inherit variantName;
-        isProcMacro = pkgLock."proc-macro" or pkgLock.procMacro or null;
-        edition = pkgLock.edition or null;
+        inherit variantName scriptProfile;
       };
 
     # Global unified view: one cargo-like node per package.
-    globalCrates = lib.mapAttrs (pkgKey: _:
-      mkCrateNode {
-        key = pkgKey;
-        package = pkgKey;
-        rustFlags = releaseCrateRustcFlags;
-        resolveDep = dep: globalCrates.${dep};
-      })
-    parsed.byId;
+    globalCrates =
+      lib.mapAttrs (pkgKey: _:
+        mkCrateNode {
+          key = pkgKey;
+          package = pkgKey;
+          rustFlags = releaseCrateRustcFlags;
+          resolveDep = dep: globalCrates.${dep};
+        })
+      parsed.byId;
 
     # Per-member resolution contexts: each is a fully-unified closure.
     lockContexts =
@@ -647,20 +665,22 @@ in
             dependency-edges = resolution.__activeEdges.${pkgKey} or [];
           }) (lib.filterAttrs (pkgKey: _: resolution.__activeDeps ? ${pkgKey}) parsed.byId));
 
-    contextCrates = lib.mapAttrs (root: context:
-      lib.mapAttrs (pkgKey: entry:
-        mkCrateNode {
-          key = pkgKey;
-          package = pkgKey;
-          inherit (entry) features;
-          edges = entry.dependency-edges;
-          resolveHostDep = dep: contextHostCrates.${root}.${dep};
-          rustFlags = releaseCrateRustcFlags;
-          resolveDep = dep: contextCrates.${root}.${dep};
-          variantName = root;
-        })
-      context)
-    lockContexts;
+    # Roots select edges and features. Keep them out of derivation names so
+    # Nix shares builds whenever the resulting inputs match.
+    contextCrates =
+      lib.mapAttrs (root: context:
+        lib.mapAttrs (pkgKey: entry:
+          mkCrateNode {
+            key = pkgKey;
+            package = pkgKey;
+            inherit (entry) features;
+            edges = entry.dependency-edges;
+            resolveHostDep = dep: contextHostCrates.${root}.${dep};
+            rustFlags = releaseCrateRustcFlags;
+            resolveDep = dep: contextCrates.${root}.${dep};
+          })
+        context)
+      lockContexts;
 
     globalHostCrates =
       if nativeBuild
@@ -691,7 +711,6 @@ in
               hostUnit = true;
               resolveDep = dep: contextHostCrates.${root}.${dep};
               resolveHostDep = dep: contextHostCrates.${root}.${dep};
-              variantName = root;
             })
           context)
         lockContexts;
@@ -704,43 +723,47 @@ in
 
     mkGlobalVariantCrates = {
       rustFlags,
+      scriptProfile ? "debug",
       scope,
       variantName ? null,
     }: let
-      graph = lib.mapAttrs (pkgKey: _:
-        if rebuildsIn scope pkgKey
-        then
-          mkCrateNode {
-            key = pkgKey;
-            package = pkgKey;
-            inherit rustFlags variantName;
-            resolveDep = dep: graph.${dep};
-          }
-        else globalCrates.${pkgKey})
-      parsed.byId;
+      graph =
+        lib.mapAttrs (pkgKey: _:
+          if rebuildsIn scope pkgKey
+          then
+            mkCrateNode {
+              key = pkgKey;
+              package = pkgKey;
+              inherit rustFlags variantName scriptProfile;
+              resolveDep = dep: graph.${dep};
+            }
+          else globalCrates.${pkgKey})
+        parsed.byId;
     in
       graph;
 
     mkContextVariantCrates = {
       rustFlags,
+      scriptProfile ? "debug",
       scope,
       root,
-      variantName ? root,
+      variantName ? null,
     }: let
-      graph = lib.mapAttrs (pkgKey: entry:
-        if rebuildsIn scope pkgKey
-        then
-          mkCrateNode {
-            key = pkgKey;
-            package = pkgKey;
-            inherit (entry) features;
-            edges = entry.dependency-edges;
-            resolveHostDep = dep: contextHostCrates.${root}.${dep};
-            inherit rustFlags variantName;
-            resolveDep = dep: graph.${dep};
-          }
-        else contextCrates.${root}.${pkgKey})
-      lockContexts.${root};
+      graph =
+        lib.mapAttrs (pkgKey: entry:
+          if rebuildsIn scope pkgKey
+          then
+            mkCrateNode {
+              key = pkgKey;
+              package = pkgKey;
+              inherit (entry) features;
+              edges = entry.dependency-edges;
+              resolveHostDep = dep: contextHostCrates.${root}.${dep};
+              inherit rustFlags variantName scriptProfile;
+              resolveDep = dep: graph.${dep};
+            }
+          else contextCrates.${root}.${pkgKey})
+        lockContexts.${root};
     in
       graph;
 
@@ -797,11 +820,15 @@ in
       rustFlags = releaseCrateRustcFlags ++ extraFlags;
     in
       if usesGlobalGraph root
-      then mkGlobalVariantCrates {inherit rustFlags variantName scope;}
+      then
+        mkGlobalVariantCrates {
+          inherit rustFlags variantName scope;
+          scriptProfile = "release";
+        }
       else
         mkContextVariantCrates {
-          inherit rustFlags root scope;
-          variantName = "${root}-${variantName}";
+          inherit rustFlags root scope variantName;
+          scriptProfile = "release";
         };
 
     # Public crates expose the global unified view. cratesDev is gated on
@@ -837,6 +864,7 @@ in
           materializedOverride =
             cOverride
             // {
+              features = crates.${wpkg.id}.bloomeryFeatures;
               assets = map (asset: {
                 path = workspace.sources.materializeAsset asset;
                 name = workspace.sources.assetName asset;
@@ -856,11 +884,6 @@ in
             if hasLib && createDevPackages
             then (devCrates.${wpkg.id} or null)
             else null;
-          pkgLock =
-            if lockManifest != null
-            then (lockManifest.packages.${wpkg.id} or lockManifest.packages.${wpkg.name} or {})
-            else {};
-          edition = pkgLock.edition or null;
 
           workspaceAssets = workspace.sources.materializeOptionalTree (root + "/assets");
           workspaceStatic = workspace.sources.materializeOptionalTree (root + "/static");
@@ -937,7 +960,7 @@ in
               inherit binName entry;
               pkg = wpkg;
               src = buildPath;
-              inherit crateDrv edition;
+              inherit crateDrv;
               inherit workspaceAssets workspaceStatic workspacePublic;
               dependencies = depDrvs;
               inherit dependencyBindings buildScriptBindings;
@@ -959,7 +982,7 @@ in
                   inherit binName;
                   pkg = wpkg;
                   src = buildPath;
-                  inherit entry crateDrv edition;
+                  inherit entry crateDrv;
                   inherit workspaceAssets workspaceStatic workspacePublic;
                   dependencies = depDrvs;
                   inherit dependencyBindings buildScriptBindings;
@@ -999,12 +1022,12 @@ in
                   pkg = wpkg;
                   src = buildPath;
                   crateDrv = crateDevDrv;
-                  inherit edition;
                   inherit workspaceAssets workspaceStatic workspacePublic;
                   dependencies = depDevDrvs;
                   dependencyBindings = unitBindings wpkg.id wpkg.id devCrates ["normal"];
                   inherit buildScriptBindings;
                   override = cOverrideDev;
+                  scriptProfile = "debug";
                   profile = effectiveDevBinaryProfile;
                   defaultRustcFlags = extraRustcFlags;
                 }
@@ -1156,22 +1179,18 @@ in
             if hasLib
             then (crates.${wpkg.id} or null)
             else null;
-          pkgLock =
-            if lockManifest != null
-            then (lockManifest.packages.${wpkg.id} or lockManifest.packages.${wpkg.name} or {})
-            else {};
-          edition = pkgLock.edition or null;
         in {
           name = mkCheckName wpkg.name "test";
           value = builderTest {
+            inherit (cfg.checks) soak;
+            features = crates.${wpkg.id}.bloomeryFeatures;
             pkg = wpkg;
             src = cratePath;
-            inherit crateDrv edition;
+            inherit crateDrv;
             dependencies = depDrvs;
             inherit dependencyBindings buildScriptBindings;
             override = cOverride;
             defaultRustcFlags = testCrateRustcFlags ++ extraTestFlags;
-            isProcMacro = pkgLock."proc-macro" or pkgLock.procMacro or null;
           };
         }
       )
@@ -1183,30 +1202,24 @@ in
       map (
         wpkg: let
           crates = checkCratesFor wpkg.id;
-          cratePath = buildMembers.${wpkg.name};
+          cratePath = libraryMembers.${wpkg.name};
           dependencyBindings = unitBindings wpkg.id wpkg.id crates ["normal"];
           buildScriptBindings = scriptBindings wpkg.id wpkg.id;
           depDrvs = bindingInputs dependencyBindings;
           hasBuildScript = memberHasBuildScript wpkg.name;
           cOverride = getOverride wpkg.name;
-          pkgLock =
-            if lockManifest != null
-            then (lockManifest.packages.${wpkg.id} or lockManifest.packages.${wpkg.name} or {})
-            else {};
-          edition = pkgLock.edition or null;
         in {
           name = mkCheckName wpkg.name "clippy";
           value = builderClippy {
+            features = crates.${wpkg.id}.bloomeryFeatures;
             pkg = wpkg;
             src = cratePath;
-            inherit edition;
             dependencies = depDrvs;
             inherit dependencyBindings buildScriptBindings;
             buildScriptDependencies = bindingInputs buildScriptBindings;
             splitBuildScriptDeps = hasBuildScript;
             override = cOverride;
             defaultRustcFlags = testCrateRustcFlags ++ extraClippyFlags;
-            isProcMacro = pkgLock."proc-macro" or pkgLock.procMacro or null;
           };
         }
       )
@@ -1218,30 +1231,24 @@ in
       map (
         wpkg: let
           crates = checkCratesFor wpkg.id;
-          cratePath = buildMembers.${wpkg.name};
+          cratePath = libraryMembers.${wpkg.name};
           dependencyBindings = unitBindings wpkg.id wpkg.id crates ["normal"];
           buildScriptBindings = scriptBindings wpkg.id wpkg.id;
           depDrvs = bindingInputs dependencyBindings;
           hasBuildScript = memberHasBuildScript wpkg.name;
           cOverride = getOverride wpkg.name;
-          pkgLock =
-            if lockManifest != null
-            then (lockManifest.packages.${wpkg.id} or lockManifest.packages.${wpkg.name} or {})
-            else {};
-          edition = pkgLock.edition or null;
         in {
           name = mkCheckName wpkg.name "check";
           value = builderCheck {
+            features = crates.${wpkg.id}.bloomeryFeatures;
             pkg = wpkg;
             src = cratePath;
-            inherit edition;
             dependencies = depDrvs;
             inherit dependencyBindings buildScriptBindings;
             buildScriptDependencies = bindingInputs buildScriptBindings;
             splitBuildScriptDeps = hasBuildScript;
             override = cOverride;
             defaultRustcFlags = testCrateRustcFlags;
-            isProcMacro = pkgLock."proc-macro" or pkgLock.procMacro or null;
           };
         }
       )
@@ -1304,14 +1311,13 @@ in
           name = mkCheckName wpkg.name "unused-dependencies";
           value = builderUnusedDependencies {
             pkg = wpkg;
-            src = (resolveAllTargetMemberSource wpkg.name crateDir).src;
+            src = checkedSource (resolveAllTargetMemberSource wpkg.name crateDir).src;
             inherit crateDrv externs declarations features dependencyBindings buildScriptBindings;
             targets = cargoTargets.discover {inherit crateDir features;};
             dependencies = bindingInputs dependencyBindings;
             buildScriptDependencies = bindingInputs buildScriptBindings;
             override = testOverridesFor wpkg.name;
             defaultRustcFlags = testCrateRustcFlags ++ extraTestFlags;
-            edition = pkgLock.edition or null;
           };
         }
       )
@@ -1323,30 +1329,25 @@ in
       map (
         wpkg: let
           crates = checkCratesFor wpkg.id;
-          cratePath = buildMembers.${wpkg.name};
+          cratePath = libraryMembers.${wpkg.name};
           dependencyBindings = unitBindings wpkg.id wpkg.id crates ["normal"];
           buildScriptBindings = scriptBindings wpkg.id wpkg.id;
           depDrvs = bindingInputs dependencyBindings;
           hasBuildScript = memberHasBuildScript wpkg.name;
           cOverride = getOverride wpkg.name;
-          pkgLock =
-            if lockManifest != null
-            then (lockManifest.packages.${wpkg.id} or lockManifest.packages.${wpkg.name} or {})
-            else {};
-          edition = pkgLock.edition or null;
         in {
           name = mkCheckName wpkg.name "doc";
           value = builderDoc {
+            features = crates.${wpkg.id}.bloomeryFeatures;
+            defaultRustcFlags = testCrateRustcFlags;
             pkg = wpkg;
             src = cratePath;
-            inherit edition;
             dependencies = depDrvs;
             inherit dependencyBindings buildScriptBindings;
             buildScriptDependencies = bindingInputs buildScriptBindings;
             splitBuildScriptDeps = hasBuildScript;
             override = cOverride;
             defaultRustdocFlags = docRustdocFlags;
-            isProcMacro = pkgLock."proc-macro" or pkgLock.procMacro or null;
           };
         }
       )
@@ -1359,31 +1360,26 @@ in
         map (
           wpkg: let
             crates = checkCratesFor wpkg.id;
-            cratePath = buildMembers.${wpkg.name};
+            cratePath = libraryMembers.${wpkg.name};
             hasLib = memberHasLib wpkg.name;
             dependencyBindings = unitBindings wpkg.id wpkg.id crates ["normal" "dev"];
             buildScriptBindings = scriptBindings wpkg.id wpkg.id;
             depDrvs = bindingInputs dependencyBindings;
             cOverride = getOverride wpkg.name;
-            pkgLock =
-              if lockManifest != null
-              then (lockManifest.packages.${wpkg.id} or lockManifest.packages.${wpkg.name} or {})
-              else {};
-            edition = pkgLock.edition or null;
           in
             if hasLib
             then {
               name = mkCheckName wpkg.name "doctest";
               value = builderDocTest {
+                features = crates.${wpkg.id}.bloomeryFeatures;
+                defaultRustcFlags = testCrateRustcFlags;
                 pkg = wpkg;
                 src = cratePath;
                 crateDrv = crates.${wpkg.id} or null;
-                inherit edition;
                 dependencies = depDrvs;
                 inherit dependencyBindings buildScriptBindings;
                 override = cOverride;
                 defaultRustdocFlags = doctestRustdocFlags;
-                isProcMacro = pkgLock."proc-macro" or pkgLock.procMacro or null;
               };
             }
             else null
@@ -1465,12 +1461,12 @@ in
 
     workspaceLockCheck = {
       "workspace:lock" = builderLockCheck {
+        discoveredMembers = discoveredWorkspaceMembers;
         inherit
           root
           cargoLock
           cargoToml
           bloomeryLock
-          discoveredMembers
           parsed
           lockManifest
           ;
@@ -1521,63 +1517,39 @@ in
     # Shared by every policy family so each member's dependency walk runs once.
     policyEntries = lib.listToAttrs (map (member: lib.nameValuePair member.id (policyEntriesFor member)) selectedWorkspacePackages);
 
-    memberPolicyChecks = family: enabled: evaluate:
-      if !enabled
-      then {}
-      else
-        lib.listToAttrs (lib.concatMap (member: let
-            findings = map (finding: finding // {member = member.id;}) (evaluate member policyEntries.${member.id});
-            warnings = builtins.filter (finding: (finding.outcome or "deny") == "warn") findings;
-            violations = builtins.filter (finding: (finding.outcome or "deny") != "warn") findings;
-          in [
-            (lib.nameValuePair (mkCheckName member.name family) (builderDependencyPolicyCheck {
-              name = "${member.name}-${family}";
-              inherit warnings violations;
-            }))
-          ])
-          selectedWorkspacePackages);
-
-    banPolicyChecks =
-      memberPolicyChecks "bans" cfg.checks.bans.enable
-      (_member: entries:
-        dependencyPolicy.bansFromEntries {
-          inherit entries;
-          config = cfg.checks.bans;
-        });
-
-    licensePolicyChecks = let
-      config = cfg.checks.licenses;
-      # Every member shares one verdict per distinct license expression.
-      classify = dependencyPolicy.licenseClassifier {
-        inherit config;
-        expressions =
-          lib.mapAttrsToList (_: package: package.license or null) (lockManifest.packages or {})
-          ++ builtins.attrValues config.overrides;
-      };
-    in
-      memberPolicyChecks "licenses" config.enable
-      (_member: entries:
-        dependencyPolicy.licensesCheckFromEntries {
-          inherit entries config classify;
-        });
-
-    vulnerabilityPolicyChecks =
-      if !vulnerabilityChecksEnabled
-      then {}
-      else if cfg.rustsecAdvisoryDb == null
-      then throw "bloomery: checks.vulnerabilities.enable requires the rustsecAdvisoryDb input."
-      else let
-        advisories = vulnerabilityPolicy.loadDatabase cfg.rustsecAdvisoryDb;
+    memberPolicyChecks = family: let
+      config = cfg.checks.${family};
+      forMember = member: let
+        entries = policyEntries.${member.id};
+        name = "${member.name}-${family}";
+        check =
+          if family == "bans"
+          then
+            builders.dependencyPolicyCheck {
+              inherit name;
+              violations =
+                map (entry: entry // {member = member.id;})
+                (dependencyPolicy.bansFromEntries {inherit entries config;});
+            }
+          else
+            builders.policyTool {
+              inherit name family entries;
+              member = member.id;
+              config =
+                config
+                // lib.optionalAttrs (family == "vulnerabilities") {
+                  database = cfg.rustsecAdvisoryDb;
+                };
+            };
       in
-        memberPolicyChecks "vulnerabilities" true
-        (_member: entries:
-          vulnerabilityPolicy.scan {
-            memberId = _member.id;
-            inherit entries advisories;
-            config = cfg.checks.vulnerabilities;
-          });
+        lib.nameValuePair (mkCheckName member.name family) check;
+    in
+      lib.optionalAttrs config.enable (lib.listToAttrs (map forMember selectedWorkspacePackages));
 
-    dependencyPolicyChecks = banPolicyChecks // licensePolicyChecks // vulnerabilityPolicyChecks;
+    dependencyPolicyChecks =
+      if vulnerabilityChecksEnabled && cfg.rustsecAdvisoryDb == null
+      then throw "bloomery: checks.vulnerabilities.enable requires the rustsecAdvisoryDb input."
+      else memberPolicyChecks "bans" // memberPolicyChecks "licenses" // memberPolicyChecks "vulnerabilities";
 
     checks =
       treefmtCheck

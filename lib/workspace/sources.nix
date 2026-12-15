@@ -147,16 +147,23 @@
     rootDeclared = builtins.filter (path: builtins.dirOf path == ".") declared;
     declaredDirs =
       lib.unique (builtins.filter (dir: dir != ".") (map builtins.dirOf declared));
+    readme = manifest.package.readme or false;
+    localReadme =
+      builtins.isString readme
+      && !(lib.hasPrefix "/" readme)
+      && !(builtins.elem ".." (lib.splitString "/" readme))
+      && relativeEntryType crateDir readme == "regular";
+    srcDir = crateDir + "/src";
     sourceDirs =
-      ["src"]
-      ++ lib.optional includeTests "tests"
+      lib.optional includeTests "tests"
       ++ lib.optionals includeAllTargets ["examples" "benches"]
       ++ ["assets" "static" "public"]
       ++ assetDirs;
     moduleDirs = rootModuleDirs crateDir;
     maybePath = path: lib.fileset.maybeMissing path;
     selection = lib.fileset.unions (
-      [(maybePath (crateDir + "/Cargo.toml"))]
+      [(maybePath (crateDir + "/Cargo.toml")) (maybePath srcDir)]
+      ++ lib.optional localReadme (maybePath (crateDir + "/${readme}"))
       ++ map (name: maybePath (crateDir + "/${name}")) rootRsFiles
       ++ map (path: maybePath (crateDir + "/${path}")) rootDeclared
       ++ map (dir: maybePath (crateDir + "/${dir}")) declaredDirs
@@ -164,10 +171,23 @@
       ++ map (dir: maybePath (crateDir + "/${dir}")) moduleDirs
       ++ lib.optional (extraFileset != null) extraFileset
     );
+    selected =
+      if excludeDirs == []
+      then selection
+      else lib.fileset.difference selection (lib.fileset.unions (map maybePath excludeDirs));
+    # Check the final selection. A second selection of src (e.g. lib.path)
+    # can subsume a fileFilter inside the union. Nix preserves symlinks but
+    # exposes no readlink primitive to distinguish absolute destinations.
+    links =
+      if builtins.pathExists srcDir
+      then
+        lib.fileset.toList (lib.fileset.intersection selected
+          (lib.fileset.fileFilter (file: file.type == "symlink") srcDir))
+      else [];
   in
-    if excludeDirs == []
-    then selection
-    else lib.fileset.difference selection (lib.fileset.unions (map maybePath excludeDirs));
+    if links != []
+    then throw "bloomery: unsupported symlink in src: ${toString (builtins.head links)}; use regular files or an explicit src override"
+    else selected;
 
   # Accepted local inputs may be path values or context-bearing absolute
   # path strings. Both are isolated the same way.
@@ -266,6 +286,34 @@
       }
     '';
 
+  normalManifest = manifest: let
+    strip = table: removeAttrs table ["dev-dependencies" "dev_dependencies"];
+    targets = lib.filterAttrs (_: table: table != {}) (builtins.mapAttrs (_: strip) (manifest.target or {}));
+    data =
+      removeAttrs (strip manifest) ["target" "test" "example" "bench"]
+      // lib.optionalAttrs (targets != {}) {target = targets;};
+  in
+    builtins.toFile "Cargo.toml" (import ../toml.nix {inherit lib;} data);
+
+  # Preserve explicit paths in the library's module tree. Cargo reserves
+  # src/bin and src/main.rs for binaries unless the library itself lives there.
+  binaryPaths = crateDir: manifest: let
+    library = builtins.head (libraryEntrypoints manifest);
+    parent = builtins.dirOf library;
+    shared = path: path == library || lib.hasPrefix "${path}/" library;
+    conventional = builtins.filter (path: !(shared path)) ["src/main.rs" "src/bin"];
+    separate = path:
+      !(shared path)
+      && !(lib.hasPrefix "${parent}/" path)
+      && !(parent
+        == "."
+        && (builtins.dirOf path
+          == "."
+          || builtins.elem (builtins.head (lib.splitString "/" path)) (rootModuleDirs crateDir)));
+    explicit = map (bin: normalizeRelPath bin.path) (builtins.filter (bin: bin ? path) (manifest.bin or []));
+  in
+    conventional ++ builtins.filter separate explicit;
+
   # Resolve the source trees for a member. Precedence is explicit src, then
   # explicit fileset, then the default member fileset. Test sources are the
   # common compilation selection plus integration-test/fixture inputs; an
@@ -276,6 +324,8 @@
   # manifest and lock inspection, and equals `src` otherwise.
   resolve = {
     crateDir,
+    sourceRoot ? crateDir,
+    pinned ? false,
     override ? {},
     includeTests ? false,
     # Also select examples and benchmarks; implies `includeTests`.
@@ -288,14 +338,24 @@
     hasExplicitFileset = override ? fileset && override.fileset != null;
     assetDirs = override.assetDirs or [];
 
-    defaultSelection = defaultFileset {
-      inherit crateDir includeAllTargets assetDirs excludeDirs;
-      includeTests = withTests;
-      extraFileset =
-        if withTests
-        then testFileset
-        else null;
-    };
+    manifest = readManifest crateDir;
+    # Pinned trees have stable identities. Preserve symlinks verbatim since
+    # evaluation has no readlink primitive to inspect their destinations.
+    defaultSelection =
+      if pinned
+      then
+        lib.fileset.difference crateDir (lib.fileset.unions (map lib.fileset.maybeMissing
+            (excludeDirs ++ [(crateDir + "/target") (crateDir + "/.git")])))
+      else
+        defaultFileset {
+          inherit manifest;
+          inherit crateDir includeAllTargets assetDirs excludeDirs;
+          includeTests = withTests;
+          extraFileset =
+            if withTests
+            then testFileset
+            else null;
+        };
 
     effectiveFileset =
       if withTests && testFileset != null
@@ -303,6 +363,7 @@
       else override.fileset;
 
     defaultSymlinks = symlinkEntrypoints {
+      inherit manifest;
       inherit crateDir includeAllTargets;
       includeTests = withTests;
     };
@@ -316,23 +377,61 @@
           root = crateDir;
           fileset = effectiveFileset;
         }
-      else
-        lib.fileset.toSource {
-          root = crateDir;
+      else let
+        selected = lib.fileset.toSource {
+          root = sourceRoot;
           fileset = defaultSelection;
         };
+        suffix = lib.removePrefix (toString sourceRoot) (toString crateDir);
+      in
+        selected + suffix;
 
-    src =
-      if hasExplicitSrc || hasExplicitFileset || defaultSymlinks == []
-      then selectionSrc
+    materialize = tree: links:
+      if links == []
+      then tree
       else if pkgs == null
-      then throw "bloomery: materializing symlinked entrypoints for '${toString crateDir}' requires pkgs"
+      then throw "bloomery: materializing symlinked entrypoints requires pkgs"
       else
         materializeSymlinkEntrypoints {
           inherit crateDir;
-          src = selectionSrc;
-          symlinks = defaultSymlinks;
+          src = tree;
+          symlinks = links;
         };
+    custom = hasExplicitSrc || hasExplicitFileset;
+    src =
+      if custom || pinned
+      then selectionSrc
+      else materialize selectionSrc defaultSymlinks;
+
+    # Keep discovery on the complete tree. Builders install the projected
+    # manifest separately so the original bytes never enter their inputs.
+    paths = names: lib.fileset.unions (map (name: lib.fileset.maybeMissing (crateDir + "/${name}")) names);
+    normal = lib.fileset.difference defaultSelection (paths ["Cargo.toml"]);
+    tree = fileset:
+      materialize (lib.fileset.toSource {
+        root = crateDir;
+        inherit fileset;
+      })
+      (builtins.filter (name: filesetContains fileset (crateDir + "/${name}")) defaultSymlinks);
+    production =
+      if custom
+      then src
+      else tree normal;
+    bins = builtins.filter (name: builtins.pathExists (crateDir + "/${name}")) (binaryPaths crateDir manifest);
+    library =
+      if custom || !libraryAvailable || bins == []
+      then production
+      else tree (lib.fileset.difference normal (paths bins));
+    script = path: let
+      dir = builtins.dirOf (crateDir + "/${path}");
+      modules = map (name: lib.fileset.maybeMissing (dir + "/${name}")) (rootRustFiles dir ++ rootModuleDirs dir);
+      extra = map (name:
+        if name == "" || lib.hasPrefix "/" name || builtins.elem ".." (lib.splitString "/" name)
+        then throw "bloomery: buildScript.extraSources requires crate-relative paths: ${name}"
+        else crateDir + "/${name}") (override.buildScript.extraSources or []);
+      siblings = lib.fileset.intersection normal (lib.fileset.unions ([(crateDir + "/${path}")] ++ modules));
+    in
+      tree (lib.fileset.unions ([siblings] ++ extra));
 
     libraryAvailable =
       if hasExplicitSrc
@@ -354,7 +453,15 @@
           fileset = defaultSelection;
         };
   in {
-    inherit src;
+    inherit src production library;
+    buildMetadata = lib.optionalAttrs (!custom) (let
+      manifestFile = normalManifest manifest;
+    in {
+      inherit manifestFile;
+      installManifest = "cp ${manifestFile} Cargo.toml\n";
+      scriptSrc = production;
+      scriptCompileSrc = script;
+    });
     evalSrc = selectionSrc;
     hasLibrary = libraryAvailable;
   };
@@ -374,16 +481,10 @@
     inherit url rev;
   };
 
-  # Candidate library entrypoint paths relative to the crate root. Manifest
-  # declarations are considered together with the conventional locations rustc
-  # falls back to when the declared path does not exist.
+  # Source selection and compilation must agree on the library entrypoint.
   libraryEntrypoints = manifest: let
-    declared =
-      if manifest ? lib && manifest.lib ? path
-      then [manifest.lib.path]
-      else [];
-  in
-    lib.unique (map normalizeRelPath (declared ++ ["src/lib.rs" "lib.rs"]));
+    targets = import ./cargo-targets.nix {inherit lib;};
+  in [(normalizeRelPath (targets.metadata {inherit manifest;}).libPath)];
 
   # Whether a fileset rooted at `crateDir` contains a path.
   filesetContains = fileset: path:

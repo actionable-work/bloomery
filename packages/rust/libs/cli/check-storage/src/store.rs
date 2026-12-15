@@ -5,15 +5,219 @@ use bloomery_check_support::model::{
 };
 use bloomery_check_support::private_file::{private_open_options, restrict_to_owner};
 use serde_json::{Map, Value, json};
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io::{self, Write};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+mod flakes;
+
 static RUN_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+const TEST_TIMINGS_FILE: &str = "test-timings.json";
+
+pub fn atomic_replace(destination: &Path, bytes: &[u8]) -> Result<(), String> {
+    let parent = destination
+        .parent()
+        .ok_or_else(|| "baseline destination has no parent".to_owned())?;
+    fs::create_dir_all(parent)
+        .map_err(|error| format!("unable to create baseline directory: {error}"))?;
+    let file_name = destination
+        .file_name()
+        .ok_or_else(|| "baseline destination has no file name".to_owned())?
+        .to_string_lossy();
+    let temporary = parent.join(format!(".{file_name}.{}.tmp", std::process::id()));
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o644);
+    }
+    let mut created = false;
+    let result = (|| {
+        let mut file = options
+            .open(&temporary)
+            .map_err(|error| format!("unable to create temporary baseline: {error}"))?;
+        created = true;
+        file.write_all(bytes)
+            .map_err(|error| format!("unable to write temporary baseline: {error}"))?;
+        file.sync_all()
+            .map_err(|error| format!("unable to sync temporary baseline: {error}"))?;
+        fs::rename(&temporary, destination)
+            .map_err(|error| format!("unable to atomically replace baseline: {error}"))?;
+        // The rename is the commit point. Directory fsync is best-effort so a
+        // durability warning cannot turn a successful replacement into a
+        // reported failure after the previous baseline has already moved.
+        if let Ok(directory) = fs::File::open(parent) {
+            let _ = directory.sync_all();
+        }
+        Ok(())
+    })();
+    if result.is_err() && created {
+        let _ = fs::remove_file(&temporary);
+    }
+    result
+}
+
+pub fn validate_destination(
+    root: &Path,
+    baseline: &str,
+    report: &Value,
+    policy: &Value,
+) -> Result<PathBuf, String> {
+    let root = fs::canonicalize(root)
+        .map_err(|error| format!("unable to resolve repository root: {error}"))?;
+    let relative = Path::new(baseline);
+    if relative.is_absolute()
+        || relative
+            .components()
+            .any(|component| !matches!(component, Component::Normal(_)))
+    {
+        return Err("baseline destination must stay inside the repository".to_owned());
+    }
+    let destination = root.join(relative);
+    let parent = destination
+        .parent()
+        .ok_or_else(|| "baseline destination has no parent".to_owned())?;
+    let mut current = root.clone();
+    for component in parent
+        .strip_prefix(&root)
+        .map_err(|_| "baseline destination escapes the repository".to_owned())?
+        .components()
+    {
+        current.push(component);
+        match fs::symlink_metadata(&current) {
+            Ok(metadata) if metadata.file_type().is_symlink() => {
+                let resolved = fs::canonicalize(&current).map_err(|error| {
+                    format!("unable to resolve baseline parent symlink: {error}")
+                })?;
+                if !resolved.starts_with(&root) {
+                    return Err("baseline parent symlink escapes the repository".to_owned());
+                }
+            }
+            Ok(metadata) if !metadata.is_dir() => {
+                return Err("baseline parent component is not a directory".to_owned());
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => break,
+            Err(error) => return Err(format!("unable to inspect baseline parent: {error}")),
+        }
+    }
+    if let Ok(metadata) = fs::symlink_metadata(&destination)
+        && (metadata.file_type().is_symlink() || !metadata.is_file())
+    {
+        return Err("baseline destination must be a regular repository file".to_owned());
+    }
+    let mut protected = BTreeSet::from([
+        root.join(".bloomery/config.toml"),
+        root.join("Cargo.lock"),
+        root.join("flake.lock"),
+        root.join(".bloomery/specs"),
+    ]);
+    if let Some(manifest) = policy
+        .pointer("/selection/manifest")
+        .and_then(Value::as_str)
+    {
+        protected.insert(root.join(manifest));
+    }
+    if let Some(crate_records) = report.get("crates").and_then(Value::as_array) {
+        for crate_record in crate_records {
+            if let Some(manifest) = crate_record.get("manifest_path").and_then(Value::as_str) {
+                protected.insert(root.join(manifest));
+            }
+            if let Some(sources) = crate_record.get("sources").and_then(Value::as_array) {
+                for source in sources.iter().filter_map(Value::as_str) {
+                    protected.insert(root.join(source));
+                }
+            }
+        }
+    }
+    if protected
+        .iter()
+        .any(|path| destination.starts_with(path) || path.starts_with(&destination))
+    {
+        return Err("baseline destination overlaps a manifest, source, configuration, lockfile, or specification".to_owned());
+    }
+    Ok(destination)
+}
+
+pub fn write_summary(path: &Path, summary: &Value) -> Result<(), String> {
+    let mut bytes = serde_json::to_vec_pretty(summary).map_err(|e| e.to_string())?;
+    bytes.push(b'\n');
+    atomic_replace(path, &bytes)
+}
+
+pub fn read_summary(path: &Path) -> Result<Option<Value>, String> {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.to_string()),
+    };
+    serde_json::from_slice(&bytes)
+        .map(Some)
+        .map_err(|e| e.to_string())
+}
+
+#[derive(Clone, Default, PartialEq)]
+pub struct DurationBaseline {
+    pub accepted: BTreeMap<String, u64>,
+    pub measured: BTreeSet<String>,
+}
+
+pub fn read_duration_baseline(path: &Path) -> Result<DurationBaseline, String> {
+    let Some(mut value) = read_summary(path)? else {
+        return Ok(DurationBaseline::default());
+    };
+    if value["schema_version"] != 1 {
+        return Err("unsupported test duration summary version".into());
+    }
+    let entries = value
+        .get_mut("accepted_ms")
+        .ok_or("missing accepted_ms in duration summary")?;
+    let accepted: BTreeMap<String, u64> =
+        serde_json::from_value(entries.take()).map_err(|e| e.to_string())?;
+    let mut measured: BTreeSet<String> = value
+        .get_mut("measured_checks")
+        .map(|checks| serde_json::from_value(checks.take()))
+        .transpose()
+        .map_err(|e| e.to_string())?
+        .unwrap_or_default();
+    // Older summaries only identify checks that exceeded a limit.
+    measured.extend(
+        accepted
+            .keys()
+            .filter_map(|key| key.split_once(' ').map(|(id, _)| id.to_owned())),
+    );
+    Ok(DurationBaseline { accepted, measured })
+}
+
+pub fn read_evaluation(directory: &Path) -> Result<Option<Value>, CheckError> {
+    match fs::read(directory.join("evaluation.json")) {
+        Ok(bytes) => serde_json::from_slice(&bytes)
+            .map(Some)
+            .map_err(|error| CheckError::retrieval(format!("invalid evaluation costs: {error}"))),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(CheckError::retrieval(format!(
+            "unable to read evaluation costs: {error}"
+        ))),
+    }
+}
+
+pub fn read_test_timings(directory: &Path) -> Result<Vec<Value>, CheckError> {
+    match fs::read(directory.join(TEST_TIMINGS_FILE)) {
+        Ok(bytes) => serde_json::from_slice(&bytes)
+            .map_err(|error| CheckError::retrieval(format!("invalid test timings: {error}"))),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(error) => Err(CheckError::retrieval(format!(
+            "unable to read test timings: {error}"
+        ))),
+    }
+}
 
 /// File name of the complete health measurement retained in a run directory.
 const HEALTH_REPORT_FILE: &str = "health-report.json";
@@ -26,6 +230,7 @@ pub struct RunStore {
 
 #[derive(Debug, Clone)]
 pub struct RunAllocation {
+    pub start: std::time::Instant,
     pub id: String,
     pub directory: PathBuf,
     logs: PathBuf,
@@ -89,6 +294,7 @@ impl RunStore {
                         )
                     })?;
                     return Ok(RunAllocation {
+                        start: std::time::Instant::now(),
                         id,
                         directory,
                         logs,
@@ -206,6 +412,15 @@ impl RunAllocation {
             .map_err(|error| format!("unable to secure task log {}: {error}", path.display()))?;
         drop(file);
         Ok(path)
+    }
+
+    pub fn retain_test_timings(&self, rows: &[Value]) -> io::Result<()> {
+        if rows.is_empty() {
+            return Ok(());
+        }
+        let temporary = self.directory.join("test-timings.json.tmp");
+        write_private_file(&temporary, &serde_json::to_vec(rows)?)?;
+        fs::rename(temporary, self.directory.join(TEST_TIMINGS_FILE))
     }
 
     /// Retain the complete health measurement before the immutable run
@@ -437,6 +652,13 @@ fn record_to_json(record: &RunRecord) -> Value {
                 "outcome": outcome.outcome.as_str(),
                 "logs": outcome.logs,
             });
+            value["built"] = Value::Bool(outcome.timing.is_some());
+            if let Some(timing) = &outcome.timing {
+                value["derivation"] = json!(timing.derivation);
+                value["build_outcome"] = json!(timing.build_outcome.as_str());
+                value["started_ms"] = json!(timing.started_ms);
+                value["duration_ms"] = json!(timing.duration_ms);
+            }
             if let Some(cause) = &outcome.blocked_by {
                 value["blocked_by"] = Value::String(cause.clone());
             }
@@ -485,6 +707,7 @@ fn record_to_json(record: &RunRecord) -> Value {
         "id": record.id,
         "root": record.root,
         "started_at": record.started_at,
+        "total_ms": record.total_ms,
         "completed_at": record.completed_at,
         "source": {
             "revision": record.source_revision,
@@ -557,6 +780,21 @@ fn record_from_json(value: &Value) -> Result<RunRecord, String> {
             let outcome = Outcome::parse(required_string(entry, "outcome")?.as_str())
                 .ok_or_else(|| "retained check manifest has an invalid outcome".to_owned())?;
             Ok(CheckRecord {
+                timing: match entry.get("built") {
+                    Some(Value::Bool(true)) => Some(bloomery_check_support::model::BuildTiming {
+                        derivation: optional_string(entry, "derivation")?,
+                        build_outcome: match optional_string(entry, "build_outcome")? {
+                            Some(raw) => Outcome::parse(&raw).ok_or_else(|| {
+                                "retained check manifest has an invalid build outcome".to_owned()
+                            })?,
+                            None => outcome,
+                        },
+                        started_ms: number(entry, "started_ms")?,
+                        duration_ms: number(entry, "duration_ms")?,
+                    }),
+                    None | Some(Value::Bool(false)) => None,
+                    _ => return Err("invalid retained build flag".to_owned()),
+                },
                 id: required_string(entry, "check")?,
                 outcome,
                 blocked_by: optional_string(entry, "blocked_by")?,
@@ -613,6 +851,11 @@ fn record_from_json(value: &Value) -> Result<RunRecord, String> {
         id: required_string(value, "id")?,
         root: required_string(value, "root")?,
         started_at: number(value, "started_at")?,
+        total_ms: if value.get("total_ms").is_some() {
+            number(value, "total_ms")?
+        } else {
+            number(value, "completed_at")?.saturating_sub(number(value, "started_at")?)
+        },
         completed_at: number(value, "completed_at")?,
         source_revision: source
             .map(|source| optional_string_object(source, "revision"))
@@ -758,11 +1001,54 @@ mod tests {
         (root, cache)
     }
 
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-TIMING-002"))]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-FLAKE-001"))]
+    fn manifest_round_trips_builds_and_accepts_legacy_runs() {
+        let (root, cache) = paths();
+        let store = RunStore::open(&root, Some(&cache)).unwrap();
+        let mut run = sample_record(&store, "r1".to_owned());
+        run.completed_at = run.started_at + 120;
+        run.outcomes.push(CheckRecord {
+            id: "nix:built".to_owned(),
+            timing: Some(bloomery_check_support::model::BuildTiming {
+                build_outcome: Outcome::Passed,
+                derivation: Some("/nix/store/example.drv".into()),
+                started_ms: 3,
+                duration_ms: 42,
+            }),
+            ..run.outcomes[0].clone()
+        });
+        let mut doc = super::record_to_json(&run);
+        assert_eq!(doc["outcomes"][0]["built"], false);
+        assert!(doc["outcomes"][0].get("duration_ms").is_none());
+        assert_eq!(doc["outcomes"][1]["built"], true);
+        assert_eq!(super::record_from_json(&doc).unwrap(), run);
+        doc["outcomes"][1]
+            .as_object_mut()
+            .unwrap()
+            .remove("derivation");
+        assert!(
+            super::record_from_json(&doc).unwrap().outcomes[1]
+                .timing
+                .as_ref()
+                .unwrap()
+                .derivation
+                .is_none()
+        );
+        doc.as_object_mut().unwrap().remove("total_ms");
+        doc["outcomes"][0].as_object_mut().unwrap().remove("built");
+        assert_eq!(super::record_from_json(&doc).unwrap().total_ms, 120);
+        fs::remove_dir_all(root).unwrap();
+        fs::remove_dir_all(cache).unwrap();
+    }
+
     fn sample_record(store: &RunStore, id: String) -> RunRecord {
         RunRecord {
             id,
             root: store.root().to_string_lossy().into_owned(),
             started_at: timestamp_millis(),
+            total_ms: 100,
             completed_at: timestamp_millis(),
             source_revision: None,
             source_dirty: None,
@@ -777,6 +1063,7 @@ mod tests {
                 partial: false,
             },
             outcomes: vec![CheckRecord {
+                timing: None,
                 id: "static:structure".to_owned(),
                 outcome: Outcome::Failed,
                 blocked_by: None,
@@ -962,5 +1249,84 @@ fi
         assert_eq!(directory_mode, 0o700);
         let _ = fs::remove_dir_all(root);
         let _ = fs::remove_dir_all(cache);
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-FLAKE-014"))]
+    fn flake_history_discards_oldest_evidence() {
+        let (root, cache) = paths();
+        let store = RunStore::open(&root, Some(&cache)).unwrap();
+        let rows: Vec<_> = (0..1024)
+            .map(|seed| serde_json::json!({"seed":seed}))
+            .collect();
+        store.retain_hunt(&rows).unwrap();
+        store
+            .retain_hunt(&[serde_json::json!({"seed":1024})])
+            .unwrap();
+        let history = store.flakes().unwrap();
+        assert_eq!(history.len(), 1024);
+        assert_eq!(history[0]["seed"], 1);
+        assert_eq!(history[1023]["seed"], 1024);
+        fs::remove_dir_all(root).unwrap();
+        fs::remove_dir_all(cache).unwrap();
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-FLAKE-011"))]
+    fn retains_seeds_across_hunts() {
+        let (root, cache) = paths();
+        let store = RunStore::open(&root, Some(&cache)).unwrap();
+        for seed in [1, 2] {
+            store
+                .retain_hunt(&[serde_json::json!({"test":"race","failed_seeds":[seed]})])
+                .unwrap();
+        }
+        let rows = store.flakes().unwrap();
+        assert_eq!(rows[0]["failed_seeds"][0], 1);
+        assert_eq!(rows[1]["failed_seeds"][0], 2);
+        fs::remove_dir_all(root).unwrap();
+        fs::remove_dir_all(cache).unwrap();
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-FLAKE-004"))]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-FLAKE-005"))]
+    fn alternating_tests_in_failed_builds_survive_pruning() {
+        let (root, cache) = paths();
+        let store = RunStore::open(&root, Some(&cache)).unwrap();
+        let retain = |drv: &str, status: &str, binary: &str| {
+            let allocation = store.allocate().unwrap();
+            let mut run = sample_record(&store, allocation.id.clone());
+            run.outcomes[0].timing = Some(bloomery_check_support::model::BuildTiming {
+                build_outcome: Outcome::Failed,
+                derivation: Some(drv.into()),
+                started_ms: 0,
+                duration_ms: 1,
+            });
+            allocation.retain_test_timings(&[serde_json::json!({
+                "check":run.outcomes[0].id, "kind":"unit","binary":binary,"test":"example","status":status
+            })]).unwrap();
+            store.finalize_with_flakes(&allocation, &mut run).unwrap();
+            allocation
+        };
+        let pass = retain("/a.drv", "ok", "a");
+        retain("/b.drv", "failed", "a");
+        retain("/a.drv", "failed", "b");
+        retain("/a.drv", "ignored", "a");
+        assert!(store.flakes().unwrap().is_empty());
+        let fail = retain("/a.drv", "failed", "a");
+        retain("/a.drv", "failed", "a");
+        fs::remove_dir_all(pass.directory).unwrap();
+        fs::remove_dir_all(fail.directory).unwrap();
+        let rows = RunStore::open(&root, Some(&cache))
+            .unwrap()
+            .flakes()
+            .unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["test"], "example");
+        assert_eq!(rows[0]["passed_run"], pass.id);
+        assert_eq!(rows[0]["failed_run"], fail.id);
+        fs::remove_dir_all(root).unwrap();
+        fs::remove_dir_all(cache).unwrap();
     }
 }

@@ -16,6 +16,7 @@
       root = ./.;
       # Top-level overrides merge with the member's colocated overrides.nix.
       overrides = {
+        lib-msg.buildScript.extraSources = ["src/cli.rs" "schema.json"];
         bin-calc = {
           env = {
             TOP_LEVEL_OVERRIDE_VAR = "injected_from_flake_nix";

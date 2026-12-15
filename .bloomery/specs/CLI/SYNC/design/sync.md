@@ -92,16 +92,29 @@ separate from rejecting an invalid configuration file.
 
 ## Bloomery lock format and publication
 
-Emit the version-4 TOML contract consumed by the Nix builders. The file stores
+Sync records each Git package’s `git-subdir` from Cargo’s manifest path relative
+to Cargo’s git/checkouts repository and revision directory. Diagnose unsupported
+submodules and vendored Git sources explicitly. The root is `.`. Nested paths use `/` separators.
+
+Emit the version-5 TOML contract consumed by the Nix builders. The file stores
 each resolution once; the Nix reader expands it to full records.
 
-- Generated-file header and `version = 4`.
+- Generated-file header and `version = 5`.
+- `manifest-hashes` maps local package names including excluded and external path dependencies to SHA-256 digests of compact,
+  key-sorted JSON. Include package identity, edition, license fields, links,
+  build script, target discovery flags, library and binary declarations,
+  features, normal, build, dev and target-specific dependencies, and the
+  workspace declarations inherited by that member. Ignore TOML trivia,
+  profiles, and unrelated workspace declarations.
 - `cargo-lock-hash`: SHA-256 of final `Cargo.lock`, normalizing CRLF to LF,
   matching the Nix lock validator.
 - A `packages` table keyed by `name-version`, covering resolved packages with
   their workspace-wide active `features`, activated `dependency-edges`,
   `proc-macro`, edition metadata, optional `lib-name`, and optional `license`
   and `license-file` metadata from the final `cargo metadata` package records.
+- External libraries carry a package-relative `lib-path`, optional additional
+  `crate-types`, optional `build-script` path and optional `links`. Only a
+  resolved custom-build target enables a script for these records.
 - A `contexts` table keyed by workspace member. Each context lists the packages
   in that member's fully-unified closure under `packages`.
 - A package resolved differently in some context than in the global record
@@ -154,7 +167,7 @@ on activated edges so build-unit selection can exclude inapplicable branches.
 Contexts do not depend on `build.unify`; toggling that setting leaves
 the lock valid and byte-identical on regeneration. Derive graph edges and package
 license metadata from the same final locked Cargo metadata snapshot, retaining
-the edition fallback (`2021`). License metadata adds no Cargo invocation.
+the edition fallback (`2015`). License metadata adds no Cargo invocation.
 Library and edge metadata use that snapshot without additional Cargo invocations.
 
 Canonical output sorts package keys, context keys, context package lists,

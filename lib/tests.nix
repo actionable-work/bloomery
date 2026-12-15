@@ -4,21 +4,22 @@
   treefmtNix ? null,
   flakeParts ? null,
 }: let
+  tools = import ./builders/build-tools.nix {inherit pkgs;};
   profile = import ./profile {inherit lib;};
   workspace = import ./workspace {inherit pkgs lib;};
-  mkFlakeTests = import ./mk-flake.test.nix {inherit pkgs lib treefmtNix flakeParts;};
+  mkFlakeTests = import ./mk-flake.test.nix {inherit pkgs lib tools treefmtNix flakeParts;};
   formatterTests = import ./formatters.test.nix {inherit pkgs lib treefmtNix;};
   buildConfigTests = import ./build-config.test.nix {inherit pkgs lib;};
-  mkWorkspaceTests = import ./mk-workspace.test.nix {inherit pkgs lib treefmtNix;};
+  mkWorkspaceTests = import ./mk-workspace.test.nix {inherit pkgs lib tools treefmtNix;};
   flakeModuleTests = import ./modules/flake-module.test.nix {inherit pkgs lib;};
-  builderTests = import ./builders/builders.test.nix {inherit pkgs lib;};
+  builderTests = import ./builders/builders.test.nix {inherit pkgs lib tools;};
   repositoryLayoutTests = import ./repository-layout.test.nix {inherit lib;};
   templatesSourceTests = import ./templates-source.test.nix {inherit pkgs lib;};
-  sourceIsolationTests = import ./source-isolation.test.nix {inherit pkgs lib;};
-  optimizeTestSuite = import ./optimize.test.nix {inherit pkgs lib;};
+  sourceIsolationTests = import ./source-isolation.test.nix {inherit pkgs lib tools;};
+  optimizeTestSuite = import ./optimize.test.nix {inherit pkgs lib tools;};
   optimizeTests = builtins.removeAttrs optimizeTestSuite ["optimizedBinarySmoke"];
-  graphTests = import ./graph.test.nix {inherit pkgs lib;};
-  namingTests = import ./naming.test.nix {inherit pkgs lib;};
+  graphTests = import ./graph.test.nix {inherit pkgs lib tools;};
+  namingTests = import ./naming.test.nix {inherit pkgs lib tools;};
   playwrightLazinessTests = import ./playwright/laziness.test.nix {inherit pkgs lib;};
 
   # Aggregate all colocated unit tests
@@ -191,6 +192,8 @@ in {
           "NIXLIB-GRAPH-DERIVATIONS-021"
           "NIXLIB-GRAPH-DERIVATIONS-023"
           "NIXLIB-GRAPH-DERIVATIONS-024"
+          "NIXLIB-GRAPH-DERIVATIONS-067"
+          "NIXLIB-GRAPH-DERIVATIONS-068"
           "NIXLIB-GRAPH-DERIVATIONS-025"
           "NIXLIB-GRAPH-DERIVATIONS-026"
           "NIXLIB-GRAPH-DERIVATIONS-027"
@@ -349,22 +352,10 @@ in {
           "NIXLIB-GRAPH-POLICY-001"
           "NIXLIB-GRAPH-POLICY-002"
           "NIXLIB-GRAPH-POLICY-003"
-          "NIXLIB-GRAPH-POLICY-004"
-          "NIXLIB-GRAPH-POLICY-005"
-          "NIXLIB-GRAPH-POLICY-006"
-          "NIXLIB-GRAPH-POLICY-007"
-          "NIXLIB-GRAPH-POLICY-008"
           "NIXLIB-GRAPH-POLICY-009"
-          "NIXLIB-GRAPH-POLICY-010"
-          "NIXLIB-GRAPH-POLICY-011"
-          "NIXLIB-GRAPH-POLICY-012"
           "NIXLIB-GRAPH-POLICY-013"
           "NIXLIB-GRAPH-POLICY-014"
-          "NIXLIB-GRAPH-POLICY-015"
           "NIXLIB-GRAPH-POLICY-016"
-          "NIXLIB-GRAPH-POLICY-017"
-          "NIXLIB-GRAPH-POLICY-018"
-          "NIXLIB-GRAPH-POLICY-019"
           "NIXLIB-GRAPH-POLICY-020"
           "NIXLIB-GRAPH-POLICY-021"
           "NIXLIB-GRAPH-POLICY-022"

@@ -8,7 +8,7 @@ description: |
   check` timings for Bloomery and comparable ecosystem builders over two
   fixture groups: a simple single-dependency workspace and a standard axum and
   clap workspace. It covers alternative selection, fixtures, mutation
-  scenarios, and the measurement harness. Benchmark execution is a local
+  scenarios, and the measurement harness. Timed benchmark execution is a local
   measurement workflow and is not part of `bloomery check`.
 ---
 
@@ -26,6 +26,7 @@ each builder for each fixture group.
 - [Scenarios and mutations](design/scenarios.md)
 - [Harness and reporting](design/harness.md)
 - [Benchmark results](design/results.md)
+- [Quick benchmarks](design/quick.md)
 
 ## Scope
 
@@ -33,7 +34,8 @@ The feature owns the `benchmarks/` tree, including its subflake, the builder
 subflake contract, the scenario catalog, the measurement harness, the
 derivation expectations, and the benchmark result logs. The benchmarks subflake
 exposes the `bench` runner app; the root flake exposes a second `bench` runner
-app. Timing numbers
-are observations, not pass/fail thresholds; automated validation covers harness
-and fixture structure only. The reusable builders under test remain owned by
-[NIXLIB](../../NIXLIB/README.md) and the ecosystem projects they wrap.
+app. The root flake also exposes a Bloomery-only `bench-quick` comparison.
+Automated validation covers harness and fixture structure, deterministic
+performance budgets and timing reports. Timings are observational. The
+reusable builders under test remain owned by [NIXLIB](../../NIXLIB/README.md)
+and the ecosystem projects they wrap.

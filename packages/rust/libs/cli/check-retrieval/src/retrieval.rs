@@ -85,6 +85,43 @@ pub fn run_failures(
     write_page(json_mode, color, bytes, stdout, stderr)
 }
 
+pub fn run_timings(
+    args: bloomery_cli_types::TimingsArgs,
+    context: &HealthContext<'_, dyn NixBackend + '_>,
+    stdout: &mut impl Write,
+    stderr: &mut impl Write,
+) -> ExitCode {
+    let (record, directory) =
+        match store::load_run(context.root, context.cache_base, args.run.as_deref()) {
+            Ok(record) => record,
+            Err(error) => return report_error(context.json_mode, &error, None, stdout, stderr),
+        };
+    use bloomery_cli_types::TimingView;
+    let bytes = match args.view {
+        TimingView::Checks => {
+            let evaluation = match store::read_evaluation(&directory) {
+                Ok(costs) => costs,
+                Err(error) => return report_error(context.json_mode, &error, None, stdout, stderr),
+            };
+            output::timings(&record, args.limit, context.json_mode, evaluation)
+        }
+        TimingView::Tests | TimingView::Binaries => {
+            let rows = match store::read_test_timings(&directory) {
+                Ok(rows) => rows,
+                Err(error) => return report_error(context.json_mode, &error, None, stdout, stderr),
+            };
+            output::test_timings(
+                &record,
+                rows,
+                args.view == TimingView::Tests,
+                args.limit,
+                context.json_mode,
+            )
+        }
+    };
+    write_page(context.json_mode, context.color, bytes, stdout, stderr)
+}
+
 pub fn run_details(
     args: DetailsArgs,
     context: &HealthContext<'_, dyn NixBackend + '_>,
@@ -200,5 +237,35 @@ fn detail_records(
         Ok(vec!["(no retained output)".to_owned()])
     } else {
         Ok(records)
+    }
+}
+
+pub fn run_flakes(
+    offset: usize,
+    limit: usize,
+    context: &HealthContext<'_, dyn NixBackend + '_>,
+    stdout: &mut impl Write,
+    stderr: &mut impl Write,
+) -> ExitCode {
+    let history = store::RunStore::open(context.root, context.cache_base).and_then(|store| {
+        store
+            .flakes()
+            .map_err(|error| format!("Unable to read local flake history: {error}"))
+    });
+    match history {
+        Ok(rows) => write_page(
+            context.json_mode,
+            context.color,
+            output::flakes(&rows, offset, limit, context.json_mode),
+            stdout,
+            stderr,
+        ),
+        Err(message) => report_error(
+            context.json_mode,
+            &CheckError::retrieval(message),
+            None,
+            stdout,
+            stderr,
+        ),
     }
 }

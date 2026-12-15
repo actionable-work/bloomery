@@ -89,7 +89,7 @@ partial selector does not match it. A missing attribute is a catalog setup
 error. Realize the check in the normal batched Nix invocation; do not run the
 formatter. This native derivation checks the files in its own source set, so
 untracked files excluded by that source set are not validated. `check list`,
-`check failures`, `check details`, and `check health` require the shared flake
+`check failures`, `check details`, `check timings`, and `check health` require the shared flake
 preflight but do not run formatting.
 
 Record the write-mode formatter as `format:workspace`. In no-write mode, retain
@@ -206,3 +206,65 @@ not claim that the default workspace suite passed. A write-mode run succeeds
 only when its formatter preflight and every selected check pass. A no-write run
 succeeds only when every selected check, including any implicitly selected
 native formatter check, passes.
+
+## Build timings
+
+Measure elapsed milliseconds from run allocation with a monotonic clock.
+Pair Nix build starts with activity stops or build results even when live
+progress is hidden. Retain total_ms and each selected derivation's built flag
+in the run manifest only. A measured build contributes started_ms and
+duration_ms to every check sharing its derivation, including failed builds.
+Store reuse and substitutions have no duration.
+
+`check timings` reads the latest completed run or the specified --run.
+Show total wall time and up to --limit built checks (default 20, positive)
+by decreasing duration then ascending check ID. JSON contains run, total_ms
+and timings entries with check, started_ms and duration_ms. Older manifests
+use the recorded timestamp difference and omit unmeasured builds.
+
+## Test timings
+
+Collect Rust test and binary records and Playwright test and suite records
+from active Nix build log results. Preserve fractional milliseconds, status,
+source, names and tags for each check sharing the measured derivation.
+Retain records alongside the manifest. Ignore malformed or oversized records
+(over 64 KiB) with one notice per run. Collection and storage errors never
+change the check result.
+
+The mutually exclusive `check timings --tests` and `--binaries` views use
+the same run selection, limit and formats as check timings. Rank individual
+tests or binary and suite wall times by descending duration. Include check,
+binary or file, test name where applicable, duration_ms and status. Report
+the number of unbuilt checks without records. Missing data yields no rows.
+
+## Flake evidence
+
+Compare build outcomes before applying duration and evaluation cost budgets.
+Retain the Nix derivation path of each measured build and test results
+from failed builds. If a build emitted test results but lacks a closing
+activity, measure through failed batch completion. At completion compare actual builds across distinct
+retained runs of this workspace on this machine. Match exact derivation
+paths, including across check aliases. Compare individual tests by kind,
+binary or file, and test name. Only explicit passes and failures count.
+A test can alternate even when both builds fail.
+
+Report conflicting outcomes as advisory notices. Keep one witness pair
+per derivation and per alternating test in private workspace history
+outside the run directories. List evidence with `bloomery check flakes`
+in text or JSON, including check, optional test, derivation and the
+failed and passed run IDs. History errors leave run status unchanged.
+
+Compare against the 64 most recently published run manifests. Keep the
+newest 1024 flake evidence rows across hunts and ordinary runs.
+
+## Seeded test runs
+
+Run `bloomery check flakes --repeat N --check GLOB` to schedule distinct
+Rust test derivations together. Each seed selects a shuffle order and
+thread count. Report passes, failures and failed seeds per test, retain
+hunt evidence separately from identical-input findings in flake history,
+and print a single-seed replay command for each failed variant.
+
+Set `checks.soak` to repeat whole test binaries after their ordinary pass
+inside the same build. Stop on failure and identify the seed. Zero extra
+runs is the default. Unused controls preserve ordinary derivation paths.

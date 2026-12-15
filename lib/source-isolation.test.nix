@@ -1,8 +1,9 @@
 {
   pkgs,
+  tools ? import ./builders/build-tools.nix {inherit pkgs;},
   lib ? pkgs.lib,
 }: let
-  rawMkWorkspace = import ./mk-workspace.nix {inherit pkgs lib;};
+  rawMkWorkspace = import ./mk-workspace.nix {inherit pkgs lib tools;};
   mkWorkspace = args:
     rawMkWorkspace (args
       // {
@@ -14,6 +15,7 @@
             throwOnOutOfDate = true;
             workspaceDependencies = true;
             noDefaultFeatures = true;
+            unusedDependencies.compiler = true;
           }
           // (args.checks or {});
       });
@@ -21,7 +23,7 @@
   fixtures = ../tests/source-isolation-workspace/fixtures;
 
   # Deterministic stand-in for a pinned Git fetch. Production still parses the
-  # lock source, scans the fetched tree, and builds the crate from the selected
+  # lock source, checks the locked directory, and builds the crate from the selected
   # nested crate directory.
   gitRepoFixture = builtins.path {
     name = "git-repo";
@@ -29,7 +31,7 @@
   };
   mkGitWorkspace = root:
     (import ./mk-workspace.nix {
-      inherit pkgs lib;
+      inherit pkgs lib tools;
       gitFetch = _: gitRepoFixture;
     }) {
       inherit root;
@@ -40,17 +42,12 @@
         throwOnOutOfDate = true;
         workspaceDependencies = true;
         noDefaultFeatures = true;
+        unusedDependencies.compiler = true;
       };
       createLibPackages = true;
       createDevPackages = true;
       source.cargoLock = fixtures + "/git.Cargo.lock";
-      source.bloomeryLock =
-        (import ./test-lock.nix {inherit lib;})
-        ((builtins.fromTOML (builtins.readFile (fixtures + "/git.bloomery.lock")))
-          // {
-            # The source-fetch seam substitutes a fixed remote package identity.
-            cargo-lock-hash = builtins.hashString "sha256" (builtins.readFile (fixtures + "/git.Cargo.lock"));
-          });
+      source.bloomeryLock = fixtures + "/git.bloomery.lock";
     };
   gitBase = mkGitWorkspace (fixtures + "/base");
   gitUnselected = mkGitWorkspace (fixtures + "/unselected");
@@ -65,11 +62,12 @@
   base = mk "base";
   unselected = mk "unselected";
   explicitLocal = mk "explicit-local";
-  sourceChange = mk "source";
-  embeddedChange = mk "embedded";
-  testFixtureChange = mk "test-fixture";
-  crateAssetChange = mk "crate-asset";
-  workspaceAssetChange = mk "workspace-asset";
+  variants = lib.genAttrs ["source" "embedded" "test-fixture" "crate-asset" "workspace-asset"] flakeWorkspace;
+  sourceChange = variants.source;
+  embeddedChange = variants.embedded;
+  testFixtureChange = variants.test-fixture;
+  crateAssetChange = variants.crate-asset;
+  workspaceAssetChange = variants.workspace-asset;
 
   filterChecks = suffix: workspace:
     lib.filterAttrs (name: _: lib.hasSuffix suffix name) workspace.checks;
@@ -82,6 +80,8 @@
     devCrates = allDrvPaths workspace.devCrates;
     packages = allDrvPaths workspace.packages;
     apps = lib.mapAttrs (_: app: app.program) workspace.apps;
+    check = allDrvPaths (filterChecks ":check" workspace);
+    unused = allDrvPaths (filterChecks ":unused-dependencies" workspace);
     tests = allDrvPaths (filterChecks ":test" workspace);
     clippy = allDrvPaths (filterChecks ":clippy" workspace);
     doc = allDrvPaths (filterChecks ":doc" workspace);
@@ -94,16 +94,14 @@
   };
 
   mkFlake = import ./mk-flake.nix {
-    bloomeryLib = {
-      pkgs,
-      lib,
-    }:
-      import ./. {inherit pkgs lib;};
+    bloomeryLib = args:
+      assert lib.assertMsg (args.pkgs ? bloomeryTestTools) "Shared build tools require the test package set";
+        import ./default.nix (args // {tools = args.pkgs.bloomeryTestTools;});
   };
 
   mockNixpkgs = {
     inherit lib;
-    legacyPackages.${pkgs.system} = pkgs;
+    legacyPackages.${pkgs.system} = pkgs // {bloomeryTestTools = tools;};
   };
 
   flakeWorkspace = name: let
@@ -111,11 +109,23 @@
       nixpkgs = mockNixpkgs;
       systems = [pkgs.system];
       root = fixtures + "/${name}";
+      # Inspect crate identities without evaluating the same variant again.
+      extraOutputs = {perSystemWorkspace, ...}: {inherit (perSystemWorkspace.${pkgs.system}) crates;};
     };
   in {
+    inherit (outputs) crates;
     packages = outputs.packages.${pkgs.system};
     checks = outputs.checks.${pkgs.system};
   };
+
+  flakeBase = subsetSignature (flakeWorkspace "base");
+  changedChecks = _: variant: let
+    before = flakeBase.checks;
+    after = allDrvPaths variant.checks;
+  in
+    builtins.filter (key: before.${key} or null != after.${key} or null)
+    (builtins.attrNames (before // after));
+  memberChecks = name: map (suffix: "${name}:${suffix}") ["check" "clippy" "doc" "doctest" "lib" "test" "unused-dependencies"];
 
   mockFlakeParts = {
     options.perSystem = lib.mkOption {
@@ -161,6 +171,7 @@
                 throwOnOutOfDate = true;
                 workspaceDependencies = true;
                 noDefaultFeatures = true;
+                unusedDependencies.compiler = true;
               };
             };
           };
@@ -236,8 +247,8 @@
   # tools change; the release build and its checks must stay put.
   optimizeRoot = ../tests/optimize-workspace;
   optimizeBaseArgs = (import ./build-config.nix {inherit pkgs lib;}).load {root = optimizeRoot;};
-  mkOptimize = extra: (import ./mk-workspace.nix {inherit pkgs lib;}) (optimizeBaseArgs // extra);
-  optimizeBase = (import ./mk-workspace.nix {inherit pkgs lib;}) optimizeBaseArgs;
+  mkOptimize = extra: rawMkWorkspace (optimizeBaseArgs // extra);
+  optimizeBase = rawMkWorkspace optimizeBaseArgs;
   optimizeScriptChange = mkOptimize {
     optimize =
       optimizeBaseArgs.optimize
@@ -284,9 +295,9 @@ in {
     expr = {
       workspaceStable = signature base == signature unselected;
       explicitLocalStable = signature base == signature explicitLocal;
-      flakeStable = subsetSignature (flakeWorkspace "base") == subsetSignature (flakeWorkspace "unselected");
+      flakeStable = flakeBase == subsetSignature (flakeWorkspace "unselected");
       moduleStable = signature (moduleWorkspace "base") == signature (moduleWorkspace "unselected");
-      flakeMatchesDirect = subsetSignature (flakeWorkspace "base") == subsetSignature base;
+      flakeMatchesDirect = flakeBase == subsetSignature base;
       moduleMatchesDirect = signature (moduleWorkspace "base") == signature base;
     };
     expected = {
@@ -296,6 +307,19 @@ in {
       moduleStable = true;
       flakeMatchesDirect = true;
       moduleMatchesDirect = true;
+    };
+  };
+
+  testFlakeCheckInvalidation = {
+    expr = lib.mapAttrs changedChecks variants;
+    expected = let
+      app = ["app:bin"] ++ memberChecks "app";
+    in {
+      source = app ++ memberChecks "dep";
+      embedded = app;
+      test-fixture = ["app:test" "app:unused-dependencies"];
+      crate-asset = app;
+      workspace-asset = ["app:bin"];
     };
   };
 
@@ -637,7 +661,7 @@ in {
       discoverySourceStaysNarrow = !(builtins.pathExists (resolved.evalSrc + "/code/library.rs"));
     };
     expected = {
-      symlinkEntrypoints = ["build.rs" "lib.rs"];
+      symlinkEntrypoints = ["lib.rs" "build.rs"];
       libEntrypointSelected = true;
       buildEntrypointSelected = true;
       targetNotSelectedByFileset = true;

@@ -97,6 +97,7 @@ fn command_from_arguments(arguments: &[OsString]) -> Option<&'static str> {
     arguments
         .iter()
         .find_map(|argument| match argument.to_str()? {
+            "skill" => Some("skill"),
             "check" => Some("check"),
             "build" => Some("build"),
             "disk" => Some("disk"),
@@ -148,9 +149,16 @@ fn parse_color_choice(value: &str) -> Result<ColorChoice, String> {
 
 #[derive(Debug, Subcommand)]
 enum RawCommand {
+    /// Share Bloomery workflows with coding agents.
+    #[command(subcommand)]
+    Skill(RawSkillOperation),
     /// Scaffold a new Bloomery flake and Rust workspace from a template.
     Init(RawInitArgs),
     /// Run static validation and selected Nix checks, or retrieve retained results.
+    ///
+    /// CI, redirected stderr and TERM=dumb get plain stage updates and heartbeats.
+    /// Set BLOOMERY_PROGRESS_INTERVAL in seconds (default 30, 0 disables plain progress).
+    /// JSON suppresses all progress.
     Check(RawCheckArgs),
     /// Materialize the workspace production package derivations.
     Build(RawBuildArgs),
@@ -176,9 +184,25 @@ enum RawCommand {
     Spec(RawSpecArgs),
 }
 
+#[derive(Debug, Subcommand)]
+enum RawSkillOperation {
+    /// Print embedded skills or write each to DIR/<skill-name>/SKILL.md.
+    Export {
+        /// Write skill directories under DIR instead of printing Markdown.
+        #[arg(long, value_name = "DIR")]
+        out: Option<PathBuf>,
+        /// Replace existing skill documents.
+        #[arg(long)]
+        force: bool,
+    },
+}
+
 impl From<RawCommand> for CliCommand {
     fn from(command: RawCommand) -> Self {
         match command {
+            RawCommand::Skill(RawSkillOperation::Export { out, force }) => {
+                Self::SkillExport { out, force }
+            }
             RawCommand::Init(args) => Self::Init(args.into()),
             RawCommand::Check(args) => Self::Check(args.into()),
             RawCommand::Build(args) => Self::Build(args.into()),
@@ -532,6 +556,13 @@ struct RawCheckArgs {
     /// Stop admitting checks after the first observed check failure.
     #[arg(long)]
     fail_fast: bool,
+
+    /// Initialize enabled duration budgets by rebuilding cached selected checks.
+    #[arg(long)]
+    init_durations: bool,
+    /// Refresh enabled evaluation budgets for selected project checks.
+    #[arg(long)]
+    init_eval_costs: bool,
 }
 
 impl From<RawCheckArgs> for CheckArgs {
@@ -542,6 +573,8 @@ impl From<RawCheckArgs> for CheckArgs {
             systems: args.systems,
             jobs: args.jobs,
             fail_fast: args.fail_fast,
+            init_durations: args.init_durations,
+            init_eval_costs: args.init_eval_costs,
         }
     }
 }
@@ -554,6 +587,37 @@ enum RawCheckOperation {
     Failures(RawFailureArgs),
     /// Retrieve the retained details for one failure ID.
     Details(RawDetailsArgs),
+    /// List local flake evidence or hunt Rust tests with --repeat N --check GLOB.
+    Flakes {
+        /// Build N shuffled variants per selected test check.
+        #[arg(long, requires = "check", conflicts_with_all = ["limit", "offset"])]
+        repeat: Option<u32>,
+        /// Select Rust test checks by ID or glob.
+        #[arg(long, requires = "repeat")]
+        check: Option<String>,
+        /// Start with this seed (use --repeat 1 to replay).
+        #[arg(long, requires = "repeat")]
+        seed: Option<u64>,
+        #[arg(long, default_value_t = 0)]
+        offset: usize,
+        #[arg(long, default_value_t = DEFAULT_PAGE_LIMIT)]
+        limit: usize,
+    },
+    /// Show the slowest builds in a retained check run.
+    Timings {
+        /// Retained run ID (defaults to the latest completed run).
+        #[arg(long)]
+        run: Option<String>,
+        /// Rank individual Rust and Playwright tests.
+        #[arg(long, conflicts_with = "binaries")]
+        tests: bool,
+        /// Rank Rust test binaries and Playwright suites.
+        #[arg(long)]
+        binaries: bool,
+        /// Maximum number of measurements to show.
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
+    },
     /// Retrieve retained per-crate code-health scores.
     Health(RawHealthArgs),
 }
@@ -564,6 +628,33 @@ impl From<RawCheckOperation> for CheckOperation {
             RawCheckOperation::List(args) => Self::List(args.into()),
             RawCheckOperation::Failures(args) => Self::Failures(args.into()),
             RawCheckOperation::Details(args) => Self::Details(args.into()),
+            RawCheckOperation::Flakes {
+                repeat: Some(repeat),
+                check: Some(check),
+                seed,
+                ..
+            } => Self::Hunt {
+                check,
+                repeat,
+                seed,
+            },
+            RawCheckOperation::Flakes { offset, limit, .. } => Self::Flakes { offset, limit },
+            RawCheckOperation::Timings {
+                run,
+                limit,
+                tests,
+                binaries,
+            } => {
+                use bloomery_cli_types::TimingView;
+                let view = if tests {
+                    TimingView::Tests
+                } else if binaries {
+                    TimingView::Binaries
+                } else {
+                    TimingView::Checks
+                };
+                Self::Timings(bloomery_cli_types::TimingsArgs { run, limit, view })
+            }
             RawCheckOperation::Health(args) => match args.operation {
                 Some(RawHealthSubcommand::Update(update)) => Self::HealthUpdate(update.into()),
                 None => Self::Health(args.into()),
@@ -688,6 +779,51 @@ impl From<RawDetailsArgs> for DetailsArgs {
             run: args.run,
             offset: args.offset,
             limit: args.limit,
+        }
+    }
+}
+
+/// Command paths declared by the parser, for checking documentation coverage.
+pub fn command_paths() -> Vec<String> {
+    use clap::CommandFactory;
+
+    fn visit(parent: &clap::Command, prefix: &str, paths: &mut Vec<String>) {
+        for command in parent.get_subcommands() {
+            let path = format!("{prefix}{}", command.get_name());
+            visit(command, &format!("{path} "), paths);
+            paths.push(path);
+        }
+    }
+
+    // Clap adds the help command when building the parser.
+    let mut paths = vec!["help".to_owned()];
+    visit(&RawCli::command(), "", &mut paths);
+    paths
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CheckOperation, CliCommand, parse_from};
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-TIMING-003"))]
+    fn timings_defaults_and_overrides() {
+        assert!(parse_from(["bloomery", "check", "timings", "--tests", "--binaries"]).is_err());
+        for (flags, run, limit) in [
+            (vec![], None, 20),
+            (vec!["--run", "r1", "--limit", "3", "--json"], Some("r1"), 3),
+        ] {
+            let args = ["bloomery", "check", "timings"].into_iter().chain(flags);
+            let invocation = parse_from(args).unwrap();
+            assert_eq!(invocation.json_mode, run.is_some());
+            let CliCommand::Check(check) = invocation.command else {
+                panic!("expected check")
+            };
+            let Some(CheckOperation::Timings(args)) = check.operation else {
+                panic!("expected timings")
+            };
+            assert_eq!(args.run.as_deref(), run);
+            assert_eq!(args.limit, limit);
         }
     }
 }

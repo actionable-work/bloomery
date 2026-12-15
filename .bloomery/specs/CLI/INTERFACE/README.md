@@ -6,7 +6,7 @@ description: |
   The interface feature specifies the command tree, invocation root, shared
   flake-presence preflight, flags, human presentation grammar, and machine
   output contracts exposed by `bloomery`. Command behavior is specified
-  separately by the CHECK, BUILD, DISK, REVIEW, SYNC, SPEC, and CONFIG features.
+  separately by the SKILL, CHECK, BUILD, DISK, REVIEW, SYNC, SPEC, and CONFIG features.
 ---
 
 # CLI Interface
@@ -25,18 +25,18 @@ and how the target repository root is selected.
 
 ## Responsibilities
 
-- Expose `init`, `check`, its `list`/`failures`/`details` commands, `build`,
+- Expose `skill export`, `init`, `check`, its `list`/`failures`/`details` commands, `build`,
   `disk` with
   its `tree` command, `review`, `sync`, `spec` with its
   `list`/`show`/`add`/`set`/`remove`/`trace`/`candidates`
   commands, `config` with its `get`/`set`/`unset`/`list`/`upgrade`/`document`
   commands, and parser-generated help.
 - Resolve the repository root from the process's current working directory.
-- Require a root `flake.nix` before every application command except the
+- Require a root `flake.nix` before every application command except `skill`, the
   workspace-bootstrap `init` command and the flake-exempt, warning `config`
   command; parser help and version output is exempt from the preflight.
 - Require `.bloomery/config.toml` for repository commands while exempting parser
-  help, `init`, and flake-exempt `config`, whose mutating commands create a
+  help, `skill`, `init`, and flake-exempt `config`, whose mutating commands create a
   missing file with a warning.
 - Specify shared `--json`, `--color`, `--no-write`, check selection/execution/retrieval
   options, build package/system selection, command-specific

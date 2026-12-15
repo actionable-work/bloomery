@@ -4,7 +4,8 @@
   pkgs,
   lib,
 }: let
-  mkWorkspace = import ../../../lib/mk-workspace.nix {inherit pkgs lib;};
+  tools = import ../../../lib/builders/build-tools.nix {inherit pkgs;};
+  mkWorkspace = import ../../../lib/mk-workspace.nix {inherit pkgs lib tools;};
   root = ../../../tests/unused-deps-workspace;
   appDir = root + "/crates/app";
   checks = {
@@ -44,6 +45,6 @@ in
   // import ./targets.nix shared
   // import ./skipped.nix shared
   // {
-    "core:unused-dependencies-units" = import ./units.nix {inherit pkgs lib;};
-    "core:unused-dependencies-loading" = import ./loading.nix {inherit pkgs lib;};
+    "core:unused-dependencies-units" = import ./units.nix {inherit pkgs lib tools;};
+    "core:unused-dependencies-loading" = import ./loading.nix {inherit pkgs lib tools;};
   }

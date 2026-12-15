@@ -38,10 +38,10 @@ action = "invoke nix flake update in the workspace root"
 
 [[requirements]]
 id = "CLI-SYNC-LOCKS-004"
-title = "Every successful sync generates a version-4 Bloomery lock"
+title = "Every successful sync generates a version-5 Bloomery lock"
 manual = false
 design = "design/sync.md#bloomery-lock-format-and-publication"
-ears = { type = "ubiquitous", system = "bloomery sync", action = "generate a version-4 bloomery.lock on every successful invocation" }
+ears = { type = "ubiquitous", system = "bloomery sync", action = "generate a version-5 bloomery.lock on every successful invocation" }
 
 [[requirements]]
 id = "CLI-SYNC-LOCKS-005"
@@ -554,3 +554,45 @@ title = "Lock reading rejects missing variant selections"
 manual = false
 design = "design/sync.md#bloomery-lock-format-and-publication"
 ears = { type = "unwanted_behavior", trigger = "a context selects a package variant that does not exist", system = "the Bloomery lock reader", action = "reject the lock with an error naming the context, package, and variant" }
+
+[[requirements]]
+id = "CLI-SYNC-LOCKS-053"
+title = "External library target metadata"
+manual = false
+design = "design/sync.md#bloomery-lock-format-and-publication"
+ears = { type = "ubiquitous", system = "the lock generator", action = "record external library compilation inputs using package-relative target paths" }
+
+[[requirements]]
+id = "CLI-SYNC-LOCKS-054"
+title = "Member manifest fingerprints"
+manual = false
+design = "design/sync.md#bloomery-lock-format-and-publication"
+ears = { type = "ubiquitous", system = "Bloomery", action = "record normalized member manifest hashes during sync" }
+
+[[requirements]]
+id = "CLI-SYNC-LOCKS-055"
+title = "Git checkout paths"
+manual = false
+design = "design/sync.md#bloomery-lock-format-and-publication"
+ears = { type = "ubiquitous", system = "Bloomery", action = "record git-subdir from each Git manifest relative to its checkout, using . for the root" }
+
+[[requirements]]
+id = "CLI-SYNC-LOCKS-056"
+title = "Local package fingerprints"
+manual = false
+design = "design/sync.md#bloomery-lock-format-and-publication"
+ears = { type = "ubiquitous", system = "Bloomery", action = "hash excluded and external path dependencies resolved by Cargo" }
+
+[[requirements]]
+id = "CLI-SYNC-LOCKS-057"
+title = "Submodule diagnostics"
+manual = false
+design = "design/sync.md#bloomery-lock-format-and-publication"
+ears = { type = "ubiquitous", system = "Bloomery", action = "explain that Git fetch omits submodules for packages inside them" }
+
+[[requirements]]
+id = "CLI-SYNC-LOCKS-058"
+title = "Vendoring diagnostics"
+manual = false
+design = "design/sync.md#bloomery-lock-format-and-publication"
+ears = { type = "ubiquitous", system = "Bloomery", action = "identify vendoring when Git sources lie outside Cargo checkouts" }

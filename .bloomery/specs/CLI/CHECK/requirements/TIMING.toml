@@ -1,0 +1,58 @@
+schema_version = 1
+group = "TIMING"
+
+[[requirements]]
+id = "CLI-CHECK-TIMING-001"
+title = "Measure build activities"
+manual = false
+design = "design/execution.md#build-timings"
+ears = { type = "ubiquitous", system = "Bloomery", action = "measure overlapping Nix builds independently from monotonic run start even without visible progress" }
+
+[[requirements]]
+id = "CLI-CHECK-TIMING-002"
+title = "Retain check timings"
+manual = false
+design = "design/execution.md#build-timings"
+ears = { type = "ubiquitous", system = "Bloomery", action = "retain build offsets and durations only for built checks alongside total run wall time in the manifest" }
+
+[[requirements]]
+id = "CLI-CHECK-TIMING-003"
+title = "Retrieve slowest checks"
+manual = false
+design = "design/execution.md#build-timings"
+ears = { type = "ubiquitous", system = "Bloomery", action = "report the slowest measured checks and total wall time for the latest or requested run in human and JSON output with a positive limit defaulting to 20" }
+
+[[requirements]]
+id = "CLI-CHECK-TIMING-004"
+title = "Collect test measurements"
+manual = false
+design = "design/execution.md#test-timings"
+ears = { type = "ubiquitous", system = "Bloomery", action = "collect Rust and Playwright test and aggregate timings from active Nix build log results" }
+
+[[requirements]]
+id = "CLI-CHECK-TIMING-005"
+title = "Retain test measurements"
+manual = false
+design = "design/execution.md#test-timings"
+ears = { type = "ubiquitous", system = "Bloomery", action = "retain test measurements for each check sharing a built derivation" }
+
+[[requirements]]
+id = "CLI-CHECK-TIMING-006"
+title = "Tolerate invalid measurements"
+manual = false
+design = "design/execution.md#test-timings"
+ears = { type = "ubiquitous", system = "Bloomery", action = "skip malformed or oversized test measurements with one notice per run without failing checks" }
+
+[[requirements]]
+id = "CLI-CHECK-TIMING-007"
+title = "Rank tests"
+manual = false
+design = "design/execution.md#test-timings"
+ears = { type = "ubiquitous", system = "Bloomery", action = "list the slowest individual tests with a limit in human and JSON timings output and report unbuilt checks" }
+
+[[requirements]]
+id = "CLI-CHECK-TIMING-008"
+title = "Rank binaries and suites"
+manual = false
+design = "design/execution.md#test-timings"
+ears = { type = "ubiquitous", system = "Bloomery", action = "list the slowest test binaries and Playwright suites with a limit in human and JSON timings output" }

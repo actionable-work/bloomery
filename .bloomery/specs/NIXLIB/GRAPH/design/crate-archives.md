@@ -22,10 +22,12 @@ the archives are packed from there, so the crate output receives only the
 finished archives. A proc-macro crate publishes no
 `lib.tar.zst`.
 
-The crate metadata script publishes each archive path (`DEP_META_ARCHIVE`,
-`DEP_LIB_ARCHIVE`) and the primary member for each mode: `DEP_META_NAME` (the
-`.rmeta`, or the proc-macro library) and `DEP_LIB_NAME` (the `.rlib`, or the
-proc-macro library).
+The Rust artifact tool packages and stages crates from JSON descriptions.
+Each output publishes version 1 of `nix-support/meta.json` with package and
+crate names, proc-macro status, archive paths, primary members, asset directories
+and the build-script result's ordered `links` array. Consumers reject unknown
+versions. Missing expected outputs and conflicting files fail with the crate
+and path. Directories use mode 0755 and files use 0644 before store sealing.
 
 ## Reproducible archives
 
@@ -52,12 +54,13 @@ extracts each unique archive once, and runs extractions in parallel bounded by
 the build cores. Only direct dependencies are bound with `--extern`; transitive
 artifacts resolve through `-L dependency`.
 
-Staging has two modes:
+Loose libraries stage as symlinks. Archive members stage as regular files.
+Identical files can share a destination. Staging has two modes.
 
 - `meta` stages only `meta.tar.zst` and binds each direct dependency's
-  `DEP_META_NAME`. Rlib compilation of a crate without linked crate types,
+  `metaName`. Rlib compilation of a crate without linked crate types,
   check, clippy, and documentation use it.
-- `link` also stages `lib.tar.zst` and binds `DEP_LIB_NAME`. Binaries, tests,
+- `link` also stages `lib.tar.zst` and binds `libName`. Binaries, tests,
   doctests, build scripts, proc macros, and crates with `cdylib` or
   `staticlib` outputs use it.
 

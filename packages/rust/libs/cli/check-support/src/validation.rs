@@ -7,10 +7,12 @@ pub fn validate_args(args: &CheckArgs) -> Result<(), CheckError> {
         && (!args.selectors.is_empty()
             || !args.systems.is_empty()
             || args.jobs.is_some()
+            || args.init_durations
+            || args.init_eval_costs
             || args.fail_fast)
     {
         return Err(CheckError::usage(
-            "execution options --check, --system, --jobs, and --fail-fast are not accepted before retrieval subcommands",
+            "execution options --check, --system, --jobs, --init-durations, --init-eval-costs, and --fail-fast are not accepted before retrieval subcommands",
         ));
     }
     if args.jobs == Some(0) {
@@ -51,6 +53,22 @@ pub fn validate_args(args: &CheckArgs) -> Result<(), CheckError> {
                 return Err(CheckError::usage("failure ID must not be empty"));
             }
         }
+        Some(CheckOperation::Hunt {
+            check,
+            repeat,
+            seed,
+        }) => {
+            if check.is_empty()
+                || *repeat == 0
+                || seed.unwrap_or(0).saturating_add(u64::from(*repeat) - 1) > i64::MAX as u64
+            {
+                return Err(CheckError::usage(
+                    "hunting requires --check, positive --repeat and seeds within 0..=9223372036854775807",
+                ));
+            }
+        }
+        Some(CheckOperation::Flakes { offset, limit }) => validate_page_values(*offset, *limit)?,
+        Some(CheckOperation::Timings(args)) => validate_page_values(0, args.limit)?,
         Some(CheckOperation::Health(health)) => {
             validate_page_values(health.offset, health.limit)?;
         }

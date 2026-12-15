@@ -31,7 +31,7 @@ design = "design/filesets.md#default-member-sources"
 [requirements.ears]
 type = "ubiquitous"
 system = "the Nix workspace builder"
-action = "exclude unreferenced crate-root README files, standalone documentation, Bloomery metadata, VCS and editor state, build outputs, result links, and development-environment state from default Rust sources"
+action = "exclude undeclared crate-root README files, standalone documentation, Bloomery metadata, VCS and editor state, build outputs, result links, and development-environment state from default Rust sources"
 
 [[requirements]]
 id = "NIX-SOURCES-FILESETS-004"
@@ -145,3 +145,66 @@ design = "design/filesets.md#training-inputs"
 type = "ubiquitous"
 system = "the Nix workspace builder"
 action = "keep training scripts, fixtures, and tools confined to the optimized derivations"
+
+[[requirements]]
+id = "NIX-SOURCES-FILESETS-014"
+title = "Declared README inputs"
+manual = false
+design = "design/filesets.md#default-member-sources"
+ears = { type = "ubiquitous", system = "Bloomery", action = "retain a crate-local file selected by package.readme" }
+
+[[requirements]]
+id = "NIX-SOURCES-FILESETS-015"
+title = "Unsafe source links"
+manual = false
+design = "design/filesets.md#default-member-sources"
+ears = { type = "ubiquitous", system = "Bloomery", action = "reject absolute symlinks in default src trees during evaluation" }
+
+[[requirements]]
+id = "NIX-SOURCES-FILESETS-016"
+title = "Pinned Git directories"
+manual = false
+design = "design/filesets.md#default-member-sources"
+ears = { type = "ubiquitous", system = "Bloomery", action = "resolve Git packages at their exact locked checkout-relative directories at any depth" }
+
+[[requirements]]
+id = "NIX-SOURCES-FILESETS-017"
+title = "Git manifest identity"
+manual = false
+design = "design/filesets.md#default-member-sources"
+ears = { type = "ubiquitous", system = "Bloomery", action = "reject missing or mismatched Git manifests with the package, URL, revision and sync guidance" }
+
+[[requirements]]
+id = "NIX-SOURCES-FILESETS-018"
+title = "Missing Git directory metadata"
+manual = false
+design = "design/filesets.md#default-member-sources"
+ears = { type = "ubiquitous", system = "Bloomery", action = "reject missing or unsafe git-subdir values with bloomery sync guidance" }
+
+[[requirements]]
+id = "NIX-SOURCES-FILESETS-019"
+title = "Git source isolation"
+manual = false
+design = "design/filesets.md#default-member-sources"
+ears = { type = "ubiquitous", system = "Bloomery", action = "preserve the pinned Git package tree including symlinks except nested members, target and .git" }
+
+[[requirements]]
+id = "NIX-SOURCES-FILESETS-020"
+title = "Unpacked package identity"
+manual = false
+design = "design/filesets.md#default-member-sources"
+ears = { type = "ubiquitous", system = "Bloomery", action = "fail library builds when the unpacked manifest names a different package" }
+
+[[requirements]]
+id = "NIX-SOURCES-FILESETS-021"
+title = "Required library entrypoints"
+manual = false
+design = "design/filesets.md#default-member-sources"
+ears = { type = "ubiquitous", system = "Bloomery", action = "fail builds for missing library entrypoints without generating stubs" }
+
+[[requirements]]
+id = "NIX-SOURCES-FILESETS-022"
+title = "Script compile additions"
+manual = false
+design = "design/filesets.md#default-member-sources"
+ears = { type = "ubiquitous", system = "Bloomery", action = "add declared buildScript.extraSources to script compilation independently of library selection" }

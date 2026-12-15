@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Deserialize)]
 struct CargoMetadata {
+    workspace_root: Option<std::path::PathBuf>,
     packages: Vec<CargoPackage>,
     resolve: Option<Resolve>,
     #[serde(default)]
@@ -19,6 +20,9 @@ struct CargoPackage {
     name: String,
     version: String,
     edition: Option<String>,
+    manifest_path: Option<std::path::PathBuf>,
+    source: Option<String>,
+    links: Option<String>,
     #[serde(default)]
     license: Option<String>,
     #[serde(default)]
@@ -33,6 +37,9 @@ struct CargoPackage {
 
 #[derive(Debug, Deserialize, Clone)]
 struct CargoTarget {
+    src_path: Option<std::path::PathBuf>,
+    #[serde(default)]
+    crate_types: Vec<String>,
     name: String,
     #[serde(default)]
     kind: Vec<String>,
@@ -84,18 +91,78 @@ struct DependencyKind {
 }
 
 impl CargoPackage {
-    fn library_name(&self) -> Option<&str> {
-        self.targets
-            .iter()
-            .find(|target| {
-                target.kind.iter().any(|kind| {
-                    matches!(
-                        kind.as_str(),
-                        "lib" | "rlib" | "dylib" | "cdylib" | "staticlib" | "proc-macro"
-                    )
-                })
+    fn library(&self) -> Option<&CargoTarget> {
+        self.targets.iter().find(|target| {
+            target.kind.iter().any(|kind| {
+                matches!(
+                    kind.as_str(),
+                    "lib" | "rlib" | "dylib" | "cdylib" | "staticlib" | "proc-macro"
+                )
             })
-            .map(|target| target.name.as_str())
+        })
+    }
+
+    fn library_name(&self) -> Option<&str> {
+        self.library().map(|target| target.name.as_str())
+    }
+
+    fn git_subdir(&self) -> Result<Option<String>, String> {
+        let Some(source) = self.source.as_deref().filter(|s| s.starts_with("git+")) else {
+            return Ok(None);
+        };
+        let revision = source.rsplit_once('#').map_or("", |(_, rev)| rev);
+        // Cargo may resolve a package below a virtual workspace or without a
+        // workspace at all. Only the checkout boundary defines the fetch root.
+        let dir = self
+            .manifest_path
+            .as_deref()
+            .and_then(|p| p.parent())
+            .ok_or_else(|| format!("missing Git manifest path for {}", self.id))?;
+        let root = dir
+            .ancestors()
+            .find(|path| {
+                path.parent().and_then(|p| p.parent()).is_some_and(|p| p.ends_with("git/checkouts"))
+                && path.file_name().and_then(|name| name.to_str()).is_some_and(|short| revision.starts_with(short))
+            })
+            .ok_or_else(|| format!("{} is outside Cargo's Git checkouts; vendored or source-replaced Git dependencies are unsupported", self.id))?;
+        if dir
+            .ancestors()
+            .take_while(|p| *p != root)
+            .any(|p| p.join(".git").is_file())
+        {
+            return Err(format!(
+                "{} is in a Git submodule; Bloomery's Git fetch does not include submodules",
+                self.id
+            ));
+        }
+        let relative = dir
+            .strip_prefix(root)
+            .unwrap()
+            .to_str()
+            .ok_or_else(|| format!("non-UTF-8 Git directory for {}", self.id))?;
+        Ok(Some(if relative.is_empty() {
+            ".".to_owned()
+        } else {
+            relative.replace(std::path::MAIN_SEPARATOR, "/")
+        }))
+    }
+
+    fn target_path(&self, target: Option<&CargoTarget>) -> Result<Option<String>, String> {
+        let Some(target) = target.filter(|_| self.source.is_some()) else {
+            return Ok(None);
+        };
+        self.manifest_path
+            .as_ref()
+            .and_then(|manifest| manifest.parent())
+            .and_then(|root| target.src_path.as_ref()?.strip_prefix(root).ok())
+            .and_then(|path| path.to_str())
+            .map(|path| Some(path.replace(std::path::MAIN_SEPARATOR, "/")))
+            .ok_or_else(|| {
+                format!(
+                    "missing or non-package-relative target path for {} in {}",
+                    target.name, self.id
+                )
+            })
     }
 }
 
@@ -413,6 +480,25 @@ pub(crate) fn create_lock(metadata_json: &[u8], cargo_lock: &[u8]) -> Result<Blo
 
     let contexts = resolver.resolve_contexts();
 
+    let mut manifest_hashes = BTreeMap::new();
+    if let Some(root) = metadata.workspace_root {
+        let workspace = crate::manifest::read(&root.join("Cargo.toml"))?;
+        // Cargo also resolves excluded and out-of-tree path dependencies.
+        for (id, member) in &resolver.packages_by_id {
+            if member.source.is_some() {
+                continue;
+            }
+            let path = member
+                .manifest_path
+                .as_deref()
+                .ok_or_else(|| format!("missing manifest path for {id}"))?;
+            manifest_hashes.insert(
+                member.name.clone(),
+                crate::manifest::hash(&workspace, &crate::manifest::read(path)?),
+            );
+        }
+    }
+
     let mut lock_packages = BTreeMap::new();
     for (id, package) in &resolver.packages_by_id {
         let key = resolver.key_by_id[id].clone();
@@ -436,14 +522,32 @@ pub(crate) fn create_lock(metadata_json: &[u8], cargo_lock: &[u8]) -> Result<Blo
             .edition
             .as_deref()
             .filter(|edition| !edition.is_empty())
-            .unwrap_or("2021")
+            .unwrap_or("2015")
             .to_owned();
+        let library = package.library();
+        let lib_path = package.target_path(library)?;
+        let build = package
+            .targets
+            .iter()
+            .find(|target| target.kind.iter().any(|kind| kind == "custom-build"));
+        let crate_types = library
+            .iter()
+            .filter(|_| lib_path.is_some())
+            .flat_map(|target| &target.crate_types)
+            .filter(|kind| matches!(kind.as_str(), "cdylib" | "staticlib"))
+            .cloned()
+            .collect();
         lock_packages.insert(
             key,
             BloomeryPackage {
                 features: sorted(active.clone()),
                 dependencies,
                 dependency_edges: resolver.dependency_edges(package, &active),
+                git_subdir: package.git_subdir()?,
+                lib_path,
+                crate_types,
+                build_script: package.target_path(build)?,
+                links: package.source.as_ref().and(package.links.clone()),
                 lib_name: package.library_name().map(str::to_owned),
                 proc_macro,
                 edition,
@@ -455,6 +559,7 @@ pub(crate) fn create_lock(metadata_json: &[u8], cargo_lock: &[u8]) -> Result<Blo
 
     Ok(BloomeryLock {
         version: LOCK_VERSION,
+        manifest_hashes,
         cargo_lock_hash: sha256_normalized_crlf(cargo_lock),
         packages: lock_packages,
         contexts,
@@ -495,6 +600,23 @@ mod tests {
             &crate::naming_tests::default_target_metadata(metadata),
             cargo_lock,
         )
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-SYNC-LOCKS-053"))]
+    fn external_targets_are_package_relative() {
+        let metadata = br#"{"packages":[{"id":"x","name":"x","version":"1.0.0",
+          "manifest_path":"/cache/x/Cargo.toml","source":"registry+example","links":"native",
+          "targets":[{"name":"x","kind":["lib"],"crate_types":["lib","staticlib"],"src_path":"/cache/x/custom.rs"},
+                     {"name":"builder","kind":["custom-build"],"src_path":"/cache/x/tools/script.rs"}]}],
+          "resolve":{"nodes":[{"id":"x"}]}}"#;
+        let lock = super::create_lock(metadata, b"").unwrap();
+        let package = &lock.packages["x-1.0.0"];
+        assert_eq!(package.edition, "2015");
+        assert_eq!(package.lib_path.as_deref(), Some("custom.rs"));
+        assert_eq!(package.build_script.as_deref(), Some("tools/script.rs"));
+        assert_eq!(package.crate_types, ["staticlib"]);
+        assert_eq!(package.links.as_deref(), Some("native"));
     }
 
     fn metadata(nodes: &str) -> Vec<u8> {
@@ -538,7 +660,7 @@ mod tests {
         let crate_b = &lock.packages["crate-b-2.0.0"];
         assert_eq!(crate_b.features, ["derive"]);
         assert!(crate_b.dependencies.is_empty());
-        assert_eq!(crate_b.edition, "2021");
+        assert_eq!(crate_b.edition, "2015");
         assert_eq!(crate_b.license, None);
         assert_eq!(crate_b.license_file.as_deref(), Some("LICENSE.txt"));
         assert!(crate_b.proc_macro);

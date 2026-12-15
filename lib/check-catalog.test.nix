@@ -44,6 +44,7 @@ in {
   "check-catalog:records" =
     # Catalog facts mirror the final outputs.
     assert catalog.checks == builtins.attrNames (builtins.removeAttrs checks ["bloomery:check"]);
+    assert catalog.projectChecks == ["billet:service:validate" "broken" "custom"];
     assert catalog.legacy;
     assert catalog.formatCheck
     == {

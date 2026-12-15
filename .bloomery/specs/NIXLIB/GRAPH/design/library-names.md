@@ -50,9 +50,9 @@ context's bindings or the dependency artifact's intrinsic name. Feature
 requests use declaration keys independently of the resolved extern name.
 
 The index fallback retains the same naming semantics and evaluation boundary.
-Local manifests supply workspace library names; external library names are
-read from fetched manifests during realization and published in artifact
-metadata. Resolved index edges retain declaration aliases and exact package
+Local manifests supply library names for evaluation-visible sources.
+Opaque external sources require synced target metadata.
+Resolved index edges retain declaration aliases and exact package
 selection; an unrenamed edge uses its dependency's published library name.
 Evaluation never fetches source or imports a built manifest to learn a name.
 

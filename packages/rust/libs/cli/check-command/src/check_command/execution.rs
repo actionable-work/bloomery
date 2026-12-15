@@ -1,6 +1,6 @@
 use super::catalog::{
-    BatchRealization, CheckPlan, NixBackend, NixTaskResult, RecordedFormatter, SystemCatalog,
-    TREEFMT_CHECK_ATTRIBUTE, nix_check_id,
+    BatchOptions, BatchRealization, CheckPlan, NixBackend, NixTaskResult, RecordedFormatter,
+    SystemCatalog, TREEFMT_CHECK_ATTRIBUTE, nix_check_id,
 };
 use super::command::{
     Catalog, CheckArgs, CheckContext, CheckError, PlannedCatalog, discover_for_selection,
@@ -13,10 +13,10 @@ use super::model::{
     RunStatus,
 };
 use super::output;
-use super::progress::{ProgressEvent, ProgressReducer, ProgressReporter, ProgressSink};
-use super::scheduler::{
-    FollowupSchedule, ScheduleReport, ScheduledState, WorkerTracker, run_with_followups,
+use super::progress::{
+    PlainUpdate, ProgressEvent, ProgressReducer, ProgressReporter, ProgressSink,
 };
+use super::scheduler::{FollowupSchedule, ScheduleReport, ScheduledState, run_with_followups};
 use super::store;
 use bloomery_check::AnalysisSession;
 use bloomery_check_health::health_report::{self, HealthOutcome};
@@ -47,12 +47,36 @@ pub(super) fn run_checks(
     stdout: &mut impl Write,
     stderr: &mut impl Write,
 ) -> ExitCode {
-    let prepared = match prepare_check_run(&args, context) {
-        Ok(prepared) => prepared,
-        Err(error) => return report_error(context.json_mode, &error, None, stdout, stderr),
+    let result = if let Some(interval) = context.terminal.plain_progress_interval(context.json_mode)
+    {
+        bloomery_check_output::plain::run(stderr, interval, |sender| {
+            execute(&args, context, &mut std::io::sink(), Some(sender))
+        })
+    } else {
+        execute(&args, context, stderr, None)
     };
+    match result {
+        Ok((record, metrics)) => {
+            write_run_summary(context, &record, metrics.as_deref(), stdout, stderr)
+        }
+        Err((error, run)) => {
+            report_error(context.json_mode, &error, run.as_deref(), stdout, stderr)
+        }
+    }
+}
+
+type CheckResult = Result<(RunRecord, Option<String>), (CheckError, Option<String>)>;
+
+fn execute(
+    args: &CheckArgs,
+    context: &CheckContext<'_>,
+    stderr: &mut impl Write,
+    plain: Option<mpsc::Sender<PlainUpdate>>,
+) -> CheckResult {
+    let prepared = prepare_check_run(args, context).map_err(|error| (error, None))?;
     super::command::warn_missing_check_controls(context.root);
-    run_prepared_checks(args, context, prepared, stdout, stderr)
+    let execution = execute_check_run(args, context, &prepared, stderr, plain);
+    complete_check_run(context, prepared, execution)
 }
 
 struct PreparedCheckRun {
@@ -75,6 +99,16 @@ fn prepare_check_run(
     args: &CheckArgs,
     context: &CheckContext<'_>,
 ) -> Result<PreparedCheckRun, CheckError> {
+    if args.init_eval_costs && context.no_write {
+        return Err(CheckError::usage(
+            "--init-eval-costs requires write mode. Remove --no-write.",
+        ));
+    }
+    if args.init_durations && context.no_write {
+        return Err(CheckError::usage(
+            "--init-durations requires write mode. Remove --no-write.",
+        ));
+    }
     // No-write mode needs the native formatter derivation even for a
     // static-only partial selection, so it always reads system catalogs.
     let discovery_selectors: &[String] = if context.no_write {
@@ -138,7 +172,27 @@ fn prepare_check_run(
         .as_ref()
         .and_then(|(_, catalog)| catalog.recorded.as_ref())
         .and_then(|recorded| recorded.formatter.clone());
-    let policies = StaticPolicies::load(context.root, &selected)?;
+    let mut policies = StaticPolicies::load(context.root, &selected)?;
+    if args.init_eval_costs
+        && (policies.eval.is_none() || !selected.iter().any(|id| id.starts_with("nix:")))
+    {
+        return Err(CheckError::usage(
+            "--init-eval-costs requires selected Nix checks and checks.evalCost.enable = true",
+        ));
+    }
+    if args.init_durations {
+        if !selected.iter().any(|id| id.starts_with("nix:")) {
+            return Err(CheckError::usage(
+                "--init-durations requires selected Nix checks",
+            ));
+        }
+        if policies.duration.is_none() {
+            return Err(CheckError::usage(
+                "Set checks.testDuration.enable = true before using --init-durations",
+            ));
+        }
+        policies.init_durations = true;
+    }
     let store =
         store::RunStore::open(context.root, context.cache_base).map_err(CheckError::operational)?;
     let allocation = store.allocate().map_err(CheckError::operational)?;
@@ -236,22 +290,12 @@ struct CheckExecution {
     final_metrics: Option<String>,
 }
 
-fn run_prepared_checks(
-    args: CheckArgs,
-    context: &CheckContext<'_>,
-    prepared: PreparedCheckRun,
-    stdout: &mut impl Write,
-    stderr: &mut impl Write,
-) -> ExitCode {
-    let execution = execute_check_run(&args, context, &prepared, stderr);
-    complete_check_run(context, prepared, execution, stdout, stderr)
-}
-
 fn execute_check_run(
     args: &CheckArgs,
     context: &CheckContext<'_>,
     prepared: &PreparedCheckRun,
     stderr: &mut impl Write,
+    plain: Option<mpsc::Sender<PlainUpdate>>,
 ) -> CheckExecution {
     let has_nix_checks = prepared.selected.iter().any(|id| id.starts_with("nix:"));
     let eligible = context.terminal.progress_eligible(context.json_mode);
@@ -264,11 +308,13 @@ fn execute_check_run(
         eligible,
         context.terminal.width(),
         context.terminal.progress_styled(),
-    );
+    )
+    .with_plain(plain);
     progress.start();
     let format = if context.no_write {
         None
     } else {
+        progress.stage("formatter");
         Some(run_format_gate(
             context.root,
             context.backend,
@@ -279,6 +325,7 @@ fn execute_check_run(
         ))
     };
     let results = execute_after_formatter(args, context, prepared, format.as_ref(), &mut progress);
+    progress.stage("finalization");
     let source = store::source_metadata(prepared.store.root());
     let final_metrics = eligible.then(|| progress.final_metrics());
     progress.finish();
@@ -297,26 +344,21 @@ fn execute_after_formatter(
     format: Option<&FormatGate>,
     progress: &mut ProgressReporter<impl Write>,
 ) -> Result<ExecutionResults, String> {
-    if context.no_write {
-        return execute_selected(SelectedExecutionInputs {
-            root: context.root,
-            selected: &prepared.selected,
-            allocation: &prepared.allocation,
-            backend: context.backend,
-            plans: &prepared.planned.plans,
-            outputs_by_derivation: &prepared.planned.outputs_by_derivation,
-            dependencies: &prepared.planned.dependencies,
-            health_sources: prepared.health_sources.clone(),
-            policies: prepared.policies.clone(),
-            no_write: context.no_write,
-            interrupt: context.interrupt.clone(),
-            jobs: prepared.jobs,
-            fail_fast: args.fail_fast,
-            progress,
-        });
+    if let Some(format) = format.filter(|f| f.outcome != Outcome::Passed) {
+        for id in &prepared.selected {
+            progress.apply(ProgressEvent::CheckFinalized {
+                id: id.clone(),
+                outcome: Outcome::NotRun,
+            });
+        }
+        return Ok(not_run_results(&prepared.selected, format));
     }
-    if format.is_some_and(|format| format.outcome == Outcome::Passed) {
-        let planned = plan_selected(
+    let refreshed;
+    let planned = if context.no_write {
+        &prepared.planned
+    } else {
+        progress.stage("planning");
+        refreshed = plan_selected(
             context.root,
             &prepared.catalog,
             &prepared.selected,
@@ -326,7 +368,7 @@ fn execute_after_formatter(
         let missing = prepared
             .selected
             .iter()
-            .filter(|id| id.starts_with("nix:") && !planned.plans.contains_key(*id))
+            .filter(|id| id.starts_with("nix:") && !refreshed.plans.contains_key(*id))
             .cloned()
             .collect::<Vec<_>>();
         if !missing.is_empty() {
@@ -335,41 +377,54 @@ fn execute_after_formatter(
                 missing.join(", ")
             ));
         }
-        return execute_selected(SelectedExecutionInputs {
+        &refreshed
+    };
+    let mut budget_notices = Vec::new();
+    let mut findings = Vec::new();
+    if let Some(policy) = &prepared.policies.eval
+        && !planned.plans.is_empty()
+        && planned.plans.values().all(|plan| plan.derivation.is_some())
+    {
+        let review = bloomery_check_health::evaluation::Review {
             root: context.root,
-            selected: &prepared.selected,
-            allocation: &prepared.allocation,
+            directory: &prepared.allocation.directory,
             backend: context.backend,
-            plans: &planned.plans,
-            outputs_by_derivation: &planned.outputs_by_derivation,
-            dependencies: &planned.dependencies,
-            health_sources: prepared.health_sources.clone(),
-            policies: prepared.policies.clone(),
+            policy,
             no_write: context.no_write,
-            interrupt: context.interrupt.clone(),
-            jobs: prepared.jobs,
-            fail_fast: args.fail_fast,
-            progress,
-        });
+            force: args.init_eval_costs,
+            interrupt: &context.interrupt,
+        };
+        findings = review
+            .run(
+                &prepared.catalog.catalogs,
+                &prepared.selected,
+                &mut budget_notices,
+            )
+            .map_err(|e| format!("Unable to check evaluation costs: {e}"))?;
     }
-    let format = format.expect("write mode always has a formatter gate");
-    for id in &prepared.selected {
-        progress.apply(ProgressEvent::CheckFinalized {
-            id: id.clone(),
-            outcome: Outcome::NotRun,
-        });
-    }
-    Ok(not_run_results(&prepared.selected, format))
+    progress.stage("build");
+    execute_selected(
+        context,
+        prepared,
+        planned,
+        args.fail_fast,
+        progress,
+        findings,
+        budget_notices,
+    )
 }
 
 fn not_run_results(selected: &BTreeSet<String>, format: &FormatGate) -> ExecutionResults {
     ExecutionResults {
+        budget_notices: Vec::new(),
+        incomplete_timings: false,
         outcomes: selected
             .iter()
             .map(|id| {
                 (
                     id.clone(),
                     CheckRecord {
+                        timing: None,
                         id: id.clone(),
                         outcome: Outcome::NotRun,
                         blocked_by: None,
@@ -388,34 +443,26 @@ fn complete_check_run(
     context: &CheckContext<'_>,
     prepared: PreparedCheckRun,
     execution: CheckExecution,
-    stdout: &mut impl Write,
-    stderr: &mut impl Write,
-) -> ExitCode {
+) -> CheckResult {
     let completed_at = store::timestamp_millis();
-    let (record, operational_error, final_metrics) =
+    let (mut record, operational_error, final_metrics) =
         assemble_run_record(context, &prepared, execution, completed_at);
-    if let Err(message) = prepared.store.finalize(&prepared.allocation, &record) {
-        return report_error(
-            context.json_mode,
-            &CheckError::operational(format!("unable to finalize retained run: {message}")),
-            Some(&record.id),
-            stdout,
-            stderr,
-        );
+    if let Err(message) = prepared
+        .store
+        .finalize_with_flakes(&prepared.allocation, &mut record)
+    {
+        return Err((
+            CheckError::operational(format!("unable to finalize retained run: {message}")),
+            Some(record.id),
+        ));
     }
     if record.status == RunStatus::Error {
         let message = operational_error.unwrap_or_else(|| {
             "check execution failed operationally; completed outcomes were retained".to_owned()
         });
-        return report_error(
-            context.json_mode,
-            &CheckError::operational(message),
-            Some(&record.id),
-            stdout,
-            stderr,
-        );
+        return Err((CheckError::operational(message), Some(record.id)));
     }
-    write_run_summary(context, &record, final_metrics.as_deref(), stdout, stderr)
+    Ok((record, final_metrics))
 }
 
 fn assemble_run_record(
@@ -446,6 +493,7 @@ fn assemble_run_record(
                 id: prepared.allocation.id.clone(),
                 root: prepared.store.root().to_string_lossy().into_owned(),
                 started_at: prepared.started_at,
+                total_ms: prepared.allocation.start.elapsed().as_millis() as u64,
                 completed_at,
                 source_revision: source.revision,
                 source_dirty: source.dirty,
@@ -479,6 +527,7 @@ fn assemble_completed_record(
         results.outcomes.insert(
             FORMAT_WORKSPACE_ID.to_owned(),
             CheckRecord {
+                timing: None,
                 id: FORMAT_WORKSPACE_ID.to_owned(),
                 outcome: format.outcome,
                 blocked_by: None,
@@ -531,16 +580,28 @@ fn assemble_completed_record(
         &results.outcomes,
     );
     let failures = assign_failure_ids(results.failures);
-    let notices = run_notices(
+    let mut notices = run_notices(
         prepared,
         health_report_available,
         operational_error.is_none(),
     );
+    notices.splice(0..0, results.budget_notices);
+    if results.incomplete_timings {
+        notices.insert(
+            0,
+            super::model::Notice {
+                code: "TestTimingsIncomplete".to_owned(),
+                message: "Some test timings were invalid, oversized or could not be retained."
+                    .to_owned(),
+            },
+        );
+    }
     link_blocked_traceability(&mut results.outcomes, &failures);
     let record = RunRecord {
         id: prepared.allocation.id.clone(),
         root: prepared.store.root().to_string_lossy().into_owned(),
         started_at: prepared.started_at,
+        total_ms: prepared.allocation.start.elapsed().as_millis() as u64,
         completed_at,
         source_revision: source.revision,
         source_dirty: source.dirty,
@@ -563,6 +624,7 @@ fn operational_outcomes(
     let mut outcomes = selected
         .iter()
         .map(|id| CheckRecord {
+            timing: None,
             id: id.clone(),
             outcome: Outcome::NotRun,
             blocked_by: None,
@@ -571,6 +633,7 @@ fn operational_outcomes(
         .collect::<Vec<_>>();
     if let Some(format) = format {
         outcomes.push(CheckRecord {
+            timing: None,
             id: FORMAT_WORKSPACE_ID.to_owned(),
             outcome: format.outcome,
             blocked_by: None,
@@ -784,7 +847,29 @@ pub(super) fn default_jobs() -> usize {
         .max(1)
 }
 
+fn test_timing_row(check: &str, timing: &bloomery_check_support::progress::TestTiming) -> Value {
+    let mut row = serde_json::json!({
+        "check": check, "kind": timing.kind, "status": timing.status,
+        "duration_ms": timing.duration_ms,
+    });
+    let source = match timing.kind.as_str() {
+        "playwright" => {
+            row["tags"] = serde_json::json!(timing.tags);
+            "file"
+        }
+        "playwright-suite" => "suite",
+        _ => "binary",
+    };
+    row[source] = Value::String(timing.source.clone());
+    if let Some(test) = &timing.test {
+        row["test"] = Value::String(test.clone());
+    }
+    row
+}
+
 struct ExecutionResults {
+    budget_notices: Vec<super::model::Notice>,
+    incomplete_timings: bool,
     outcomes: BTreeMap<String, CheckRecord>,
     failures: Vec<FailureDraft>,
     operational_error: Option<String>,
@@ -837,6 +922,7 @@ fn initial_outcomes(selected: &BTreeSet<String>) -> BTreeMap<String, CheckRecord
             (
                 id.clone(),
                 CheckRecord {
+                    timing: None,
                     id: id.clone(),
                     outcome: Outcome::NotRun,
                     blocked_by: None,
@@ -862,6 +948,7 @@ struct InitialTaskInputs<'a> {
     sink: &'a ProgressSink,
 }
 
+const SLOW_TESTS_ID: &str = "static:slow-tests";
 const CLIPPY_SUPPRESSIONS_ID: &str = "static:clippy-suppressions";
 const UNUSED_DEPENDENCIES_ID: &str = "static:unused-dependencies";
 
@@ -869,6 +956,10 @@ const UNUSED_DEPENDENCIES_ID: &str = "static:unused-dependencies";
 /// policy is present exactly when its check is selected.
 #[derive(Clone, Default)]
 struct StaticPolicies {
+    eval: Option<bloomery_model::slow_tests::EvalPolicy>,
+    init_durations: bool,
+    duration: Option<bloomery_model::slow_tests::DurationPolicy>,
+    slow: Option<(bloomery_model::slow_tests::SlowTests, Vec<String>)>,
     clippy: Option<bloomery_model::clippy::ClippySuppressionConfig>,
     unused_dependencies: Option<bloomery_model::unused_dependencies::UnusedDependencyConfig>,
 }
@@ -877,13 +968,29 @@ impl StaticPolicies {
     fn load(root: &Path, selected: &BTreeSet<String>) -> Result<Self, CheckError> {
         let clippy_selected = selected.contains(CLIPPY_SUPPRESSIONS_ID);
         let unused_selected = selected.contains(UNUSED_DEPENDENCIES_ID);
-        if !clippy_selected && !unused_selected {
+        let slow_selected = selected.contains(SLOW_TESTS_ID);
+        if !slow_selected
+            && !clippy_selected
+            && !unused_selected
+            && !selected
+                .iter()
+                .any(|id| id.starts_with("nix:") || id == "static:code-health")
+        {
             return Ok(Self::default());
         }
         let operational = |diagnostic: Diagnostic| CheckError::operational(diagnostic.message);
         let loaded = bloomery_model::config::load_with_raw(root).map_err(operational)?;
         let raw = loaded.raw.as_ref();
         Ok(Self {
+            eval: bloomery_model::slow_tests::EvalPolicy::from_raw(raw),
+            init_durations: false,
+            duration: bloomery_model::slow_tests::DurationPolicy::from_raw(raw),
+            slow: slow_selected.then(|| {
+                (
+                    bloomery_model::slow_tests::SlowTests::from_raw(raw),
+                    loaded.config.scanners.playwright.paths,
+                )
+            }),
             clippy: clippy_selected
                 .then(|| bloomery_model::clippy::ClippySuppressionConfig::from_raw(raw))
                 .transpose()
@@ -928,6 +1035,12 @@ fn build_initial_tasks<'a>(inputs: InitialTaskInputs<'a>) -> Vec<InitialWork<'a>
         sink,
     } = inputs;
     let mut tasks = Vec::new();
+    if let Some((policy, paths)) = policies.slow {
+        let root = root.to_path_buf();
+        tasks.push(policy_task(SLOW_TESTS_ID, move || {
+            bloomery_check::slow_tests::check(&root, &policy, &paths)
+        }));
+    }
     if let Some(policy) = policies.clippy {
         let root = root.to_path_buf();
         tasks.push(policy_task(CLIPPY_SUPPRESSIONS_ID, move || {
@@ -978,6 +1091,7 @@ fn build_initial_tasks<'a>(inputs: InitialTaskInputs<'a>) -> Vec<InitialWork<'a>
             batch_plans,
             batch_derivations,
             batch_outputs,
+            init_durations: policies.init_durations,
             fail_fast,
             sink,
         }));
@@ -1001,6 +1115,7 @@ struct BatchTaskInputs<'a> {
     batch_plans: Vec<CheckPlan>,
     batch_derivations: Vec<String>,
     batch_outputs: BTreeMap<String, Vec<String>>,
+    init_durations: bool,
     fail_fast: bool,
     sink: &'a ProgressSink,
 }
@@ -1013,6 +1128,7 @@ fn batch_task<'a>(inputs: BatchTaskInputs<'a>) -> InitialWork<'a> {
         batch_plans,
         batch_derivations,
         batch_outputs,
+        init_durations,
         fail_fast,
         sink,
     } = inputs;
@@ -1066,7 +1182,10 @@ fn batch_task<'a>(inputs: BatchTaskInputs<'a>) -> InitialWork<'a> {
                     backend,
                     &root,
                     &batch_plans,
-                    fail_fast,
+                    BatchOptions {
+                        fail_fast,
+                        rebuild: init_durations,
+                    },
                     &log_path,
                     cancellation,
                     &sink,
@@ -1122,19 +1241,49 @@ fn realize_observing_checks(
     backend: &dyn NixBackend,
     root: &Path,
     plans: &[CheckPlan],
-    fail_fast: bool,
+    options: BatchOptions,
     log_path: &Path,
     cancellation: CancellationToken,
     sink: &ProgressSink,
 ) -> BatchRealization {
+    if options.rebuild {
+        // Nix requires valid outputs for --rebuild. Warm missing outputs first,
+        // then rerun only checks that were reused or substituted.
+        let warm = backend.realize_batch(
+            root,
+            plans,
+            BatchOptions {
+                rebuild: false,
+                ..options
+            },
+            log_path,
+            cancellation.clone(),
+            sink,
+        );
+        if warm.canceled || warm.operational_error.is_some() || !warm.failures.is_empty() {
+            return warm;
+        }
+        let cached = plans
+            .iter()
+            .filter(|plan| {
+                plan.derivation
+                    .as_ref()
+                    .is_some_and(|drv| sink.timing(drv).is_none())
+            })
+            .cloned()
+            .collect::<Vec<_>>();
+        if cached.is_empty() {
+            return warm;
+        }
+        return backend.realize_batch(root, &cached, options, log_path, cancellation, sink);
+    }
     if !sink.is_enabled() {
-        return backend.realize_batch(root, plans, fail_fast, log_path, cancellation, sink);
+        return backend.realize_batch(root, plans, options, log_path, cancellation, sink);
     }
     std::thread::scope(|scope| {
         let (sender, receiver) = mpsc::channel();
         scope.spawn(move || {
-            let result =
-                backend.realize_batch(root, plans, fail_fast, log_path, cancellation, sink);
+            let result = backend.realize_batch(root, plans, options, log_path, cancellation, sink);
             let _ = sender.send(result);
         });
         let mut pending = plans.to_vec();
@@ -1155,42 +1304,29 @@ fn realize_observing_checks(
     })
 }
 
-struct SelectedExecutionInputs<'a, W: Write> {
-    root: &'a Path,
-    selected: &'a BTreeSet<String>,
-    allocation: &'a store::RunAllocation,
-    backend: &'a dyn NixBackend,
-    plans: &'a BTreeMap<String, CheckPlan>,
-    outputs_by_derivation: &'a BTreeMap<String, Vec<String>>,
-    dependencies: &'a BTreeMap<String, Vec<String>>,
-    health_sources: Option<Result<Vec<bloomery_check::HealthSourceCrate>, String>>,
-    policies: StaticPolicies,
-    no_write: bool,
-    interrupt: InterruptFlag,
-    jobs: usize,
+fn execute_selected(
+    context: &CheckContext<'_>,
+    prepared: &PreparedCheckRun,
+    planned: &PlannedCatalog,
     fail_fast: bool,
-    progress: &'a mut ProgressReporter<W>,
-}
-
-fn execute_selected<W: Write>(
-    inputs: SelectedExecutionInputs<'_, W>,
+    progress: &mut ProgressReporter<impl Write>,
+    mut findings: Vec<FailureDraft>,
+    mut budget_notices: Vec<super::model::Notice>,
 ) -> Result<ExecutionResults, String> {
-    let SelectedExecutionInputs {
-        root,
-        selected,
-        allocation,
-        backend,
+    let root = context.root;
+    let backend = context.backend;
+    let no_write = context.no_write;
+    let interrupt = context.interrupt.clone();
+    let selected = &prepared.selected;
+    let allocation = &prepared.allocation;
+    let policies = prepared.policies.clone();
+    let health_sources = prepared.health_sources.clone();
+    let jobs = prepared.jobs;
+    let PlannedCatalog {
         plans,
         outputs_by_derivation,
         dependencies,
-        health_sources,
-        policies,
-        no_write,
-        interrupt,
-        jobs,
-        fail_fast,
-        progress,
-    } = inputs;
+    } = planned;
     let mut outcomes = initial_outcomes(selected);
     let nix_checks = selected
         .iter()
@@ -1223,7 +1359,10 @@ fn execute_selected<W: Write>(
         .flat_map(|(drv, paths)| paths.iter().map(move |path| (path.clone(), drv.clone())))
         .collect();
     let sink = ProgressSink::new(event_sender, progress.is_enabled())
-        .with_metadata(checks, output_metadata);
+        .with_metadata(checks, output_metadata)
+        .with_run_start(allocation.start);
+    let init_durations = policies.init_durations;
+    let duration = policies.duration.clone();
     let initial_tasks = build_initial_tasks(InitialTaskInputs {
         root,
         selected,
@@ -1279,10 +1418,66 @@ fn execute_selected<W: Write>(
         valid: &valid,
     };
     apply_nix_outcomes(&nix_checks, &nix_inputs, &mut outcomes, &mut failures);
+    let tests = sink.take_test_timings();
+    let mut rows = Vec::new();
+    for id in &nix_checks {
+        if let Some(drv) = plans.get(id).and_then(|plan| plan.derivation.as_deref()) {
+            let outcome = outcomes.get_mut(id).expect("selected Nix check");
+            outcome.timing = sink.timing(drv).map(|mut timing| {
+                timing.build_outcome = outcome.outcome;
+                timing
+            });
+            if outcome.timing.is_some()
+                && let Some(measurements) = tests.by_derivation.get(drv)
+            {
+                rows.extend(measurements.iter().map(|test| test_timing_row(id, test)));
+            }
+        }
+    }
 
+    let incomplete = tests.incomplete
+        || nix_checks
+            .iter()
+            .any(|id| outcomes[id].outcome == Outcome::Passed && outcomes[id].timing.is_none());
+    if init_durations && incomplete && failures.is_empty() && !reduction.batch_canceled {
+        operational_error.get_or_insert_with(|| {
+            "Duration initialization did not capture all selected timings".into()
+        });
+    }
+    if let Some(policy) = duration
+        && (!init_durations
+            || (operational_error.is_none() && !incomplete && !reduction.batch_canceled))
+    {
+        match bloomery_check_health::duration_findings(
+            root,
+            &policy,
+            &outcomes,
+            &rows,
+            health_report.as_mut(),
+            no_write,
+            &mut budget_notices,
+        ) {
+            Ok(durations) => findings.extend(durations),
+            Err(error) => {
+                operational_error.get_or_insert_with(|| {
+                    format!(
+                        "Unable to check test durations ({}): {error}",
+                        policy.baseline
+                    )
+                });
+            }
+        }
+    }
+    for finding in findings {
+        set_outcome(&mut outcomes, &finding.check, Outcome::Failed);
+        failures.push(finding);
+    }
     finalize_selected_outcomes(selected, &mut outcomes, &sink, &event_receiver, progress);
 
+    let stored = allocation.retain_test_timings(&rows);
     Ok(ExecutionResults {
+        budget_notices,
+        incomplete_timings: tests.incomplete || stored.is_err(),
         outcomes,
         failures,
         operational_error,
@@ -1315,10 +1510,7 @@ fn finalize_selected_outcomes<W: Write>(
             outcome: record.outcome,
         });
     }
-    while let Ok(event) = event_receiver.try_recv() {
-        progress.apply(event);
-    }
-    progress.refresh();
+    progress.drain(event_receiver);
 }
 
 fn ensure_selected_outcomes(
@@ -1329,6 +1521,7 @@ fn ensure_selected_outcomes(
         outcomes
             .entry(check.clone())
             .or_insert_with(|| CheckRecord {
+                timing: None,
                 id: check.clone(),
                 outcome: Outcome::NotRun,
                 blocked_by: None,
@@ -1401,9 +1594,7 @@ fn execute_initial_schedule<'a, W: Write>(
             publish_completion_events(id, task, selected, sink)
         }),
         on_stopped: Box::new(|queued: &[String]| publish_not_run_events(queued, sink)),
-        on_spawned: Box::new(|tracker: &WorkerTracker| {
-            drain_progress_events(tracker, event_receiver, progress)
-        }),
+        on_spawned: Box::new(|tracker| progress.watch(tracker, event_receiver)),
     })
 }
 
@@ -1568,23 +1759,6 @@ fn publish_not_run_events(queued: &[String], sink: &ProgressSink) {
             outcome: Outcome::NotRun,
         });
     }
-}
-
-fn drain_progress_events<W: Write>(
-    tracker: &WorkerTracker,
-    event_receiver: &mpsc::Receiver<ProgressEvent>,
-    progress: &mut ProgressReporter<W>,
-) {
-    while !tracker.wait_timeout(Duration::from_millis(5)) {
-        while let Ok(event) = event_receiver.try_recv() {
-            progress.apply(event);
-        }
-        progress.refresh();
-    }
-    while let Ok(event) = event_receiver.try_recv() {
-        progress.apply(event);
-    }
-    progress.refresh();
 }
 
 fn initial_task_stops_admission(task: &InitialTask, fail_fast: bool) -> bool {

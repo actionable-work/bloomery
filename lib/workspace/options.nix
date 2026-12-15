@@ -10,6 +10,16 @@
   # packaging.
   testOverrideOptionModule = {
     options = {
+      parallelIntegrationTests = lib.mkOption {
+        type = types.nullOr types.bool;
+        default = null;
+        description = "Run integration binaries concurrently up to NIX_BUILD_CORES (default true).";
+      };
+      timeoutSeconds = lib.mkOption {
+        type = types.nullOr types.ints.positive;
+        default = null;
+        description = "Time limit in seconds for each unit or integration test binary (default 900).";
+      };
       nativeBuildInputs = lib.mkOption {
         type = types.listOf types.package;
         default = [];
@@ -124,6 +134,11 @@
         default = [];
         description = "Additional asset file or directory paths to bundle alongside binaries.";
       };
+      buildScript.extraSources = lib.mkOption {
+        type = types.listOf types.str;
+        default = [];
+        description = "Additional crate-relative files or directories for build script compilation.";
+      };
       assetDirs = lib.mkOption {
         type = types.listOf types.str;
         default = [];
@@ -132,7 +147,7 @@
       test = lib.mkOption {
         type = types.submodule testOverrideOptionModule;
         default = {};
-        description = "Test-only overrides (native inputs, environment, additive fixture fileset).";
+        description = "Test-only overrides for inputs, environment, fixtures and execution.";
       };
       optimize = lib.mkOption {
         type = types.submodule optimizeOverrideOptionModule;
@@ -439,6 +454,11 @@
 
       # ── Checks & CI ──────────────────────────────────────────────────────────
       checks = {
+        soak = lib.mkOption {
+          type = types.ints.unsigned;
+          default = 0;
+          description = "Extra shuffled passes of each Rust test binary. Try 2 to 5 in CI.";
+        };
         enable = lib.mkOption {
           type = types.bool;
           default = false;

@@ -31,6 +31,17 @@ crate derivations do not depend on unrelated local workspace content.
 | Bundled asset | Derivations consuming or installing that asset and their dependents; unrelated crate compilation remains stable. |
 | Manifest, lock metadata, profile, feature, or toolchain | Derivations whose effective build inputs change. |
 
+Default normal builds serialize member manifests without development dependencies
+(including target-specific ones), tests, benches or examples. Package metadata,
+normal dependencies and features remain inputs. Tests and whole-target analysis
+retain the original manifest. Resolved dependencies used by doctests remain inputs.
+
+Library compilation, documentation and doctests omit binary-only entrypoints.
+Shared module paths remain selected. Build script compilation consumes the
+script, local modules, normal manifest and host dependencies. Execution consumes
+the executable and complete selected crate tree, including binaries. Script
+results can therefore propagate a binary edit to library consumers.
+
 A fileset is conservative within a selected directory. This contract does not
 require Rust reachability analysis or output-content equivalence analysis.
 Dependency invalidation follows the active resolved graph, separately for dev
@@ -58,3 +69,19 @@ Realize representative fixtures to verify embedded content, test fixtures,
 symlink targets, and installed assets survive filtering. With baseline outputs
 already realized, building an unchanged derivation reuses Nix's store result;
 wall-clock timing and build-log counts are not the primary regression oracle.
+
+Exercise the following boundaries through paired derivation graphs.
+
+- Isolate local Playwright source strings from enclosing snapshots.
+- Confine example and benchmark edits to whole-target dependency analysis.
+- Isolate members beneath a root package tests directory.
+- Confine unrelated configuration edits to formatting checks.
+- Confine license policy changes to license checks when formatting excludes TOML.
+- Confine unrelated Nix file edits to treefmt.
+- Invalidate only development checks for development profile edits.
+- Invalidate only release outputs for release profile edits.
+- Preserve derivations across synchronized lock whitespace and comment edits.
+- Confine manifest whitespace edits to consumers of the original manifest.
+- Limit registry lock updates to consumers.
+- Preserve existing derivations when adding an unused member.
+- Invalidate build script execution on selected script or source edits.

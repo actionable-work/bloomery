@@ -9,7 +9,7 @@
   "core:lock-dependency-projection" = check "testLockDependenciesDeriveFromEdgeProjection" {
     passthru.bloomery = ["NIXLIB-GRAPH-RESOLUTION-030"];
   };
-  "core:lock-version-three" = check "testLockVersionThreeIsReadUnchanged" {
+  "core:lock-version-three" = check "testLockOlderVersionsFail" {
     passthru.bloomery = ["NIXLIB-GRAPH-RESOLUTION-031"];
   };
   "core:lock-missing-variant" = check "testLockMissingVariantSelectionFails" {

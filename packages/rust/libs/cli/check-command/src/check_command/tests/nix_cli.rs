@@ -133,6 +133,10 @@ fn formatter(script: &mut NixFixture) -> PathBuf {
 }
 
 fn build(script: &mut NixFixture, drvs: &[&str], fail_fast: bool) -> PathBuf {
+    build_mode(script, drvs, fail_fast, false)
+}
+
+fn build_mode(script: &mut NixFixture, drvs: &[&str], fail_fast: bool, rebuild: bool) -> PathBuf {
     let mut args = strings(&[
         "build",
         "--no-link",
@@ -143,6 +147,10 @@ fn build(script: &mut NixFixture, drvs: &[&str], fail_fast: bool) -> PathBuf {
         args.push("--keep-going".into());
     }
     args.extend(drvs.iter().map(|drv| format!("{drv}^*")));
+    if rebuild {
+        args.push("--rebuild".into());
+    }
+    args.extend(strings(&["--log-format", "internal-json"]));
     script.expect(&args, "")
 }
 
@@ -179,6 +187,89 @@ fn selected() -> CheckArgs {
     args.systems = vec!["x86_64-linux".into()];
     args.selectors = vec!["nix:*".into()];
     args
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-TIMING-004"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-TIMING-005"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-TIMING-006"))]
+fn retained_tests_follow_shared_active_builds_and_warn_once() {
+    use bloomery_cli_types::{TimingView, TimingsArgs};
+    let (root, cache) = fixture(true);
+    let mut script = NixFixture::new(&root);
+    discover_calls(&mut script, "x86_64-linux", &["a", "b"]);
+    formatter(&mut script);
+    plan_calls(
+        &mut script,
+        &[("a", SHARED), ("b", SHARED)],
+        metadata(&[(SHARED, OUTPUT, &[])]),
+    );
+    let batch = build(&mut script, &[SHARED], false);
+    let mut log = format!(
+        "@nix {}\n",
+        json!({"action":"start","type":105,"id":1,"fields":[SHARED]})
+    );
+    let rust = r#"@bloomery-test {"kind":"unit","binary":"lib","test":"rust","exec_time_ms":0.25,"status":"ok"}"#;
+    for line in [
+        rust,
+        r#"@bloomery-test-binary {"kind":"integration","binary":"bin","wall_time_ms":30,"status":"timeout"}"#,
+        r#"@bloomery-test {"kind":"playwright","file":"a.ts","title":"web","tags":["@a"],"duration_ms":3,"status":"passed"}"#,
+        r#"@bloomery-test {"kind":"playwright-suite","duration_ms":20,"status":"failed"}"#,
+        "@bloomery-test broken",
+        "@bloomery-test {}",
+        &format!("{rust}{}", " ".repeat(65536)),
+    ] {
+        log.push_str(&format!(
+            "@nix {}\n",
+            json!({"action":"result","type":101,"id":1,"fields":[line]})
+        ));
+    }
+    log.push_str(&format!(
+        "@nix {}\n@nix {}\n",
+        json!({"action":"stop","id":1}),
+        json!({"action":"result","type":101,"id":1,"fields":[rust]})
+    ));
+    fs::write(batch.join("stderr"), log).unwrap();
+    validity(&mut script, &[(OUTPUT, true); 2]);
+    let backend = script.backend();
+    let (status, stdout, _) = invoke(selected(), &root, &cache, &backend, true);
+    assert_eq!(
+        status,
+        ExitCode::SUCCESS,
+        "{}",
+        String::from_utf8_lossy(&stdout)
+    );
+    let record = latest(&root, &cache);
+    assert_eq!(
+        record
+            .notices
+            .iter()
+            .filter(|notice| notice.code == "TestTimingsIncomplete")
+            .count(),
+        1
+    );
+    let retrieve = |view| {
+        let mut args = request();
+        args.operation = Some(CheckOperation::Timings(TimingsArgs {
+            run: Some(record.id.clone()),
+            view,
+            limit: 20,
+        }));
+        let (status, stdout, _) = invoke(args, &root, &cache, &backend, true);
+        assert_eq!(status, ExitCode::SUCCESS);
+        serde_json::from_slice::<Value>(&stdout).unwrap()["result"]["timings"].clone()
+    };
+    let tests = retrieve(TimingView::Tests);
+    assert_eq!(tests.as_array().unwrap().len(), 4);
+    assert_eq!(tests[0]["tags"], json!(["@a"]));
+    assert_eq!(tests[0]["check"], "nix:x86_64-linux:a");
+    assert_eq!(tests[1]["check"], "nix:x86_64-linux:b");
+    assert_eq!(tests[2]["duration_ms"], 0.25);
+    let binaries = retrieve(TimingView::Binaries);
+    assert_eq!(binaries.as_array().unwrap().len(), 4);
+    assert_eq!(binaries[0]["status"], "timeout");
+    assert_eq!(binaries[2]["kind"], "playwright-suite");
+    script.verify().unwrap();
 }
 
 fn latest(root: &Path, cache: &Path) -> crate::check_command::model::RunRecord {
@@ -234,7 +325,16 @@ fn production_adapter_preserves_names_and_builds_shared_derivations_once() {
         &names.map(|name| (name, SHARED)),
         metadata(&[(SHARED, OUTPUT, &[])]),
     );
-    build(&mut script, &[SHARED], false);
+    let batch = build(&mut script, &[SHARED], false);
+    fs::write(
+        batch.join("stderr"),
+        format!(
+            "@nix {}\n@nix {}\n",
+            json!({"action":"start","type":105,"id":1,"fields":[SHARED]}),
+            json!({"action":"stop","id":1}),
+        ),
+    )
+    .unwrap();
     // Output validation queries every selected alias in one request.
     validity(&mut script, &vec![(OUTPUT, true); names.len()]);
     let (status, stdout, stderr) = invoke(selected(), &root, &cache, &backend, true);
@@ -246,12 +346,18 @@ fn production_adapter_preserves_names_and_builds_shared_derivations_once() {
         String::from_utf8_lossy(&stderr)
     );
     let record = latest(&root, &cache);
+    let timing = record
+        .outcomes
+        .iter()
+        .find_map(|check| check.timing.as_ref())
+        .unwrap();
     for name in names {
         assert!(
             record
                 .outcomes
                 .iter()
                 .any(|outcome| outcome.id == format!("nix:x86_64-linux:{name}")
+                    && outcome.timing.as_ref() == Some(timing)
                     && outcome.outcome == Outcome::Passed)
         );
     }
@@ -751,7 +857,7 @@ fn fail_fast_batch_omits_keep_going_and_cancels_its_owned_process() {
     let backend = script.backend();
     let cancellation = CancellationToken::new(InterruptFlag::new());
     let (sender, _receiver) = std::sync::mpsc::channel();
-    let progress = ProgressSink::new(sender, false);
+    let progress = ProgressSink::new(sender, false).with_run_start(Instant::now());
     let plans = [CheckPlan {
         attribute: "one".into(),
         derivation: Some(SHARED.into()),
@@ -763,7 +869,10 @@ fn fail_fast_batch_omits_keep_going_and_cancels_its_owned_process() {
             backend.realize_batch(
                 &root,
                 &plans,
-                true,
+                super::super::catalog::BatchOptions {
+                    fail_fast: true,
+                    rebuild: false,
+                },
                 &root.join("batch.log"),
                 cancellation.clone(),
                 &progress,
@@ -962,4 +1071,588 @@ fn generic_flakes_discover_with_nix_eval_and_format_with_nix_fmt() {
     let (status, _, _) = invoke(args, &root, &cache, &script.backend(), true);
     assert_eq!(status, ExitCode::SUCCESS);
     script.verify().unwrap();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DURATION-008"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-FLAKE-007"))]
+fn duration_failure_survives_details_retrieval() {
+    let (root, cache) = fixture(true);
+    fs::write(
+        root.join(".bloomery/config.toml"),
+        "version = 3\nchecks.testDuration.enable = true\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join(".bloomery/test-duration-summary.json"),
+        r#"{"schema_version":1,"accepted_ms":{},"measured_checks":["nix:x86_64-linux:web"]}"#,
+    )
+    .unwrap();
+    let mut script = NixFixture::new(&root);
+    discover_calls(&mut script, "x86_64-linux", &["web"]);
+    formatter(&mut script);
+    plan_calls(
+        &mut script,
+        &[("web", SHARED)],
+        metadata(&[(SHARED, OUTPUT, &[])]),
+    );
+    let batch = build(&mut script, &[SHARED], false);
+    let test = r#"@bloomery-test {"kind":"playwright","file":"a.ts","title":"checkout","tags":[],"duration_ms":15001,"status":"passed"}"#;
+    let log = [
+        json!({"action":"start","type":105,"id":1,"fields":[SHARED]}),
+        json!({"action":"result","type":101,"id":1,"fields":[test]}),
+        json!({"action":"stop","id":1}),
+    ]
+    .map(|event| format!("@nix {event}\n"))
+    .concat();
+    fs::write(batch.join("stderr"), log).unwrap();
+    validity(&mut script, &[(OUTPUT, true)]);
+    let backend = script.backend();
+    let (status, _, _) = invoke(selected(), &root, &cache, &backend, true);
+    assert_eq!(status, ExitCode::FAILURE);
+    let store = RunStore::open(&root, Some(&cache)).unwrap();
+    let (record, directory) = store.latest().unwrap();
+    let web = record
+        .outcomes
+        .iter()
+        .find(|check| check.id == "nix:x86_64-linux:web")
+        .unwrap();
+    assert_eq!(web.outcome, Outcome::Failed);
+    let timing = web.timing.as_ref().unwrap();
+    assert_eq!(timing.build_outcome, Outcome::Passed);
+    assert_eq!(timing.derivation.as_deref(), Some(SHARED));
+    let rows = crate::check_command::store::read_test_timings(&directory).unwrap();
+    assert_eq!(rows[0]["status"], "passed");
+    let mut args = request();
+    args.operation = Some(CheckOperation::Details(DetailsArgs {
+        failure: "f1".into(),
+        run: None,
+        offset: None,
+        limit: 100,
+    }));
+    let (status, stdout, _) = invoke(args, &root, &cache, &backend, true);
+    assert_eq!(status, ExitCode::SUCCESS);
+    let details = String::from_utf8(stdout).unwrap();
+    for phrase in [
+        "checkout",
+        "a.ts",
+        "15001 ms",
+        "limit 10000",
+        "baseline none",
+        "clock",
+        "fixtures",
+        "parallel",
+        "Share",
+        "slow exception",
+    ] {
+        assert!(details.contains(phrase), "{details}");
+    }
+    script.verify().unwrap();
+}
+
+fn duration_case(
+    root: &Path,
+    built: Option<u64>,
+    rows: &[Value],
+    no_write: bool,
+    report: Option<&mut Value>,
+) -> Vec<crate::check_command::model::FailureDraft> {
+    use crate::check_command::model::{BuildTiming, CheckRecord};
+    let raw = toml::from_str(
+        "checks.testDuration.enable = true\nchecks.testDuration.maxExceptionsPerCrate = 0\nchecks.slowTests.exceptions.'timers.ts' = 'timer coverage'",
+    )
+    .unwrap();
+    let policy = bloomery_model::slow_tests::DurationPolicy::from_raw(Some(&raw)).unwrap();
+    let record = CheckRecord {
+        id: "nix:host:demo:test".into(),
+        outcome: Outcome::Passed,
+        timing: built.map(|duration_ms| BuildTiming {
+            derivation: None,
+            build_outcome: Outcome::Passed,
+            started_ms: 0,
+            duration_ms,
+        }),
+        blocked_by: None,
+        logs: Vec::new(),
+    };
+    bloomery_check_health::duration_findings(
+        root,
+        &policy,
+        &[(record.id.clone(), record)].into(),
+        rows,
+        report,
+        no_write,
+        &mut Vec::new(),
+    )
+    .unwrap()
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DURATION-002"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DURATION-004"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DURATION-005"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DURATION-006"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DURATION-007"))]
+fn duration_baseline_only_retires_measured_debt() {
+    let (root, _) = fixture(true);
+    let path = root.join(".bloomery/test-duration-summary.json");
+    let sample = |ms: u64| json!({"check":"nix:host:demo:test","kind":"unit","binary":"demo","test":"test","duration_ms":ms});
+    let run = |built, ms, no_write| duration_case(&root, built, &[sample(ms)], no_write, None);
+    assert!(run(Some(300000), 10000, false).is_empty());
+    let initial = fs::read(&path).unwrap();
+    assert!(run(None, 30000, false).is_empty());
+    assert!(run(Some(450000), 15000, false).is_empty());
+    assert_eq!(run(Some(450001), 15001, false).len(), 2);
+    assert!(run(Some(1), 1, true).is_empty());
+    assert_eq!(fs::read(&path).unwrap(), initial);
+    assert!(run(Some(1), 1, false).is_empty());
+    let updated: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    assert_eq!(updated["accepted_ms"], json!({}));
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DURATION-003"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DURATION-009"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DURATION-010"))]
+fn duration_exceptions_are_scoped_and_counted() {
+    let (root, _) = fixture(true);
+    fs::write(
+        root.join("Cargo.toml"),
+        "[package]\nname='demo'\nversion='0.1.0'\nedition='2024'\n",
+    )
+    .unwrap();
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::write(root.join("src/lib.rs"), "#[cfg(test)] mod tests;").unwrap();
+    fs::write(
+        root.join("src/tests.rs"),
+        r#"#[test] #[cfg_attr(any(), bloomery(slow = "real timer"))] fn allowed(){}
+#[test] fn fast(){}"#,
+    )
+    .unwrap();
+    let mut report = json!({"crates":[{"name":"demo","manifest_path":"Cargo.toml"}]});
+    let rows = [
+        json!({"kind":"playwright","file":"timers.ts","test":"timer","tags":[]}),
+        json!({"kind":"unit","binary":"demo","test":"tests::allowed"}),
+        json!({"kind":"unit","binary":"demo","test":"tests::fast"}),
+        json!({"kind":"integration","binary":"fixture"}),
+        json!({"kind":"playwright","file":"web.ts","test":"timer","tags":["@bloomery:slow real time"]}),
+        json!({"kind":"playwright","file":"web.ts","test":"fast","tags":["@bloomery:slow"]}),
+    ].map(|mut row| {
+        row["duration_ms"]=json!(25000);
+        row["check"]=json!("nix:host:demo:test");
+        row
+    });
+    assert!(duration_case(&root, Some(1), &[], false, None).is_empty());
+    let failures = duration_case(&root, Some(270001), &rows, true, Some(&mut report));
+    assert_eq!(failures.len(), 5);
+    assert_eq!(failures[0].code, "SlowExceptionLimit");
+    let location = failures[2].location.as_ref().unwrap();
+    assert_eq!(
+        (location.path.as_str(), location.line),
+        ("src/tests.rs", Some(2))
+    );
+    let page = crate::check_command::output::health_page(&report, "r1", 0, 10).unwrap();
+    assert!(
+        crate::check_command::output::health_page_text(&page.value, 0)
+            .contains("slow exceptions 1/0")
+    );
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DURATION-011"))]
+fn first_measurement_is_per_check_even_without_excesses() {
+    let (root, _) = fixture(true);
+    let path = root.join(".bloomery/test-duration-summary.json");
+    fs::write(
+        &path,
+        r#"{"schema_version":1,"accepted_ms":{"nix:other:demo:test derivation":200000}}"#,
+    )
+    .unwrap();
+    assert!(duration_case(&root, Some(300000), &[], false, None).is_empty());
+    let summary: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(
+        summary["measured_checks"],
+        json!(["nix:host:demo:test", "nix:other:demo:test"])
+    );
+    assert_eq!(
+        summary["accepted_ms"]["nix:host:demo:test derivation"],
+        300000
+    );
+    assert!(duration_case(&root, Some(1), &[], false, None).is_empty());
+    assert_eq!(duration_case(&root, Some(300000), &[], true, None).len(), 1);
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DURATION-012"))]
+fn first_read_only_measurement_is_a_notice() {
+    use crate::check_command::model::{BuildTiming, CheckRecord};
+    let (root, _) = fixture(true);
+    let raw = toml::from_str("checks.testDuration.enable = true").unwrap();
+    let policy = bloomery_model::slow_tests::DurationPolicy::from_raw(Some(&raw)).unwrap();
+    let record = CheckRecord {
+        id: "nix:host:web".into(),
+        timing: Some(BuildTiming {
+            derivation: None,
+            build_outcome: Outcome::Passed,
+            started_ms: 0,
+            duration_ms: 1,
+        }),
+        outcome: Outcome::Passed,
+        blocked_by: None,
+        logs: vec![],
+    };
+    let mut notices = Vec::new();
+    let rows = [
+        json!({"check":"nix:host:web","kind":"playwright","file":"web.ts","test":"login","duration_ms":22000}),
+    ];
+    let failures = bloomery_check_health::duration_findings(
+        &root,
+        &policy,
+        &[(record.id.clone(), record)].into(),
+        &rows,
+        None,
+        true,
+        &mut notices,
+    )
+    .unwrap();
+    assert!(failures.is_empty());
+    assert_eq!(notices.len(), 1);
+    assert!(notices[0].message.contains("login took 22000 ms"));
+    assert!(!root.join(policy.baseline).exists());
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DURATION-013"))]
+fn duration_init_rebuilds_cached_checks() {
+    let (root, cache) = fixture(true);
+    fs::write(
+        root.join(".bloomery/config.toml"),
+        "version = 3\nchecks.testDuration.enable = true\n",
+    )
+    .unwrap();
+    let mut script = NixFixture::new(&root);
+    discover_calls(&mut script, "x86_64-linux", &["web"]);
+    formatter(&mut script);
+    plan_calls(
+        &mut script,
+        &[("web", SHARED)],
+        metadata(&[(SHARED, OUTPUT, &[])]),
+    );
+    build(&mut script, &[SHARED], false);
+    let batch = build_mode(&mut script, &[SHARED], false, true);
+    let test = r#"@bloomery-test {"kind":"playwright","file":"a.ts","title":"checkout","tags":[],"duration_ms":15001,"status":"passed"}"#;
+    let suite =
+        r#"@bloomery-test {"kind":"playwright-suite","duration_ms":16000,"workers":1,"tests":1}"#;
+    let log = [
+        json!({"action":"start","type":105,"id":1,"fields":[SHARED]}),
+        json!({"action":"result","type":101,"id":1,"fields":[test]}),
+        json!({"action":"result","type":101,"id":1,"fields":[suite]}),
+        json!({"action":"stop","id":1}),
+    ]
+    .map(|event| format!("@nix {event}\n"))
+    .concat();
+    fs::write(batch.join("stderr"), log).unwrap();
+    validity(&mut script, &[(OUTPUT, true)]);
+    let mut args = selected();
+    args.init_durations = true;
+    let (status, stdout, _) = invoke(args, &root, &cache, &script.backend(), true);
+    assert_eq!(
+        status,
+        ExitCode::SUCCESS,
+        "{}",
+        String::from_utf8_lossy(&stdout)
+    );
+    let summary: Value = serde_json::from_slice(
+        &fs::read(root.join(".bloomery/test-duration-summary.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(summary["measured_checks"], json!(["nix:x86_64-linux:web"]));
+    assert_eq!(
+        summary["accepted_ms"][r#"nix:x86_64-linux:web playwright "a.ts" checkout"#],
+        15001
+    );
+    script.verify().unwrap();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DURATION-014"))]
+fn duration_init_requires_write_mode_and_enabled_budgets() {
+    let (root, cache) = fixture(true);
+    let mut script = NixFixture::new(&root);
+    let mut args = selected();
+    args.init_durations = true;
+    let (status, stdout, _) =
+        invoke_with_mode(args.clone(), &root, &cache, &script.backend(), true, true);
+    assert_ne!(status, ExitCode::SUCCESS);
+    assert!(String::from_utf8_lossy(&stdout).contains("--no-write"));
+    discover_calls(&mut script, "x86_64-linux", &["web"]);
+    let (status, stdout, _) = invoke(args, &root, &cache, &script.backend(), true);
+    assert_ne!(status, ExitCode::SUCCESS);
+    assert!(String::from_utf8_lossy(&stdout).contains("checks.testDuration.enable"));
+    script.verify().unwrap();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-003"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-004"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-007"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-008"))]
+fn expensive_project_evaluation_survives_cached_build_and_retrieval() {
+    let (root, cache) = fixture(true);
+    fs::write(
+        root.join(".bloomery/config.toml"),
+        "version = 3\nchecks.evalCost.enable = true\nchecks.evalCost.allocatedBytes = 1000000\n",
+    )
+    .unwrap();
+    let mut script = NixFixture::new(&root);
+    let backend = NixCli::with_executable(std::env::var_os("BLOOMERY_PROFILE_FIXTURE").unwrap());
+    for (n, force, status) in [
+        (0, false, ExitCode::SUCCESS),
+        (50000, false, ExitCode::FAILURE),
+        (50000, true, ExitCode::FAILURE),
+        (50000, false, ExitCode::FAILURE),
+    ] {
+        let flake = r#"{ outputs = { self }: {
+            checks.x86_64-linux.web = builtins.deepSeq (builtins.genList (i: i + 1) COUNT)
+              (derivation { name = "fixture"; system = "x86_64-linux"; builder = "/bin/false"; });
+        }; }"#;
+        fs::write(
+            root.join("flake.nix"),
+            flake.replace("COUNT", &n.to_string()),
+        )
+        .unwrap();
+        discover_calls(&mut script, "x86_64-linux", &["web"]);
+        formatter(&mut script);
+        plan_calls(
+            &mut script,
+            &[("web", SHARED)],
+            metadata(&[(SHARED, OUTPUT, &[])]),
+        );
+        build(&mut script, &[SHARED], false);
+        validity(&mut script, &[(OUTPUT, true)]);
+        let mut args = selected();
+        args.init_eval_costs = force;
+        let (result, stdout, stderr) = invoke(args, &root, &cache, &backend, true);
+        assert_eq!(
+            result,
+            status,
+            "{} {}",
+            String::from_utf8_lossy(&stdout),
+            String::from_utf8_lossy(&stderr)
+        );
+    }
+    assert_eq!(
+        fs::read_to_string(root.with_extension("profiles"))
+            .unwrap()
+            .lines()
+            .count(),
+        9
+    );
+    let mut args = request();
+    args.operation = Some(CheckOperation::Details(DetailsArgs {
+        failure: "f1".into(),
+        run: None,
+        offset: None,
+        limit: 100,
+    }));
+    let (status, stdout, _) = invoke(args, &root, &cache, &backend, true);
+    assert_eq!(status, ExitCode::SUCCESS);
+    let details = String::from_utf8(stdout).unwrap();
+    for phrase in [
+        "nix:x86_64-linux:web",
+        "thunks",
+        "allocated_bytes",
+        "CPU",
+        "limit 1000000",
+        "baseline none",
+        "lib.evalModules",
+        "Share one",
+        "JSON",
+        "opt-in",
+        "Only then",
+    ] {
+        assert!(details.contains(phrase), "{details}");
+    }
+    args = request();
+    args.operation = Some(CheckOperation::Timings(bloomery_cli_types::TimingsArgs {
+        view: bloomery_cli_types::TimingView::Checks,
+        run: None,
+        limit: 5,
+    }));
+    let (status, stdout, _) = invoke(args, &root, &cache, &backend, false);
+    assert_eq!(status, ExitCode::SUCCESS);
+    let text = String::from_utf8(stdout).unwrap();
+    assert!(
+        text.contains("Plan evaluation x86_64-linux")
+            && text.contains("Evaluation nix:x86_64-linux:web"),
+        "{text}"
+    );
+    script.verify().unwrap();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-009"))]
+fn evaluation_init_requires_write_mode_and_enabled_budgets() {
+    let (root, cache) = fixture(true);
+    let mut script = NixFixture::new(&root);
+    let mut args = selected();
+    args.init_eval_costs = true;
+    let (status, stdout, _) =
+        invoke_with_mode(args.clone(), &root, &cache, &script.backend(), true, true);
+    assert_ne!(status, ExitCode::SUCCESS);
+    assert!(String::from_utf8_lossy(&stdout).contains("--no-write"));
+    discover_calls(&mut script, "x86_64-linux", &["web"]);
+    let (status, stdout, _) = invoke(args, &root, &cache, &script.backend(), true);
+    assert_ne!(status, ExitCode::SUCCESS);
+    assert!(String::from_utf8_lossy(&stdout).contains("checks.evalCost.enable"));
+    script.verify().unwrap();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-FLAKE-002"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-FLAKE-003"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-FLAKE-006"))]
+fn failed_test_then_success_produces_advisory_local_evidence() {
+    let (root, cache) = fixture(true);
+    let mut script = NixFixture::new(&root);
+    let backend = script.backend();
+    let store = RunStore::open(&root, Some(&cache)).unwrap();
+    let mut ids = Vec::new();
+    for failed in [true, false] {
+        discover_calls(&mut script, "x86_64-linux", &["example"]);
+        formatter(&mut script);
+        let data = metadata(&[(SHARED, OUTPUT, &[])]);
+        plan_calls(&mut script, &[("example", SHARED)], data.clone());
+        let batch = build(&mut script, &[SHARED], false);
+        let status = if failed { "failed" } else { "ok" };
+        let line = format!(
+            "@bloomery-test {}",
+            json!({"kind":"unit","binary":"lib","test":"race","exec_time_ms":2,"status":status})
+        );
+        let mut log = format!(
+            "@nix {}\n@nix {}\n",
+            json!({"action":"start","type":105,"id":1,"fields":[SHARED]}),
+            json!({"action":"result","type":101,"id":1,"fields":[line]}),
+        );
+        if failed {
+            fs::write(batch.join("status"), "1").unwrap();
+            log.push_str(&format!("error: Cannot build '{SHARED}'.\n  Reason: builder failed\n  For full logs, run: nix log {SHARED}\n"));
+            script.expect(
+                &strings(&["derivation", "show", "--recursive", SHARED]),
+                &data.to_string(),
+            );
+        } else {
+            log.push_str(&format!("@nix {}\n", json!({"action":"stop","id":1})));
+        }
+        fs::write(batch.join("stderr"), log).unwrap();
+        validity(&mut script, &[(OUTPUT, !failed)]);
+        let (exit, stdout, _) = invoke(selected(), &root, &cache, &backend, true);
+        assert_eq!(
+            exit,
+            if failed {
+                ExitCode::FAILURE
+            } else {
+                ExitCode::SUCCESS
+            },
+            "{}",
+            String::from_utf8_lossy(&stdout)
+        );
+        let (record, directory) = store.latest().unwrap();
+        assert_eq!(
+            crate::check_command::store::read_test_timings(&directory).unwrap()[0]["status"],
+            status
+        );
+        assert_eq!(
+            record.notices.iter().any(|n| n.code == "FlakeDetected"),
+            !failed
+        );
+        ids.push(record.id);
+    }
+    let mut args = request();
+    args.operation = Some(CheckOperation::Flakes {
+        offset: 0,
+        limit: 20,
+    });
+    let (exit, stdout, _) = invoke(args.clone(), &root, &cache, &backend, true);
+    assert_eq!(exit, ExitCode::SUCCESS);
+    let doc: Value = serde_json::from_slice(&stdout).unwrap();
+    let rows = doc["result"]["flakes"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().any(|row| row["test"] == "race"));
+    for row in rows {
+        assert_eq!(row["check"], "nix:x86_64-linux:example");
+        assert_eq!(row["derivation"], SHARED);
+        assert_eq!(row["failed_run"], ids[0]);
+        assert_eq!(row["passed_run"], ids[1]);
+    }
+    let (_, stdout, _) = invoke(args, &root, &cache, &backend, false);
+    let text = String::from_utf8(stdout).unwrap();
+    for value in ["local", "race", SHARED, &ids[0], &ids[1]] {
+        assert!(text.contains(value), "{text}");
+    }
+    script.verify().unwrap();
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(cache).unwrap();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-FLAKE-008"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-FLAKE-010"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-FLAKE-011"))]
+fn hunt_builds_a_batch_and_retains_failed_seeds() {
+    let (root, cache) = fixture(true);
+    let mut script = NixFixture::new(&root);
+    let system = host();
+    discover_calls(&mut script, &system, &["example:test", "example:doc"]);
+    let expression = crate::check_command::catalog::hunt_expression(&["example:test"], 1, 2);
+    let plans = json!([
+        ["example:test", 1, "/nix/store/a.drv", "/nix/store/a"],
+        ["example:test", 2, "/nix/store/b.drv", "/nix/store/b"]
+    ]);
+    script.expect(&eval_args(&system, expression), &plans.to_string());
+    let batch = script.expect(
+        &strings(&[
+            "build",
+            "--no-link",
+            "--no-write-lock-file",
+            "--no-update-lock-file",
+            "--keep-going",
+            "/nix/store/a.drv^*",
+            "/nix/store/b.drv^*",
+        ]),
+        "",
+    );
+    fs::write(batch.join("status"), "1").unwrap();
+    validity(
+        &mut script,
+        &[("/nix/store/a", false), ("/nix/store/b", true)],
+    );
+    for (drv, status) in [("/nix/store/a.drv", "failed"), ("/nix/store/b.drv", "ok")] {
+        let row = json!({"kind":"unit","binary":"example","test":"race","status":status});
+        script.expect(&strings(&["log", drv]), &format!("@bloomery-test {row}\n"));
+    }
+    let mut args = request();
+    args.operation = Some(CheckOperation::Hunt {
+        check: "*example:*".into(),
+        repeat: 2,
+        seed: Some(1),
+    });
+    let (exit, stdout, _) = invoke(args, &root, &cache, &script.backend(), true);
+    script.verify().unwrap();
+    assert_eq!(
+        exit,
+        ExitCode::FAILURE,
+        "{}",
+        String::from_utf8_lossy(&stdout)
+    );
+    let doc: Value = serde_json::from_slice(&stdout).unwrap();
+    let rows = RunStore::open(&root, Some(&cache))
+        .unwrap()
+        .flakes()
+        .unwrap();
+    assert_eq!(doc["result"]["tests"], json!(rows));
+    assert_eq!(rows[0]["passes"], 1);
+    assert_eq!(rows[0]["failed_seeds"], json!([1]));
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(cache).unwrap();
 }

@@ -69,7 +69,9 @@ All build settings are read from `.bloomery/config.toml`:
 | `[build.profile.release]`, `[build.profile.dev]`, `[build.profile.test]` | Optimization, LTO, codegen units, panic, strip, debug info, CPU target |
 | `[build.flags]` | Extra `rustc`, `test`, `clippy`, `doc`, and `doctest` flags (no codegen settings) |
 | `[devShell]` | `enable`, extra `packages`, and `shellHook` |
-| `[checks]` | Global `enable`; generated check families use `[checks.<name>].enable` |
+| `[checks]` | Global `enable`, check `profile` and extra seeded Rust passes via `soak` |
+| `[checks.slowTests]` | Literal wait threshold and Playwright source roots |
+| `[checks.testDuration]`, `[checks.evalCost]` | Execution and evaluation budgets |
 | `[features]` | `cratesIoIndex` |
 
 Package-valued settings are written as nixpkgs attribute paths (for example
@@ -92,6 +94,11 @@ This runs Cargo's normal workspace resolution, preserving compatible locked vers
 
 The `check`, `review`, and `sync` commands all accept the same `--json` flag for machine-readable output. Human-readable output is colorized when writing to a terminal and respects `NO_COLOR`.
 
+In CI, with redirected stderr or with `TERM=dumb`, `bloomery check` prints
+plain progress to stderr at each stage, every 30 seconds and at completion.
+Set `BLOOMERY_PROGRESS_INTERVAL` to whole seconds or `0` to silence these lines.
+Interactive terminals keep the live status line. `--json` suppresses both modes.
+
 Run `nix run .#bloomery:dev -- check` to validate specifications and execute selected Nix checks. Check retains results and logs in a private workspace-scoped cache outside the repository; logs may contain sensitive build output and remain until you delete the cache. Use `check list`, `check failures`, and `check details` to discover checks and page through retained results without rerunning them.
 
 Commit the generated `Cargo.lock` (if newly created), `bloomery.lock`, and any selected `flake.lock` update to version control.
@@ -106,7 +113,8 @@ Build and run your default binary executable:
 nix run .
 ```
 
-Run unit tests, clippy driver checks, rustdoc builders, and lock validation in parallel derivations:
+Use `bloomery check` for static validation, policy findings and retained
+diagnostics alongside the Nix suite. To run only the flake checks:
 
 ```bash
 nix flake check
@@ -117,3 +125,70 @@ Or drop into an isolated shell with preconfigured `rustc`, `cargo`, and dev tool
 ```bash
 nix develop
 ```
+
+### Adopting the template policies
+
+Run `bloomery sync` if external target metadata is missing. Resolve failed
+build scripts from their stderr. For suites with shared state, set
+`workers = 1;` inside `playwrightTest` or `test.parallelIntegrationTests = false;`
+in a Rust member override. The defaults allow parallel files and binaries.
+
+Preview recommendations with `bloomery config upgrade --dry-run`. Templates
+enable `checks.slowTests`, `checks.testDuration` and `checks.evalCost`.
+Before adding tests, collect both baselines on each target system.
+
+```bash bloomery-cli
+bloomery check --init-durations
+bloomery check --init-eval-costs
+```
+
+The first rebuilds cached checks including Playwright. The second refreshes
+project evaluation costs. Commit `.bloomery/test-duration-summary.json` and
+`.bloomery/eval-cost-summary.json`. First measurements in write mode accept
+existing excesses per check. Use `bloomery check --no-write` in CI for notices
+on first excesses and failures on later regressions. Reinitializing preserves
+existing limits.
+
+### Reading check results
+
+```bash bloomery-cli
+bloomery check timings --limit 10
+bloomery check timings --tests
+bloomery check timings --binaries
+bloomery check failures
+bloomery check details f1
+```
+
+Add `--run RUN` to inspect a retained run. The default ranking shows builds
+and evaluation costs. The other views show Rust and Playwright cases, or
+Rust binaries and browser suites. Cache hits have no fresh execution times.
+Use the reported failure ID in place of `f1`.
+
+For duration findings, shrink fixtures, split independent cases and share
+expensive setup. For evaluation findings, isolate modules with
+`lib.evalModules`, reuse evaluations and move assertions into the builder.
+See `bloomery skill export` for the Nix checks guide.
+
+`static:slow-tests` flags literal Rust sleeps and Playwright timers starting
+at 1000 ms by default. Replace waits with a controlled clock or condition.
+For a test of real timing, use
+`#[cfg_attr(any(), bloomery(slow = "Measures timer drift"))]` or
+`tag: ['@bloomery:slow Measures timer drift']`. Exact file paths under
+`[checks.slowTests.exceptions]` need nonblank reasons. Aggregate duration
+budgets still apply.
+
+### Reproducing intermittent Rust test failures
+
+Run `bloomery check flakes --repeat 8 --check '*:my-crate:test'` to build
+eight variants together. Nix schedules them within its job limits. Each seed
+chooses a shuffle order and a libtest thread count (1, 2, 4 or 8). Copy the
+printed replay command to run a failed seed against the same source. Thread
+scheduling can still vary. For example, to replay seed 3 use
+`bloomery check flakes --repeat 1 --check '*:my-crate:test' --seed 3`.
+Use `bloomery check flakes` to review local evidence. Identical derivations
+with conflicting outcomes across runs produce advisory notices.
+
+For CI, try `soak = 2` under `[checks]` in `.bloomery/config.toml`, or 5 for
+a longer run. Each newly built Rust test binary runs normally and then repeats
+in full with seeds starting at 1. A failure stops that binary and reports the
+seed. Cached builds skip the work. The default is 0 extra passes.

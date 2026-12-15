@@ -1,9 +1,9 @@
 {
   pkgs,
   lib ? pkgs.lib,
+  tools ? import ./build-tools.nix {inherit pkgs;},
 }: let
-  # One Topcoat bundler per package set; every crate and binary shares it.
-  topcoat = import ./topcoat-tool.nix {inherit pkgs;};
+  topcoat = import ./topcoat-tool.nix {inherit pkgs tools;};
   linker = import ./linker.nix {inherit pkgs lib;};
 in rec {
   buildCrateWith = {
@@ -15,7 +15,7 @@ in rec {
     useLld ? null,
     defaultLinker ? linker.defaultFor {inherit stdenv useMold useLld;},
   }:
-    import ./crate.nix {inherit pkgs lib topcoat rustc stdenv mold lld useMold useLld defaultLinker;};
+    import ./crate.nix {inherit pkgs lib tools topcoat rustc stdenv mold lld useMold useLld defaultLinker;};
 
   buildBinWith = {
     rustc ? pkgs.rustc,
@@ -26,7 +26,7 @@ in rec {
     useLld ? null,
     defaultLinker ? linker.defaultFor {inherit stdenv useMold useLld;},
   }:
-    import ./bin.nix {inherit pkgs lib topcoat rustc stdenv mold lld useMold useLld defaultLinker;};
+    import ./bin.nix {inherit pkgs lib tools topcoat rustc stdenv mold lld useMold useLld defaultLinker;};
 
   testCrateWith = {
     rustc ? pkgs.rustc,
@@ -37,7 +37,7 @@ in rec {
     useLld ? null,
     defaultLinker ? linker.defaultFor {inherit stdenv useMold useLld;},
   }:
-    import ./test.nix {inherit pkgs lib rustc stdenv mold lld useMold useLld defaultLinker;};
+    import ./test.nix {inherit pkgs lib tools rustc stdenv mold lld useMold useLld defaultLinker;};
 
   clippyCrateWith = {
     rustc ? pkgs.rustc,
@@ -49,7 +49,7 @@ in rec {
     useLld ? null,
     defaultLinker ? linker.defaultFor {inherit stdenv useMold useLld;},
   }:
-    import ./clippy.nix {inherit pkgs lib rustc clippy stdenv mold lld defaultLinker;};
+    import ./clippy.nix {inherit pkgs lib tools rustc clippy stdenv mold lld defaultLinker;};
 
   checkCrateWith = {
     rustc ? pkgs.rustc,
@@ -60,7 +60,7 @@ in rec {
     useLld ? null,
     defaultLinker ? linker.defaultFor {inherit stdenv useMold useLld;},
   }:
-    import ./check.nix {inherit pkgs lib rustc stdenv mold lld defaultLinker;};
+    import ./check.nix {inherit pkgs lib tools rustc stdenv mold lld defaultLinker;};
 
   unusedDependenciesCheckWith = {
     rustc ? pkgs.rustc,
@@ -71,7 +71,7 @@ in rec {
     useLld ? null,
     defaultLinker ? linker.defaultFor {inherit stdenv useMold useLld;},
   }:
-    import ./unused-dependencies.nix {inherit pkgs lib rustc stdenv mold lld defaultLinker;};
+    import ./unused-dependencies.nix {inherit pkgs lib tools rustc stdenv mold lld defaultLinker;};
 
   docCrateWith = {
     rustc ? pkgs.rustc,
@@ -82,7 +82,7 @@ in rec {
     useLld ? null,
     defaultLinker ? linker.defaultFor {inherit stdenv useMold useLld;},
   }:
-    import ./doc.nix {inherit pkgs lib rustc stdenv mold lld defaultLinker;};
+    import ./doc.nix {inherit pkgs lib tools rustc stdenv mold lld defaultLinker;};
 
   doctestCrateWith = {
     rustc ? pkgs.rustc,
@@ -93,9 +93,11 @@ in rec {
     useLld ? null,
     defaultLinker ? linker.defaultFor {inherit stdenv useMold useLld;},
   }:
-    import ./doctest.nix {inherit pkgs lib rustc stdenv mold lld useMold useLld defaultLinker;};
+    import ./doctest.nix {inherit pkgs lib tools rustc stdenv mold lld useMold useLld defaultLinker;};
 
-  optimizeToolsWith = {rustc ? pkgs.rustc}:
+  optimizeToolsWith = {
+    rustc ? pkgs.rustc,
+  }:
     (import ./optimize.nix {inherit pkgs lib;}).resolveTools {inherit rustc;};
 
   optimizeBinWith = {
@@ -109,5 +111,6 @@ in rec {
   }:
     import ./optimize.nix {inherit pkgs lib rustc stdenv mold lld useMold useLld defaultLinker;};
 
+  policyTool = import ./policy-tool.nix {inherit pkgs tools;};
   dependencyPolicyCheck = import ./dependency-policy.nix {inherit pkgs lib;};
 }

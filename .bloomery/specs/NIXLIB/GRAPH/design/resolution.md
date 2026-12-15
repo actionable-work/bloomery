@@ -3,9 +3,10 @@
 ## Workspace discovery
 
 Workspace members come from explicit `build.members` or from the workspace
-`Cargo.toml`: the root package, `[workspace.dependencies]` entries with a
-`path`, and `[workspace] members` entries including `*` globs, minus
-`[workspace] exclude` entries. A candidate without a manifest containing a
+`Cargo.toml`. Include the root package and expand `[workspace] members`
+globs minus `[workspace] exclude` entries. Also include local packages
+resolved in Cargo.lock from `[workspace.dependencies]` paths under their
+package names, even outside the workspace or under excluded directories. A candidate without a manifest containing a
 package name is not discovered.
 
 ## Cargo.lock model
@@ -18,9 +19,13 @@ evaluation errors that name the offending dependency.
 ## bloomery.lock
 
 A `bloomery.lock` supplies the resolved global package graph and one
-resolution context per workspace member. The builder reads version 4, the
-[sync format](../../../CLI/SYNC/design/sync.md#bloomery-lock-format-and-publication),
-and version 3, which stores every context record in full. Reading a version-4
+resolution context per workspace member. The builder reads the version 5
+[sync format](../../../CLI/SYNC/design/sync.md#bloomery-lock-format-and-publication).
+Reject earlier versions before checking manifest hashes with `bloomery sync` guidance.
+Before consuming locked metadata, compare each raw member manifest with
+its recorded digest. A missing or different digest fails `workspace:lock` and
+blocks builds with the member name and instructions to run `bloomery sync`.
+Allow dev shell evaluation unless `checks.throwOnOutOfDate` requests strict evaluation. Reading a version-5
 lock expands it to full records: a context package without a variant selection
 uses the global record, a selected variant replaces it, an edge without
 `extern-name` binds the dependency's `lib-name`, an edge without `kind` is
@@ -54,8 +59,8 @@ view: one cargo-like node per package, unified across the whole workspace.
 With `build.unify = false`, each workspace member resolves against its own
 context. Every binary, library, test, and documentation artifact of that member
 is built from that member's context, so an artifact never mixes crate instances
-from two contexts. A package shared by several members can therefore compile
-once per member closure.
+from two contexts. Members share a package derivation when all resolved build
+inputs agree.
 
 ## Index fallback
 
@@ -64,7 +69,8 @@ Nix solver: local manifests describe workspace crates and index entries describe
 registry crates. The solver resolves the global view and one unified context per
 workspace member to a fixed point, honoring optional dependency activation and
 `dep:`/`dep?/feat` syntax, and yields the same features and activated edges as
-the lock path. `build.unify` selects lowering only. Without either input,
+the lock path. The index lacks target paths and editions, so external crate
+derivations require a synced lock. `build.unify` selects lowering only. Without either input,
 evaluation fails with guidance to run `bloomery sync`.
 
 ## Crate nodes and edges

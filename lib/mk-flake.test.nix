@@ -1,24 +1,24 @@
 {
   pkgs,
+  tools ? import ./builders/build-tools.nix {inherit pkgs;},
   lib ? pkgs.lib,
   treefmtNix ? null,
   flakeParts ? null,
 }: let
+  bloomeryLib = args:
+    assert lib.assertMsg (args.pkgs ? bloomeryTestTools) "Shared build tools require the test package set";
+      import ./default.nix (args
+        // {
+          tools = args.pkgs.bloomeryTestTools;
+          inherit treefmtNix;
+        });
   bloomeryApi = {inherit mkFlake;};
   mkFlake = import ./mk-flake.nix {
-    bloomeryLib = {
-      pkgs,
-      lib,
-    }:
-      import ./. {inherit pkgs lib treefmtNix;};
+    inherit bloomeryLib;
     defaultInputs = {bloomery = bloomeryApi;};
   };
   mkFlakeWithCli = import ./mk-flake.nix {
-    bloomeryLib = {
-      pkgs,
-      lib,
-    }:
-      import ./. {inherit pkgs lib treefmtNix;};
+    inherit bloomeryLib;
     bloomeryCli = {pkgs, ...}: pkgs.hello;
     defaultInputs = {bloomery = bloomeryApi;};
   };
@@ -35,14 +35,14 @@
   mockNixpkgs = {
     inherit lib;
     legacyPackages = {
-      ${pkgs.system} = pkgs;
+      ${pkgs.system} = pkgs // {bloomeryTestTools = tools;};
     };
   };
   mockNixpkgsTwoSystems = {
     inherit lib;
     legacyPackages = {
-      aarch64-linux = pkgs;
-      x86_64-linux = pkgs;
+      aarch64-linux = pkgs // {bloomeryTestTools = tools;};
+      x86_64-linux = pkgs // {bloomeryTestTools = tools;};
     };
   };
 
@@ -377,7 +377,7 @@ in
 
     testMkFlakePassesPinnedRustSecDatabaseToWorkspace = {
       expr = let
-        database = ../lib/workspace/fixtures/rustsec-db;
+        database = ../packages/rust/bins/dependency-policy/src/rustsec-db;
         outputs = mkFlake {
           nixpkgs = mockNixpkgs;
           systems = [pkgs.system];
@@ -391,7 +391,7 @@ in
           };
         };
       in
-        outputs.probe.${pkgs.system} == ../lib/workspace/fixtures/rustsec-db;
+        outputs.probe.${pkgs.system} == ../packages/rust/bins/dependency-policy/src/rustsec-db;
       expected = true;
     };
 

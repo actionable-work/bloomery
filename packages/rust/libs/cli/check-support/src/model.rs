@@ -132,7 +132,16 @@ pub struct FailureDraft {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BuildTiming {
+    pub build_outcome: Outcome,
+    pub derivation: Option<String>,
+    pub started_ms: u64,
+    pub duration_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CheckRecord {
+    pub timing: Option<BuildTiming>,
     pub id: String,
     pub outcome: Outcome,
     pub blocked_by: Option<String>,
@@ -181,6 +190,7 @@ pub struct RunRecord {
     pub id: String,
     pub root: String,
     pub started_at: u64,
+    pub total_ms: u64,
     pub completed_at: u64,
     pub source_revision: Option<String>,
     pub source_dirty: Option<bool>,
@@ -241,9 +251,200 @@ pub fn truncate_utf8(value: &str, maximum_bytes: usize) -> (String, bool) {
     (format!("{}{marker}", &value[..end]), true)
 }
 
+pub struct DurationMeasurement {
+    pub subject: String,
+    pub ms: u64,
+    pub limit: u64,
+    pub location: Option<FailureLocation>,
+    pub exempt: bool,
+}
+
+pub struct DurationReview<'a> {
+    pub percent: u64,
+    pub margin: u64,
+    pub measured: &'a std::collections::BTreeSet<String>,
+    pub notices: &'a mut Vec<Notice>,
+    pub no_write: bool,
+    pub accepted: &'a mut BTreeMap<String, u64>,
+    pub failures: &'a mut Vec<FailureDraft>,
+}
+
+/// First observations, recovery and regression use the same lifecycle across
+/// build and evaluation budgets. Only durations need scheduling margins.
+pub enum BudgetDecision {
+    WithinLimit,
+    Adopt,
+    WithinMargin,
+    Exceeded(u128),
+}
+
+pub fn budget_decision(
+    value: u64,
+    limit: u64,
+    baseline: Option<u64>,
+    first: bool,
+    percent: u64,
+    absolute: u64,
+) -> BudgetDecision {
+    if value <= limit {
+        return BudgetDecision::WithinLimit;
+    }
+    if first {
+        return BudgetDecision::Adopt;
+    }
+    let reference = baseline.unwrap_or(limit).max(limit);
+    let margin = (u128::from(reference) * u128::from(percent) / 100).max(u128::from(absolute));
+    if u128::from(value) <= u128::from(reference) + margin {
+        BudgetDecision::WithinMargin
+    } else {
+        BudgetDecision::Exceeded(margin)
+    }
+}
+
+impl DurationReview<'_> {
+    pub fn measure(&mut self, check: &str, sample: DurationMeasurement) {
+        let DurationMeasurement {
+            subject,
+            ms,
+            limit,
+            location,
+            exempt,
+        } = sample;
+        let key = format!("{check} {subject}");
+        let baseline = self.accepted.get(&key).copied();
+        let margin = match budget_decision(
+            ms,
+            if exempt { u64::MAX } else { limit },
+            baseline,
+            !self.measured.contains(check),
+            self.percent,
+            self.margin,
+        ) {
+            BudgetDecision::WithinLimit => {
+                self.accepted.remove(&key);
+                return;
+            }
+            BudgetDecision::Adopt => {
+                if self.no_write {
+                    self.notices.push(Notice {
+                        code: "DurationFirstMeasurement".into(),
+                        message: format!("{key} took {ms} ms (limit {limit} ms) on first measurement. Run bloomery check --init-durations to record the baseline."),
+                    });
+                } else {
+                    self.accepted.insert(key, ms);
+                }
+                return;
+            }
+            BudgetDecision::WithinMargin => return,
+            BudgetDecision::Exceeded(margin) => margin,
+        };
+        let baseline = baseline.map_or_else(|| "none".into(), |ms| format!("{ms} ms"));
+        let mut failure = finding(
+            check,
+            "DurationBudgetExceeded",
+            &subject,
+            format!(
+                "{subject} took {ms} ms (limit {limit} ms, baseline {baseline}, margin {margin} ms)"
+            ),
+        );
+        failure.location = location;
+        failure.notes = vec![
+            "1. Inject or pause a clock instead of sleeping.".into(),
+            "2. Shrink fixtures.".into(),
+            "3. Split tests proving several requirements so parts run in parallel.".into(),
+            "4. Share expensive setup.".into(),
+            "5. Only then use a slow exception with a reason for an individual test. Aggregate budgets still apply.".into(),
+        ];
+        self.failures.push(failure);
+    }
+}
+
+pub fn evaluation_finding(
+    id: &str,
+    comparisons: &[String],
+    cpu: u64,
+    percent: u64,
+    first: bool,
+    no_write: bool,
+    notices: &mut Vec<Notice>,
+) -> Option<FailureDraft> {
+    let message = format!(
+        "{id}: {}, CPU {cpu} ms, allowed baseline growth {}%",
+        comparisons.join(", "),
+        percent
+    );
+    if first {
+        if no_write {
+            notices.push(Notice {
+                code: "EvalCostFirstMeasurement".into(),
+                message: format!(
+                    "{message}. Run bloomery check --init-eval-costs to record the baseline."
+                ),
+            });
+        }
+        return None;
+    }
+    let mut failure = finding(id, "EvalCostBudgetExceeded", "Nix evaluation", message);
+    failure.notes = vec![
+                "1. Use lib.evalModules with only the module under test and option stubs instead of nixos/lib/eval-config.nix or nixosSystem per case.".into(),
+                "2. Share one evaluation across cases and test many assertions against it.".into(),
+                "3. Render cheap JSON inputs during evaluation and assert in the builder at build time.".into(),
+                "4. Make the check opt-in by removing it from the default selection.".into(),
+                format!("5. Only then review and accept the excess in {EVALUATION_SUMMARY} under checks[{id:?}].accepted."),
+            ];
+    Some(failure)
+}
+
+pub const EVALUATION_SUMMARY: &str = ".bloomery/eval-cost-summary.json";
+
+pub fn finding(check: &str, code: &str, subject: &str, message: String) -> FailureDraft {
+    FailureDraft {
+        check: check.into(),
+        code: code.into(),
+        subject: Some(subject.into()),
+        message,
+        location: None,
+        notes: Vec::new(),
+        log: None,
+        nix_log: None,
+        focus_tail: false,
+        occurrence: 0,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{page_window, truncate_utf8, valid_system_name};
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-DURATION-004"))]
+    fn absolute_margin_protects_short_baselines() {
+        let mut failures = Vec::new();
+        let mut accepted = std::collections::BTreeMap::from([("check short".into(), 1000)]);
+        let mut review = super::DurationReview {
+            percent: 50,
+            margin: 2000,
+            measured: &std::collections::BTreeSet::from(["check".into()]),
+            notices: &mut Vec::new(),
+            no_write: false,
+            accepted: &mut accepted,
+            failures: &mut failures,
+        };
+        for ms in [3000, 3001] {
+            review.measure(
+                "check",
+                super::DurationMeasurement {
+                    subject: "short".into(),
+                    ms,
+                    limit: 500,
+                    location: None,
+                    exempt: false,
+                },
+            );
+        }
+        assert_eq!(failures.len(), 1);
+        assert!(failures[0].message.contains("3001 ms"));
+    }
 
     #[test]
     #[cfg_attr(any(), bloomery("CLI-CHECK-SELECT-016"))]
@@ -277,4 +478,11 @@ mod tests {
         assert!(value.len() <= 4);
         assert!(value.is_char_boundary(value.len()));
     }
+}
+
+pub struct HuntVariant {
+    pub check: String,
+    pub seed: u64,
+    pub derivation: String,
+    pub passed: bool,
 }

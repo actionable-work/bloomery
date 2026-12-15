@@ -54,6 +54,16 @@ and benchmarks compile with `--test`. Examples whose `crate-type` has no `bin`
 compile as libraries; other examples and `harness = false` targets compile as
 binaries.
 
+## Analysis
+
+The check runs a Bloomery Rust analyzer built for the build platform in the
+shared tool workspace with checks disabled. Only the unused dependency checks
+need this tool. It reads each successful unit's stderr as line-delimited
+JSON. Only a top-level `unused_crate_dependencies` diagnostic naming an
+extern marks that extern unused in that unit. Malformed lines are ignored
+independently so other diagnostics still count. Documentation references
+match literal extern names at path roots and import boundaries.
+
 ## Usage policy
 
 The checked declarations are the member's selected lock edges for the target
