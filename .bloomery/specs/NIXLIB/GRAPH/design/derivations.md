@@ -38,18 +38,25 @@ sys-crate `DEP_<LINKS>_<KEY>` values in that metadata, and publishes a
 
 ## Build scripts
 
-A crate or binary with a build script compiles and executes it before the
-target. The script receives the `OUT_DIR`, `TARGET`, `HOST`, `NUM_JOBS`,
-`OPT_LEVEL`, `PROFILE`, `CARGO_CFG_*`, and `CARGO_FEATURE_*` environment that
-Cargo exposes. The crate builder also sets `CARGO_MANIFEST_LINKS` to the
-manifest's `links` value when that key is present. A build script that exits
-unsuccessfully fails the derivation and does not fall through to compilation,
-and the script's captured output is reported in the build log. Both legacy
-`cargo:` and modern `cargo::` directives are parsed; cfg, link-lib, link-search,
-rustc-env, and rustc-flags directives are applied to the target compilation. A
-`links` crate publishes its metadata keys as `DEP_<LINKS>_<KEY>` for dependent
-build scripts. Native link inputs produced by build scripts are installed and
-propagated as described in [Build-script native artifacts](native-artifacts.md).
+One build-platform Rust runner compiles and executes the host script. Builders
+share its derivation and immutable OUT_DIR for identical source, features,
+profile, toolchain, overrides and dependency inputs. Unused-dependency analysis
+also compiles the script for diagnostics. Prebuilt installation skips compilation.
+
+Scripts receive Cargo package identity, CARGO_MANIFEST_LINKS, HOST, TARGET,
+NUM_JOBS, RUSTC, resolved features and target rustc cfg values. PROFILE follows
+the release or debug graph. OPT_LEVEL and DEBUG follow compiler settings.
+Checks, documentation and tests use the debug family. Nix tracks inputs and
+schedules jobs, so rerun hints have no effect and no Cargo jobserver is exposed.
+
+Both cargo: and cargo:: emit ordered JSON data for cfg, check-cfg, compiler
+environment, native libraries, searches, restricted rustc-flags and scoped linker
+arguments. Only matching targets receive linker arguments. Warnings and unknown
+directives are visible. Script failure or an error directive stops every consumer
+and reports script output including stderr. Explicit metadata and legacy keys
+from links crates reach immediate dependent scripts as DEP_<LINKS>_<KEY>.
+Script values never become shell source. Native link inputs follow
+[Build-script native artifacts](native-artifacts.md).
 
 ## Feature compilation
 

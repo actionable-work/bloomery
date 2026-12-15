@@ -54,7 +54,8 @@ in ''
     local dep f fname cname env_var flags primary entry jobs
     local -A loose_libraries=() staged=()
     local -a archives=()
-    local DEP_LIB_NAME DEP_META_NAME DEP_CRATE_NAME DEP_RUSTC_LINK_FLAGS
+    local DEP_LIB_NAME DEP_META_NAME DEP_CRATE_NAME
+    local -a DEP_RUSTC_LINK_FLAGS
     case "$mode" in
       meta | link) ;;
       *)
@@ -65,16 +66,16 @@ in ''
     mkdir -p "$deps_dir"
     for dep in "$@"; do
       if [ -f "$dep/nix-support/meta.sh" ]; then
-        DEP_LIB_NAME="" DEP_META_NAME="" DEP_CRATE_NAME="" DEP_RUSTC_LINK_FLAGS=""
+        DEP_LIB_NAME="" DEP_META_NAME="" DEP_CRATE_NAME="" DEP_RUSTC_LINK_FLAGS=()
         source "$dep/nix-support/meta.sh"
         primary="$DEP_LIB_NAME"
         if [ "$mode" = meta ]; then primary="$DEP_META_NAME"; fi
         if [ -n "$primary" ]; then
           add_extern_bindings "$array_name" "$dep" "$DEP_CRATE_NAME" "$deps_dir/$primary"
         fi
-        flags="''${DEP_RUSTC_LINK_FLAGS//_deps/$deps_dir}"
-        resolved_links+=($flags)
-        for env_var in ''${!DEP_@}; do export "$env_var"; done
+        for flags in "''${DEP_RUSTC_LINK_FLAGS[@]}"; do
+          resolved_links+=("''${flags//_deps/$deps_dir}")
+        done
         while IFS= read -r entry; do
           if [ -n "$entry" ]; then staged[$entry]=1; fi
         done < "$dep/nix-support/deps-closure"

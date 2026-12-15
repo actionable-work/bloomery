@@ -2,13 +2,14 @@
   pkgs,
   lib ? pkgs.lib,
   cratesIoIndex ? null,
+  tools ? import ./builders/build-tools.nix {inherit pkgs;},
   # Optional treefmt-nix input used to build the default formatter output.
   treefmtNix ? null,
   # Seam for the pinned-Git fetch so source-isolation tests can exercise the
   # production selection and build branch against a deterministic local tree.
   gitFetch ? args: builtins.fetchGit (args // {allRefs = true;}),
 }: let
-  builders = import ./builders {inherit pkgs lib;};
+  builders = import ./builders {inherit pkgs lib tools;};
   workspace = import ./workspace {inherit pkgs lib;};
   naming = import ./workspace/dependency-bindings.nix {inherit lib;};
   lockFormat = import ./workspace/lock-format.nix {inherit lib;};
@@ -552,7 +553,7 @@ in
       else
         (import ./builders {
           pkgs = pkgs.buildPackages;
-          inherit lib;
+          inherit lib tools;
         }).buildCrateWith {defaultLinker = null;};
 
     # Build one crate node from a resolved entry.
@@ -561,6 +562,7 @@ in
       package,
       features ? null,
       rustFlags,
+      scriptProfile ? "release",
       resolveDep,
       variantName ? null,
       edges ? null,
@@ -618,7 +620,7 @@ in
         override = cOverride;
         features = pkgFeatures;
         defaultRustcFlags = rustFlags;
-        inherit variantName;
+        inherit variantName scriptProfile;
       };
 
     # Global unified view: one cargo-like node per package.
@@ -707,6 +709,7 @@ in
 
     mkGlobalVariantCrates = {
       rustFlags,
+      scriptProfile ? "debug",
       scope,
       variantName ? null,
     }: let
@@ -716,7 +719,7 @@ in
           mkCrateNode {
             key = pkgKey;
             package = pkgKey;
-            inherit rustFlags variantName;
+            inherit rustFlags variantName scriptProfile;
             resolveDep = dep: graph.${dep};
           }
         else globalCrates.${pkgKey})
@@ -726,6 +729,7 @@ in
 
     mkContextVariantCrates = {
       rustFlags,
+      scriptProfile ? "debug",
       scope,
       root,
       variantName ? root,
@@ -739,7 +743,7 @@ in
             inherit (entry) features;
             edges = entry.dependency-edges;
             resolveHostDep = dep: contextHostCrates.${root}.${dep};
-            inherit rustFlags variantName;
+            inherit rustFlags variantName scriptProfile;
             resolveDep = dep: graph.${dep};
           }
         else contextCrates.${root}.${pkgKey})
@@ -800,10 +804,15 @@ in
       rustFlags = releaseCrateRustcFlags ++ extraFlags;
     in
       if usesGlobalGraph root
-      then mkGlobalVariantCrates {inherit rustFlags variantName scope;}
+      then
+        mkGlobalVariantCrates {
+          inherit rustFlags variantName scope;
+          scriptProfile = "release";
+        }
       else
         mkContextVariantCrates {
           inherit rustFlags root scope;
+          scriptProfile = "release";
           variantName = "${root}-${variantName}";
         };
 
@@ -840,6 +849,7 @@ in
           materializedOverride =
             cOverride
             // {
+              features = crates.${wpkg.id}.bloomeryFeatures;
               assets = map (asset: {
                 path = workspace.sources.materializeAsset asset;
                 name = workspace.sources.assetName asset;
@@ -1002,6 +1012,7 @@ in
                   dependencyBindings = unitBindings wpkg.id wpkg.id devCrates ["normal"];
                   inherit buildScriptBindings;
                   override = cOverrideDev;
+                  scriptProfile = "debug";
                   profile = effectiveDevBinaryProfile;
                   defaultRustcFlags = extraRustcFlags;
                 }
@@ -1157,6 +1168,7 @@ in
           name = mkCheckName wpkg.name "test";
           value = builderTest {
             inherit (cfg.checks) soak;
+            features = crates.${wpkg.id}.bloomeryFeatures;
             pkg = wpkg;
             src = cratePath;
             inherit crateDrv;
@@ -1184,6 +1196,7 @@ in
         in {
           name = mkCheckName wpkg.name "clippy";
           value = builderClippy {
+            features = crates.${wpkg.id}.bloomeryFeatures;
             pkg = wpkg;
             src = cratePath;
             dependencies = depDrvs;
@@ -1212,6 +1225,7 @@ in
         in {
           name = mkCheckName wpkg.name "check";
           value = builderCheck {
+            features = crates.${wpkg.id}.bloomeryFeatures;
             pkg = wpkg;
             src = cratePath;
             dependencies = depDrvs;
@@ -1309,6 +1323,8 @@ in
         in {
           name = mkCheckName wpkg.name "doc";
           value = builderDoc {
+            features = crates.${wpkg.id}.bloomeryFeatures;
+            defaultRustcFlags = testCrateRustcFlags;
             pkg = wpkg;
             src = cratePath;
             dependencies = depDrvs;
@@ -1340,6 +1356,8 @@ in
             then {
               name = mkCheckName wpkg.name "doctest";
               value = builderDocTest {
+                features = crates.${wpkg.id}.bloomeryFeatures;
+                defaultRustcFlags = testCrateRustcFlags;
                 pkg = wpkg;
                 src = cratePath;
                 crateDrv = crates.${wpkg.id} or null;

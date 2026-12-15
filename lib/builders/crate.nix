@@ -1,5 +1,6 @@
 {
   pkgs,
+  tools ? import ./build-tools.nix {inherit pkgs;},
   lib,
   topcoat ? import ./topcoat-tool.nix {inherit pkgs;},
   rustc ? pkgs.rustc,
@@ -33,6 +34,7 @@
   dependencies ? [],
   dependencyBindings ? null,
   buildScriptBindings ? dependencyBindings,
+  scriptProfile ? "release",
   override ? {},
   features ? [],
   defaultRustcFlags ? ["-Copt-level=3"],
@@ -41,6 +43,28 @@
   variantName ? null,
   buildScriptDependencies ? dependencies,
 }: let
+  script = import ./build-script.nix {
+    inherit
+      pkgs
+      lib
+      tools
+      rustc
+      stdenv
+      mold
+      lld
+      defaultLinker
+      pkg
+      src
+      edition
+      dependencies
+      buildScriptDependencies
+      buildScriptBindings
+      override
+      features
+      scriptProfile
+      ;
+    rustFlags = extraRustcFlags;
+  };
   compilerFlags = import ./compiler-flags.nix {inherit pkgs lib stdenv;};
   tailwindSupport = import ./tailwind.nix {inherit pkgs lib;};
   tailwind = tailwindSupport.forBuildScript buildScriptDependencies;
@@ -118,6 +142,9 @@ in
 
       passthru = {
         inherit pkg crateName dependencyBindings buildScriptBindings;
+        bloomeryLinks = script.links;
+        bloomeryFeatures = featureList;
+        buildScript = script.drv;
         bloomeryHasTopcoatAssets = hasTopcoatAssets;
         bloomeryProvidesTailwind = tailwindSupport.provides {
           inherit pkg dependencies;
@@ -173,14 +200,10 @@ in
           ENTRY="src/lib.rs"
         fi
 
-        ${import ./dependencies.nix {inherit lib;} {inherit dependencyBindings buildScriptBindings;}}
+        ${import ./dependencies.nix {inherit lib;} {inherit dependencyBindings;}}
         EXTERN_FLAGS=("''${EXTRA_FLAGS[@]}")
         EXTRA_LINK_FLAGS=()
         resolve_deps EXTERN_FLAGS EXTRA_LINK_FLAGS _deps "$STAGING_MODE" $dependencies
-        BUILD_SCRIPT_DEPS_DIR="_deps_bs"
-        BUILD_SCRIPT_EXTERN_FLAGS=()
-        BUILD_SCRIPT_DEP_LINK_FLAGS=()
-        resolve_deps BUILD_SCRIPT_EXTERN_FLAGS BUILD_SCRIPT_DEP_LINK_FLAGS _deps_bs link $buildScriptDependencies
 
         ACTIVE_FEATURES=(${lib.escapeShellArgs featureList})
         FEATURE_FLAGS=()
@@ -194,117 +217,9 @@ in
       buildPhase = ''
         runHook preBuild
 
-        mkdir -p _build_script/out
-        export OUT_DIR="$PWD/_build_script/out"
-        export TARGET="${stdenv.hostPlatform.rust.rustcTarget or stdenv.hostPlatform.config}"
-        export HOST="${stdenv.buildPlatform.rust.rustcTarget or stdenv.buildPlatform.config}"
-        export NUM_JOBS="$NIX_BUILD_CORES"
-        export OPT_LEVEL="3"
-        export PROFILE="release"
-        export CARGO_PKG_NAME="$PKG_NAME"
-        export CARGO_PKG_VERSION="$PKG_VERSION"
-        export CARGO_MANIFEST_DIR="$PWD"
-
-        while IFS='=' read -r key val; do
-          if [ -n "$key" ]; then
-            key_upper=$(echo "$key" | tr '[:lower:]-' '[:upper:]_')
-            if [ -n "$val" ]; then
-              val=$(echo "$val" | tr -d '"')
-              export "CARGO_CFG_$key_upper=$val"
-            else
-              export "CARGO_CFG_$key_upper=1"
-            fi
-          fi
-        done < <($RUSTC --print cfg)
-
-        BUILD_SCRIPT_FLAGS=()
-        BUILD_SCRIPT_LINK_FLAGS=()
-        if [ -f "$BUILD_SCRIPT" ]; then
-          echo "Compiling build script $BUILD_SCRIPT for $PKG_NAME..."
-          CARGO_CRATE_NAME=build_script_build $BUILD_RUSTC "$BUILD_SCRIPT" \
-            ${lib.escapeShellArgs compilerFlags.buildScript} \
-            --crate-name build_script_build \
-            --crate-type bin \
-            $EDITION_FLAG \
-            -L dependency=$BUILD_SCRIPT_DEPS_DIR \
-            "''${BUILD_SCRIPT_EXTERN_FLAGS[@]}" \
-            ${
-          if defaultLinker != null
-          then "-Clink-arg=-fuse-ld=${defaultLinker}"
-          else ""
-        } \
-            "''${FEATURE_FLAGS[@]}" \
-            -o _build_script/build_script_build
-
-          export OUT_DIR="$PWD/_build_script/out"
-          mkdir -p "$OUT_DIR"
-          export TARGET="${stdenv.hostPlatform.rust.rustcTarget or stdenv.hostPlatform.config}"
-          export HOST="${stdenv.buildPlatform.rust.rustcTarget or stdenv.buildPlatform.config}"
-          export NUM_JOBS="''${NIX_BUILD_CORES:-1}"
-          export OPT_LEVEL="3"
-          export PROFILE="release"
-          export CARGO_PKG_NAME="$PKG_NAME"
-          export CARGO_PKG_VERSION="$PKG_VERSION"
-          export CARGO_MANIFEST_DIR="$PWD"
-          export RUSTC="$RUSTC"
-          for feat in "''${ACTIVE_FEATURES[@]}"; do
-            feat_upper=$(echo "$feat" | tr '[:lower:]-' '[:upper:]_')
-            export "CARGO_FEATURE_$feat_upper=1"
-          done
-
-          echo "Executing build script for $PKG_NAME..."
-          if ! ./_build_script/build_script_build > _build_script/stdout.txt; then
-            echo "Build script for $PKG_NAME failed; captured stdout follows:" >&2
-            cat _build_script/stdout.txt >&2
-            exit 1
-          fi
-
-          BUILD_SCRIPT_METADATA=()
-
-          while IFS= read -r line; do
-            case "$line" in
-              cargo:rustc-cfg=*|cargo::rustc-cfg=*)
-                cfg_val="''${line#*rustc-cfg=}"
-                BUILD_SCRIPT_FLAGS+=("--cfg" "''$cfg_val")
-                ;;
-              cargo:rustc-link-lib=*|cargo::rustc-link-lib=*)
-                lib_val="''${line#*rustc-link-lib=}"
-                BUILD_SCRIPT_FLAGS+=("-l" "''$lib_val")
-                BUILD_SCRIPT_LINK_FLAGS+=("-l" "''$lib_val")
-                ;;
-              cargo:rustc-link-search=*|cargo::rustc-link-search=*)
-                search_val="''${line#*rustc-link-search=}"
-                prop_search="$search_val"
-                if [ -n "''${OUT_DIR:-}" ] && [[ "$search_val" == *"$OUT_DIR"* ]]; then
-                  prop_search="''${search_val//$OUT_DIR/_deps}"
-                fi
-                BUILD_SCRIPT_FLAGS+=("-L" "''$search_val")
-                BUILD_SCRIPT_LINK_FLAGS+=("-L" "''$prop_search")
-                ;;
-              cargo:rustc-env=*|cargo::rustc-env=*)
-                env_val="''${line#*rustc-env=}"
-                export "''$env_val"
-                ;;
-              cargo:rustc-flags=*|cargo::rustc-flags=*)
-                flags_val="''${line#*rustc-flags=}"
-                BUILD_SCRIPT_FLAGS+=(''${flags_val})
-                BUILD_SCRIPT_LINK_FLAGS+=(''${flags_val})
-                ;;
-              cargo:*=*|cargo::*=*)
-                if [ -n "''$LINKS_NAME" ]; then
-                  meta_pair="''${line#cargo::}"
-                  meta_pair="''${meta_pair#cargo:}"
-                  meta_key="''${meta_pair%%=*}"
-                  meta_val="''${meta_pair#*=}"
-                  meta_key_upper=$(echo "''$meta_key" | tr '[:lower:]-' '[:upper:]_')
-                  links_upper=$(echo "''$LINKS_NAME" | tr '[:lower:]-' '[:upper:]_')
-                  export "DEP_''${links_upper}_''${meta_key_upper}=''$meta_val"
-                  BUILD_SCRIPT_METADATA+=("export DEP_''${links_upper}_''${meta_key_upper}=\"''$meta_val\"")
-                fi
-                ;;
-            esac
-          done < _build_script/stdout.txt
-        fi
+        SCRIPT_KIND=lib
+        if [[ " ''${EXTRA_CRATE_TYPES[*]} " == *" cdylib "* ]]; then SCRIPT_KIND=cdylib; fi
+        ${script.consume "$SCRIPT_KIND"}
 
         # Compile the crate
         # rustc writes to a build-local directory; $out receives only archives.
@@ -312,7 +227,7 @@ in
         mkdir -p "$RUSTC_OUT" $out/nix-support
         echo "Compiling $CRATE_NAME ($CRATE_TYPE)..."
 
-        $RUSTC "$ENTRY" \
+        ${script.environment}$RUSTC "$ENTRY" \
           --crate-name "$CRATE_NAME" \
           --crate-type "$CRATE_TYPE" \
           "''${EXTRA_CRATE_TYPES[@]}" \
@@ -453,8 +368,17 @@ in
         export DEP_META_NAME="$DEP_META_NAME"
         export DEP_LIB_NAME="$DEP_LIB_NAME"
         export DEP_IS_PROC_MACRO="$IS_PROC_MACRO"
-        export DEP_RUSTC_LINK_FLAGS="''${BUILD_SCRIPT_LINK_FLAGS[*]}"
         EOF
+        {
+          printf 'DEP_RUSTC_LINK_FLAGS=('
+          if [ "''${#BUILD_SCRIPT_LINK_FLAGS[@]}" -gt 0 ]; then
+            printf ' %q' "''${BUILD_SCRIPT_LINK_FLAGS[@]}"
+          fi
+          echo ' )'
+        } >> "$out/nix-support/meta.sh"
+        if [ -n "''${SCRIPT_RESULT:-}" ]; then
+          cp "$SCRIPT_RESULT" "$out/nix-support/build-script.json"
+        fi
         if [ -f "$out/lib.tar.zst" ]; then
           echo "export DEP_LIB_ARCHIVE=\"$out/lib.tar.zst\"" >> "$out/nix-support/meta.sh"
         fi
@@ -468,10 +392,6 @@ in
         if [ -d "$out/public" ]; then
           echo "export DEP_PUBLIC_DIR=\"$out/public\"" >> "$out/nix-support/meta.sh"
         fi
-        if [ ''${#BUILD_SCRIPT_METADATA[@]} -gt 0 ]; then
-          printf '%s\n' "''${BUILD_SCRIPT_METADATA[@]}" >> "$out/nix-support/meta.sh"
-        fi
-
         runHook postInstall
       '';
     }

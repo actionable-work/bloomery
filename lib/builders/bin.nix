@@ -1,5 +1,6 @@
 {
   pkgs,
+  tools ? import ./build-tools.nix {inherit pkgs;},
   lib,
   topcoat ? import ./topcoat-tool.nix {inherit pkgs;},
   rustc ? pkgs.rustc,
@@ -44,6 +45,8 @@ in
       then dependencies
       else map (binding: binding.dependency) buildScriptBindings
     ),
+    features ? [],
+    scriptProfile ? "release",
     override ? {},
     profile ? {},
     defaultRustcFlags ? ["-Copt-level=3"],
@@ -58,6 +61,28 @@ in
     # Assets installed alongside the executable before it was optimized.
     assetsFrom ? null,
   }: let
+    script = import ./build-script.nix {
+      inherit
+        pkgs
+        lib
+        tools
+        rustc
+        stdenv
+        mold
+        lld
+        defaultLinker
+        pkg
+        src
+        edition
+        dependencies
+        buildScriptDependencies
+        buildScriptBindings
+        override
+        features
+        scriptProfile
+        ;
+      rustFlags = extraRustcFlags;
+    };
     compilerFlags = import ./compiler-flags.nix {inherit pkgs lib stdenv;};
     tailwind = (import ./tailwind.nix {inherit pkgs lib;}).forBuildScript buildScriptDependencies;
     assetDeps = dependencies ++ lib.optional (crateDrv != null) crateDrv;
@@ -109,6 +134,7 @@ in
 
         nativeBuildInputs = nativeBuildInputs;
         buildInputs = buildInputs;
+        passthru.buildScript = script.drv;
         inherit dependencies buildScriptDependencies;
 
         RUSTC = "${rustc}/bin/rustc";
@@ -192,14 +218,10 @@ in
                   exit 1
                 fi
 
-            ${import ./dependencies.nix {inherit lib;} {inherit dependencyBindings buildScriptBindings;}}
+            ${import ./dependencies.nix {inherit lib;} {inherit dependencyBindings;}}
             EXTERN_FLAGS=()
             EXTRA_LINK_FLAGS=()
             resolve_deps EXTERN_FLAGS EXTRA_LINK_FLAGS _deps link $dependencies $crateDrv
-            BUILD_SCRIPT_DEPS_DIR="_deps_bs"
-            BUILD_SCRIPT_EXTERN_FLAGS=()
-            BUILD_SCRIPT_DEP_LINK_FLAGS=()
-            resolve_deps BUILD_SCRIPT_EXTERN_FLAGS BUILD_SCRIPT_DEP_LINK_FLAGS _deps_bs link $buildScriptDependencies
 
                 runHook postConfigure
           '';
@@ -216,67 +238,12 @@ in
           else ''
             runHook preBuild
 
-            # Handle build script (build.rs)
-            BUILD_SCRIPT_FLAGS=()
-            BUILD_SCRIPT_LINK_FLAGS=()
-            if [ -f "$BUILD_SCRIPT" ]; then
-              echo "Compiling build script for $PKG_NAME..."
-              mkdir -p _build_script
-              CARGO_CRATE_NAME=build_script_build $BUILD_RUSTC "$BUILD_SCRIPT" \
-                ${lib.escapeShellArgs compilerFlags.buildScript} \
-            --crate-name build_script_build \
-                --crate-type bin \
-                $EDITION_FLAG \
-                -L dependency=$BUILD_SCRIPT_DEPS_DIR \
-                "''${BUILD_SCRIPT_EXTERN_FLAGS[@]}" \
-                -o _build_script/build_script_build
-
-              export OUT_DIR="$PWD/_build_script/out"
-              mkdir -p "$OUT_DIR"
-              export TARGET="${stdenv.hostPlatform.rust.rustcTarget or stdenv.hostPlatform.config}"
-              export HOST="${stdenv.buildPlatform.rust.rustcTarget or stdenv.buildPlatform.config}"
-              export NUM_JOBS="$NIX_BUILD_CORES"
-              export OPT_LEVEL="3"
-              export PROFILE="release"
-              export CARGO_PKG_NAME="$PKG_NAME"
-              export CARGO_PKG_VERSION="$PKG_VERSION"
-              export CARGO_MANIFEST_DIR="$PWD"
-
-              echo "Executing build script for $PKG_NAME..."
-              ./_build_script/build_script_build > _build_script/stdout.txt || true
-
-              while IFS= read -r line; do
-                case "$line" in
-                  cargo:rustc-cfg=*|cargo::rustc-cfg=*)
-                    BUILD_SCRIPT_FLAGS+=("--cfg" "''${line#*rustc-cfg=}")
-                    ;;
-                  cargo:rustc-link-lib=*|cargo::rustc-link-lib=*)
-                    lib_val="''${line#*rustc-link-lib=}"
-                    BUILD_SCRIPT_FLAGS+=("-l" "''$lib_val")
-                    BUILD_SCRIPT_LINK_FLAGS+=("-l" "''$lib_val")
-                    ;;
-                  cargo:rustc-link-search=*|cargo::rustc-link-search=*)
-                    search_val="''${line#*rustc-link-search=}"
-                    BUILD_SCRIPT_FLAGS+=("-L" "''$search_val")
-                    BUILD_SCRIPT_LINK_FLAGS+=("-L" "''$search_val")
-                    ;;
-                  cargo:rustc-env=*|cargo::rustc-env=*)
-                    env_val="''${line#*rustc-env=}"
-                    export "''$env_val"
-                    ;;
-                  cargo:rustc-flags=*|cargo::rustc-flags=*)
-                    flags_val="''${line#*rustc-flags=}"
-                    BUILD_SCRIPT_FLAGS+=(''${flags_val})
-                    BUILD_SCRIPT_LINK_FLAGS+=(''${flags_val})
-                    ;;
-                esac
-              done < _build_script/stdout.txt
-            fi
+            ${script.consume "bins"}
 
             mkdir -p $out/bin
             echo "Compiling binary $BIN_NAME from $ENTRY..."
 
-            $RUSTC "$ENTRY" \
+            ${script.environment}$RUSTC "$ENTRY" \
               --crate-name "$CRATE_NAME" \
               --crate-type bin \
               $EDITION_FLAG \
@@ -284,7 +251,7 @@ in
               "''${EXTERN_FLAGS[@]}" \
               "''${BUILD_SCRIPT_FLAGS[@]}" \
               "''${EXTRA_LINK_FLAGS[@]}" \
-              ${lib.escapeShellArgs (extraRustcFlags ++ compilerFlags.target)} \
+              ${lib.escapeShellArgs (script.featureFlags ++ extraRustcFlags ++ compilerFlags.target)} \
               -o "$out/bin/$BIN_NAME"
 
             runHook postBuild

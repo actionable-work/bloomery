@@ -1,0 +1,5 @@
+[package]
+edition = "2024"
+license.workspace = true
+name = "bloomery-build-script"
+version = "0.1.0"

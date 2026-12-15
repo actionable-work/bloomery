@@ -390,52 +390,23 @@ in {
 
   testCrateBuilderBuildScriptHandling = {
     expr = {
-      setsOutDir = lib.hasInfix "OUT_DIR" crateDrv.buildPhase;
-      setsTarget = lib.hasInfix "TARGET" crateDrv.buildPhase;
-      setsNumJobs = lib.hasInfix "NUM_JOBS" crateDrv.buildPhase;
-      setsCargoCfg = lib.hasInfix "CARGO_CFG_" crateDrv.buildPhase;
-      setsCargoFeature = lib.hasInfix "CARGO_FEATURE_" crateDrv.buildPhase;
-      parsesLegacyDirectives = lib.hasInfix "cargo:rustc-cfg=" crateDrv.buildPhase;
-      parsesModernDirectives = lib.hasInfix "cargo::rustc-cfg=" crateDrv.buildPhase;
-      propagatesLinksMetadata = lib.hasInfix "DEP_" crateDrv.buildPhase;
-      setsManifestLinks = lib.hasInfix "CARGO_MANIFEST_LINKS" crateDrv.configurePhase;
+      consumesResult = lib.hasInfix (builtins.unsafeDiscardStringContext "${crateDrv.buildScript}/result.json") crateDrv.buildPhase;
+      features = crateDrv.buildScript.ACTIVE_FEATURES;
+      profile = crateDrv.buildScript.PROFILE;
+      optimization = crateDrv.buildScript.OPT_LEVEL;
+      setsManifestLinks = lib.hasInfix "CARGO_MANIFEST_LINKS" crateDrv.buildScript.buildPhase;
     };
     expected = {
-      setsOutDir = true;
-      setsTarget = true;
-      setsNumJobs = true;
-      setsCargoCfg = true;
-      setsCargoFeature = true;
-      parsesLegacyDirectives = true;
-      parsesModernDirectives = true;
-      propagatesLinksMetadata = true;
+      consumesResult = true;
+      features = "alpha beta";
+      profile = "release";
+      optimization = "3";
       setsManifestLinks = true;
-    };
-  };
-
-  testCrateBuilderBuildScriptFailureIsNotSwallowed = {
-    expr = {
-      doesNotSwallowFailure = !(lib.hasInfix "stdout.txt || true" crateDrv.buildPhase);
-      guardsExecution = lib.hasInfix "if ! ./_build_script/build_script_build > _build_script/stdout.txt" crateDrv.buildPhase;
-      reportsCapturedOutput =
-        lib.hasInfix "Build script for $PKG_NAME failed" crateDrv.buildPhase
-        && lib.hasInfix "cat _build_script/stdout.txt" crateDrv.buildPhase;
-      abortsDerivation = lib.hasInfix "exit 1" crateDrv.buildPhase;
-    };
-    expected = {
-      doesNotSwallowFailure = true;
-      guardsExecution = true;
-      reportsCapturedOutput = true;
-      abortsDerivation = true;
     };
   };
 
   testCrateBuilderNativeArtifactPropagation = {
     expr = {
-      rewritesOutDirSearch =
-        lib.hasInfix "prop_search" crateDrv.buildPhase
-        && lib.hasInfix "search_val//$OUT_DIR/_deps" crateDrv.buildPhase;
-      keepsOwnSearch = lib.hasInfix "rustc-link-search" crateDrv.buildPhase;
       installsNativeLibraries =
         lib.hasInfix "-name '*.a'" crateDrv.installPhase
         && lib.hasInfix "-name '*.so'" crateDrv.installPhase
@@ -443,8 +414,6 @@ in {
       archivesNativeLibraries = lib.hasInfix "lib.tar.zst" crateDrv.installPhase;
     };
     expected = {
-      rewritesOutDirSearch = true;
-      keepsOwnSearch = true;
       installsNativeLibraries = true;
       archivesNativeLibraries = true;
     };
@@ -480,14 +449,12 @@ in {
 
   testBinaryBuilderBuildScriptAndEntrypoint = {
     expr = {
-      setsOutDir = lib.hasInfix "OUT_DIR" binDrv.buildPhase;
-      parsesDirectives = lib.hasInfix "cargo::rustc-cfg=" binDrv.buildPhase;
+      skipsAbsentScript = binDrv.buildScript == null;
       invokesRustc = lib.hasInfix "$RUSTC" binDrv.buildPhase;
       setsCrateName = lib.hasInfix "--crate-name" binDrv.buildPhase;
     };
     expected = {
-      setsOutDir = true;
-      parsesDirectives = true;
+      skipsAbsentScript = true;
       invokesRustc = true;
       setsCrateName = true;
     };

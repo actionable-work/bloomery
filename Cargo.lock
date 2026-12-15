@@ -199,6 +199,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "bloomery-build-script"
+version = "0.1.0"
+
+[[package]]
 name = "bloomery-cargo-metadata"
 version = "0.1.0"
 dependencies = [

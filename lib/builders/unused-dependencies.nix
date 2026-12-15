@@ -32,11 +32,34 @@
   # already removed.
   declarations ? [],
   features ? [],
+  scriptProfile ? "debug",
   override ? {},
   defaultRustcFlags ? [],
   edition ? null,
 }: let
   analyzer = tools.bloomery-unused-analyzer;
+  script = import ./build-script.nix {
+    inherit
+      pkgs
+      lib
+      tools
+      rustc
+      stdenv
+      mold
+      lld
+      defaultLinker
+      pkg
+      src
+      edition
+      dependencies
+      buildScriptDependencies
+      buildScriptBindings
+      override
+      features
+      scriptProfile
+      ;
+    rustFlags = extraRustcFlags;
+  };
   compilerFlags = import ./compiler-flags.nix {inherit pkgs lib stdenv;};
   linker = (import ./linker.nix {inherit pkgs lib;}).resolve {inherit defaultLinker mold lld;};
   pname = pkg.name;
@@ -67,6 +90,7 @@ in
 
       nativeBuildInputs = (override.nativeBuildInputs or []) ++ [rustc pkgs.stdenv.cc pkgs.zstd] ++ lib.optional (linker.package != null) linker.package ++ tailwind.nativeBuildInputs;
       buildInputs = override.buildInputs or [];
+      passthru.buildScript = script.drv;
       inherit dependencies buildScriptDependencies;
 
       RUSTC = "${rustc}/bin/rustc";
@@ -81,7 +105,6 @@ in
       CARGO_PKG_VERSION = version;
       TARGETS = targetLines;
       DOCTESTS = flag runsDoctests;
-      ACTIVE_FEATURES = lib.concatStringsSep " " features;
       DECLARATIONS = declarationLines;
       NORMAL_EXTERNS = lib.concatStringsSep " " (externNames "normal");
       DEV_EXTERNS = lib.concatStringsSep " " (externNames "dev");
@@ -158,7 +181,7 @@ in
           echo "Analyzing $label..."
           if ! "$@" --out-dir "_unused/$UNIT" ${lib.escapeShellArgs lintFlags} 2> "$log"; then
             echo "Could not compile $label of $PKG_NAME:" >&2
-            "$@" --out-dir "_unused/$UNIT" --cap-lints=warn >&2 || true
+            "$@" --out-dir "_unused/$UNIT" --cap-lints=warn >&2
             exit 1
           fi
           ANALYSIS+=(unit "$kind" "$log" "$names")
@@ -168,21 +191,6 @@ in
           ANALYSIS+=(skipped "$1" "$2" "$3")
         }
 
-        # The environment Cargo gives build scripts.
-        while IFS='=' read -r key val; do
-          if [ -n "$key" ]; then
-            key_upper=$(echo "$key" | tr '[:lower:]-' '[:upper:]_')
-            val=$(echo "$val" | tr -d '"')
-            export "CARGO_CFG_$key_upper=''${val:-1}"
-          fi
-        done < <($RUSTC --print cfg)
-        for feature in $ACTIVE_FEATURES; do
-          feature_upper=$(echo "$feature" | tr '[:lower:]-' '[:upper:]_')
-          export "CARGO_FEATURE_$feature_upper=1"
-        done
-        export CARGO_PKG_NAME="$PKG_NAME" CARGO_PKG_VERSION="$PKG_VERSION" RUSTC="$RUSTC"
-
-        BUILD_SCRIPT_FLAGS=()
         while read -r kind name harness crate_type enabled path; do
           if [ "$kind" != build ]; then continue; fi
           if [ "$enabled" = 0 ] || [ ! -f "$path" ]; then
@@ -198,29 +206,10 @@ in
             ${lib.escapeShellArgs compilerFlags.buildScript} \
             --crate-name build_script_build --crate-type bin $EDITION_FLAG \
             -L dependency=_deps_bs "''${BUILD_SCRIPT_EXTERN_FLAGS[@]}" \
-            ${lib.escapeShellArgs linker.flags}
-
-          export OUT_DIR="$PWD/_build_script/out"
-          mkdir -p "$OUT_DIR"
-          export TARGET="${stdenv.hostPlatform.rust.rustcTarget or stdenv.hostPlatform.config}"
-          export HOST="${stdenv.buildPlatform.rust.rustcTarget or stdenv.buildPlatform.config}"
-          export NUM_JOBS="$NIX_BUILD_CORES" OPT_LEVEL=0 PROFILE=debug
-          if ! "./_unused/$UNIT/build_script_build" < /dev/null > _build_script_stdout.txt; then
-            echo "Build script $path of $PKG_NAME failed; captured stdout follows:" >&2
-            cat _build_script_stdout.txt >&2
-            exit 1
-          fi
-          while IFS= read -r raw_line; do
-            line="''${raw_line#cargo::}"
-            if [ "$line" = "$raw_line" ]; then line="''${raw_line#cargo:}"; fi
-            case "$line" in
-              rustc-cfg=*) BUILD_SCRIPT_FLAGS+=("--cfg" "''${line#rustc-cfg=}") ;;
-              rustc-check-cfg=*) BUILD_SCRIPT_FLAGS+=("--check-cfg" "''${line#rustc-check-cfg=}") ;;
-              rustc-env=*) export "''${line#rustc-env=}" ;;
-            esac
-          done < _build_script_stdout.txt
+            ${lib.escapeShellArgs (linker.flags ++ featureFlags)} --emit=metadata
         done <<< "$TARGETS"
 
+        ${script.consume "metadata"}
         COMMON_FLAGS=(
           $EDITION_FLAG --emit=metadata -L dependency=_deps
           "''${BUILD_SCRIPT_FLAGS[@]}"
@@ -239,16 +228,16 @@ in
                 CRATE_FLAGS=(--crate-name "$name" --crate-type proc-macro --extern proc_macro)
               fi
               CARGO_CRATE_NAME="$name" analyze "library $path" normal "$NORMAL_EXTERNS" \
-                $RUSTC "$path" "''${CRATE_FLAGS[@]}" "''${PRODUCTION_EXTERN_FLAGS[@]}" "''${COMMON_FLAGS[@]}"
+                ${script.environment}$RUSTC "$path" "''${CRATE_FLAGS[@]}" "''${PRODUCTION_EXTERN_FLAGS[@]}" "''${COMMON_FLAGS[@]}"
               CARGO_CRATE_NAME="$name" analyze "library unit tests $path" dev "$DEV_EXTERNS" \
-                $RUSTC --test "$path" "''${CRATE_FLAGS[@]}" "''${TEST_EXTERN_FLAGS[@]}" "''${COMMON_FLAGS[@]}"
+                ${script.environment}$RUSTC --test "$path" "''${CRATE_FLAGS[@]}" "''${TEST_EXTERN_FLAGS[@]}" "''${COMMON_FLAGS[@]}"
               ;;
             bin)
               CARGO_CRATE_NAME="$name" CARGO_BIN_NAME="$name" analyze "binary $path" normal "$NORMAL_EXTERNS" \
-                $RUSTC "$path" --crate-name "$name" --crate-type bin \
+                ${script.environment}$RUSTC "$path" --crate-name "$name" --crate-type bin \
                 "''${PRODUCTION_EXTERN_FLAGS[@]}" "''${SELF_EXTERN_FLAGS[@]}" "''${COMMON_FLAGS[@]}"
               CARGO_CRATE_NAME="$name" CARGO_BIN_NAME="$name" analyze "binary unit tests $path" dev "$DEV_EXTERNS" \
-                $RUSTC --test "$path" --crate-name "$name" \
+                ${script.environment}$RUSTC --test "$path" --crate-name "$name" \
                 "''${TEST_EXTERN_FLAGS[@]}" "''${SELF_EXTERN_FLAGS[@]}" "''${COMMON_FLAGS[@]}"
               ;;
             test | bench | example)
@@ -259,7 +248,7 @@ in
                 MODE_FLAGS=(--crate-type bin)
               fi
               CARGO_CRATE_NAME="$name" analyze "$kind $path" dev "$DEV_EXTERNS" \
-                $RUSTC "''${MODE_FLAGS[@]}" "$path" --crate-name "$name" \
+                ${script.environment}$RUSTC "''${MODE_FLAGS[@]}" "$path" --crate-name "$name" \
                 "''${TEST_EXTERN_FLAGS[@]}" "''${SELF_EXTERN_FLAGS[@]}" "''${COMMON_FLAGS[@]}"
               ;;
           esac

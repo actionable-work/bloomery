@@ -124,6 +124,9 @@ maxUntiedTests = 0           # Maximum nonexempt untied sites in deny mode.
 requireCrateOwnership = true # Require an ownership mapping or exclusion for every selected workspace crate.
 untiedTests = "report"       # Untied-test policy: off, advisory reporting, or a failing budget.
 
+[checks.specifications.crates."packages/rust/bins/build-script/Cargo.toml"]
+features = ["NIXLIB/GRAPH"]
+
 [checks.specifications.crates."packages/rust/bins/cli/Cargo.toml"]
 features = ["CLI/INTERFACE"] # Feature identifiers owned by this crate.
 

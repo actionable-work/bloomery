@@ -41,7 +41,7 @@
       configures ["crate"] "STAGING_MODE=link"
       && configures ["crate"] "EXTRA_CRATE_TYPES[@]";
     "binaries, tests, and doctests stage libraries" = configures ["bin" "test" "doctest"] "_deps link $dependencies $crateDrv";
-    "build scripts stage libraries" = configures ["crate" "check" "clippy" "doc" "test" "doctest" "bin"] "_deps_bs link $buildScriptDependencies";
+    "build scripts stage libraries" = lib.all (phase: lib.hasInfix "_deps_bs link $buildScriptDependencies" phase.buildScript.buildPhase) (lib.attrValues phases);
   };
   broken = lib.attrNames (lib.filterAttrs (_: holds: !holds) contracts);
 in
