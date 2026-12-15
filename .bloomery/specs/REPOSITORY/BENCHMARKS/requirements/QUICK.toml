@@ -1,0 +1,37 @@
+schema_version = 1
+group = "QUICK"
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-QUICK-001"
+title = "Offline evaluation and graph budgets"
+manual = false
+design = "design/quick.md"
+ears = { type = "ubiquitous", system = "the quick benchmark", action = "bound evaluator thunks and package and check derivation counts for both fixtures offline" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-QUICK-002"
+title = "Incremental package graph budgets"
+manual = false
+design = "design/quick.md"
+ears = { type = "ubiquitous", system = "the quick benchmark", action = "bound newly introduced simple package derivations for each incremental scenario" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-QUICK-003"
+title = "Actionable budget failures"
+manual = false
+design = "design/quick.md"
+ears = { type = "ubiquitous", system = "the quick benchmark", action = "report the fixture, scenario, metric, measurement, budget, tolerance and update procedure for each overrun" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-QUICK-004"
+title = "Interleaved comparisons"
+manual = false
+design = "design/quick.md"
+ears = { type = "ubiquitous", system = "the quick benchmark", action = "alternate warmed baseline and working tree builds of the simple fixture" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-QUICK-005"
+title = "Timing and noise report"
+manual = false
+design = "design/quick.md"
+ears = { type = "ubiquitous", system = "the quick benchmark", action = "report median times, relative changes and median absolute deviations for each timed scenario" }

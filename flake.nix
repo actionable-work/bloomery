@@ -134,6 +134,14 @@
                 type = "app";
                 program = "${wrapped}/bin/bloomery";
               };
+              bench-quick = {
+                type = "app";
+                program = "${(import ./nix/checks/quick-benchmark.nix {
+                  inherit pkgs;
+                  source = self.outPath;
+                  treefmtNix = treefmt-nix;
+                }).app}/bin/bench-quick";
+              };
               bench = {
                 type = "app";
                 program = "${bench}/bin/bloomery-bench";

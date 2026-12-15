@@ -1,0 +1,30 @@
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -14 +14 @@
+-version = "1.0.10"
++version = "1.0.9"
+@@ -16 +16 @@
+-checksum = "b1a46d1a171d865aa5f83f92695765caa047a9b4cbae2cbf37dbd613a793fd4c"
++checksum = "af150ab688ff2122fcef229be89cb50dd66af9e01a4ff320cc137eecc9bacc38"
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -11 +11 @@
+-itoa = "=1.0.10"
++itoa = "=1.0.9"
+--- a/bloomery.lock
++++ b/bloomery.lock
+@@ -4 +4 @@
+-cargo-lock-hash = "17fed0cde6ec8da9eaba182f15c8a915df4fe50bb19f644af23f41fe57c971e0"
++cargo-lock-hash = "b6cfb96903cf24b5d55ebbcacd51452d1b64f6c6f3ebb697a13f70762da45404"
+@@ -11 +11 @@
+-[packages."itoa-1.0.10"]
++[packages."itoa-1.0.9"]
+@@ -19 +19 @@
+-dependency-edges = [{ package = "itoa-1.0.10" }]
++dependency-edges = [{ package = "itoa-1.0.9" }]
+@@ -26 +26 @@
+-    "itoa-1.0.10",
++    "itoa-1.0.9",
+@@ -32 +32 @@
+-    "itoa-1.0.10",
++    "itoa-1.0.9",

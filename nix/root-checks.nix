@@ -45,6 +45,14 @@ in
     };
     "billet:diagnostics" = import ../lib/billets-diagnostics.test.nix {inherit pkgs;};
   }
+  // lib.optionalAttrs (system == "x86_64-linux") {
+    "benchmarks:quick" =
+      (import ./checks/quick-benchmark.nix {
+        inherit pkgs;
+        source = self.outPath;
+        treefmtNix = self.inputs.treefmt-nix;
+      }).check;
+  }
   # Budgets are recorded per system; systems without one have no budget check.
   // lib.optionalAttrs ((lib.importJSON ../lib/check-catalog-budget.json) ? ${system}) {
     "check-catalog:budget" = import ../lib/check-catalog-budget.test.nix {
