@@ -111,53 +111,13 @@ in
         runHook preConfigure
 
         export CARGO_MANIFEST_DIR="$PWD"
-        ${import ./library-metadata.nix {inherit lib;} {inherit pkg;}}
-
-        EDITION="${
-          if edition != null
-          then edition
-          else "2021"
-        }"
-        if [ "${
-          if edition != null
-          then "1"
-          else "0"
-        }" = "0" ] && [ -f Cargo.toml ]; then
-          DETECTED_EDITION=$(sed -n -E 's/^[[:space:]]*edition[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' Cargo.toml | head -n 1)
-          if [ -n "$DETECTED_EDITION" ]; then
-            EDITION="$DETECTED_EDITION"
-          fi
-        fi
-        EDITION_FLAG="--edition=$EDITION"
+        ${import ./library-metadata.nix {inherit lib;} {inherit pkg src edition isProcMacro;}}
 
         ENTRY=""
-        if [ -f Cargo.toml ]; then
-          LIB_PATH=$(sed -n -E '/^[[:space:]]*\[lib\]/,/^[[:space:]]*\[/ s/^[[:space:]]*path[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' Cargo.toml | head -n 1)
-          if [ -n "$LIB_PATH" ] && [ -f "$LIB_PATH" ]; then
-            ENTRY="$LIB_PATH"
-          fi
-        fi
-        if [ -z "$ENTRY" ]; then
-          if [ -f src/lib.rs ]; then
-            ENTRY="src/lib.rs"
-          elif [ -f lib.rs ]; then
-            ENTRY="lib.rs"
-          fi
-        fi
-
-        IS_PROC_MACRO=${
-          if isProcMacro == true
-          then "1"
-          else "0"
-        }
-        if [ "${
-          if isProcMacro != null
-          then "1"
-          else "0"
-        }" = "0" ] && [ -f Cargo.toml ] && grep -q -E 'proc-macro[[:space:]]*=[[:space:]]*true' Cargo.toml; then
-          IS_PROC_MACRO=1
-        fi
         CRATE_TYPE="lib"
+        if [ -f "$LIB_PATH" ]; then
+          ENTRY="$LIB_PATH"
+        fi
         PROC_MACRO_FLAGS=()
         if [ "$IS_PROC_MACRO" = "1" ]; then
           CRATE_TYPE="proc-macro"
@@ -187,9 +147,9 @@ in
         runHook preBuild
 
         BUILD_SCRIPT_FLAGS=()
-        if [ -f build.rs ]; then
+        if [ -f "$BUILD_SCRIPT" ]; then
           mkdir -p _build_script
-          CARGO_CRATE_NAME=build_script_build $BUILD_RUSTC build.rs \
+          CARGO_CRATE_NAME=build_script_build $BUILD_RUSTC "$BUILD_SCRIPT" \
             ${lib.escapeShellArgs compilerFlags.buildScript} \
             --crate-name build_script_build \
             --crate-type bin \

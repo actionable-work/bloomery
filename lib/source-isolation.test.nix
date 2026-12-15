@@ -637,7 +637,7 @@ in {
       discoverySourceStaysNarrow = !(builtins.pathExists (resolved.evalSrc + "/code/library.rs"));
     };
     expected = {
-      symlinkEntrypoints = ["build.rs" "lib.rs"];
+      symlinkEntrypoints = ["lib.rs" "build.rs"];
       libEntrypointSelected = true;
       buildEntrypointSelected = true;
       targetNotSelectedByFileset = true;

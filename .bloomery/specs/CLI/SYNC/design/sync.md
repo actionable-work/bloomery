@@ -102,6 +102,9 @@ each resolution once; the Nix reader expands it to full records.
   their workspace-wide active `features`, activated `dependency-edges`,
   `proc-macro`, edition metadata, optional `lib-name`, and optional `license`
   and `license-file` metadata from the final `cargo metadata` package records.
+- External libraries carry a package-relative `lib-path`, optional additional
+  `crate-types`, optional `build-script` path and optional `links`. Only a
+  resolved custom-build target enables a script for these records.
 - A `contexts` table keyed by workspace member. Each context lists the packages
   in that member's fully-unified closure under `packages`.
 - A package resolved differently in some context than in the global record
@@ -154,7 +157,7 @@ on activated edges so build-unit selection can exclude inapplicable branches.
 Contexts do not depend on `build.unify`; toggling that setting leaves
 the lock valid and byte-identical on regeneration. Derive graph edges and package
 license metadata from the same final locked Cargo metadata snapshot, retaining
-the edition fallback (`2021`). License metadata adds no Cargo invocation.
+the edition fallback (`2015`). License metadata adds no Cargo invocation.
 Library and edge metadata use that snapshot without additional Cargo invocations.
 
 Canonical output sorts package keys, context keys, context package lists,

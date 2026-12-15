@@ -1,5 +1,15 @@
 # Derivation contracts
 
+## Manifest inputs
+
+Nix resolves compiler inputs once per package from Cargo target metadata and
+structured workspace manifests. Builders consume those inputs without parsing
+manifest text. The edition defaults to 2015. Only the library table selects a
+custom library path, otherwise Cargo uses `src/lib.rs`. The same target supplies
+the library name, proc-macro flag and crate types. Package `build` selects a
+script path, false disables it, and automatic discovery uses `build.rs`.
+Package `links` supplies the build script's native library identity.
+
 ## Crate compilation
 
 A crate derivation invokes `rustc` directly. It builds an `rlib` for libraries
@@ -37,9 +47,10 @@ propagated as described in [Build-script native artifacts](native-artifacts.md).
 
 ## Feature compilation
 
-Active features become `--cfg feature="..."` flags. Features implied through a
-crate's `[features]` table are expanded, and features that only reference
-optional dependencies absent from the graph are skipped. With non-unified
+Only resolved features become `--cfg feature="..."` flags and build script
+feature variables. Evaluation closes local implications transitively.
+`dep:` activates a dependency and `?/` forwards a feature only to an active
+dependency. Neither directive becomes a local feature. With non-unified
 resolution a package reachable from more than one context produces one crate
 derivation per context. Each context variant carries a distinct deterministic
 identifier derived from the context and the package ID; that identifier

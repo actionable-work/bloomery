@@ -4,6 +4,7 @@ version = 4
 cargo-lock-hash = "ce856d461e5f40ff53e951300ebdc3b8d7bb2487916c74d66f0a8d22b597712c"
 
 [packages."symlink-entry-0.1.0"]
+lib-name = "symlink_entry"
 proc-macro = false
 edition = "2021"
 

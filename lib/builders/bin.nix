@@ -166,23 +166,10 @@ in
 
                 export CARGO_MANIFEST_DIR="$PWD"
 
-                # Determine Edition
-                EDITION="${
-              if edition != null
-              then edition
-              else "2021"
-            }"
-                if [ "${
-              if edition != null
-              then "1"
-              else "0"
-            }" = "0" ] && [ -f Cargo.toml ]; then
-                  DETECTED_EDITION=$(sed -n -E 's/^[[:space:]]*edition[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' Cargo.toml | head -n 1)
-                  if [ -n "$DETECTED_EDITION" ]; then
-                    EDITION="$DETECTED_EDITION"
-                  fi
-                fi
-                EDITION_FLAG="--edition=$EDITION"
+                ${import ./library-metadata.nix {inherit lib;} {
+              inherit pkg src edition;
+              binary = true;
+            }}
 
                 # Find binary entrypoint
                 ENTRY="${
@@ -232,10 +219,10 @@ in
             # Handle build script (build.rs)
             BUILD_SCRIPT_FLAGS=()
             BUILD_SCRIPT_LINK_FLAGS=()
-            if [ -f build.rs ]; then
+            if [ -f "$BUILD_SCRIPT" ]; then
               echo "Compiling build script for $PKG_NAME..."
               mkdir -p _build_script
-              CARGO_CRATE_NAME=build_script_build $BUILD_RUSTC build.rs \
+              CARGO_CRATE_NAME=build_script_build $BUILD_RUSTC "$BUILD_SCRIPT" \
                 ${lib.escapeShellArgs compilerFlags.buildScript} \
             --crate-name build_script_build \
                 --crate-type bin \

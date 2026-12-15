@@ -64,6 +64,44 @@
     };
   };
 
+  # Read local manifests from the evaluation tree, never from filtered or
+  # generated build inputs. External target paths come from cargo metadata.
+  metadata = {
+    crateDir ? null,
+    manifest ?
+      if crateDir == null
+      then {}
+      else (import ./sources.nix {inherit lib;}).readManifest crateDir,
+    locked ? {},
+    workspacePackage ? {},
+  }: let
+    package = manifest.package or {};
+    library = manifest.lib or {};
+    declared = package.build or null;
+    edition = package.edition or "2015";
+    exists = path: crateDir != null && isFile (crateDir + "/${path}");
+  in {
+    edition =
+      locked.edition or (
+        if builtins.isAttrs edition
+        then workspacePackage.edition
+        else edition
+      );
+    libName = locked.lib-name or library.name or null;
+    libPath = locked.lib-path or library.path or "src/lib.rs";
+    crateTypes = locked.crate-types or library.crate-type or library.crate_type or [];
+    procMacro = locked.proc-macro or locked.procMacro or library.proc-macro or library.proc_macro or false;
+    links = locked.links or package.links or "";
+    buildPath =
+      if locked ? lib-path
+      then locked.build-script or null
+      else if builtins.isString declared
+      then declared
+      else if declared != false && (crateDir == null || exists "build.rs")
+      then "build.rs"
+      else null;
+  };
+
   discover = {
     crateDir,
     manifest ? builtins.fromTOML (builtins.readFile (crateDir + "/Cargo.toml")),
@@ -113,15 +151,11 @@
       builtins.filter (target: target.path != null) (explicit ++ implicit);
 
     libTable = manifest.lib or {};
-    libPath =
-      if libTable ? path
-      then libTable.path
-      else if isFile (crateDir + "/src/lib.rs")
-      then "src/lib.rs"
-      else null;
-    libraryTargets = lib.optional (libPath != null) {
+    inputs = metadata {inherit crateDir manifest;};
+    inherit (inputs) libPath buildPath;
+    libraryTargets = lib.optional (libTable ? path || isFile (crateDir + "/${libPath}")) {
       kind =
-        if libTable.proc-macro or false
+        if inputs.procMacro
         then "proc-macro"
         else "lib";
       name = crateName (libTable.name or packageName);
@@ -131,13 +165,6 @@
       enabled = true;
     };
 
-    declaredBuild = package.build or null;
-    buildPath =
-      if builtins.isString declaredBuild
-      then declaredBuild
-      else if declaredBuild != false && isFile (crateDir + "/build.rs")
-      then "build.rs"
-      else null;
     buildTargets = lib.optional (buildPath != null) {
       kind = "build";
       name = "build_script_build";
@@ -150,5 +177,5 @@
     ++ libraryTargets
     ++ lib.concatMap sectionTargets ["bin" "test" "example" "bench"];
 in {
-  inherit discover;
+  inherit discover metadata;
 }

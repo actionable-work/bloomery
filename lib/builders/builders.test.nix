@@ -82,8 +82,6 @@
     (builderPhases: !(lib.hasInfix text builderPhases.${phaseName}))
     (builtins.attrValues phases);
 
-  manifestFallback = "if [ \"0\" = \"0\" ] && [ -f Cargo.toml ] && grep -q -E 'proc-macro[[:space:]]*=[[:space:]]*true' Cargo.toml; then";
-  fallbackDisabled = "if [ \"1\" = \"0\" ] && [ -f Cargo.toml ] && grep -q -E 'proc-macro[[:space:]]*=[[:space:]]*true' Cargo.toml; then";
   procMacroFlag = "PROC_MACRO_FLAGS+=(\"--extern\" \"proc_macro\")";
   passedProcMacroFlags = "\"\${PROC_MACRO_FLAGS[@]}\"";
   workspaceProcMacroPhases = {
@@ -107,6 +105,10 @@
   crateDrv = (builderExports.buildCrateWith {defaultLinker = null;}) {
     pkg = {
       name = "crate-fixture";
+      metadata = (import ../workspace/cargo-targets.nix {inherit lib;}).metadata {
+        manifest.lib.crate-type = ["cdylib" "staticlib"];
+        manifest.package.links = "native";
+      };
       version = "0.1.0";
       crateName = "crate_fixture";
       id = "crate-fixture-0.1.0";
@@ -274,7 +276,7 @@ in {
       phases = phasesFor null;
     in
       allPhasesContain phases "configure" "IS_PROC_MACRO=0"
-      && allPhasesContain phases "configure" manifestFallback
+      && allPhasesExclude phases "configure" "Cargo.toml"
       && allPhasesContain phases "configure" procMacroFlag
       && allPhasesContain phases "invoke" passedProcMacroFlags;
     expected = true;
@@ -285,7 +287,7 @@ in {
       phases = phasesFor true;
     in
       allPhasesContain phases "configure" "IS_PROC_MACRO=1"
-      && allPhasesContain phases "configure" fallbackDisabled
+      && allPhasesExclude phases "configure" "Cargo.toml"
       && allPhasesContain phases "configure" procMacroFlag
       && allPhasesContain phases "invoke" passedProcMacroFlags;
     expected = true;
@@ -296,15 +298,14 @@ in {
       phases = phasesFor false;
     in
       allPhasesContain phases "configure" "IS_PROC_MACRO=0"
-      && allPhasesContain phases "configure" fallbackDisabled
-      && allPhasesExclude phases "configure" manifestFallback;
+      && allPhasesExclude phases "configure" "Cargo.toml";
     expected = true;
   };
 
   testWorkspaceProcMacroFallbackWithoutLockMetadata = {
     expr =
-      allPhasesContain workspaceProcMacroPhases "configure" "IS_PROC_MACRO=0"
-      && allPhasesContain workspaceProcMacroPhases "configure" manifestFallback
+      allPhasesContain workspaceProcMacroPhases "configure" "IS_PROC_MACRO=1"
+      && allPhasesExclude workspaceProcMacroPhases "configure" "Cargo.toml"
       && allPhasesContain workspaceProcMacroPhases "configure" procMacroFlag
       && allPhasesContain workspaceProcMacroPhases "invoke" passedProcMacroFlags;
     expected = true;
@@ -397,7 +398,7 @@ in {
       parsesLegacyDirectives = lib.hasInfix "cargo:rustc-cfg=" crateDrv.buildPhase;
       parsesModernDirectives = lib.hasInfix "cargo::rustc-cfg=" crateDrv.buildPhase;
       propagatesLinksMetadata = lib.hasInfix "DEP_" crateDrv.buildPhase;
-      setsManifestLinks = lib.hasInfix "CARGO_MANIFEST_LINKS" crateDrv.buildPhase;
+      setsManifestLinks = lib.hasInfix "CARGO_MANIFEST_LINKS" crateDrv.configurePhase;
     };
     expected = {
       setsOutDir = true;
@@ -453,14 +454,12 @@ in {
     expr = {
       emitsFeatureCfgs = lib.hasInfix "--cfg=feature=" crateDrv.configurePhase;
       listsActiveFeatures = lib.hasInfix "alpha" crateDrv.configurePhase && lib.hasInfix "beta" crateDrv.configurePhase;
-      expandsImpliedFeatures = lib.hasInfix "for pass in 1 2 3" crateDrv.configurePhase;
-      skipsMissingOptionalDeps = lib.hasInfix "is_missing_optional_dep" crateDrv.configurePhase;
+      readsManifest = lib.hasInfix "Cargo.toml" (crateDrv.configurePhase + crateDrv.buildPhase);
     };
     expected = {
       emitsFeatureCfgs = true;
       listsActiveFeatures = true;
-      expandsImpliedFeatures = true;
-      skipsMissingOptionalDeps = true;
+      readsManifest = false;
     };
   };
 

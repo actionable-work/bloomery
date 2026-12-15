@@ -308,7 +308,7 @@ in {
       drv = lockDrivenWorkspace.crates."bin-calc-0.1.0";
     in {
       featureApplied = lib.hasInfix "custom-feature" drv.configurePhase;
-      editionApplied = lib.hasInfix "EDITION=\"2018\"" drv.configurePhase;
+      editionApplied = lib.hasInfix "EDITION=2018" drv.configurePhase;
       depsFiltered = drv.dependencies == [];
     };
     expected = {

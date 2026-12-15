@@ -101,24 +101,7 @@ in
         runHook preConfigure
 
         export CARGO_MANIFEST_DIR="$PWD"
-        ${import ./library-metadata.nix {inherit lib;} {inherit pkg;}}
-
-        EDITION="${
-          if edition != null
-          then edition
-          else "2021"
-        }"
-        if [ "${
-          if edition != null
-          then "1"
-          else "0"
-        }" = "0" ] && [ -f Cargo.toml ]; then
-          DETECTED_EDITION=$(sed -n -E 's/^[[:space:]]*edition[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' Cargo.toml | head -n 1)
-          if [ -n "$DETECTED_EDITION" ]; then
-            EDITION="$DETECTED_EDITION"
-          fi
-        fi
-        EDITION_FLAG="--edition=$EDITION"
+        ${import ./library-metadata.nix {inherit lib;} {inherit pkg src edition;}}
 
         ${import ./dependencies.nix {inherit lib;} {inherit dependencyBindings buildScriptBindings;}}
         STAGED_EXTERN_FLAGS=()
@@ -211,9 +194,6 @@ in
           feature_upper=$(echo "$feature" | tr '[:lower:]-' '[:upper:]_')
           export "CARGO_FEATURE_$feature_upper=1"
         done
-        LINKS_NAME=""
-        if [ -f Cargo.toml ]; then LINKS_NAME=$(sed -n -E 's/^[[:space:]]*links[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' Cargo.toml | head -n 1); fi
-        if [ -n "$LINKS_NAME" ]; then export CARGO_MANIFEST_LINKS="$LINKS_NAME"; fi
         export CARGO_PKG_NAME="$PKG_NAME" CARGO_PKG_VERSION="$PKG_VERSION" RUSTC="$RUSTC"
 
         BUILD_SCRIPT_FLAGS=()

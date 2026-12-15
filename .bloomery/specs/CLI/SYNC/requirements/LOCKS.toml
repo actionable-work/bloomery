@@ -554,3 +554,10 @@ title = "Lock reading rejects missing variant selections"
 manual = false
 design = "design/sync.md#bloomery-lock-format-and-publication"
 ears = { type = "unwanted_behavior", trigger = "a context selects a package variant that does not exist", system = "the Bloomery lock reader", action = "reject the lock with an error naming the context, package, and variant" }
+
+[[requirements]]
+id = "CLI-SYNC-LOCKS-053"
+title = "External library target metadata"
+manual = false
+design = "design/sync.md#bloomery-lock-format-and-publication"
+ears = { type = "ubiquitous", system = "the lock generator", action = "record external library compilation inputs using package-relative target paths" }

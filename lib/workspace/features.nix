@@ -628,7 +628,11 @@
     expandedResult = discardContext ((lib.foldl' (
         acc: pkgId: let
           pkg = byId.${pkgId} or null;
-          feats = finalState.packageFeatures.${pkgId};
+          requested = finalState.packageFeatures.${pkgId};
+          feats =
+            if pkg == null
+            then requested
+            else expandFeatures (getManifest pkg).featTable requested;
           cname =
             if pkg != null
             then pkg.name

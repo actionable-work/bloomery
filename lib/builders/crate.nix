@@ -144,69 +144,14 @@ in
         runHook preConfigure
 
         export CARGO_MANIFEST_DIR="$PWD"
-        ${import ./library-metadata.nix {inherit lib;} {inherit pkg;}}
+        ${import ./library-metadata.nix {inherit lib;} {inherit pkg src edition isProcMacro;}}
 
-        # Determine Edition (Cargo specification: defaults to 2015 if unspecified)
-        EDITION="${
-          if edition != null
-          then edition
-          else "2015"
-        }"
-        if [ "${
-          if edition != null
-          then "1"
-          else "0"
-        }" = "0" ] && [ -f Cargo.toml ]; then
-          DETECTED_EDITION=$(sed -n -E 's/^[[:space:]]*edition[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' Cargo.toml | head -n 1)
-          if [ -n "$DETECTED_EDITION" ]; then
-            EDITION="$DETECTED_EDITION"
-          fi
-        fi
-        EDITION_FLAG="--edition=$EDITION"
-
-        # Determine crate type and proc-macro
-        IS_PROC_MACRO=${
-          if isProcMacro == true
-          then "1"
-          else "0"
-        }
-        CRATE_TYPE="${
-          if isProcMacro == true
-          then "proc-macro"
-          else "rlib"
-        }"
-        EXTRA_FLAGS=(${
-          if isProcMacro == true
-          then "\"--extern\" \"proc_macro\""
-          else ""
-        })
-        if [ "${
-          if isProcMacro != null
-          then "1"
-          else "0"
-        }" = "0" ] && [ -f Cargo.toml ] && grep -q -E 'proc-macro[[:space:]]*=[[:space:]]*true' Cargo.toml; then
-          IS_PROC_MACRO=1
-          CRATE_TYPE="proc-macro"
-          EXTRA_FLAGS+=("--extern" "proc_macro")
-        fi
+        CRATE_TYPE="rlib"
+        EXTRA_FLAGS=()
         if [ "$IS_PROC_MACRO" = 1 ]; then
           RUSTC="$BUILD_RUSTC"
-        fi
-        EXTRA_CRATE_TYPES=()
-        if [ -f Cargo.toml ] && [ "$IS_PROC_MACRO" = "0" ]; then
-          DETECTED_CRATE_TYPES=$(awk '
-            /^\[lib\]/ { in_lib = 1; next }
-            /^\[/ { in_lib = 0 }
-            in_lib && /crate-type/ {
-              match($0, /crate-type[[:space:]]*=[[:space:]]*\[(.*)\]/, m)
-              print m[1]
-            }
-          ' Cargo.toml | tr -d '",')
-          for ct in $DETECTED_CRATE_TYPES; do
-            if [ "$ct" = "cdylib" ] || [ "$ct" = "staticlib" ]; then
-              EXTRA_CRATE_TYPES+=("--crate-type" "$ct")
-            fi
-          done
+          CRATE_TYPE="proc-macro"
+          EXTRA_FLAGS+=("--extern" "proc_macro")
         fi
         # Proc macros and cdylib or staticlib outputs link; plain rlib
         # compilations only need dependency metadata.
@@ -216,20 +161,12 @@ in
           ${lib.optionalString (defaultLinker != null) ''EXTRA_FLAGS+=("-Clink-arg=-fuse-ld=${defaultLinker}")''}
         fi
 
-        # Determine entrypoint
-        ENTRY=""
-        if [ -f src/lib.rs ]; then
-          ENTRY="src/lib.rs"
-        elif [ -f lib.rs ]; then
-          ENTRY="lib.rs"
-        elif [ -f Cargo.toml ]; then
-          LIB_PATH=$(sed -n -E 's/^[[:space:]]*path[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' Cargo.toml | head -n 1)
-          if [ -n "$LIB_PATH" ] && [ -f "$LIB_PATH" ]; then
-            ENTRY="$LIB_PATH"
-          fi
-        fi
-
-        if [ -z "$ENTRY" ]; then
+        ENTRY="$LIB_PATH"
+        if [ ! -f "$ENTRY" ]; then
+          ${lib.optionalString (!(pkg.isWorkspace or false)) ''
+          echo "Missing library $ENTRY for $PKG_NAME. Run 'bloomery sync' to refresh target metadata." >&2
+          exit 1
+        ''}
           echo "Warning: No library entrypoint found for ${pname}, creating stub"
           mkdir -p src
           echo "pub fn __bloomery_stub() {}" > src/lib.rs
@@ -245,107 +182,10 @@ in
         BUILD_SCRIPT_DEP_LINK_FLAGS=()
         resolve_deps BUILD_SCRIPT_EXTERN_FLAGS BUILD_SCRIPT_DEP_LINK_FLAGS _deps_bs link $buildScriptDependencies
 
-        # Resolve active features and expand implied features from Cargo.toml
-        ACTIVE_FEATURES=(${lib.escapeShellArgs (
-          if featureList != null
-          then featureList
-          else ["default"]
-        )})
-
-        REQUESTED_FEATURES=("''${ACTIVE_FEATURES[@]}")
-
-        # Helper: check if a target is an optional dependency missing from _deps
-        is_missing_dep() {
-          local dep_name="$1"
-          local cname=$(echo "$dep_name" | tr '-' '_')
-          if grep -q -E "^[[:space:]]*$dep_name[[:space:]]*=.*optional[[:space:]]*=[[:space:]]*true" Cargo.toml 2>/dev/null || \
-             grep -A 8 -E "^\\[dependencies\\.$dep_name\\]" Cargo.toml 2>/dev/null | grep -q -E "optional[[:space:]]*=[[:space:]]*true"; then
-            if ! ls _deps/lib"$cname"* >/dev/null 2>&1 && ! ls _deps/"$cname"* >/dev/null 2>&1; then
-              return 0
-            fi
-          fi
-          return 1
-        }
-
-        # Helper: check if a feature represents or requires an optional dependency that is missing from _deps
-        is_missing_optional_dep() {
-          local feat="$1"
-          if is_missing_dep "$feat"; then
-            return 0
-          fi
-
-          local targets=$(awk -v f="$feat" '
-            /^\[features\]/ { in_feat = 1; next }
-            /^\[/ { in_feat = 0 }
-            in_feat && $0 ~ "^[[:space:]]*" f "[[:space:]]*=" {
-              recording = 1
-              content = $0
-              if ($0 ~ /\]/) { recording = 0; print content }
-              next
-            }
-            recording {
-              content = content " " $0
-              if ($0 ~ /\]/) { recording = 0; print content }
-            }
-          ' Cargo.toml 2>/dev/null | sed -n -E "s/.*=\s*\[(.*)\].*/\1/p" | tr -d '",' | tr '\n' ' ')
-
-          for t in $targets; do
-            if [[ "$t" =~ ^dep: ]]; then
-              local dep_name="''${t#dep:}"
-              if is_missing_dep "$dep_name"; then
-                return 0
-              fi
-            elif [[ ! "$t" =~ "/" ]]; then
-              if is_missing_dep "$t"; then
-                return 0
-              fi
-            fi
-          done
-
-          return 1
-        }
-
-        if [ -f Cargo.toml ]; then
-          for pass in 1 2 3; do
-            CURRENT_COUNT=''${#ACTIVE_FEATURES[@]}
-            for feat in "''${ACTIVE_FEATURES[@]}"; do
-              implied=$(awk -v feat="$feat" '
-                /^\[features\]/ { in_feat = 1; next }
-                /^\[/ { in_feat = 0 }
-                in_feat && $0 ~ "^[[:space:]]*" feat "[[:space:]]*=" {
-                  recording = 1
-                  content = $0
-                  if ($0 ~ /\]/) { recording = 0; print content }
-                  next
-                }
-                recording {
-                  content = content " " $0
-                  if ($0 ~ /\]/) { recording = 0; print content }
-                }
-              ' Cargo.toml | sed -n -E "s/.*=\s*\[(.*)\].*/\1/p" | tr -d '",' | tr '\n' ' ')
-              for imp in $implied; do
-                if [ -n "$imp" ] && [[ ! "$imp" =~ "/" ]] && [[ ! "$imp" =~ "dep:" ]]; then
-                  if ! is_missing_optional_dep "$imp"; then
-                    if [[ ! " ''${ACTIVE_FEATURES[*]} " =~ " ''${imp} " ]]; then
-                      ACTIVE_FEATURES+=("$imp")
-                    fi
-                  fi
-                fi
-              done
-            done
-            if [ ''${#ACTIVE_FEATURES[@]} -eq $CURRENT_COUNT ]; then
-              break
-            fi
-          done
-        fi
-
+        ACTIVE_FEATURES=(${lib.escapeShellArgs featureList})
         FEATURE_FLAGS=()
         for feat in "''${ACTIVE_FEATURES[@]}"; do
-          # Cargo-resolved requested features are authoritative. Only additional
-          # manifest implications are filtered by optional dependency presence.
-          if [[ " ''${REQUESTED_FEATURES[*]} " == *" $feat "* ]] || ! is_missing_optional_dep "$feat"; then
-            FEATURE_FLAGS+=("--cfg=feature=\"$feat\"")
-          fi
+          FEATURE_FLAGS+=("--cfg=feature=\"$feat\"")
         done
 
         runHook postConfigure
@@ -353,23 +193,6 @@ in
 
       buildPhase = ''
         runHook preBuild
-
-        # Handle build script
-        BUILD_SCRIPT=""
-        if [ -f Cargo.toml ]; then
-          DETECTED_BUILD=$(sed -n -E 's/^[[:space:]]*build[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' Cargo.toml | head -n 1)
-          if [ -n "$DETECTED_BUILD" ] && [ -f "$DETECTED_BUILD" ]; then
-            BUILD_SCRIPT="$DETECTED_BUILD"
-          fi
-        fi
-        if [ -z "$BUILD_SCRIPT" ] && [ -f build.rs ]; then
-          BUILD_SCRIPT="build.rs"
-        fi
-
-        LINKS_NAME=""
-        if [ -f Cargo.toml ]; then
-          LINKS_NAME=$(sed -n -E 's/^[[:space:]]*links[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' Cargo.toml | head -n 1)
-        fi
 
         mkdir -p _build_script/out
         export OUT_DIR="$PWD/_build_script/out"
@@ -396,7 +219,7 @@ in
 
         BUILD_SCRIPT_FLAGS=()
         BUILD_SCRIPT_LINK_FLAGS=()
-        if [ -n "$BUILD_SCRIPT" ]; then
+        if [ -f "$BUILD_SCRIPT" ]; then
           echo "Compiling build script $BUILD_SCRIPT for $PKG_NAME..."
           CARGO_CRATE_NAME=build_script_build $BUILD_RUSTC "$BUILD_SCRIPT" \
             ${lib.escapeShellArgs compilerFlags.buildScript} \
@@ -424,9 +247,6 @@ in
           export CARGO_PKG_VERSION="$PKG_VERSION"
           export CARGO_MANIFEST_DIR="$PWD"
           export RUSTC="$RUSTC"
-          if [ -n "$LINKS_NAME" ]; then
-            export CARGO_MANIFEST_LINKS="$LINKS_NAME"
-          fi
           for feat in "''${ACTIVE_FEATURES[@]}"; do
             feat_upper=$(echo "$feat" | tr '[:lower:]-' '[:upper:]_')
             export "CARGO_FEATURE_$feat_upper=1"

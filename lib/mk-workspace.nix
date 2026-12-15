@@ -298,27 +298,16 @@ in
     buildTestMembers = lib.mapAttrs (_: info: info.src) testMemberSourceInfo;
     memberHasLib = name: (memberSourceInfo.${name} or {}).hasLibrary or false;
     testMemberHasLib = name: (testMemberSourceInfo.${name} or {}).hasLibrary or false;
-    # Whether a member declares or conventionally provides a build script. The
-    # manifest is read purely, so registry crates cannot be inspected this way.
-    memberHasBuildScript = name: let
-      crateDir = discoveredWorkspaceMembers.${name} or null;
-      manifestPath =
-        if crateDir != null
-        then crateDir + "/Cargo.toml"
-        else null;
-      manifest =
-        if manifestPath != null && builtins.pathExists manifestPath
-        then builtins.fromTOML (builtins.readFile manifestPath)
-        else {};
-      declared = manifest.build or null;
-    in
-      if crateDir == null
-      then false
-      else if declared == false
-      then false
-      else if builtins.isString declared
-      then builtins.pathExists (crateDir + "/${declared}")
-      else builtins.pathExists (crateDir + "/build.rs");
+    memberHasBuildScript = name: (memberMetadata.${name}.buildPath or null) != null;
+    memberMetadata = lib.mapAttrs (name: src:
+      cargoTargets.metadata {
+        crateDir =
+          if lib.isDerivation src
+          then discoveredWorkspaceMembers.${name}
+          else src;
+        workspacePackage = rootToml.workspace.package or {};
+      })
+    discoveredMembers;
 
     builderCrate = builders.buildCrateWith {inherit rustc stdenv mold lld defaultLinker;};
     builderBin = builders.buildBinWith {inherit rustc stdenv mold lld defaultLinker;};
@@ -350,14 +339,30 @@ in
         if lockManifest != null
         then lockManifest.packages.${pkg.id} or {}
         else {};
-      manifest =
-        if pkg.isWorkspace && discoveredMembers ? ${pkg.name}
-        then builtins.fromTOML (builtins.readFile (discoveredMembers.${pkg.name} + "/Cargo.toml"))
-        else {};
-      libName =
-        if lockManifest != null
-        then locked.lib-name or null
-        else manifest.lib.name or null;
+      metadata =
+        if pkg.isWorkspace && memberMetadata ? ${pkg.name}
+        then let
+          local = memberMetadata.${pkg.name};
+        in
+          local
+          // {
+            edition = locked.edition or local.edition;
+            procMacro = locked.proc-macro or locked.procMacro or local.procMacro;
+            libName = locked.lib-name or local.libName;
+          }
+        else if locked ? lib-path
+        then cargoTargets.metadata {inherit locked;}
+        else let
+          src = resolveCrateSrc pkg;
+        in
+          if builtins.isPath src
+          then
+            cargoTargets.metadata {
+              inherit locked;
+              crateDir = src;
+            }
+          else lib.warn "bloomery: ${pkg.id} lacks target metadata. Assuming conventional paths. Run 'bloomery sync' to resolve external targets." (cargoTargets.metadata {inherit locked;});
+      inherit (metadata) libName;
     in
       pkg
       // {
@@ -365,8 +370,8 @@ in
           if libName != null
           then libName
           else lib.replaceStrings ["-"] ["_"] pkg.name;
-        inherit libName;
-        procMacro = locked."proc-macro" or manifest.lib.proc-macro or false;
+        inherit libName metadata;
+        inherit (metadata) procMacro;
       };
     selectedWorkspacePackages = map namedPackage (builtins.filter (pkg: selectedWorkspaceMembers ? ${pkg.name}) parsed.workspacePackages);
 
@@ -594,7 +599,7 @@ in
         if edges != null
         then edges
         else edgesFor null package;
-      isProcMacro = pkgLock."proc-macro" or pkgLock.procMacro or (namedPackage pkg).procMacro;
+      isProcMacro = pkg.procMacro;
       forHost = hostUnit || isProcMacro;
       platform =
         if forHost
@@ -622,8 +627,6 @@ in
         features = pkgFeatures;
         defaultRustcFlags = rustFlags;
         inherit variantName;
-        isProcMacro = pkgLock."proc-macro" or pkgLock.procMacro or null;
-        edition = pkgLock.edition or null;
       };
 
     # Global unified view: one cargo-like node per package.
@@ -864,11 +867,6 @@ in
             if hasLib && createDevPackages
             then (devCrates.${wpkg.id} or null)
             else null;
-          pkgLock =
-            if lockManifest != null
-            then (lockManifest.packages.${wpkg.id} or lockManifest.packages.${wpkg.name} or {})
-            else {};
-          edition = pkgLock.edition or null;
 
           workspaceAssets = workspace.sources.materializeOptionalTree (root + "/assets");
           workspaceStatic = workspace.sources.materializeOptionalTree (root + "/static");
@@ -945,7 +943,7 @@ in
               inherit binName entry;
               pkg = wpkg;
               src = buildPath;
-              inherit crateDrv edition;
+              inherit crateDrv;
               inherit workspaceAssets workspaceStatic workspacePublic;
               dependencies = depDrvs;
               inherit dependencyBindings buildScriptBindings;
@@ -967,7 +965,7 @@ in
                   inherit binName;
                   pkg = wpkg;
                   src = buildPath;
-                  inherit entry crateDrv edition;
+                  inherit entry crateDrv;
                   inherit workspaceAssets workspaceStatic workspacePublic;
                   dependencies = depDrvs;
                   inherit dependencyBindings buildScriptBindings;
@@ -1007,7 +1005,6 @@ in
                   pkg = wpkg;
                   src = buildPath;
                   crateDrv = crateDevDrv;
-                  inherit edition;
                   inherit workspaceAssets workspaceStatic workspacePublic;
                   dependencies = depDevDrvs;
                   dependencyBindings = unitBindings wpkg.id wpkg.id devCrates ["normal"];
@@ -1164,23 +1161,17 @@ in
             if hasLib
             then (crates.${wpkg.id} or null)
             else null;
-          pkgLock =
-            if lockManifest != null
-            then (lockManifest.packages.${wpkg.id} or lockManifest.packages.${wpkg.name} or {})
-            else {};
-          edition = pkgLock.edition or null;
         in {
           name = mkCheckName wpkg.name "test";
           value = builderTest {
             inherit (cfg.checks) soak;
             pkg = wpkg;
             src = cratePath;
-            inherit crateDrv edition;
+            inherit crateDrv;
             dependencies = depDrvs;
             inherit dependencyBindings buildScriptBindings;
             override = cOverride;
             defaultRustcFlags = testCrateRustcFlags ++ extraTestFlags;
-            isProcMacro = pkgLock."proc-macro" or pkgLock.procMacro or null;
           };
         }
       )
@@ -1198,24 +1189,17 @@ in
           depDrvs = bindingInputs dependencyBindings;
           hasBuildScript = memberHasBuildScript wpkg.name;
           cOverride = getOverride wpkg.name;
-          pkgLock =
-            if lockManifest != null
-            then (lockManifest.packages.${wpkg.id} or lockManifest.packages.${wpkg.name} or {})
-            else {};
-          edition = pkgLock.edition or null;
         in {
           name = mkCheckName wpkg.name "clippy";
           value = builderClippy {
             pkg = wpkg;
             src = cratePath;
-            inherit edition;
             dependencies = depDrvs;
             inherit dependencyBindings buildScriptBindings;
             buildScriptDependencies = bindingInputs buildScriptBindings;
             splitBuildScriptDeps = hasBuildScript;
             override = cOverride;
             defaultRustcFlags = testCrateRustcFlags ++ extraClippyFlags;
-            isProcMacro = pkgLock."proc-macro" or pkgLock.procMacro or null;
           };
         }
       )
@@ -1233,24 +1217,17 @@ in
           depDrvs = bindingInputs dependencyBindings;
           hasBuildScript = memberHasBuildScript wpkg.name;
           cOverride = getOverride wpkg.name;
-          pkgLock =
-            if lockManifest != null
-            then (lockManifest.packages.${wpkg.id} or lockManifest.packages.${wpkg.name} or {})
-            else {};
-          edition = pkgLock.edition or null;
         in {
           name = mkCheckName wpkg.name "check";
           value = builderCheck {
             pkg = wpkg;
             src = cratePath;
-            inherit edition;
             dependencies = depDrvs;
             inherit dependencyBindings buildScriptBindings;
             buildScriptDependencies = bindingInputs buildScriptBindings;
             splitBuildScriptDeps = hasBuildScript;
             override = cOverride;
             defaultRustcFlags = testCrateRustcFlags;
-            isProcMacro = pkgLock."proc-macro" or pkgLock.procMacro or null;
           };
         }
       )
@@ -1320,7 +1297,6 @@ in
             buildScriptDependencies = bindingInputs buildScriptBindings;
             override = testOverridesFor wpkg.name;
             defaultRustcFlags = testCrateRustcFlags ++ extraTestFlags;
-            edition = pkgLock.edition or null;
           };
         }
       )
@@ -1338,24 +1314,17 @@ in
           depDrvs = bindingInputs dependencyBindings;
           hasBuildScript = memberHasBuildScript wpkg.name;
           cOverride = getOverride wpkg.name;
-          pkgLock =
-            if lockManifest != null
-            then (lockManifest.packages.${wpkg.id} or lockManifest.packages.${wpkg.name} or {})
-            else {};
-          edition = pkgLock.edition or null;
         in {
           name = mkCheckName wpkg.name "doc";
           value = builderDoc {
             pkg = wpkg;
             src = cratePath;
-            inherit edition;
             dependencies = depDrvs;
             inherit dependencyBindings buildScriptBindings;
             buildScriptDependencies = bindingInputs buildScriptBindings;
             splitBuildScriptDeps = hasBuildScript;
             override = cOverride;
             defaultRustdocFlags = docRustdocFlags;
-            isProcMacro = pkgLock."proc-macro" or pkgLock.procMacro or null;
           };
         }
       )
@@ -1374,11 +1343,6 @@ in
             buildScriptBindings = scriptBindings wpkg.id wpkg.id;
             depDrvs = bindingInputs dependencyBindings;
             cOverride = getOverride wpkg.name;
-            pkgLock =
-              if lockManifest != null
-              then (lockManifest.packages.${wpkg.id} or lockManifest.packages.${wpkg.name} or {})
-              else {};
-            edition = pkgLock.edition or null;
           in
             if hasLib
             then {
@@ -1387,12 +1351,10 @@ in
                 pkg = wpkg;
                 src = cratePath;
                 crateDrv = crates.${wpkg.id} or null;
-                inherit edition;
                 dependencies = depDrvs;
                 inherit dependencyBindings buildScriptBindings;
                 override = cOverride;
                 defaultRustdocFlags = doctestRustdocFlags;
-                isProcMacro = pkgLock."proc-macro" or pkgLock.procMacro or null;
               };
             }
             else null

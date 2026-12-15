@@ -374,16 +374,10 @@
     inherit url rev;
   };
 
-  # Candidate library entrypoint paths relative to the crate root. Manifest
-  # declarations are considered together with the conventional locations rustc
-  # falls back to when the declared path does not exist.
+  # Source selection and compilation must agree on the library entrypoint.
   libraryEntrypoints = manifest: let
-    declared =
-      if manifest ? lib && manifest.lib ? path
-      then [manifest.lib.path]
-      else [];
-  in
-    lib.unique (map normalizeRelPath (declared ++ ["src/lib.rs" "lib.rs"]));
+    targets = import ./cargo-targets.nix {inherit lib;};
+  in [(normalizeRelPath (targets.metadata {inherit manifest;}).libPath)];
 
   # Whether a fileset rooted at `crateDir` contains a path.
   filesetContains = fileset: path:

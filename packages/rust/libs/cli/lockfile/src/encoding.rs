@@ -33,6 +33,13 @@ struct FileLock {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FilePackage {
+    #[serde(rename = "lib-path")]
+    lib_path: Option<String>,
+    #[serde(default, rename = "crate-types")]
+    crate_types: Vec<String>,
+    #[serde(rename = "build-script")]
+    build_script: Option<String>,
+    links: Option<String>,
     #[serde(rename = "lib-name")]
     lib_name: Option<String>,
     #[serde(default)]
@@ -94,6 +101,21 @@ pub(crate) fn encode(lock: &BloomeryLock) -> String {
         let mut table = Table::new();
         if let Some(lib_name) = &package.lib_name {
             table.insert("lib-name", Item::Value(Value::from(lib_name.as_str())));
+        }
+        for (field, value) in [
+            ("lib-path", &package.lib_path),
+            ("build-script", &package.build_script),
+            ("links", &package.links),
+        ] {
+            if let Some(value) = value {
+                table.insert(field, Item::Value(Value::from(value.as_str())));
+            }
+        }
+        if !package.crate_types.is_empty() {
+            table.insert(
+                "crate-types",
+                Item::Value(Value::Array(string_array(&package.crate_types))),
+            );
         }
         insert_resolution(
             &mut table,
@@ -190,6 +212,10 @@ pub fn decode(text: &str) -> Result<BloomeryLock, String> {
         packages.insert(
             key.clone(),
             BloomeryPackage {
+                lib_path: package.lib_path.clone(),
+                crate_types: package.crate_types.clone(),
+                build_script: package.build_script.clone(),
+                links: package.links.clone(),
                 lib_name: package.lib_name.clone(),
                 features: package.features.clone(),
                 dependencies: projection(&dependency_edges),

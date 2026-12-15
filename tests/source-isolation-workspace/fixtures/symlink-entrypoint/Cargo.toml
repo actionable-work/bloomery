@@ -1,3 +1,6 @@
+[lib]
+path = "lib.rs"
+
 [package]
 edition = "2021"
 name = "symlink-entry"

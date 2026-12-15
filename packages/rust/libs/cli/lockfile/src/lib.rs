@@ -25,6 +25,10 @@ pub struct BloomeryLock {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BloomeryPackage {
+    pub lib_path: Option<String>,
+    pub crate_types: Vec<String>,
+    pub build_script: Option<String>,
+    pub links: Option<String>,
     pub lib_name: Option<String>,
     pub features: Vec<String>,
     pub dependencies: Vec<String>,
@@ -375,6 +379,10 @@ mod tests {
                 (
                     "crate-a-1.0.0".to_owned(),
                     BloomeryPackage {
+                        lib_path: None,
+                        crate_types: Vec::new(),
+                        build_script: None,
+                        links: None,
                         lib_name: Some("crate_a".to_owned()),
                         features: vec!["alpha".to_owned(), "zeta".to_owned()],
                         dependencies: vec!["crate-b-2.0.0".to_owned()],
@@ -393,6 +401,10 @@ mod tests {
                 (
                     "crate-b-2.0.0".to_owned(),
                     BloomeryPackage {
+                        lib_path: None,
+                        crate_types: Vec::new(),
+                        build_script: None,
+                        links: None,
                         lib_name: Some("crate_b".to_owned()),
                         features: Vec::new(),
                         dependencies: Vec::new(),
@@ -607,6 +619,10 @@ mod tests {
         lock.packages.insert(
             unusual_key.clone(),
             BloomeryPackage {
+                lib_path: None,
+                crate_types: Vec::new(),
+                build_script: None,
+                links: None,
                 lib_name: Some("escaped_name".to_owned()),
                 features: vec![unusual_feature.clone()],
                 dependencies: Vec::new(),
