@@ -14,27 +14,27 @@ action = "display live check and derivation metrics on stderr"
 
 [[requirements]]
 id = "CLI-CHECK-PROGRESS-002"
-title = "Redirected progress streams stay quiet"
+title = "Redirected stderr receives plain progress"
 manual = false
 design = "design/progress.md#eligibility"
 
 [requirements.ears]
 type = "state"
-state = "stderr is not a terminal"
+state = "human execution has plain progress enabled and stderr is not a terminal"
 system = "bloomery check"
-action = "emit no live progress text or cursor controls on either output stream"
+action = "write plain progress lines to stderr"
 
 [[requirements]]
 id = "CLI-CHECK-PROGRESS-003"
-title = "CI suppresses progress even with a terminal"
+title = "CI receives plain progress even with a terminal"
 manual = false
 design = "design/progress.md#eligibility"
 
 [requirements.ears]
 type = "state"
-state = "a CI marker is active under the progress eligibility policy"
+state = "human execution has plain progress enabled and a CI marker is active"
 system = "bloomery check"
-action = "emit no live progress text or cursor controls even when stderr is a terminal"
+action = "write plain progress lines to stderr"
 
 [[requirements]]
 id = "CLI-CHECK-PROGRESS-004"
@@ -46,19 +46,19 @@ design = "design/progress.md#eligibility"
 type = "state"
 state = "JSON output is selected"
 system = "bloomery check"
-action = "emit no live progress text or cursor controls on either output stream"
+action = "emit no live or plain progress text or cursor controls on either output stream"
 
 [[requirements]]
 id = "CLI-CHECK-PROGRESS-005"
-title = "Dumb terminals suppress progress"
+title = "Dumb terminals receive plain progress"
 manual = false
 design = "design/progress.md#eligibility"
 
 [requirements.ears]
 type = "state"
-state = "TERM is dumb"
+state = "human execution has plain progress enabled and TERM is dumb"
 system = "bloomery check"
-action = "emit no live progress text or cursor controls"
+action = "write plain progress lines to stderr"
 
 [[requirements]]
 id = "CLI-CHECK-PROGRESS-006"
@@ -279,7 +279,7 @@ design = "design/progress.md#rendering"
 
 [requirements.ears]
 type = "state"
-state = "the displayed metric tuple including availability is unchanged"
+state = "live progress is eligible and the displayed metric tuple including availability is unchanged"
 system = "the check progress renderer"
 action = "perform no progress writes for duplicate events, unrelated events, idle polling, or elapsed time"
 
@@ -291,7 +291,7 @@ design = "design/progress.md#rendering"
 
 [requirements.ears]
 type = "ubiquitous"
-system = "the check progress renderer"
+system = "the live check progress renderer"
 action = "replace one transient stderr status line without accumulating event lines or wrapping on narrow terminals"
 
 [[requirements]]
@@ -351,7 +351,7 @@ design = "design/progress.md#final-metrics"
 type = "state"
 state = "the progress eligibility policy suppresses live progress"
 system = "bloomery check"
-action = "omit final metrics from the completion output"
+action = "omit final metrics from the completion summary"
 
 [[requirements]]
 id = "CLI-CHECK-PROGRESS-032"
@@ -366,3 +366,66 @@ title = "Progress validity probes stay bounded to selected outputs"
 manual = false
 design = "design/progress.md#event-collection"
 ears = { type = "ubiquitous", system = "the check progress collector", action = "query store validity only for selected check outputs and avoid recursively loading dependency metadata on warm runs" }
+
+[[requirements]]
+id = "CLI-CHECK-PROGRESS-034"
+title = "Plain line format"
+manual = false
+design = "design/progress.md#plain-progress"
+ears = { type = "state", state = "plain progress has a fixed selection", system = "bloomery check", action = "show the stage, completed and total checks, whole percentage, failed checks, remaining build work and elapsed time" }
+
+[[requirements]]
+id = "CLI-CHECK-PROGRESS-035"
+title = "Heartbeat during idle work"
+manual = false
+design = "design/progress.md#plain-progress"
+ears = { type = "state", state = "plain progress remains in one stage", system = "bloomery check", action = "repeat progress every 30 seconds by default even without new events" }
+
+[[requirements]]
+id = "CLI-CHECK-PROGRESS-036"
+title = "Rate limit"
+manual = false
+design = "design/progress.md#plain-progress"
+ears = { type = "state", state = "plain metrics change within an interval", system = "bloomery check", action = "withhold extra lines until the interval expires, the stage changes or execution finishes" }
+
+[[requirements]]
+id = "CLI-CHECK-PROGRESS-037"
+title = "Stage transitions"
+manual = false
+design = "design/progress.md#plain-progress"
+ears = { type = "state", state = "plain execution enters a new stage", system = "bloomery check", action = "print the stage immediately and restart the heartbeat interval" }
+
+[[requirements]]
+id = "CLI-CHECK-PROGRESS-038"
+title = "Final progress"
+manual = false
+design = "design/progress.md#plain-progress"
+ears = { type = "state", state = "plain execution finishes", system = "bloomery check", action = "emit one last line before reporting even inside the interval" }
+
+[[requirements]]
+id = "CLI-CHECK-PROGRESS-039"
+title = "Shared completion counts"
+manual = false
+design = "design/progress.md#plain-progress"
+ears = { type = "state", state = "plain progress shows check counts", system = "bloomery check", action = "use the same reducer and fixed denominator as live progress" }
+
+[[requirements]]
+id = "CLI-CHECK-PROGRESS-040"
+title = "Disable plain progress"
+manual = false
+design = "design/progress.md#plain-progress"
+ears = { type = "state", state = "BLOOMERY_PROGRESS_INTERVAL is zero", system = "bloomery check", action = "suppress plain progress without disabling live progress" }
+
+[[requirements]]
+id = "CLI-CHECK-PROGRESS-041"
+title = "Plain text only"
+manual = false
+design = "design/progress.md#plain-progress"
+ears = { type = "state", state = "plain progress is active", system = "bloomery check", action = "write unstyled lines terminated by LF with no other control characters" }
+
+[[requirements]]
+id = "CLI-CHECK-PROGRESS-042"
+title = "Configurable heartbeat"
+manual = false
+design = "design/progress.md#plain-progress"
+ears = { type = "state", state = "BLOOMERY_PROGRESS_INTERVAL is a positive whole number", system = "bloomery check", action = "use that many seconds between plain heartbeats" }

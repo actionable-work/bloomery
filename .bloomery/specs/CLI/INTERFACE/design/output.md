@@ -31,6 +31,7 @@ check records by default. The build command prints each realized package with
 its output store path and a pass/fail summary; it likewise does not stream raw
 build logs. Live check metrics use one transient stderr line only on eligible
 user terminals, never in CI or JSON mode, and redraw only when metrics change.
+CI, redirected stderr and dumb terminals receive plain progress in human mode.
 Redirecting stdout alone does not suppress terminal stderr progress; `NO_COLOR`
 disables its styling, not the updates. See
 [check progress](../../CHECK/design/progress.md) and

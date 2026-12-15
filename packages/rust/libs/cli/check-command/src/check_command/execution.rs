@@ -13,10 +13,10 @@ use super::model::{
     RunStatus,
 };
 use super::output;
-use super::progress::{ProgressEvent, ProgressReducer, ProgressReporter, ProgressSink};
-use super::scheduler::{
-    FollowupSchedule, ScheduleReport, ScheduledState, WorkerTracker, run_with_followups,
+use super::progress::{
+    PlainUpdate, ProgressEvent, ProgressReducer, ProgressReporter, ProgressSink,
 };
+use super::scheduler::{FollowupSchedule, ScheduleReport, ScheduledState, run_with_followups};
 use super::store;
 use bloomery_check::AnalysisSession;
 use bloomery_check_health::health_report::{self, HealthOutcome};
@@ -47,12 +47,36 @@ pub(super) fn run_checks(
     stdout: &mut impl Write,
     stderr: &mut impl Write,
 ) -> ExitCode {
-    let prepared = match prepare_check_run(&args, context) {
-        Ok(prepared) => prepared,
-        Err(error) => return report_error(context.json_mode, &error, None, stdout, stderr),
+    let result = if let Some(interval) = context.terminal.plain_progress_interval(context.json_mode)
+    {
+        bloomery_check_output::plain::run(stderr, interval, |sender| {
+            execute(&args, context, &mut std::io::sink(), Some(sender))
+        })
+    } else {
+        execute(&args, context, stderr, None)
     };
+    match result {
+        Ok((record, metrics)) => {
+            write_run_summary(context, &record, metrics.as_deref(), stdout, stderr)
+        }
+        Err((error, run)) => {
+            report_error(context.json_mode, &error, run.as_deref(), stdout, stderr)
+        }
+    }
+}
+
+type CheckResult = Result<(RunRecord, Option<String>), (CheckError, Option<String>)>;
+
+fn execute(
+    args: &CheckArgs,
+    context: &CheckContext<'_>,
+    stderr: &mut impl Write,
+    plain: Option<mpsc::Sender<PlainUpdate>>,
+) -> CheckResult {
+    let prepared = prepare_check_run(args, context).map_err(|error| (error, None))?;
     super::command::warn_missing_check_controls(context.root);
-    run_prepared_checks(args, context, prepared, stdout, stderr)
+    let execution = execute_check_run(args, context, &prepared, stderr, plain);
+    complete_check_run(context, prepared, execution)
 }
 
 struct PreparedCheckRun {
@@ -266,22 +290,12 @@ struct CheckExecution {
     final_metrics: Option<String>,
 }
 
-fn run_prepared_checks(
-    args: CheckArgs,
-    context: &CheckContext<'_>,
-    prepared: PreparedCheckRun,
-    stdout: &mut impl Write,
-    stderr: &mut impl Write,
-) -> ExitCode {
-    let execution = execute_check_run(&args, context, &prepared, stderr);
-    complete_check_run(context, prepared, execution, stdout, stderr)
-}
-
 fn execute_check_run(
     args: &CheckArgs,
     context: &CheckContext<'_>,
     prepared: &PreparedCheckRun,
     stderr: &mut impl Write,
+    plain: Option<mpsc::Sender<PlainUpdate>>,
 ) -> CheckExecution {
     let has_nix_checks = prepared.selected.iter().any(|id| id.starts_with("nix:"));
     let eligible = context.terminal.progress_eligible(context.json_mode);
@@ -294,11 +308,13 @@ fn execute_check_run(
         eligible,
         context.terminal.width(),
         context.terminal.progress_styled(),
-    );
+    )
+    .with_plain(plain);
     progress.start();
     let format = if context.no_write {
         None
     } else {
+        progress.stage("formatter");
         Some(run_format_gate(
             context.root,
             context.backend,
@@ -309,6 +325,7 @@ fn execute_check_run(
         ))
     };
     let results = execute_after_formatter(args, context, prepared, format.as_ref(), &mut progress);
+    progress.stage("finalization");
     let source = store::source_metadata(prepared.store.root());
     let final_metrics = eligible.then(|| progress.final_metrics());
     progress.finish();
@@ -340,6 +357,7 @@ fn execute_after_formatter(
     let planned = if context.no_write {
         &prepared.planned
     } else {
+        progress.stage("planning");
         refreshed = plan_selected(
             context.root,
             &prepared.catalog,
@@ -384,6 +402,7 @@ fn execute_after_formatter(
             )
             .map_err(|e| format!("Unable to check evaluation costs: {e}"))?;
     }
+    progress.stage("build");
     execute_selected(
         context,
         prepared,
@@ -424,9 +443,7 @@ fn complete_check_run(
     context: &CheckContext<'_>,
     prepared: PreparedCheckRun,
     execution: CheckExecution,
-    stdout: &mut impl Write,
-    stderr: &mut impl Write,
-) -> ExitCode {
+) -> CheckResult {
     let completed_at = store::timestamp_millis();
     let (mut record, operational_error, final_metrics) =
         assemble_run_record(context, &prepared, execution, completed_at);
@@ -434,27 +451,18 @@ fn complete_check_run(
         .store
         .finalize_with_flakes(&prepared.allocation, &mut record)
     {
-        return report_error(
-            context.json_mode,
-            &CheckError::operational(format!("unable to finalize retained run: {message}")),
-            Some(&record.id),
-            stdout,
-            stderr,
-        );
+        return Err((
+            CheckError::operational(format!("unable to finalize retained run: {message}")),
+            Some(record.id),
+        ));
     }
     if record.status == RunStatus::Error {
         let message = operational_error.unwrap_or_else(|| {
             "check execution failed operationally; completed outcomes were retained".to_owned()
         });
-        return report_error(
-            context.json_mode,
-            &CheckError::operational(message),
-            Some(&record.id),
-            stdout,
-            stderr,
-        );
+        return Err((CheckError::operational(message), Some(record.id)));
     }
-    write_run_summary(context, &record, final_metrics.as_deref(), stdout, stderr)
+    Ok((record, final_metrics))
 }
 
 fn assemble_run_record(
@@ -1502,10 +1510,7 @@ fn finalize_selected_outcomes<W: Write>(
             outcome: record.outcome,
         });
     }
-    while let Ok(event) = event_receiver.try_recv() {
-        progress.apply(event);
-    }
-    progress.refresh();
+    progress.drain(event_receiver);
 }
 
 fn ensure_selected_outcomes(
@@ -1589,9 +1594,7 @@ fn execute_initial_schedule<'a, W: Write>(
             publish_completion_events(id, task, selected, sink)
         }),
         on_stopped: Box::new(|queued: &[String]| publish_not_run_events(queued, sink)),
-        on_spawned: Box::new(|tracker: &WorkerTracker| {
-            drain_progress_events(tracker, event_receiver, progress)
-        }),
+        on_spawned: Box::new(|tracker| progress.watch(tracker, event_receiver)),
     })
 }
 
@@ -1756,23 +1759,6 @@ fn publish_not_run_events(queued: &[String], sink: &ProgressSink) {
             outcome: Outcome::NotRun,
         });
     }
-}
-
-fn drain_progress_events<W: Write>(
-    tracker: &WorkerTracker,
-    event_receiver: &mpsc::Receiver<ProgressEvent>,
-    progress: &mut ProgressReporter<W>,
-) {
-    while !tracker.wait_timeout(Duration::from_millis(5)) {
-        while let Ok(event) = event_receiver.try_recv() {
-            progress.apply(event);
-        }
-        progress.refresh();
-    }
-    while let Ok(event) = event_receiver.try_recv() {
-        progress.apply(event);
-    }
-    progress.refresh();
 }
 
 fn initial_task_stops_admission(task: &InitialTask, fail_fast: bool) -> bool {

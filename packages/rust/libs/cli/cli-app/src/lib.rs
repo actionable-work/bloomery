@@ -35,7 +35,8 @@ pub fn run() -> ExitCode {
         .with_writer(io::stderr)
         .try_init();
     let mut stdout = io::stdout().lock();
-    let mut stderr = io::stderr().lock();
+    // Check workers can also write tracing warnings while the caller reports progress.
+    let mut stderr = io::stderr();
     let root = match std::env::current_dir() {
         Ok(root) => root,
         Err(error) => {

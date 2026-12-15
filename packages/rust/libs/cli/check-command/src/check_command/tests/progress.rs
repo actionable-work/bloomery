@@ -273,7 +273,7 @@ fn completion_output_omits_metrics_without_a_user_terminal() {
 
 #[test]
 #[cfg_attr(any(), bloomery("CLI-CHECK-PROGRESS-002"))]
-fn non_terminal_stderr_receives_no_progress_on_either_stream() {
+fn non_terminal_stderr_receives_plain_progress() {
     let (root, cache) = fixture(true);
     let backend = FakeNix {
         names: vec!["check".to_owned()],
@@ -284,21 +284,21 @@ fn non_terminal_stderr_receives_no_progress_on_either_stream() {
         &root,
         &cache,
         &backend,
-        true,
+        false,
         InterruptFlag::new(),
         TerminalFacts::default(),
     );
     assert_eq!(status, std::process::ExitCode::SUCCESS);
     assert!(!stdio_text(&stderr).contains('\u{1b}'));
-    assert!(!stdio_text(&stderr).contains("checks "));
-    assert!(!stdio_text(&stdout).contains("checks "));
+    assert!(stdio_text(&stderr).contains("progress: build"));
+    assert!(!stdio_text(&stdout).contains("progress:"));
     let _ = std::fs::remove_dir_all(root);
     let _ = std::fs::remove_dir_all(cache);
 }
 
 #[test]
 #[cfg_attr(any(), bloomery("CLI-CHECK-PROGRESS-003"))]
-fn ci_markers_suppress_progress_even_with_a_terminal() {
+fn ci_receives_plain_progress_even_with_a_terminal() {
     let (root, cache) = fixture(true);
     let backend = FakeNix {
         names: vec!["check".to_owned()],
@@ -311,12 +311,12 @@ fn ci_markers_suppress_progress_even_with_a_terminal() {
         &root,
         &cache,
         &backend,
-        true,
+        false,
         InterruptFlag::new(),
         terminal,
     );
     assert_eq!(status, std::process::ExitCode::SUCCESS);
-    assert!(!stdio_text(&stderr).contains("checks "));
+    assert!(stdio_text(&stderr).contains("progress: build"));
     assert!(!stdio_text(&stderr).contains('\u{1b}'));
     let _ = std::fs::remove_dir_all(root);
     let _ = std::fs::remove_dir_all(cache);
@@ -343,6 +343,7 @@ fn json_mode_suppresses_progress_on_both_streams() {
     assert!(!stdio_text(&stderr).contains('\u{1b}'));
     assert!(!stdio_text(&stderr).contains("checks "));
     let stdout = stdio_text(&stdout);
+    assert!(!stdio_text(&stderr).contains("progress:"));
     assert!(stdout.trim_start().starts_with('{'));
     assert!(!stdout.contains("checks "));
     let _ = std::fs::remove_dir_all(root);
@@ -351,7 +352,7 @@ fn json_mode_suppresses_progress_on_both_streams() {
 
 #[test]
 #[cfg_attr(any(), bloomery("CLI-CHECK-PROGRESS-005"))]
-fn dumb_terminals_suppress_progress() {
+fn dumb_terminals_receive_plain_progress() {
     let (root, cache) = fixture(true);
     let backend = FakeNix {
         names: vec!["check".to_owned()],
@@ -364,12 +365,12 @@ fn dumb_terminals_suppress_progress() {
         &root,
         &cache,
         &backend,
-        true,
+        false,
         InterruptFlag::new(),
         terminal,
     );
     assert_eq!(status, std::process::ExitCode::SUCCESS);
-    assert!(!stdio_text(&stderr).contains("checks "));
+    assert!(stdio_text(&stderr).contains("progress: build"));
     assert!(!stdio_text(&stderr).contains('\u{1b}'));
     let _ = std::fs::remove_dir_all(root);
     let _ = std::fs::remove_dir_all(cache);
@@ -766,4 +767,67 @@ fn formatter_failure_finalizes_every_selected_check() {
     assert!(stdio_text(&stdout).contains("failed"));
     let _ = std::fs::remove_dir_all(root);
     let _ = std::fs::remove_dir_all(cache);
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-PROGRESS-037"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-PROGRESS-038"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-PROGRESS-039"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-PROGRESS-041"))]
+fn plain_stages_share_the_live_total_and_finish_before_the_next_tick() {
+    let (root, cache) = fixture(true);
+    let backend = FakeNix {
+        names: vec!["alias-a".into(), "alias-b".into()],
+        ..FakeNix::default()
+    };
+    let mut args = request();
+    args.selectors = vec!["nix:*".into()];
+    let terminal = TerminalFacts {
+        no_color: Some("1".into()),
+        ..TerminalFacts::default()
+    };
+    let (status, _, stderr) = invoke_with_terminal(
+        args,
+        &root,
+        &cache,
+        &backend,
+        false,
+        InterruptFlag::new(),
+        terminal,
+    );
+    assert_eq!(status, std::process::ExitCode::SUCCESS);
+    let text = stdio_text(&stderr);
+    assert!(text.ends_with('\n'));
+    assert!(!text.lines().any(|line| line.chars().any(char::is_control)));
+    assert!(!text.contains('\r'));
+    let lines: Vec<_> = text.lines().collect();
+    assert_eq!(lines.len(), 6, "{text}");
+    for (line, prefix) in lines.iter().zip([
+        "evaluation",
+        "formatter · 0/3",
+        "planning · 1/3",
+        "build · 1/3",
+        "finalization · 3/3",
+        "finished · 3/3 checks (100%)",
+    ]) {
+        assert!(line.starts_with(&format!("progress: {prefix}")), "{line}");
+    }
+    let _ = std::fs::remove_dir_all(root);
+    let _ = std::fs::remove_dir_all(cache);
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-PROGRESS-040"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-PROGRESS-042"))]
+fn interval_controls_only_plain_output() {
+    let mut terminal = TerminalFacts::default();
+    for (value, expected) in [("invalid", Some(30)), ("7", Some(7)), ("0", None)] {
+        terminal.progress_interval = Some(value.into());
+        assert_eq!(
+            terminal.plain_progress_interval(false),
+            expected.map(Duration::from_secs)
+        );
+    }
+    terminal.stderr_is_terminal = true;
+    assert!(terminal.progress_eligible(false));
 }

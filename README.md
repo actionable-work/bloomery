@@ -16,6 +16,13 @@ Inspired by `oxalica/nocargo`, this flake:
 
 ---
 
+## Check progress
+
+In CI, with redirected stderr or with `TERM=dumb`, `bloomery check` prints
+plain progress to stderr at each stage, every 30 seconds and at completion.
+Set `BLOOMERY_PROGRESS_INTERVAL` to whole seconds or `0` to silence these lines.
+Interactive terminals keep the live status line. `--json` suppresses both modes.
+
 ## Adopting test duration budgets
 
 Set `checks.testDuration.enable = true` in `.bloomery/config.toml`. Before

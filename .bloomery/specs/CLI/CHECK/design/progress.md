@@ -1,4 +1,4 @@
-# Terminal progress
+# Check progress
 
 ## Eligibility
 
@@ -6,14 +6,31 @@ Execution of `bloomery check` displays live progress only in human mode when
 stderr is a terminal, `TERM` is not `dumb`, and no CI marker is active. A non-empty
 `CI` value is active unless it is `0` or `false` (case-insensitive). Non-empty
 `GITHUB_ACTIONS`, `GITLAB_CI`, `BUILDKITE`, `TF_BUILD`, or `JENKINS_URL` also marks
-CI, even when a pseudo-terminal is allocated. No progress override flag is
-required. `NO_COLOR` disables styling, not progress.
+CI, even with a pseudo-terminal. `NO_COLOR` disables styling only.
 
-Redirected stderr, JSON mode, CI, and dumb terminals receive no progress text or
-cursor-control bytes on either stream. Eligibility depends on the progress
-stream, not stdin or stdout: redirecting stdout alone preserves progress on a
-user's terminal. `check list`, `check failures`, and `check details` do not emit
-live progress.
+Human execution uses plain stderr lines in CI, with redirected stderr or
+with `TERM=dumb`. Redirecting stdout alone preserves live progress.
+JSON mode and retrieval or catalog commands emit no progress.
+
+## Plain progress
+
+Start with evaluation. Until selection fixes the total, show only the stage
+and elapsed time. Use the live reducer's completed and total checks for
+the fraction and whole percentage. Include failed checks and known remaining
+build work (`?` when unknown). For example,
+
+```text
+progress: build · 812/2466 checks (33%) · 3 failed · 41 to build · 6m12s elapsed
+```
+
+Write one unstyled, newline-terminated line on entry to each stage, including
+formatting and planning when applicable, build and finalization. Finish with
+one last snapshot before reporting. Between transitions repeat the snapshot
+every 30 seconds of monotonic time even during silent work. Metric changes
+alone never trigger lines. Reset the interval after each line and skip missed
+ticks. `BLOOMERY_PROGRESS_INTERVAL` sets whole seconds. Zero disables plain
+progress and invalid values use the default. Never emit cursor controls or
+carriage returns. A failed writer disables progress without affecting results.
 
 ## Check metrics
 
@@ -119,7 +136,7 @@ verification without depending on a real user terminal or network cache.
 
 ## Rendering
 
-Use one transient stderr line with stable labels for all metrics, for example:
+For live progress use one transient stderr line with stable labels for all metrics, for example:
 
 ```text
 checks 3/12 complete · built 8 · to build 4 · cached 16 · to fetch 2 · known total 30
@@ -157,6 +174,5 @@ The check-completion counter is omitted because the summary already reports
 check outcomes. The snapshot is the last applied tuple, including
 unknown availability; the status counts against the bounded summary budget.
 
-When progress is ineligible, metrics were not collected and the completion
-output omits them entirely. JSON completion documents never carry a metrics
+Outside live mode the completion summary omits work metrics. JSON completion documents never carry a metrics
 field or prose line.

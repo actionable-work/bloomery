@@ -155,6 +155,10 @@ enum RawCommand {
     /// Scaffold a new Bloomery flake and Rust workspace from a template.
     Init(RawInitArgs),
     /// Run static validation and selected Nix checks, or retrieve retained results.
+    ///
+    /// CI, redirected stderr and TERM=dumb get plain stage updates and heartbeats.
+    /// Set BLOOMERY_PROGRESS_INTERVAL in seconds (default 30, 0 disables plain progress).
+    /// JSON suppresses all progress.
     Check(RawCheckArgs),
     /// Materialize the workspace production package derivations.
     Build(RawBuildArgs),

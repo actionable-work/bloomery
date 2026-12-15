@@ -6,6 +6,7 @@ use std::io::{self, IsTerminal, Write};
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct TerminalFacts {
     pub stderr_is_terminal: bool,
+    pub progress_interval: Option<String>,
     pub term: Option<String>,
     pub ci: Option<String>,
     pub github_actions: Option<String>,
@@ -25,6 +26,7 @@ impl TerminalFacts {
     pub fn from_environment() -> Self {
         Self {
             stderr_is_terminal: io::stderr().is_terminal(),
+            progress_interval: std::env::var("BLOOMERY_PROGRESS_INTERVAL").ok(),
             term: std::env::var("TERM").ok(),
             ci: std::env::var("CI").ok(),
             github_actions: std::env::var("GITHUB_ACTIONS").ok(),
@@ -60,6 +62,18 @@ impl TerminalFacts {
             && self.term.as_deref() != Some("dumb")
             && !self.ci_active()
             && !json_mode
+    }
+
+    pub fn plain_progress_interval(&self, json_mode: bool) -> Option<std::time::Duration> {
+        if json_mode || self.progress_eligible(json_mode) {
+            return None;
+        }
+        let seconds = self
+            .progress_interval
+            .as_deref()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(30);
+        (seconds > 0).then(|| std::time::Duration::from_secs(seconds))
     }
 
     /// `NO_COLOR` suppresses styling only; it never suppresses progress.
@@ -239,7 +253,7 @@ mod tests {
 
     #[test]
     #[cfg_attr(any(), bloomery("CLI-CHECK-PROGRESS-002"))]
-    fn redirected_stderr_never_writes_progress() {
+    fn redirected_stderr_disables_transient_line() {
         let facts = TerminalFacts::default();
         assert!(!facts.progress_eligible(false));
         let mut output = Vec::new();
@@ -251,7 +265,7 @@ mod tests {
 
     #[test]
     #[cfg_attr(any(), bloomery("CLI-CHECK-PROGRESS-003"))]
-    fn ci_markers_suppress_progress_even_on_a_terminal() {
+    fn ci_markers_select_plain_even_on_a_terminal() {
         let active = TerminalFacts {
             stderr_is_terminal: true,
             ci: Some("1".to_owned()),
@@ -315,6 +329,7 @@ mod tests {
         ] {
             assert!(facts.ci_active(), "{field} should mark CI");
             assert!(!facts.progress_eligible(false));
+            assert!(facts.plain_progress_interval(false).is_some());
         }
     }
 
@@ -322,11 +337,16 @@ mod tests {
     #[cfg_attr(any(), bloomery("CLI-CHECK-PROGRESS-004"))]
     fn json_mode_suppresses_progress() {
         assert!(!eligible().progress_eligible(true));
+        assert!(
+            TerminalFacts::default()
+                .plain_progress_interval(true)
+                .is_none()
+        );
     }
 
     #[test]
     #[cfg_attr(any(), bloomery("CLI-CHECK-PROGRESS-005"))]
-    fn dumb_terminals_suppress_progress() {
+    fn dumb_terminals_suppress_live_progress() {
         let facts = TerminalFacts {
             stderr_is_terminal: true,
             term: Some("dumb".to_owned()),

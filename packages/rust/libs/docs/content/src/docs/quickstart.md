@@ -92,6 +92,11 @@ This runs Cargo's normal workspace resolution, preserving compatible locked vers
 
 The `check`, `review`, and `sync` commands all accept the same `--json` flag for machine-readable output. Human-readable output is colorized when writing to a terminal and respects `NO_COLOR`.
 
+In CI, with redirected stderr or with `TERM=dumb`, `bloomery check` prints
+plain progress to stderr at each stage, every 30 seconds and at completion.
+Set `BLOOMERY_PROGRESS_INTERVAL` to whole seconds or `0` to silence these lines.
+Interactive terminals keep the live status line. `--json` suppresses both modes.
+
 Run `nix run .#bloomery:dev -- check` to validate specifications and execute selected Nix checks. Check retains results and logs in a private workspace-scoped cache outside the repository; logs may contain sensitive build output and remain until you delete the cache. Use `check list`, `check failures`, and `check details` to discover checks and page through retained results without rerunning them.
 
 Commit the generated `Cargo.lock` (if newly created), `bloomery.lock`, and any selected `flake.lock` update to version control.

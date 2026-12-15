@@ -407,10 +407,18 @@ impl ProgressReducer {
     }
 }
 
-/// Owns the reducer and the single transient terminal line for one run.
+pub struct PlainUpdate {
+    pub stage: Option<&'static str>,
+    pub snapshot: ProgressSnapshot,
+    pub failed: usize,
+}
+
+/// Owns the reducer and publishes its snapshots to the selected renderer.
 pub struct ProgressReporter<W: Write> {
     reducer: ProgressReducer,
     line: TransientLine<W>,
+    plain: Option<mpsc::Sender<PlainUpdate>>,
+    dirty: bool,
     width: usize,
 }
 
@@ -424,8 +432,34 @@ impl<W: Write> ProgressReporter<W> {
     ) -> Self {
         Self {
             reducer,
+            plain: None,
+            dirty: false,
             line: TransientLine::new(writer, enabled, width, styled),
             width,
+        }
+    }
+
+    pub fn with_plain(mut self, sender: Option<mpsc::Sender<PlainUpdate>>) -> Self {
+        self.plain = sender;
+        self
+    }
+
+    pub fn stage(&self, stage: &'static str) {
+        self.publish(Some(stage));
+    }
+
+    fn publish(&self, stage: Option<&'static str>) {
+        if let Some(sender) = &self.plain {
+            let _ = sender.send(PlainUpdate {
+                stage,
+                snapshot: self.reducer.snapshot(),
+                failed: self
+                    .reducer
+                    .finalized
+                    .values()
+                    .filter(|&&outcome| outcome == Outcome::Failed)
+                    .count(),
+            });
         }
     }
 
@@ -437,18 +471,44 @@ impl<W: Write> ProgressReporter<W> {
     pub fn apply(&mut self, event: ProgressEvent) {
         let check_completed = matches!(event, ProgressEvent::CheckFinalized { .. });
         self.reducer.apply(event);
-        if check_completed {
+        self.dirty = true;
+        if check_completed && self.plain.is_none() {
             self.refresh();
         }
     }
 
+    pub fn watch(
+        &mut self,
+        tracker: &crate::scheduler::WorkerTracker,
+        events: &mpsc::Receiver<ProgressEvent>,
+    ) {
+        while !tracker.wait_timeout(std::time::Duration::from_millis(5)) {
+            self.drain(events);
+        }
+        self.drain(events);
+    }
+
+    pub fn drain(&mut self, events: &mpsc::Receiver<ProgressEvent>) {
+        while let Ok(event) = events.try_recv() {
+            self.apply(event);
+        }
+        self.refresh();
+    }
+
     pub fn refresh(&mut self) {
+        if self.plain.is_some() {
+            if self.dirty {
+                self.publish(None);
+                self.dirty = false;
+            }
+            return;
+        }
         let text = format_progress_snapshot(&self.reducer.snapshot(), self.width);
         self.line.update(&text);
     }
 
     pub fn is_enabled(&self) -> bool {
-        self.line.is_enabled()
+        self.plain.is_some() || self.line.is_enabled()
     }
 
     /// Final work metrics. Unfinished work remains visible as pending after
