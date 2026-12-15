@@ -91,11 +91,28 @@ pub fn run_timings(
     stdout: &mut impl Write,
     stderr: &mut impl Write,
 ) -> ExitCode {
-    let (record, _) = match store::load_run(context.root, context.cache_base, args.run.as_deref()) {
-        Ok(record) => record,
-        Err(error) => return report_error(context.json_mode, &error, None, stdout, stderr),
+    let (record, directory) =
+        match store::load_run(context.root, context.cache_base, args.run.as_deref()) {
+            Ok(record) => record,
+            Err(error) => return report_error(context.json_mode, &error, None, stdout, stderr),
+        };
+    use bloomery_cli_types::TimingView;
+    let bytes = match args.view {
+        TimingView::Checks => output::timings(&record, args.limit, context.json_mode),
+        TimingView::Tests | TimingView::Binaries => {
+            let rows = match store::read_test_timings(&directory) {
+                Ok(rows) => rows,
+                Err(error) => return report_error(context.json_mode, &error, None, stdout, stderr),
+            };
+            output::test_timings(
+                &record,
+                rows,
+                args.view == TimingView::Tests,
+                args.limit,
+                context.json_mode,
+            )
+        }
     };
-    let bytes = output::timings(&record, args.limit, context.json_mode);
     write_page(context.json_mode, context.color, bytes, stdout, stderr)
 }
 

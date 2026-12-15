@@ -579,7 +579,13 @@ enum RawCheckOperation {
         /// Retained run ID (defaults to the latest completed run).
         #[arg(long)]
         run: Option<String>,
-        /// Maximum number of built checks to show.
+        /// Rank individual Rust and Playwright tests.
+        #[arg(long, conflicts_with = "binaries")]
+        tests: bool,
+        /// Rank Rust test binaries and Playwright suites.
+        #[arg(long)]
+        binaries: bool,
+        /// Maximum number of measurements to show.
         #[arg(long, default_value_t = 20)]
         limit: usize,
     },
@@ -593,8 +599,21 @@ impl From<RawCheckOperation> for CheckOperation {
             RawCheckOperation::List(args) => Self::List(args.into()),
             RawCheckOperation::Failures(args) => Self::Failures(args.into()),
             RawCheckOperation::Details(args) => Self::Details(args.into()),
-            RawCheckOperation::Timings { run, limit } => {
-                Self::Timings(bloomery_cli_types::TimingsArgs { run, limit })
+            RawCheckOperation::Timings {
+                run,
+                limit,
+                tests,
+                binaries,
+            } => {
+                use bloomery_cli_types::TimingView;
+                let view = if tests {
+                    TimingView::Tests
+                } else if binaries {
+                    TimingView::Binaries
+                } else {
+                    TimingView::Checks
+                };
+                Self::Timings(bloomery_cli_types::TimingsArgs { run, limit, view })
             }
             RawCheckOperation::Health(args) => match args.operation {
                 Some(RawHealthSubcommand::Update(update)) => Self::HealthUpdate(update.into()),
@@ -731,6 +750,7 @@ mod tests {
     #[test]
     #[cfg_attr(any(), bloomery("CLI-CHECK-TIMING-003"))]
     fn timings_defaults_and_overrides() {
+        assert!(parse_from(["bloomery", "check", "timings", "--tests", "--binaries"]).is_err());
         for (flags, run, limit) in [
             (vec![], None, 20),
             (vec!["--run", "r1", "--limit", "3", "--json"], Some("r1"), 3),

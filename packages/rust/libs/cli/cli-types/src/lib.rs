@@ -149,7 +149,15 @@ pub enum CheckOperation {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TimingView {
+    Checks,
+    Tests,
+    Binaries,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TimingsArgs {
+    pub view: TimingView,
     pub run: Option<String>,
     pub limit: usize,
 }

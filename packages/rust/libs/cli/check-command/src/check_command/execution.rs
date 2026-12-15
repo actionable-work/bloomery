@@ -364,6 +364,7 @@ fn execute_after_formatter(
 
 fn not_run_results(selected: &BTreeSet<String>, format: &FormatGate) -> ExecutionResults {
     ExecutionResults {
+        incomplete_timings: false,
         outcomes: selected
             .iter()
             .map(|id| {
@@ -534,11 +535,21 @@ fn assemble_completed_record(
         &results.outcomes,
     );
     let failures = assign_failure_ids(results.failures);
-    let notices = run_notices(
+    let mut notices = run_notices(
         prepared,
         health_report_available,
         operational_error.is_none(),
     );
+    if results.incomplete_timings {
+        notices.insert(
+            0,
+            super::model::Notice {
+                code: "TestTimingsIncomplete".to_owned(),
+                message: "Some test timings were invalid, oversized or could not be retained."
+                    .to_owned(),
+            },
+        );
+    }
     link_blocked_traceability(&mut results.outcomes, &failures);
     let record = RunRecord {
         id: prepared.allocation.id.clone(),
@@ -790,7 +801,28 @@ pub(super) fn default_jobs() -> usize {
         .max(1)
 }
 
+fn test_timing_row(check: &str, timing: &bloomery_check_support::progress::TestTiming) -> Value {
+    let mut row = serde_json::json!({
+        "check": check, "kind": timing.kind, "status": timing.status,
+        "duration_ms": timing.duration_ms,
+    });
+    let source = match timing.kind.as_str() {
+        "playwright" => {
+            row["tags"] = serde_json::json!(timing.tags);
+            "file"
+        }
+        "playwright-suite" => "suite",
+        _ => "binary",
+    };
+    row[source] = Value::String(timing.source.clone());
+    if let Some(test) = &timing.test {
+        row["test"] = Value::String(test.clone());
+    }
+    row
+}
+
 struct ExecutionResults {
+    incomplete_timings: bool,
     outcomes: BTreeMap<String, CheckRecord>,
     failures: Vec<FailureDraft>,
     operational_error: Option<String>,
@@ -1287,15 +1319,25 @@ fn execute_selected<W: Write>(
         valid: &valid,
     };
     apply_nix_outcomes(&nix_checks, &nix_inputs, &mut outcomes, &mut failures);
+    let tests = sink.take_test_timings();
+    let mut rows = Vec::new();
     for id in &nix_checks {
         if let Some(drv) = plans.get(id).and_then(|plan| plan.derivation.as_deref()) {
-            outcomes.get_mut(id).expect("selected Nix check").timing = sink.timing(drv);
+            let outcome = outcomes.get_mut(id).expect("selected Nix check");
+            outcome.timing = sink.timing(drv);
+            if outcome.timing.is_some()
+                && let Some(measurements) = tests.by_derivation.get(drv)
+            {
+                rows.extend(measurements.iter().map(|test| test_timing_row(id, test)));
+            }
         }
     }
 
     finalize_selected_outcomes(selected, &mut outcomes, &sink, &event_receiver, progress);
 
+    let stored = allocation.retain_test_timings(&rows);
     Ok(ExecutionResults {
+        incomplete_timings: tests.incomplete || stored.is_err(),
         outcomes,
         failures,
         operational_error,

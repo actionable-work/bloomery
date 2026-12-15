@@ -42,11 +42,27 @@ pub enum DerivationEvent {
     OutputsValid { drv: String },
 }
 
+#[derive(Default)]
+pub struct TestTimings {
+    pub by_derivation: BTreeMap<String, Vec<TestTiming>>,
+    pub incomplete: bool,
+}
+
+pub struct TestTiming {
+    pub kind: String,
+    pub source: String,
+    pub test: Option<String>,
+    pub tags: Vec<String>,
+    pub status: String,
+    pub duration_ms: f64,
+}
+
 /// Cloneable, thread-safe event sink used by the Nix backend and the scheduler.
 /// Retained runs collect build timings independently of live event delivery.
 #[derive(Clone)]
 pub struct ProgressSink {
     run_start: Option<Instant>,
+    tests: Arc<Mutex<TestTimings>>,
     timings: Arc<Mutex<BTreeMap<String, BuildTiming>>>,
     sender: Arc<Mutex<mpsc::Sender<ProgressEvent>>>,
     enabled: bool,
@@ -59,6 +75,7 @@ impl ProgressSink {
         Self {
             sender: Arc::new(Mutex::new(sender)),
             run_start: None,
+            tests: Arc::default(),
             timings: Arc::default(),
             enabled,
             checks: Arc::new(BTreeMap::new()),
@@ -73,6 +90,33 @@ impl ProgressSink {
 
     pub fn collects_activity(&self) -> bool {
         self.enabled || self.run_start.is_some()
+    }
+
+    pub fn record_test(&self, drv: &str, timing: Option<TestTiming>) {
+        if self.run_start.is_none() || !self.checks.contains_key(drv) {
+            return;
+        }
+        if let Ok(mut tests) = self.tests.lock() {
+            if let Some(timing) = timing {
+                tests
+                    .by_derivation
+                    .entry(drv.to_owned())
+                    .or_default()
+                    .push(timing);
+            } else {
+                tests.incomplete = true;
+            }
+        }
+    }
+
+    pub fn take_test_timings(&self) -> TestTimings {
+        self.tests
+            .lock()
+            .map(|mut tests| std::mem::take(&mut *tests))
+            .unwrap_or_else(|_| TestTimings {
+                incomplete: true,
+                ..Default::default()
+            })
     }
 
     pub fn record_build(&self, drv: String, start: Instant) {

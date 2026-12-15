@@ -182,6 +182,89 @@ fn selected() -> CheckArgs {
     args
 }
 
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-TIMING-004"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-TIMING-005"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-TIMING-006"))]
+fn retained_tests_follow_shared_active_builds_and_warn_once() {
+    use bloomery_cli_types::{TimingView, TimingsArgs};
+    let (root, cache) = fixture(true);
+    let mut script = NixFixture::new(&root);
+    discover_calls(&mut script, "x86_64-linux", &["a", "b"]);
+    formatter(&mut script);
+    plan_calls(
+        &mut script,
+        &[("a", SHARED), ("b", SHARED)],
+        metadata(&[(SHARED, OUTPUT, &[])]),
+    );
+    let batch = build(&mut script, &[SHARED], false);
+    let mut log = format!(
+        "@nix {}\n",
+        json!({"action":"start","type":105,"id":1,"fields":[SHARED]})
+    );
+    let rust = r#"@bloomery-test {"kind":"unit","binary":"lib","test":"rust","exec_time_ms":0.25,"status":"ok"}"#;
+    for line in [
+        rust,
+        r#"@bloomery-test-binary {"kind":"integration","binary":"bin","wall_time_ms":30,"status":"timeout"}"#,
+        r#"@bloomery-test {"kind":"playwright","file":"a.ts","title":"web","tags":["@a"],"duration_ms":3,"status":"passed"}"#,
+        r#"@bloomery-test {"kind":"playwright-suite","duration_ms":20,"status":"failed"}"#,
+        "@bloomery-test broken",
+        "@bloomery-test {}",
+        &format!("{rust}{}", " ".repeat(65536)),
+    ] {
+        log.push_str(&format!(
+            "@nix {}\n",
+            json!({"action":"result","type":101,"id":1,"fields":[line]})
+        ));
+    }
+    log.push_str(&format!(
+        "@nix {}\n@nix {}\n",
+        json!({"action":"stop","id":1}),
+        json!({"action":"result","type":101,"id":1,"fields":[rust]})
+    ));
+    fs::write(batch.join("stderr"), log).unwrap();
+    validity(&mut script, &[(OUTPUT, true); 2]);
+    let backend = script.backend();
+    let (status, stdout, _) = invoke(selected(), &root, &cache, &backend, true);
+    assert_eq!(
+        status,
+        ExitCode::SUCCESS,
+        "{}",
+        String::from_utf8_lossy(&stdout)
+    );
+    let record = latest(&root, &cache);
+    assert_eq!(
+        record
+            .notices
+            .iter()
+            .filter(|notice| notice.code == "TestTimingsIncomplete")
+            .count(),
+        1
+    );
+    let retrieve = |view| {
+        let mut args = request();
+        args.operation = Some(CheckOperation::Timings(TimingsArgs {
+            run: Some(record.id.clone()),
+            view,
+            limit: 20,
+        }));
+        let (status, stdout, _) = invoke(args, &root, &cache, &backend, true);
+        assert_eq!(status, ExitCode::SUCCESS);
+        serde_json::from_slice::<Value>(&stdout).unwrap()["result"]["timings"].clone()
+    };
+    let tests = retrieve(TimingView::Tests);
+    assert_eq!(tests.as_array().unwrap().len(), 4);
+    assert_eq!(tests[0]["tags"], json!(["@a"]));
+    assert_eq!(tests[0]["check"], "nix:x86_64-linux:a");
+    assert_eq!(tests[1]["check"], "nix:x86_64-linux:b");
+    assert_eq!(tests[2]["duration_ms"], 0.25);
+    let binaries = retrieve(TimingView::Binaries);
+    assert_eq!(binaries.as_array().unwrap().len(), 4);
+    assert_eq!(binaries[0]["status"], "timeout");
+    assert_eq!(binaries[2]["kind"], "playwright-suite");
+    script.verify().unwrap();
+}
+
 fn latest(root: &Path, cache: &Path) -> crate::check_command::model::RunRecord {
     RunStore::open(root, Some(cache))
         .unwrap()

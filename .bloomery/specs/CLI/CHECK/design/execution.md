@@ -221,3 +221,18 @@ Show total wall time and up to --limit built checks (default 20, positive)
 by decreasing duration then ascending check ID. JSON contains run, total_ms
 and timings entries with check, started_ms and duration_ms. Older manifests
 use the recorded timestamp difference and omit unmeasured builds.
+
+## Test timings
+
+Collect Rust test and binary records and Playwright test and suite records
+from active Nix build log results. Preserve fractional milliseconds, status,
+source, names and tags for each check sharing the measured derivation.
+Retain records alongside the manifest. Ignore malformed or oversized records
+(over 64 KiB) with one notice per run. Collection and storage errors never
+change the check result.
+
+The mutually exclusive `check timings --tests` and `--binaries` views use
+the same run selection, limit and formats as check timings. Rank individual
+tests or binary and suite wall times by descending duration. Include check,
+binary or file, test name where applicable, duration_ms and status. Report
+the number of unbuilt checks without records. Missing data yields no rows.

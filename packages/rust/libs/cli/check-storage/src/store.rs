@@ -15,6 +15,19 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 static RUN_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
+const TEST_TIMINGS_FILE: &str = "test-timings.json";
+
+pub fn read_test_timings(directory: &Path) -> Result<Vec<Value>, CheckError> {
+    match fs::read(directory.join(TEST_TIMINGS_FILE)) {
+        Ok(bytes) => serde_json::from_slice(&bytes)
+            .map_err(|error| CheckError::retrieval(format!("invalid test timings: {error}"))),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(error) => Err(CheckError::retrieval(format!(
+            "unable to read test timings: {error}"
+        ))),
+    }
+}
+
 /// File name of the complete health measurement retained in a run directory.
 const HEALTH_REPORT_FILE: &str = "health-report.json";
 
@@ -208,6 +221,15 @@ impl RunAllocation {
             .map_err(|error| format!("unable to secure task log {}: {error}", path.display()))?;
         drop(file);
         Ok(path)
+    }
+
+    pub fn retain_test_timings(&self, rows: &[Value]) -> io::Result<()> {
+        if rows.is_empty() {
+            return Ok(());
+        }
+        let temporary = self.directory.join("test-timings.json.tmp");
+        write_private_file(&temporary, &serde_json::to_vec(rows)?)?;
+        fs::rename(temporary, self.directory.join(TEST_TIMINGS_FILE))
     }
 
     /// Retain the complete health measurement before the immutable run

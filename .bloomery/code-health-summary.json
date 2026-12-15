@@ -95,14 +95,14 @@
     {
       "manifest_path": "packages/rust/libs/cli/check-command/Cargo.toml",
       "name": "bloomery-check-command",
-      "overall_score": 84.26,
-      "sloc": 2238,
+      "overall_score": 83.44,
+      "sloc": 2279,
       "subscores": {
-        "complexity": 0.19,
-        "crateSize": 14.76,
+        "complexity": 0.2,
+        "crateSize": 15.58,
         "duplication": 0.0,
         "nesting": 0.02,
-        "size": 0.77
+        "size": 0.76
       }
     },
     {
@@ -121,21 +121,21 @@
     {
       "manifest_path": "packages/rust/libs/cli/check-output/Cargo.toml",
       "name": "bloomery-check-output",
-      "overall_score": 98.37,
-      "sloc": 1000,
+      "overall_score": 98.57,
+      "sloc": 1085,
       "subscores": {
-        "complexity": 0.39,
+        "complexity": 0.35,
         "crateSize": 0.0,
-        "duplication": 0.2,
+        "duplication": 0.16,
         "nesting": 0.0,
-        "size": 1.04
+        "size": 0.93
       }
     },
     {
       "manifest_path": "packages/rust/libs/cli/check-retrieval/Cargo.toml",
       "name": "bloomery-check-retrieval",
       "overall_score": 99.14,
-      "sloc": 214,
+      "sloc": 231,
       "subscores": {
         "complexity": 0.0,
         "crateSize": 0.0,
@@ -160,10 +160,10 @@
     {
       "manifest_path": "packages/rust/libs/cli/check-storage/Cargo.toml",
       "name": "bloomery-check-storage",
-      "overall_score": 99.41,
-      "sloc": 705,
+      "overall_score": 99.43,
+      "sloc": 724,
       "subscores": {
-        "complexity": 0.36,
+        "complexity": 0.35,
         "crateSize": 0.0,
         "duplication": 0.0,
         "nesting": 0.0,
@@ -173,14 +173,14 @@
     {
       "manifest_path": "packages/rust/libs/cli/check-support/Cargo.toml",
       "name": "bloomery-check-support",
-      "overall_score": 98.32,
-      "sloc": 1206,
+      "overall_score": 98.4,
+      "sloc": 1246,
       "subscores": {
-        "complexity": 1.03,
+        "complexity": 0.98,
         "crateSize": 0.0,
         "duplication": 0.0,
         "nesting": 0.0,
-        "size": 0.65
+        "size": 0.62
       }
     },
     {
@@ -213,7 +213,7 @@
       "manifest_path": "packages/rust/libs/cli/cli-parser/Cargo.toml",
       "name": "bloomery-cli-parser",
       "overall_score": 99.91,
-      "sloc": 668,
+      "sloc": 687,
       "subscores": {
         "complexity": 0.09,
         "crateSize": 0.0,
@@ -226,7 +226,7 @@
       "manifest_path": "packages/rust/libs/cli/cli-types/Cargo.toml",
       "name": "bloomery-cli-types",
       "overall_score": 100.0,
-      "sloc": 251,
+      "sloc": 258,
       "subscores": {
         "complexity": 0.0,
         "crateSize": 0.0,
@@ -290,14 +290,14 @@
     {
       "manifest_path": "packages/rust/libs/cli/nix-progress/Cargo.toml",
       "name": "bloomery-nix-progress",
-      "overall_score": 99.21,
-      "sloc": 384,
+      "overall_score": 98.52,
+      "sloc": 460,
       "subscores": {
-        "complexity": 0.2,
+        "complexity": 0.91,
         "crateSize": 0.0,
         "duplication": 0.0,
         "nesting": 0.0,
-        "size": 0.59
+        "size": 0.57
       }
     },
     {
@@ -522,7 +522,7 @@
       }
     }
   ],
-  "input_digest": "38f513548a367f4b32d47d7554fa99136b3edef531d8f8cb34c79c60e3c6b36c",
+  "input_digest": "1cacc7af6c571fc66b7161161432ff29b622012e4c84763c351f7a5bfb27e9a2",
   "policy": {
     "scoring": {
       "crateSlocLimit": 1500,
@@ -547,14 +547,14 @@
   "schema_version": 4,
   "workspace": {
     "crate_count": 40,
-    "overall_score": 94.85,
-    "sloc": 30500,
+    "overall_score": 94.81,
+    "sloc": 30804,
     "subscores": {
-      "complexity": 0.48,
-      "crateSize": 3.92,
+      "complexity": 0.49,
+      "crateSize": 3.97,
       "duplication": 0.03,
       "nesting": 0.0,
-      "size": 0.71
+      "size": 0.7
     }
   }
 }

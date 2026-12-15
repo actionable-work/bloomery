@@ -130,6 +130,95 @@ pub fn timings(record: &RunRecord, limit: usize, json_mode: bool) -> Vec<u8> {
     text.into_bytes()
 }
 
+pub fn test_timings(
+    record: &RunRecord,
+    mut rows: Vec<Value>,
+    tests: bool,
+    limit: usize,
+    json_mode: bool,
+) -> Vec<u8> {
+    let unbuilt = record
+        .outcomes
+        .iter()
+        .filter(|check| check.id.starts_with("nix:") && check.timing.is_none())
+        .count();
+    rows.retain(|row| row["test"].is_string() == tests && row["duration_ms"].is_number());
+    rows.sort_by(|a, b| {
+        b["duration_ms"]
+            .as_f64()
+            .partial_cmp(&a["duration_ms"].as_f64())
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| timing_identity(a).cmp(&timing_identity(b)))
+    });
+    rows.truncate(limit);
+    let view = if tests { "tests" } else { "binaries" };
+    if json_mode {
+        return test_timings_json(record, view, unbuilt, &rows);
+    }
+    let mut text = format!("Run {}  total {} ms\n", record.id, record.total_ms);
+    if unbuilt > 0 {
+        text.push_str(&format!(
+            "Checks without test records because they were not built: {unbuilt}\n"
+        ));
+    }
+    if rows.is_empty() {
+        text.push_str(&format!("No measured {view}.\n"));
+    }
+    for row in rows {
+        let (check, source, name) = timing_identity(&row);
+        let line = format!(
+            "{:>8} ms  {}  {}  {}  {}\n",
+            row["duration_ms"].as_f64().unwrap_or_default(),
+            safe_field(row["status"].as_str().unwrap_or_default(), 128),
+            safe_field(check, 2048),
+            safe_field(source, 2048),
+            safe_field(name, 2048)
+        );
+        if text.len() + line.len() > OUTPUT_BYTE_LIMIT {
+            break;
+        }
+        text.push_str(line.trim_end());
+        text.push('\n');
+    }
+    text.into_bytes()
+}
+
+fn test_timings_json(record: &RunRecord, view: &str, unbuilt: usize, rows: &[Value]) -> Vec<u8> {
+    let (mut value, count) =
+        largest_fitting_page("timings", Status::Succeeded, rows.len(), |count| {
+            json!({
+                "run": record.id, "total_ms": record.total_ms, "view": view,
+                "unbuilt_checks": unbuilt, "timings": &rows[..count]
+            })
+        });
+    // Keep an unusually long top result identifiable within the output budget.
+    if count == 0
+        && let Some(Value::Object(first)) = rows.first()
+    {
+        let mut row = first.clone();
+        row.remove("tags");
+        for field in row.values_mut() {
+            if let Some(text) = field.as_str() {
+                *field = Value::String(safe_field(text, 256));
+            }
+        }
+        row.insert("truncated".to_owned(), json!(true));
+        value["timings"] = json!([row]);
+    }
+    envelope_bytes("timings", Status::Succeeded, &value)
+}
+
+fn timing_identity(row: &Value) -> (&str, &str, &str) {
+    let source = ["binary", "file", "suite"]
+        .iter()
+        .find_map(|key| row[key].as_str());
+    (
+        row["check"].as_str().unwrap_or_default(),
+        source.unwrap_or_default(),
+        row["test"].as_str().unwrap_or_default(),
+    )
+}
+
 pub fn failure_page(record: &RunRecord, requested_offset: usize, limit: usize) -> BoundedPage {
     let window = page_window(record.failures.len(), requested_offset, limit);
     let (value, count) = largest_fitting_page(
@@ -1022,6 +1111,46 @@ mod tests {
         );
         let human = String::from_utf8(super::timings(&run, 1, false)).unwrap();
         assert_eq!(human, "Run r123  total 10 ms\n       8 ms  a\n");
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-TIMING-007"))]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-TIMING-008"))]
+    fn rank_individual_and_aggregate_timings_separately() {
+        use serde_json::json;
+        let mut run = record(0);
+        run.outcomes[0].id = "nix:cached".to_owned();
+        let rows = vec![
+            json!({"check":"a","binary":"fast","test":"quick","duration_ms":1,"status":"ok"}),
+            json!({"check":"a","file":"web.ts","test":"slow","duration_ms":3,"status":"passed"}),
+            json!({"check":"b","binary":"fast","duration_ms":2,"status":"ok"}),
+            json!({"check":"b","suite":"browser","duration_ms":9,"status":"failed"}),
+        ];
+        for (tests, expected) in [(true, "web.ts  slow"), (false, "browser")] {
+            let bytes = super::test_timings(&run, rows.clone(), tests, 1, true);
+            let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(doc["result"]["timings"].as_array().unwrap().len(), 1);
+            assert_eq!(doc["result"]["unbuilt_checks"], 1);
+            let text = String::from_utf8(super::test_timings(&run, rows.clone(), tests, 1, false))
+                .unwrap();
+            assert!(text.contains(expected) && !text.contains("fast"));
+        }
+        let empty = String::from_utf8(super::test_timings(&run, vec![], true, 20, false)).unwrap();
+        assert!(empty.contains("No measured tests"));
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-TIMING-007"))]
+    fn oversized_test_titles_still_show_the_slowest_measurement() {
+        let rows = vec![serde_json::json!({
+            "check": "browser", "file": "a.ts", "test": "x".repeat(16384),
+            "status": "passed", "duration_ms": 42
+        })];
+        let bytes = super::test_timings(&record(0), rows, true, 1, true);
+        assert!(bytes.len() <= super::OUTPUT_BYTE_LIMIT);
+        let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(doc["result"]["timings"][0]["truncated"], true);
+        assert_eq!(doc["result"]["timings"][0]["duration_ms"], 42);
     }
 
     fn record(failure_count: usize) -> RunRecord {
