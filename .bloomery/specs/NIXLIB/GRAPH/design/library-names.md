@@ -51,9 +51,8 @@ requests use declaration keys independently of the resolved extern name.
 
 The index fallback retains the same naming semantics and evaluation boundary.
 Local manifests supply library names for evaluation-visible sources.
-Opaque registry sources require synced metadata for nonconventional targets.
-Without that metadata evaluation warns and uses conventional target names and
-paths. Resolved index edges retain declaration aliases and exact package
+Opaque external sources require synced target metadata.
+Resolved index edges retain declaration aliases and exact package
 selection; an unrenamed edge uses its dependency's published library name.
 Evaluation never fetches source or imports a built manifest to learn a name.
 

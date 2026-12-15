@@ -10,6 +10,7 @@ edition = "2021"
 
 [packages."itoa-1.0.10"]
 lib-name = "itoa"
+lib-path = "src/lib.rs"
 proc-macro = false
 edition = "2018"
 license = "MIT OR Apache-2.0"

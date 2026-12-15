@@ -1,12 +1,8 @@
-{pkgs}: let
-  workspace = import ../mk-workspace.nix {pkgs = pkgs.buildPackages;};
-  tool =
-    (workspace {
-      root = ../..;
-      source.members = ["bloomery-dependency-policy"];
-      checks.enable = false;
-      devShell.enable = false;
-    }).packages.bloomery-dependency-policy;
+{
+  pkgs,
+  tools,
+}: let
+  tool = tools.bloomery-dependency-policy;
 in
   {
     name,

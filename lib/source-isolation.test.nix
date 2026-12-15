@@ -46,11 +46,11 @@
       source.cargoLock = fixtures + "/git.Cargo.lock";
       source.bloomeryLock =
         (import ./test-lock.nix {inherit lib;})
-        ((builtins.fromTOML (builtins.readFile (fixtures + "/git.bloomery.lock")))
-          // {
-            # The source-fetch seam substitutes a fixed remote package identity.
-            cargo-lock-hash = builtins.hashString "sha256" (builtins.readFile (fixtures + "/git.Cargo.lock"));
-          });
+        (lib.recursiveUpdate (builtins.fromTOML (builtins.readFile (fixtures + "/git.bloomery.lock"))) {
+          packages."gitdep-1.0.0".lib-path = "src/lib.rs";
+          # The source-fetch seam substitutes a fixed remote package identity.
+          cargo-lock-hash = builtins.hashString "sha256" (builtins.readFile (fixtures + "/git.Cargo.lock"));
+        });
     };
   gitBase = mkGitWorkspace (fixtures + "/base");
   gitUnselected = mkGitWorkspace (fixtures + "/unselected");

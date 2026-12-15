@@ -22,7 +22,7 @@
       checks.crateCheck = true;
       checks.includePackageChecks = true;
     };
-    fetched = kind: let
+    fetched = kind: bloomeryLock: let
       source = ./crates/different-name;
       fixturePkgs = pkgs // {fetchurl = _: source;};
     in
@@ -32,7 +32,7 @@
         gitFetch = _: source;
       }) {
         root = ./fixtures/fetched;
-        source.bloomeryLock = null;
+        source.bloomeryLock = bloomeryLock;
         source.cargoLock = builtins.toFile "fetched-${kind}-Cargo.lock" ''
           version = 4
           [[package]]
@@ -54,11 +54,25 @@
         checks.crateCheck = true;
       };
     fetchedChecks = lib.concatMap (kind: let
-      fixture = fetched kind;
-    in [
-      fixture.crates."fetched-consumer-0.1.0"
-      fixture.checks."fetched-consumer:check"
-    ]) ["registry" "git"];
+      unlocked = fetched kind null;
+      fixture = fetched kind ((import ../../lib/test-lock.nix {inherit lib;}) {
+        version = 4;
+        packages."fetched-consumer-0.1.0" = {
+          lib-name = "fetched_consumer";
+          dependency-edges = [{package = "different-name-0.1.0";}];
+        };
+        packages."different-name-0.1.0" = {
+          lib-name = "actual_library";
+          lib-path = "src/lib.rs";
+          edition = "2021";
+          proc-macro = false;
+        };
+      });
+    in
+      assert !(builtins.tryEval unlocked.crates."different-name-0.1.0".drvPath).success; [
+        fixture.crates."fetched-consumer-0.1.0"
+        fixture.checks."fetched-consumer:check"
+      ]) ["registry" "git"];
     variants = builtins.attrValues unified.checks;
     # Index resolution intentionally has no Bloomery lock; generated-lock
     # validation is exercised by the normal workspace check set above.

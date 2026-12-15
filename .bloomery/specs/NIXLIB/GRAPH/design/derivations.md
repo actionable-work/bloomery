@@ -10,6 +10,12 @@ the library name, proc-macro flag and crate types. Package `build` selects a
 script path, false disables it, and automatic discovery uses `build.rs`.
 Package `links` supplies the build script's native library identity.
 
+The lock supplies target metadata for external crates. Missing metadata fails
+evaluation with the crate ID and a request to run `bloomery sync`.
+
+The test runner, Topcoat bundler, unused dependency analyzer and dependency
+policy tool share one build-platform workspace with checks and dev shells disabled.
+
 ## Crate compilation
 
 A crate derivation invokes `rustc` directly. It builds an `rlib` for libraries

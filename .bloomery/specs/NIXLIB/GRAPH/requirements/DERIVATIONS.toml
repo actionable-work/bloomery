@@ -613,3 +613,10 @@ title = "Build script selection follows package metadata"
 manual = false
 design = "design/derivations.md#manifest-inputs"
 ears = { type = "ubiquitous", system = "the builders", action = "use the resolved build script path and respect explicit disabling of automatic discovery" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-065"
+title = "External targets require metadata"
+manual = false
+design = "design/derivations.md#manifest-inputs"
+ears = { type = "unwanted_behavior", trigger = "an external crate lacks locked target metadata", system = "Bloomery", action = "fail evaluation naming the crate and directing the user to run bloomery sync" }

@@ -321,7 +321,6 @@ in
     cargoTargets = import ./workspace/cargo-targets.nix {inherit lib;};
     builderLockCheck = import ./workspace/lock-check.nix {inherit pkgs lib;};
     builderManifestCheck = import ./workspace/manifest-check.nix {inherit pkgs lib;};
-    policyTool = import ./builders/policy-tool.nix {inherit pkgs;};
     dependencyPolicy = import ./workspace/dependency-policy.nix {inherit lib;};
 
     mkCheckName = crateName: checkType: "${crateName}:${checkType}";
@@ -346,18 +345,15 @@ in
             procMacro = locked.proc-macro or locked.procMacro or local.procMacro;
             libName = locked.lib-name or local.libName;
           }
-        else if locked ? lib-path
+        else if pkg.isWorkspace
+        then
+          cargoTargets.metadata {
+            inherit locked;
+            crateDir = resolveCrateSrc pkg;
+          }
+        else if locked ? lib-path && locked ? edition
         then cargoTargets.metadata {inherit locked;}
-        else let
-          src = resolveCrateSrc pkg;
-        in
-          if builtins.isPath src
-          then
-            cargoTargets.metadata {
-              inherit locked;
-              crateDir = src;
-            }
-          else lib.warn "bloomery: ${pkg.id} lacks target metadata. Assuming conventional paths. Run 'bloomery sync' to resolve external targets." (cargoTargets.metadata {inherit locked;});
+        else throw "bloomery: missing target metadata for ${pkg.id} in bloomery.lock. Run 'bloomery sync' to resolve external targets.";
       inherit (metadata) libName;
     in
       pkg
@@ -1503,7 +1499,7 @@ in
                 (dependencyPolicy.bansFromEntries {inherit entries config;});
             }
           else
-            policyTool {
+            builders.policyTool {
               inherit name family entries;
               member = member.id;
               config =

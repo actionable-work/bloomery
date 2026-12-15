@@ -109,5 +109,6 @@ in rec {
   }:
     import ./optimize.nix {inherit pkgs lib rustc stdenv mold lld useMold useLld defaultLinker;};
 
+  policyTool = import ./policy-tool.nix {inherit pkgs tools;};
   dependencyPolicyCheck = import ./dependency-policy.nix {inherit pkgs lib;};
 }

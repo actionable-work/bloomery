@@ -64,7 +64,8 @@ Nix solver: local manifests describe workspace crates and index entries describe
 registry crates. The solver resolves the global view and one unified context per
 workspace member to a fixed point, honoring optional dependency activation and
 `dep:`/`dep?/feat` syntax, and yields the same features and activated edges as
-the lock path. `build.unify` selects lowering only. Without either input,
+the lock path. The index lacks target paths and editions, so external crate
+derivations require a synced lock. `build.unify` selects lowering only. Without either input,
 evaluation fails with guidance to run `bloomery sync`.
 
 ## Crate nodes and edges

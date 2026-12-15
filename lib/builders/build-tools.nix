@@ -5,7 +5,12 @@
   tools =
     (workspace {
       root = ../..;
-      source.members = ["bloomery-test-runner" "bloomery-topcoat-bundler" "bloomery-unused-analyzer"];
+      source.members = [
+        "bloomery-dependency-policy"
+        "bloomery-test-runner"
+        "bloomery-topcoat-bundler"
+        "bloomery-unused-analyzer"
+      ];
       checks.enable = false;
       devShell.enable = false;
     }).packages;

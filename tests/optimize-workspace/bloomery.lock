@@ -5,6 +5,7 @@ cargo-lock-hash = "4e7301b3861d303dc0324fe776bd21b2fd45ced963fee52a02278be5b5d60
 
 [packages."itoa-1.0.18"]
 lib-name = "itoa"
+lib-path = "src/lib.rs"
 proc-macro = false
 edition = "2021"
 license = "MIT OR Apache-2.0"

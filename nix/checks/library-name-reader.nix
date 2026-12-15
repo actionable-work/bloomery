@@ -51,6 +51,23 @@
   ];
   targets = import ../../lib/workspace/cargo-targets.nix {inherit lib;};
   builders = import ../../lib/builders {inherit pkgs lib;};
+  root = ../../tests/basic-workspace;
+  lock = builtins.fromTOML (builtins.readFile (root + "/bloomery.lock"));
+  externalId = lib.findFirst (lib.hasPrefix "itoa-") null (builtins.attrNames lock.packages);
+  evaluatesWithout = fields: let
+    workspace = (import ../../lib/mk-workspace.nix {inherit pkgs lib;}) {
+      inherit root;
+      source.bloomeryLock = (import ../../lib/test-lock.nix {inherit lib;}) (lock
+        // {
+          packages =
+            lock.packages
+            // {
+              ${externalId} = builtins.removeAttrs lock.packages.${externalId} fields;
+            };
+        });
+    };
+  in
+    (builtins.tryEval workspace.crates.${externalId}.drvPath).success;
   manifestText = ''
     [package]
     name = "fixture"
@@ -131,6 +148,9 @@
     });
   checks = map (builder: builder {} args) [builders.checkCrateWith builders.testCrateWith builders.docCrateWith builders.clippyCrateWith];
 in
+  assert evaluatesWithout [];
+  assert !evaluatesWithout ["lib-path"];
+  assert !evaluatesWithout ["edition"];
   assert lib.all (sample: let
     inputs = targets.metadata {manifest = builtins.fromTOML sample.text;};
   in
@@ -150,6 +170,7 @@ in
         "NIXLIB-GRAPH-DERIVATIONS-062"
         "NIXLIB-GRAPH-DERIVATIONS-063"
         "NIXLIB-GRAPH-DERIVATIONS-064"
+        "NIXLIB-GRAPH-DERIVATIONS-065"
       ];
       builds = [crate] ++ checks;
     } ''

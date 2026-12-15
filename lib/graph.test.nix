@@ -318,17 +318,14 @@ in {
     };
   };
 
-  testIndexFallbackBuildsGraph = {
+  testIndexFallbackRequiresExternalTargets = {
     expr = {
-      hasExternalCrate =
-        builtins.isString indexWorkspace.crates.${indexItoa.id}.drvPath;
-      hasLocalBinary = builtins.isString indexWorkspace.packages."bin-calc".drvPath;
-      resolvedIndexDemand = lib.hasInfix "default" indexWorkspace.crates.${indexItoa.id}.configurePhase;
+      external = evaluationFails indexWorkspace.crates.${indexItoa.id}.drvPath;
+      dependent = evaluationFails indexWorkspace.packages."bin-calc".drvPath;
     };
     expected = {
-      hasExternalCrate = true;
-      hasLocalBinary = true;
-      resolvedIndexDemand = true;
+      external = true;
+      dependent = true;
     };
   };
 
@@ -623,11 +620,11 @@ in {
   testIndexFallbackBuildsContexts = {
     expr = {
       hasContexts = indexWorkspace.lockContexts != {};
-      hasGlobalCrate = builtins.isString indexWorkspace.crates.${indexItoa.id}.drvPath;
+      resolvedIndexDemand = builtins.elem "default" indexWorkspace.lockContexts."bin-calc-0.1.0".${indexItoa.id}.features;
     };
     expected = {
       hasContexts = true;
-      hasGlobalCrate = true;
+      resolvedIndexDemand = true;
     };
   };
 
