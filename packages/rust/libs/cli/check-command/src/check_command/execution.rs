@@ -2005,11 +2005,11 @@ fn apply_nix_plan(
     if let Some(log) = inputs.batch_log {
         outcome.logs.push(log.clone());
     }
-    if let Some(error) = &plan.eval_error {
+    if let Some(error) = plan.output_error(inputs.valid) {
         outcome.outcome = Outcome::Failed;
         failures.push(nix_plan_failure(
             id,
-            error,
+            &error,
             inputs.batch_log.clone(),
             failures.len(),
         ));

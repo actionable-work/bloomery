@@ -90,3 +90,66 @@ title = "Run override"
 manual = false
 design = "design/sync.md#registry-releases"
 ears = { type = "ubiquitous", system = "bloomery sync", action = "accept a one-run release age override for Rust updates" }
+
+[[requirements]]
+id = "CLI-SYNC-COOLDOWN-014"
+title = "Yanked locks"
+manual = false
+design = "design/sync.md#registry-releases"
+ears = { type = "event", trigger = "a Rust update finds a yanked crates.io lock entry in refreshed registry data", system = "bloomery sync", action = "replace the pin with a non-yanked release satisfying all resolved dependents" }
+
+[[requirements]]
+id = "CLI-SYNC-COOLDOWN-015"
+title = "Eligible replacement"
+manual = false
+design = "design/sync.md#registry-releases"
+ears = { type = "event", trigger = "a compatible non-yanked replacement meets the cutoff on the original semver line", system = "bloomery sync", action = "prefer the newest eligible replacement on that line even when it is a downgrade" }
+
+[[requirements]]
+id = "CLI-SYNC-COOLDOWN-016"
+title = "Minimal bypass"
+manual = false
+design = "design/sync.md#registry-releases"
+ears = { type = "event", trigger = "no eligible replacement fits a yanked lock", system = "bloomery sync", action = "allow only that pin to use the earliest compatible non-yanked release on its original semver line published after the locked release" }
+
+[[requirements]]
+id = "CLI-SYNC-COOLDOWN-017"
+title = "Bypass report"
+manual = false
+design = "design/sync.md#registry-releases"
+ears = { type = "event", trigger = "an update bypasses the cooldown for a yank", system = "bloomery sync", action = "report the crate, old and new versions and publication date distinctly" }
+
+[[requirements]]
+id = "CLI-SYNC-COOLDOWN-018"
+title = "Dependent updates"
+manual = false
+design = "design/sync.md#registry-releases"
+ears = { type = "event", trigger = "direct replacement fails", system = "bloomery sync", action = "permit a line change only through compatible dependent updates under their own cooldown and yank rules" }
+
+[[requirements]]
+id = "CLI-SYNC-COOLDOWN-019"
+title = "Unmovable pin"
+manual = false
+design = "design/sync.md#registry-releases"
+ears = { type = "event", trigger = "no compatible resolution removes a yank", system = "bloomery sync", action = "fail with the dependency chain, pinned version and reviewed exception guidance, naming the attempted fix when its transitive dependency is blocked by cooldown" }
+
+[[requirements]]
+id = "CLI-SYNC-COOLDOWN-020"
+title = "Plain reconciliation"
+manual = false
+design = "design/sync.md#registry-releases"
+ears = { type = "event", trigger = "Rust updates are not requested", system = "bloomery sync", action = "refresh yank metadata without initiating yank repairs" }
+
+[[requirements]]
+id = "CLI-SYNC-COOLDOWN-021"
+title = "Offline zero cooldown"
+manual = false
+design = "design/sync.md#registry-releases"
+ears = { type = "event", trigger = "a zero cooldown update runs offline", system = "bloomery sync", action = "use the local sparse index for yank detection and snapshots and fail on missing release data" }
+
+[[requirements]]
+id = "CLI-SYNC-COOLDOWN-022"
+title = "Cargo yank retry"
+manual = false
+design = "design/sync.md#registry-releases"
+ears = { type = "event", trigger = "Cargo reports a version is yanked and precise repair succeeds", system = "bloomery sync", action = "repeat the broad update and enforce release policy again" }

@@ -1,5 +1,6 @@
 //! Crates.io release snapshots and Cargo update selection.
 mod registry;
+mod yank;
 use bloomery_lockfile::BloomeryLock;
 use bloomery_model::catalog::effective_value;
 use bloomery_semver::Version;
@@ -86,25 +87,31 @@ struct Pin {
     name: String,
     version: String,
     source: Option<String>,
+    #[serde(default)]
+    dependencies: Vec<String>,
+}
+
+impl Pin {
+    fn crates_io(&self) -> bool {
+        matches!(
+            self.source.as_deref().map(|s| s.trim_end_matches('/')),
+            Some(
+                "registry+https://github.com/rust-lang/crates.io-index"
+                    | "registry+https://index.crates.io"
+                    | "sparse+https://index.crates.io"
+            )
+        )
+    }
+}
+
+fn graph(bytes: &[u8]) -> Result<Vec<Pin>, String> {
+    toml::from_slice::<CargoLock>(bytes)
+        .map(|lock| lock.package)
+        .map_err(|e| format!("cannot read Cargo.lock: {e}"))
 }
 
 fn pins(bytes: &[u8]) -> Result<Vec<Pin>, String> {
-    let lock: CargoLock =
-        toml::from_slice(bytes).map_err(|e| format!("cannot read Cargo.lock: {e}"))?;
-    Ok(lock
-        .package
-        .into_iter()
-        .filter(|p| {
-            matches!(
-                p.source.as_deref().map(|s| s.trim_end_matches('/')),
-                Some(
-                    "registry+https://github.com/rust-lang/crates.io-index"
-                        | "registry+https://index.crates.io"
-                        | "sparse+https://index.crates.io"
-                )
-            )
-        })
-        .collect())
+    Ok(graph(bytes)?.into_iter().filter(Pin::crates_io).collect())
 }
 
 pub fn snapshot(
@@ -138,10 +145,19 @@ pub struct Hold {
     pub current: Option<Release>,
     pub newest: Release,
     pub eligible: Option<Release>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bypass: Option<Release>,
 }
 
 impl std::fmt::Display for Hold {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if let (Some(old), Some(new)) = (&self.current, &self.bypass) {
+            return write!(
+                f,
+                "cooldown bypassed for yanked {} {} -> {} (published {})",
+                self.name, old.version, new.version, new.published
+            );
+        }
         let label = |v: Option<&Release>| {
             v.map_or_else(
                 || "none".into(),
@@ -157,6 +173,15 @@ impl std::fmt::Display for Hold {
             label(self.eligible.as_ref())
         )
     }
+}
+
+pub fn cargo_rejected_yank(message: &str) -> bool {
+    message.lines().any(|line| {
+        line.trim()
+            .strip_prefix("version ")
+            .and_then(|s| s.strip_suffix(" is yanked"))
+            .is_some_and(|v| Version::locked(v).is_ok())
+    })
 }
 
 fn prerelease(version: &str) -> bool {
@@ -245,27 +270,53 @@ pub fn enforce(
     registry: &mut Registry<impl Lookup>,
     mut update: impl FnMut(&str, &str) -> Result<(), String>,
 ) -> Result<Vec<Hold>, String> {
-    let Some(cutoff) = policy.cutoff else {
-        return Ok(vec![]);
-    };
     let before = original.map(pins).transpose()?.unwrap_or_default();
+    // A broad update can hide the original yank, so verify its registry record too.
+    for pin in &before {
+        registry.find(&pin.name, &pin.version)?;
+    }
+    let mut relaxed = BTreeSet::new();
     let mut seen = BTreeSet::new();
     let mut holds = Vec::new();
     loop {
         let bytes = fs::read(root.join("Cargo.lock")).map_err(|e| e.to_string())?;
-        let resolved = pins(&bytes)?;
-        if !seen.insert(bytes) {
+        let resolved = graph(&bytes)?;
+        if !seen.insert(bytes.clone()) {
             return Err("cooldown resolution cycled. Review manifest constraints".into());
         }
         let mut blocked = None;
+        let mut constraints = Vec::new();
         let mut changed = false;
-        for pin in resolved {
-            if !policy.applies(&pin.name) {
-                continue;
-            }
+        let mut repairs = Vec::new();
+        for pin in resolved.iter().filter(|p| p.crates_io()) {
             let newest = registry.find(&pin.name, &pin.version)?.clone();
             let all = registry.get(&pin.name)?;
-            let current = current_release(all, &pin, &before);
+            let current = current_release(all, pin, &before).or_else(|| {
+                // Cargo can cross release lines under broad manifest requirements.
+                let mut prior = before.iter().filter(|p| p.name == pin.name);
+                let old = prior.next()?;
+                if relaxed.contains(&pin.name)
+                    || prior.next().is_some()
+                    || resolved
+                        .iter()
+                        .filter(|p| p.crates_io() && p.name == pin.name)
+                        .count()
+                        != 1
+                {
+                    return None;
+                }
+                all.iter().find(|r| r.yanked && r.version == old.version)
+            });
+            if let Some(old) = current
+                .filter(|r| r.yanked)
+                .or_else(|| newest.yanked.then_some(&newest))
+            {
+                repairs.push((pin, old.clone()));
+                continue;
+            }
+            let Some(cutoff) = policy.cutoff.filter(|_| policy.applies(&pin.name)) else {
+                continue;
+            };
             let already = current == Some(&newest);
             if newest.instant()? <= cutoff
                 && !newest.yanked
@@ -278,6 +329,7 @@ pub fn enforce(
                 current: current.cloned(),
                 newest: newest.clone(),
                 eligible: None,
+                bypass: None,
             };
             if already && !newest.yanked {
                 if !holds
@@ -289,7 +341,7 @@ pub fn enforce(
                 continue;
             }
             let choices = candidates(all, &newest, current, cutoff)?;
-            match precise(&mut update, &pin, &choices) {
+            match precise(&mut update, pin, &choices) {
                 Ok(selected) => {
                     if selected.instant()? <= cutoff {
                         hold.eligible = Some(selected)
@@ -298,10 +350,50 @@ pub fn enforce(
                     changed = true;
                     break;
                 }
-                Err(e) => blocked = Some(e),
+                Err(e) => constraints.push((pin, e)),
+            }
+        }
+        if changed {
+            continue;
+        }
+        let mut bypasses = Vec::new();
+        for (pin, old) in &repairs {
+            let repair = yank::Repair {
+                pin,
+                old,
+                graph: &resolved,
+                before: &before,
+                policy,
+            };
+            match repair.resolve(registry, &mut update, root, &bytes, &seen)? {
+                yank::Outcome::DependentChanged => {
+                    relaxed.insert(pin.name.clone());
+                    changed = true;
+                    break;
+                }
+                yank::Outcome::Changed => {
+                    changed = true;
+                    break;
+                }
+                yank::Outcome::Stable(Some(fix)) => bypasses.push(Hold {
+                    name: pin.name.clone(),
+                    current: Some(old.clone()),
+                    newest: fix.clone(),
+                    eligible: None,
+                    bypass: Some(fix),
+                }),
+                yank::Outcome::Stable(None) => (),
+                yank::Outcome::Blocked(error) => blocked = Some(error),
             }
         }
         if !changed {
+            for (child, error) in constraints {
+                if let Some(reason) = yank::blocked_dependency(&resolved, child, &repairs, &error) {
+                    return Err(reason);
+                }
+                blocked.get_or_insert(error);
+            }
+            holds.extend(bypasses);
             return blocked.map_or(Ok(holds), Err);
         }
     }
@@ -512,6 +604,7 @@ source="registry+https://github.com/rust-lang/crates.io-index"
             current: Some(release("1.0.0")),
             newest: release("1.2.0"),
             eligible: Some(release("1.1.0")),
+            bypass: None,
         };
         let json = serde_json::to_value(&hold).unwrap();
         for key in ["current", "newest", "eligible"] {

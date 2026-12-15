@@ -146,6 +146,12 @@ legacy-crate = "MIT OR Apache-2.0"
 
 ## Registry releases
 
+Run `bloomery sync --update` first. Consider a reviewed exception only when sync cannot move the pin. Under `[checks.yanked.exceptions]`, each exact selector accepts a nonempty reason string or a table with `reason` and optional `until` (YYYY-MM-DD). Reject expired exceptions after the specified UTC day.
+Check each exception once per workspace. Remove stale exceptions when a pin
+disappears or is no longer yanked. Stale exceptions fail the policy.
+Plain `nix flake check` may reuse a cached pass after expiry. Only
+`bloomery check` enforces expiry against cached outputs.
+
 The optional `workspace:yanked` policy covers every crates.io pin in Cargo.lock, including inactive targets. It reads version-6 lock snapshots without network access. Templates enable the check and configuration upgrades recommend it.
 Reject yanked crates.io pins using synchronized metadata with an actionable diagnostic.
 Accept only exact version exceptions with a nonempty reason.

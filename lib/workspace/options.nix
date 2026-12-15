@@ -509,9 +509,9 @@
         yanked = {
           enable = lib.mkEnableOption "Check synchronized crates.io yank status";
           exceptions = lib.mkOption {
-            type = types.attrsOf types.str;
+            type = types.attrsOf (types.either types.str (types.attrsOf types.str));
             default = {};
-            description = "Reasons for permitting exact name@version pins.";
+            description = "Exact name@version reasons, optionally with an inclusive UTC until date.";
           };
         };
         vulnerabilities = {

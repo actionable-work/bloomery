@@ -174,3 +174,31 @@ title = "Missing snapshot"
 manual = false
 design = "design/dependency-policy-checks.md#registry-releases"
 ears = { type = "ubiquitous", system = "the yanked policy", action = "request sync when enabled yank checks lack version-6 publication time or yank status" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-POLICY-026"
+title = "Repair guidance"
+manual = false
+design = "design/dependency-policy-checks.md#registry-releases"
+ears = { type = "event", trigger = "a yanked pin fails the check", system = "the yanked policy", action = "recommend bloomery sync --update first and a reviewed exception only if sync cannot move the pin" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-POLICY-027"
+title = "Dated exceptions"
+manual = false
+design = "design/dependency-policy-checks.md#registry-releases"
+ears = { type = "event", trigger = "an exact pin has a nonempty reason", system = "the yanked policy", action = "accept a string or a reason table with optional until date through that UTC day" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-POLICY-028"
+title = "Expired exceptions"
+manual = false
+design = "design/dependency-policy-checks.md#registry-releases"
+ears = { type = "event", trigger = "a still-locked yanked version exceeds its inclusive UTC exception date", system = "the yanked policy", action = "report expiry once per workspace including on cached Bloomery checks" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-POLICY-029"
+title = "Stale exceptions"
+manual = false
+design = "design/dependency-policy-checks.md#registry-releases"
+ears = { type = "event", trigger = "an exception matches no locked yanked crates.io version", system = "the yanked policy", action = "fail once per workspace with instructions to remove the stale exception" }

@@ -99,8 +99,16 @@ for build coverage. Review dependency findings under
 `checks.workspaceDependencies`, `checks.unusedDependencies`, `checks.bans`,
 `checks.licenses` (including `checks.licenses.overrides`) and
 `checks.vulnerabilities` (including `checks.vulnerabilities.informational`).
-Inspect `workspace:yanked` and `checks.yanked` against the last sync snapshot. Update the affected
-crate or document a temporary `name@version` reason in `checks.yanked.exceptions`.
+Inspect `workspace:yanked` and `checks.yanked` against the last sync snapshot. Run
+`bloomery sync --update` first. Review any reported cooldown bypass. Only if
+sync cannot move a pin, review an exact `name@version` exception under
+`checks.yanked.exceptions`. Set `checks.yanked.exceptions.<selector>` to a
+reason string or `{ reason = "Waiting for upstream", until = "2027-01-31" }`.
+The optional date includes that UTC day.
+Check each exception once per workspace. Remove stale exceptions when a pin
+disappears or is no longer yanked. Stale exceptions fail the policy.
+Plain `nix flake check` may reuse a cached pass after expiry. Only
+`bloomery check` enforces expiry against cached outputs.
 
 For lint and score changes inspect `checks.clippySuppressions`,
 `checks.codeHealth` and `checks.codeHealth.weights`. Look up existing

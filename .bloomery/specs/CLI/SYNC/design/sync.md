@@ -315,6 +315,10 @@ workspace apps and lock validation remain available.
 
 ## Registry releases
 
+On Rust updates compare original crates.io pins with refreshed yank status. Restrict direct replacements and bypasses to the original major line (minor for 0.x, patch for 0.0.x). Only a dependent update can change lines. For each yanked lock prefer the newest non-yanked release through the cutoff, including downgrades. If none fits, try later publications in chronological order and report each cooldown bypass with crate, old and new versions and publication date. Cargo validates all incoming constraints. Retry blocked pins after semver-compatible dependent updates under the same policy. Fail unresolved repairs with a dependency chain, pinned version and reviewed exception guidance. When cooldown blocks a transitive dependency, fail with the original yank, attempted fix and dependency chain. A Cargo diagnostic of `version <semver> is yanked` triggers precise repair followed by another broad update and policy pass. Plain sync only refreshes the snapshot.
+
+Zero cooldown disables age filtering. Rust updates require registry records for original and resolved crates.io pins to detect yanks. Every sync requires final pin records for the lock snapshot. Online lookups combine Cargo’s sparse index with the crates.io versions API. With `CARGO_NET_OFFLINE=true`, require the local sparse cache with publication times and yank status for every release of each queried crate. Fail closed on incomplete data.
+
 Rust updates use Cargo resolution and precise pins until stable. Use the sparse index and cache versions API results per name. Leave Git, path and Nix inputs outside the age policy. Restore Cargo.lock when release selection fails.
 Subtract the configured release age (seven days by default) from UTC midnight.
 Accept an explicit RFC3339 cutoff instant.
@@ -322,7 +326,7 @@ Select the newest compatible release published on or before the cutoff.
 Exclude yanked candidates.
 Consider prereleases only on already locked prerelease lines.
 Resolve distinct major lines of a crate independently.
-Preserve and report already locked recent versions.
+Preserve and report already locked recent non-yanked versions.
 Bypass age filtering for exempt names or a zero duration.
 Fail closed when required registry data is unavailable.
 Record publication time and yank status for each crates.io lock entry.
