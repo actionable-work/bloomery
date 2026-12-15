@@ -25,9 +25,13 @@ in
               inherit (entry.package) isWorkspace;
               license = entry.metadata.license or null;
             }
-            else {
+            else if family == "yanked"
+            then {
               inherit (entry.package) source;
+              yanked = entry.metadata.yanked or null;
+              published = entry.metadata.published or null;
             }
+            else {inherit (entry.package) source;}
           ))
         entries;
     };

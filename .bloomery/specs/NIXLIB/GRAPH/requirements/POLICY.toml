@@ -145,7 +145,7 @@ id = "NIXLIB-GRAPH-POLICY-021"
 title = "Bloomery restricts dependency licenses to its approved allowlist"
 manual = false
 design = "design/dependency-policy-checks.md#license-compatibility"
-ears = { type = "ubiquitous", system = "Bloomery license configuration", action = "allow only Apache-2.0, BSD-3-Clause, MIT, and Unicode-3.0 dependency license entries" }
+ears = { type = "ubiquitous", system = "Bloomery license configuration", action = "allow only Apache-2.0, BSD-3-Clause, CDLA-Permissive-2.0, ISC, MIT, and Unicode-3.0 dependency license entries" }
 
 [[requirements]]
 id = "NIXLIB-GRAPH-POLICY-022"
@@ -153,3 +153,24 @@ title = "Bloomery includes the full text of both project licenses"
 manual = false
 design = "design/dependency-policy-checks.md#license-compatibility"
 ears = { type = "ubiquitous", system = "the Bloomery repository", action = "include the complete MIT and Apache-2.0 license texts and identify Actionable Work, LLC as the 2026 copyright holder in both license files" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-POLICY-023"
+title = "Yanked locks"
+manual = false
+design = "design/dependency-policy-checks.md#registry-releases"
+ears = { type = "ubiquitous", system = "the yanked policy", action = "reject yanked crates.io pins using synchronized metadata with an actionable diagnostic" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-POLICY-024"
+title = "Yank exceptions"
+manual = false
+design = "design/dependency-policy-checks.md#registry-releases"
+ears = { type = "ubiquitous", system = "the yanked policy", action = "accept only exact version exceptions with a nonempty reason" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-POLICY-025"
+title = "Missing snapshot"
+manual = false
+design = "design/dependency-policy-checks.md#registry-releases"
+ears = { type = "ubiquitous", system = "the yanked policy", action = "request sync when enabled yank checks lack version-6 publication time or yank status" }

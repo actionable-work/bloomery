@@ -51,7 +51,7 @@ mutation before the next preparation.
 Preparation restores the baseline workspace, applies the mutation, and
 regenerates every derived input before the next timed run:
 
-- `Cargo.lock` and `bloomery.lock`;
+- `Cargo.lock` and `bloomery.lock`, including release metadata for the selected registry version;
 - generated Nix for cargo2nix and crate2nix; and
 - any builder-specific lock or generated file.
 

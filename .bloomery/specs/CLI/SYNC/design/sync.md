@@ -96,10 +96,10 @@ Sync records each Git package’s `git-subdir` from Cargo’s manifest path rela
 to Cargo’s git/checkouts repository and revision directory. Diagnose unsupported
 submodules and vendored Git sources explicitly. The root is `.`. Nested paths use `/` separators.
 
-Emit the version-5 TOML contract consumed by the Nix builders. The file stores
+Emit the version-6 TOML contract consumed by the Nix builders. The file stores
 each resolution once; the Nix reader expands it to full records.
 
-- Generated-file header and `version = 5`.
+- Generated-file header and `version = 6`.
 - `manifest-hashes` maps local package names including excluded and external path dependencies to SHA-256 digests of compact,
   key-sorted JSON. Include package identity, edition, license fields, links,
   build script, target discovery flags, library and binary declarations,
@@ -108,6 +108,7 @@ each resolution once; the Nix reader expands it to full records.
   profiles, and unrelated workspace declarations.
 - `cargo-lock-hash`: SHA-256 of final `Cargo.lock`, normalizing CRLF to LF,
   matching the Nix lock validator.
+- Each crates.io package records its RFC 3339 `published` time and boolean `yanked` status.
 - A `packages` table keyed by `name-version`, covering resolved packages with
   their workspace-wide active `features`, activated `dependency-edges`,
   `proc-macro`, edition metadata, optional `lib-name`, and optional `license`
@@ -277,7 +278,7 @@ arguments rather than interpolated shell commands.
 There is no cross-lock transaction: Cargo and Nix own their writes. If a later
 stage fails, earlier lockfile updates may remain. Report completed stages and
 warn that locks may be partially synchronized; advise rerunning `bloomery sync`
-after fixing the error. Never roll back tool-owned locks or overwrite the old
+after fixing the error. Preserve tool-owned changes except rejected Rust resolutions. Never overwrite the old
 Bloomery lock with partial data. Concurrent runs in the same root are unsupported
 in this initial design; callers must serialize them.
 
@@ -311,3 +312,20 @@ with missing or uncovered specs when a root flake is present, and rejects a
 missing root flake before invoking tools or mutating locks. Nix integration tests
 assert lock-app exports are absent across consumption styles while normal
 workspace apps and lock validation remain available.
+
+## Registry releases
+
+Rust updates use Cargo resolution and precise pins until stable. Use the sparse index and cache versions API results per name. Leave Git, path and Nix inputs outside the age policy. Restore Cargo.lock when release selection fails.
+Subtract the configured release age (seven days by default) from UTC midnight.
+Accept an explicit RFC3339 cutoff instant.
+Select the newest compatible release published on or before the cutoff.
+Exclude yanked candidates.
+Consider prereleases only on already locked prerelease lines.
+Resolve distinct major lines of a crate independently.
+Preserve and report already locked recent versions.
+Bypass age filtering for exempt names or a zero duration.
+Fail closed when required registry data is unavailable.
+Record publication time and yank status for each crates.io lock entry.
+Include current, newest and eligible releases with timestamps in human and JSON results.
+Reuse release data across resolutions for each crate.
+Accept a one-run release age override for Rust updates.

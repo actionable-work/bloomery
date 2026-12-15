@@ -51,7 +51,7 @@
     ];
     flags = ["rustc" "test" "clippy" "doc" "doctest"];
     devShell = ["enable" "packages" "shellHook"];
-    checks = ["soak" "enable" "profile" "crates" "packages" "lockFreshness" "workspaceDependencies" "noDefaultFeatures" "vulnerabilities" "licenses" "bans" "codeHealth" "specifications" "clippySuppressions" "slowTests" "testDuration" "evalCost" "unusedDependencies"];
+    checks = ["soak" "enable" "profile" "crates" "packages" "lockFreshness" "workspaceDependencies" "noDefaultFeatures" "yanked" "vulnerabilities" "licenses" "bans" "codeHealth" "specifications" "clippySuppressions" "slowTests" "testDuration" "evalCost" "unusedDependencies"];
     features = ["cratesIoIndex"];
   };
 
@@ -80,7 +80,7 @@
     else checks;
 
   checkRootKeys = config: let
-    known = ["version" "specs" "scanners" "build" "devShell" "checks" "features" "formatters" "optimize" "flakes"];
+    known = ["version" "sync" "specs" "scanners" "build" "devShell" "checks" "features" "formatters" "optimize" "flakes"];
     unknown = filter (key: !(elem key known)) (attrNames config);
   in
     if unknown != []
@@ -568,6 +568,7 @@
         "lockFreshness"
         "workspaceDependencies"
         "noDefaultFeatures"
+        "yanked"
         "vulnerabilities"
         "bans"
         "licenses"
@@ -591,6 +592,14 @@
         };
       })
       // {
+        yanked = let
+          config = checkTable "checks.yanked" ["enable" "exceptions"] (rawChecks.yanked or {});
+          exceptions = config.exceptions or {};
+          valid = key: lib.hasInfix "@" key && builtins.match packageSelectorPattern key != null && isString exceptions.${key} && builtins.match ".*[^[:space:]].*" exceptions.${key} != null;
+        in
+          if isAttrs exceptions && builtins.all valid (attrNames exceptions)
+          then checkBooleanEnable "checks.yanked" config
+          else throw "bloomery: checks.yanked.exceptions requires name@version keys with nonempty reasons";
         vulnerabilities = checkedVulnerabilities;
         bans = checkedBans;
         licenses = checkedLicenses;

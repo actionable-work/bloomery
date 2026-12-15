@@ -103,9 +103,19 @@ fn run_invocation_at(
         CliCommand::Init(args) => {
             run_init_at(args, invocation.json_mode, color, root, stdout, stderr)
         }
-        CliCommand::Sync { update } => run_sync_at(
+        CliCommand::Sync {
+            update,
+            cooldown,
+            cutoff,
+        } => run_sync_at(
             root,
-            update.as_deref(),
+            (
+                update.as_deref(),
+                bloomery_sync::Overrides {
+                    cooldown: cooldown.as_deref(),
+                    cutoff: cutoff.as_deref(),
+                },
+            ),
             invocation.json_mode,
             color,
             stdout,
@@ -547,7 +557,7 @@ mod tests {
 
     fn parse_update(args: &[&str]) -> Result<Option<String>, ParseError> {
         match Cli::try_parse_from(args)?.command {
-            Command::Sync { update } => Ok(update),
+            Command::Sync { update, .. } => Ok(update),
             _ => panic!("expected sync command"),
         }
     }
@@ -703,7 +713,7 @@ mod tests {
             Cli::try_parse_from(["bloomery", "sync"])
                 .expect("sync command")
                 .command,
-            Command::Sync { update: None }
+            Command::Sync { update: None, .. }
         ));
         assert!(matches!(
             Cli::try_parse_from(["bloomery", "config", "list"])

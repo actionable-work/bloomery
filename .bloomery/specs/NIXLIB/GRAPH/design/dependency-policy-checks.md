@@ -136,10 +136,17 @@ exceptions = []
 
 [checks.licenses]
 enable = true
-allow = ["Apache-2.0", "BSD-3-Clause", "MIT", "Unicode-3.0"]
+allow = ["Apache-2.0", "BSD-3-Clause", "CDLA-Permissive-2.0", "ISC", "MIT", "Unicode-3.0"]
 deny = []
 exceptions = []
 
 [checks.licenses.overrides]
 legacy-crate = "MIT OR Apache-2.0"
 ```
+
+## Registry releases
+
+The optional `workspace:yanked` policy covers every crates.io pin in Cargo.lock, including inactive targets. It reads version-6 lock snapshots without network access. Templates enable the check and configuration upgrades recommend it.
+Reject yanked crates.io pins using synchronized metadata with an actionable diagnostic.
+Accept only exact version exceptions with a nonempty reason.
+Request sync when enabled yank checks lack release metadata.

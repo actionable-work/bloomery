@@ -38,10 +38,10 @@ action = "invoke nix flake update in the workspace root"
 
 [[requirements]]
 id = "CLI-SYNC-LOCKS-004"
-title = "Every successful sync generates a version-5 Bloomery lock"
+title = "Every successful sync generates a version-6 Bloomery lock"
 manual = false
 design = "design/sync.md#bloomery-lock-format-and-publication"
-ears = { type = "ubiquitous", system = "bloomery sync", action = "generate a version-5 bloomery.lock on every successful invocation" }
+ears = { type = "ubiquitous", system = "bloomery sync", action = "generate a version-6 bloomery.lock on every successful invocation" }
 
 [[requirements]]
 id = "CLI-SYNC-LOCKS-005"
@@ -399,7 +399,7 @@ design = "design/sync.md#failures-and-output"
 type = "unwanted_behavior"
 trigger = "a tool, lock generation, or publication stage fails"
 system = "bloomery sync"
-action = "preserve changes already made by Cargo or Nix"
+action = "preserve changes already made by Cargo or Nix except a Rust resolution rejected by the release policy"
 
 [[requirements]]
 id = "CLI-SYNC-LOCKS-036"

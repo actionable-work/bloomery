@@ -60,6 +60,16 @@ This keeps the projected manifest and library selection intact. If a library
 includes binary sources or code reads the original manifest bytes, supply
 an explicit `fileset` or `src` override that includes those inputs.
 
+Version 6 adds `published` and `yanked` for crates.io packages. Run `bloomery sync`
+to refresh version 5 locks before enabling `checks.yanked.enable`.
+
+Review `sync` before upgrading Rust dependencies. Set `sync.cooldownDays`
+(default 7) and list urgent package names in `sync.cooldownExempt`. For one
+run use `bloomery sync --update rust --cooldown 24h` or
+`bloomery sync --update rust --cutoff 2026-01-01T00:00:00Z`. Zero disables
+the age limit. The default deadline is UTC midnight minus the configured
+age. Inspect `held_back` in JSON for recent locks and skipped updates.
+
 ## Change configuration
 
 Discover keys with `bloomery config list` and inspect one with

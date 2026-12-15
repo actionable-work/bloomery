@@ -1,0 +1,92 @@
+group = "COOLDOWN"
+
+[[requirements]]
+id = "CLI-SYNC-COOLDOWN-001"
+title = "UTC cutoff"
+manual = false
+design = "design/sync.md#registry-releases"
+ears = { type = "ubiquitous", system = "bloomery sync", action = "subtract the configured release age (seven days by default) from UTC midnight" }
+
+[[requirements]]
+id = "CLI-SYNC-COOLDOWN-002"
+title = "Reproducible cutoff"
+manual = false
+design = "design/sync.md#registry-releases"
+ears = { type = "ubiquitous", system = "bloomery sync", action = "accept an explicit RFC3339 cutoff instant" }
+
+[[requirements]]
+id = "CLI-SYNC-COOLDOWN-003"
+title = "Eligible releases"
+manual = false
+design = "design/sync.md#registry-releases"
+ears = { type = "ubiquitous", system = "bloomery sync", action = "select the newest compatible release published on or before the cutoff" }
+
+[[requirements]]
+id = "CLI-SYNC-COOLDOWN-004"
+title = "Yank exclusion"
+manual = false
+design = "design/sync.md#registry-releases"
+ears = { type = "ubiquitous", system = "bloomery sync", action = "exclude yanked candidates" }
+
+[[requirements]]
+id = "CLI-SYNC-COOLDOWN-005"
+title = "Prerelease eligibility"
+manual = false
+design = "design/sync.md#registry-releases"
+ears = { type = "ubiquitous", system = "bloomery sync", action = "consider prereleases only on already locked prerelease lines" }
+
+[[requirements]]
+id = "CLI-SYNC-COOLDOWN-006"
+title = "Independent versions"
+manual = false
+design = "design/sync.md#registry-releases"
+ears = { type = "ubiquitous", system = "bloomery sync", action = "resolve distinct major lines of a crate independently" }
+
+[[requirements]]
+id = "CLI-SYNC-COOLDOWN-007"
+title = "Existing locks"
+manual = false
+design = "design/sync.md#registry-releases"
+ears = { type = "ubiquitous", system = "bloomery sync", action = "preserve and report already locked recent versions" }
+
+[[requirements]]
+id = "CLI-SYNC-COOLDOWN-008"
+title = "Exceptions"
+manual = false
+design = "design/sync.md#registry-releases"
+ears = { type = "ubiquitous", system = "bloomery sync", action = "bypass age filtering for exempt names or a zero duration" }
+
+[[requirements]]
+id = "CLI-SYNC-COOLDOWN-009"
+title = "Lookup failures"
+manual = false
+design = "design/sync.md#registry-releases"
+ears = { type = "ubiquitous", system = "bloomery sync", action = "fail closed when required registry data is unavailable" }
+
+[[requirements]]
+id = "CLI-SYNC-COOLDOWN-010"
+title = "Registry snapshot"
+manual = false
+design = "design/sync.md#registry-releases"
+ears = { type = "ubiquitous", system = "bloomery sync", action = "record publication time and yank status for each crates.io lock entry" }
+
+[[requirements]]
+id = "CLI-SYNC-COOLDOWN-011"
+title = "Hold report"
+manual = false
+design = "design/sync.md#registry-releases"
+ears = { type = "ubiquitous", system = "bloomery sync", action = "include current, newest and eligible releases with timestamps in human and JSON results" }
+
+[[requirements]]
+id = "CLI-SYNC-COOLDOWN-012"
+title = "Lookup reuse"
+manual = false
+design = "design/sync.md#registry-releases"
+ears = { type = "ubiquitous", system = "bloomery sync", action = "reuse release data across resolutions for each crate" }
+
+[[requirements]]
+id = "CLI-SYNC-COOLDOWN-013"
+title = "Run override"
+manual = false
+design = "design/sync.md#registry-releases"
+ears = { type = "ubiquitous", system = "bloomery sync", action = "accept a one-run release age override for Rust updates" }

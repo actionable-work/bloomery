@@ -54,6 +54,8 @@ struct FilePackage {
     proc_macro: bool,
     edition: String,
     license: Option<String>,
+    yanked: Option<bool>,
+    published: Option<String>,
     #[serde(rename = "license-file")]
     license_file: Option<String>,
     #[serde(default)]
@@ -139,6 +141,12 @@ pub(crate) fn encode(lock: &BloomeryLock) -> String {
             "edition",
             Item::Value(Value::from(package.edition.as_str())),
         );
+        if let Some(yanked) = package.yanked {
+            table.insert("yanked", Item::Value(Value::from(yanked)));
+        }
+        if let Some(published) = &package.published {
+            table.insert("published", Item::Value(Value::from(published.as_str())));
+        }
         if let Some(license) = &package.license {
             table.insert("license", Item::Value(Value::from(license.as_str())));
         }
@@ -191,9 +199,9 @@ pub(crate) fn encode(lock: &BloomeryLock) -> String {
 pub fn decode(text: &str) -> Result<BloomeryLock, String> {
     let file: FileLock =
         toml::from_str(text).map_err(|error| format!("invalid bloomery.lock TOML: {error}"))?;
-    if file.version != LOCK_VERSION {
+    if !matches!(file.version, 5 | LOCK_VERSION) {
         return Err(format!(
-            "unsupported Bloomery lock version {}; expected version {LOCK_VERSION}; run bloomery sync",
+            "unsupported Bloomery lock version {}; expected version 5 or {LOCK_VERSION}; run bloomery sync",
             file.version
         ));
     }
@@ -235,6 +243,8 @@ pub fn decode(text: &str) -> Result<BloomeryLock, String> {
                 proc_macro: package.proc_macro,
                 edition: package.edition.clone(),
                 license: package.license.clone(),
+                yanked: package.yanked,
+                published: package.published.clone(),
                 license_file: package.license_file.clone(),
             },
         );

@@ -81,6 +81,8 @@ thunks = 2000000
 allow = [
   "Apache-2.0",
   "BSD-3-Clause",
+  "CDLA-Permissive-2.0", # webpki-roots distributes the Mozilla trust anchor dataset.
+  "ISC",                 # ring, rustls-webpki and untrusted provide rustls cryptography and certificate validation.
   "MIT",
   "Unicode-3.0",
 ] # SPDX license IDs or license-with-exception pairs allowed by the license check.
@@ -212,6 +214,9 @@ features = [
   "CLI/DISK",
 ] # Feature identifiers owned by this crate.
 
+[checks.specifications.crates."packages/rust/libs/cli/releases/Cargo.toml"]
+features = ["CLI/SYNC"]
+
 [checks.specifications.crates."packages/rust/libs/cli/review/Cargo.toml"]
 features = ["CLI/REVIEW"] # Feature identifiers owned by this crate.
 
@@ -262,6 +267,9 @@ features = [
   "PARSER/CONFIGURATION",
   "PARSER/REQUIREMENTS",
 ] # Feature identifiers owned by this crate.
+
+[checks.specifications.crates."packages/rust/libs/shared/semver/Cargo.toml"]
+features = ["CLI/SYNC", "NIXLIB/GRAPH"]
 
 [checks.specifications.crates."packages/rust/libs/shared/test-macros/Cargo.toml"]
 exclude = true                                                                 # Exclude this crate from ownership gates with a reason.
@@ -677,3 +685,10 @@ paths = [
 
 [specs]
 dir = "specs" # Directory inside .bloomery/ that holds the specification tree.
+
+[checks.yanked]
+enable = true
+
+[sync]
+cooldownDays = 7
+cooldownExempt = []

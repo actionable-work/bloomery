@@ -506,6 +506,14 @@
             description = "Dependency package names exempt from the unused dependency checks.";
           };
         };
+        yanked = {
+          enable = lib.mkEnableOption "Check synchronized crates.io yank status";
+          exceptions = lib.mkOption {
+            type = types.attrsOf types.str;
+            default = {};
+            description = "Reasons for permitting exact name@version pins.";
+          };
+        };
         vulnerabilities = {
           enable = lib.mkOption {
             type = types.bool;

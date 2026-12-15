@@ -21,7 +21,11 @@ pub fn command_paths() -> BTreeSet<String> {
         CliCommand::Build(Default::default()),
         CliCommand::Disk(Default::default()),
         CliCommand::Review,
-        CliCommand::Sync { update: None },
+        CliCommand::Sync {
+            update: None,
+            cooldown: None,
+            cutoff: None,
+        },
         CliCommand::Config(ConfigArgs {
             operation: ConfigOperation::List { prefix: None },
         }),

@@ -177,6 +177,12 @@ enum RawCommand {
             action = ArgAction::Set
         )]
         update: Option<String>,
+        /// Minimum Rust release age (7d, 48h or 0 to disable).
+        #[arg(long, requires = "update", conflicts_with = "cutoff")]
+        cooldown: Option<String>,
+        /// Absolute RFC3339 publication deadline for Rust updates.
+        #[arg(long, requires = "update")]
+        cutoff: Option<String>,
     },
     /// Read, edit, document, or upgrade .bloomery/config.toml.
     Config(RawConfigArgs),
@@ -208,7 +214,15 @@ impl From<RawCommand> for CliCommand {
             RawCommand::Build(args) => Self::Build(args.into()),
             RawCommand::Disk(args) => Self::Disk(args.into()),
             RawCommand::Review => Self::Review,
-            RawCommand::Sync { update } => Self::Sync { update },
+            RawCommand::Sync {
+                update,
+                cooldown,
+                cutoff,
+            } => Self::Sync {
+                update,
+                cooldown,
+                cutoff,
+            },
             RawCommand::Config(args) => Self::Config(args.into()),
             RawCommand::Spec(args) => Self::Spec(args.into()),
         }
