@@ -158,6 +158,8 @@ after the literal prefix and space below.
 - `@bloomery-test-binary ` identifies a binary run. Fields are `kind`,
   `binary`, `status` (`ok`, `failed` or `timeout`) and `wall_time_ms`.
 
+Report wait4 user plus system cpu_time_ms per binary. Keep elapsed deadlines and support single-binary confirmation with the same builder.
+
 Durations are numeric milliseconds with fractional precision. Timing data
 stays in the build log. Successful runs install only `test-summary.txt`.
 

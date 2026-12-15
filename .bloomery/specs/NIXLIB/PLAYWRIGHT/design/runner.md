@@ -29,6 +29,9 @@ constructing browser-test derivations; they are absent from the CLI, server and
 default development-shell dependencies. Test builds do not run npm installation
 or browser downloads.
 
+Evaluate the guarded workspace once in the dedicated `playwright:laziness`
+check. Keep it separate from the core unit suite.
+
 At build time, the runner uses one worker per `NIX_BUILD_CORES` core, up to
 four. For zero or unset cores it caps Node's available parallelism at four.
 Each worker can launch Chromium against the same server, so the cap limits

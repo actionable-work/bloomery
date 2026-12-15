@@ -35,7 +35,7 @@ recursive integration; custom derivations must not invoke the runner themselves.
 For each valid write-mode `bloomery check` execution, run the flake's default
 formatter once from the workspace root, regardless of check selectors or
 selected systems, after catalog/selection setup and before evaluating selected
-derivation paths or admitting check work. When the host system's catalog
+derivation paths or admitting check work. For static-only write selections without health analysis, skip catalog discovery and run `nix fmt`. When the discovered host catalog
 records a formatter, realize its recorded derivation and execute its program
 directly, so formatting performs no flake evaluation. Otherwise invoke
 `nix fmt`. Never forward `--check` to the formatter.
@@ -108,10 +108,10 @@ Realize the selected derivation plan with one `nix build --no-link` invocation
 for the run, passing each evaluated derivation as an output installable
 (`<drv>^*`) so no flake attribute is re-evaluated. Nix owns the dependency graph
 and deduplicates shared derivations through its store locks; Bloomery submits the
-plan once and retains an outcome for each selected check. For explicit duration
-initialization only, follow successful realization with one batched
-`nix build --rebuild` for selected derivations without fresh timings.
-A rebuild error prevents initialization even if old outputs remain valid.
+plan once and retains an outcome for each selected check.
+Only duration initialization rebuilds selected cached derivations without
+fresh timings. Fail a rebuild even if cached outputs remain valid.
+For [duration confirmation](duration.md#confirmation) run the existing runner in single-binary mode after the batch.
 
 Default execution passes `--keep-going`, so Nix attempts every derivation whose
 prerequisites permit realization, including siblings of a failing derivation.

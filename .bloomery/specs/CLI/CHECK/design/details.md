@@ -15,7 +15,7 @@ completes; see [health retrieval and export](code-health.md#retained-reports).
 Sample revision and working-tree state after formatting completes or fails, so
 retained metadata describes the source used by check tasks and any write-mode
 formatting edits, including partial edits from a failed formatter. Retain the
-configured health-baseline path and whether write mode refreshed it.
+configured health-baseline path and whether write mode initialized it.
 A missing Git command or unavailable revision/status leaves the corresponding
 field null and does not fail the run. Working-tree state includes normal
 untracked files. When a selected check fails during batched realization, retain its derivation

@@ -65,6 +65,9 @@ pub struct DurationPolicy {
     pub baseline: String,
     pub rust_test: u64,
     pub binary: u64,
+    pub multiplier: u64,
+    pub max_replays: u64,
+    pub roots: Vec<PathBuf>,
     pub playwright_test: u64,
     pub check: u64,
     pub percent: u64,
@@ -85,6 +88,15 @@ impl DurationPolicy {
                 .to_owned(),
             rust_test: number("rustTestMs"),
             binary: number("binaryMs"),
+            multiplier: raw
+                .and_then(|r| raw_at(r, &["checks", "testDuration", "wallMultiplier"]))
+                .and_then(Value::as_integer)
+                .unwrap_or(3) as u64,
+            max_replays: raw
+                .and_then(|r| raw_at(r, &["checks", "testDuration", "maxReplays"]))
+                .and_then(Value::as_integer)
+                .unwrap_or(3) as u64,
+            roots: SlowTests::from_raw(raw).playwright_roots,
             playwright_test: number("playwrightTestMs"),
             check: number("checkMs"),
             percent: number("regressionPercent"),
@@ -102,7 +114,7 @@ pub struct TimedTest {
 
 #[derive(Default)]
 pub struct DurationSources {
-    reasons: BTreeMap<String, BTreeSet<crate::SourceLocation>>,
+    pub reasons: BTreeMap<String, BTreeSet<crate::SourceLocation>>,
     tests: BTreeMap<(String, String, String, bool), TimedTest>,
 }
 
@@ -139,7 +151,7 @@ impl DurationSources {
         for mut test in tests {
             let location = &test.location;
             if exceptions.contains(&location.path) {
-                reasons.insert(crate::SourceLocation::new(location.path.clone(), None));
+                reasons.insert(location.clone());
                 test.exempt = true;
             } else if test.exempt {
                 reasons.insert(location.clone());
@@ -188,7 +200,8 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(any(), bloomery("CLI-CHECK-DURATION-001"))]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-DURATION-051"))]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-DURATION-038"))]
     fn duration_limits_are_opt_in() {
         assert!(DurationPolicy::from_raw(None).is_none());
         let raw = toml::from_str("checks.testDuration.enable = true").unwrap();
@@ -197,8 +210,11 @@ mod tests {
             (p.rust_test, p.binary, p.playwright_test, p.check),
             (5000, 15000, 10000, 180000)
         );
+        assert_eq!((p.multiplier, p.max_replays), (3, 3));
         assert_eq!((p.percent, p.margin, p.cap), (50, 2000, 5));
         for bad in [
+            "wallMultiplier = 0",
+            "maxReplays = -1",
             "checkMs = 0",
             "regressionPercent = -1",
             "baseline = '../out.json'",

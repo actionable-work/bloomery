@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | `static:structure` | Configuration, workspace/frontmatter, requirements, design links | specification management and enabled specification checks |
 | `static:traceability` | Enabled scanners and relational evidence checks | enabled specification checks and loaded valid requirement model |
-| `static:code-health` | Rust analysis, health scores, limits, baseline comparison and write-mode refresh | enabled health policy |
+| `static:code-health` | Rust analysis, health scores, limits, baseline comparison and initialization | enabled health policy |
 | `static:clippy-suppressions` | Inline Clippy suppression policy | enabled suppression policy |
 | `static:unused-dependencies` | Unused Cargo dependency policy | enabled unused dependency policy |
 | `nix:<system>:<attribute>` | One attribute under `checks.<system>` | Catalog evaluation |
@@ -228,8 +228,8 @@ Collect Rust test and binary records and Playwright test and suite records
 from active Nix build log results. Preserve fractional milliseconds, status,
 source, names and tags for each check sharing the measured derivation.
 Retain records alongside the manifest. Ignore malformed or oversized records
-(over 64 KiB) with one notice per run. Collection and storage errors never
-change the check result.
+(over 64 KiB) with one notice per run. Diagnostic gaps do not affect outcomes. Missing required evidence fails
+[duration enforcement](duration.md).
 
 The mutually exclusive `check timings --tests` and `--binaries` views use
 the same run selection, limit and formats as check timings. Rank individual

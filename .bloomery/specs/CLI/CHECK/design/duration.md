@@ -1,39 +1,43 @@
-# Test duration budgets
+# Duration budgets
 
-Enable checks.testDuration.enable explicitly (recommended in templates).
-Set rustTestMs to 5000 for focused tests, binaryMs to 15000 for parallel
-Rust tests sharing setup, playwrightTestMs to 10000 for browser interaction
-and checkMs to 180000 for a derivation including compilation. Use positive
-millisecond limits. Budget Playwright suites through their derivation.
+Enable checks.testDuration.enable to enforce fresh measurements. Measure Rust
+binary CPU with wait4 on the child PID, summing user and system time across
+threads and passes. Keep monotonic binary wall time, libtest case time and
+summed Playwright case wall time. Ignore skipped tests. Round up to ms.
+Preserve real deadlines and independent static sleep checks.
 
-Commit checks.testDuration.baseline (default .bloomery/test-duration-summary.json).
-Adopt with bloomery check --init-durations in write mode with budgets enabled.
-Build selected checks and rebuild cached derivations to measure every selected
-check, including Rust and Playwright suites. Require complete timing capture
-for initialization. Accept Playwright suite totals without a status and
-display their status as unknown. Use --no-write in CI.
+## Limits
 
-Record each successfully measured system-qualified check in measured_checks,
-even under budget. Treat accepted entries as evidence of prior measurement.
-Accept first observations per check in write mode. In read-only mode report
-first excesses as notices. A slow test added in the edit that first measures
-its check is also grandfathered. Enforce new durations on subsequent builds,
-including repeated initialization. Compare only successful fresh builds,
-keyed by system-qualified check, kind, binary or file and test name. Preserve
-unmeasured entries. Retire an allowance when its measurement meets the limit.
-Never raise an accepted time automatically. Read-only runs leave the file intact.
+Use rustTestMs (5000), playwrightTestMs (10000) and binaryMs (15000).
+Allow four parallel CPU equivalents per binary. Add the larger of regressionMs
+(2000) and the integer regressionPercent (50) margin to each unlisted base.
+Use the greater of base and reviewed CPU value before adding the CPU margin.
+Multiply elapsed ceilings by positive wallMultiplier (3). A reviewed wall
+value has ceiling wallMultiplier times that value. Warn on checkMs (180000) with margin. Never scale by load.
 
-Fail above the larger of limit and accepted time plus the larger of
-regressionPercent (50 percent of that reference) and regressionMs (2000).
-This tolerates scheduling stalls without requiring a second uncached build
-or retaining executables from a temporary build directory.
+## Confirmation
 
-Apply slow test reasons from Rust attributes, Playwright tags and exact file
-exceptions to individual tests. Aggregate limits still apply. Show Rust
-exception counts and maxExceptionsPerCrate (default 5) in check health and
-fail code health above the cap.
+After the parallel batch, select successful binaries marked by the plain Rust runner with only wall
+excesses. Veto on any CPU failure across aliases. In stable order run the
+same runner serially with only the chosen binary. Seeded and unmarked binaries receive one attempt.
+Use a fresh nonce input per confirmation. Keep both attempts in run logs
+only. Require matching case coverage and successful execution. Fail repeated
+wall excesses and any CPU excess. Newly high waits are diagnostic. Fail all
+remaining excesses after maxReplays (3 per run, zero disables confirmation).
+Browser cases and custom timings without binary evidence use one attempt.
+Keep numbered findings with source and remediation.
 
-Retain numbered findings with test identity, source when known, elapsed time,
-limit and baseline. Recommend controlling time, shrinking fixtures, splitting
-independent requirements for parallelism, sharing setup and finally documenting
-a slow exception.
+Cache hits remain unmeasured. Enabled write-mode --init-durations uses
+--rebuild for cached outputs. Apply confirmation before adopting missing
+allowances. Preserve reviewed values until explicit edits. See [decision files](decisions.md).
+
+## Exceptions
+
+Charge recorded individual accepted_ms keys, static slow attributes and tags
+and each test covered by a file reason, even without builds or health. Apply
+maxExceptionsPerCrate (5) independently per crate and standalone suite.
+Report owner, contributors, count and cap. Reject unowned individual keys on full runs. Group Rust cases by crate even
+without source exemptions. On partial runs count recorded keys without
+discovering extra catalogs. Include source reasons when health analysis or
+a slow Rust case requires the source inventory.
+Exclude aggregates. Exemptions suppress only individual findings.

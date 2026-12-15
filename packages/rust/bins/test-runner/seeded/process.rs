@@ -47,6 +47,7 @@ pub fn test(path: &str, limit: Duration) -> io::Result<Run> {
         let mut run = capture(shuffled(path, seed), Some(limit))?;
         let mut log = result.take().map_or_else(Vec::new, |previous| {
             run.elapsed += previous.elapsed;
+            run.cpu += previous.cpu;
             previous.log
         });
         log.extend_from_slice(

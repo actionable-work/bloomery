@@ -158,7 +158,7 @@ pub fn read_summary(path: &Path) -> Result<Option<Value>, String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e.to_string()),
     };
-    serde_json::from_slice(&bytes)
+    super::decisions::parse(&bytes)
         .map(Some)
         .map_err(|e| e.to_string())
 }
@@ -166,13 +166,13 @@ pub fn read_summary(path: &Path) -> Result<Option<Value>, String> {
 #[derive(Clone, Default, PartialEq)]
 pub struct DurationBaseline {
     pub accepted: BTreeMap<String, u64>,
-    pub measured: BTreeSet<String>,
 }
 
 pub fn read_duration_baseline(path: &Path) -> Result<DurationBaseline, String> {
     let Some(mut value) = read_summary(path)? else {
         return Ok(DurationBaseline::default());
     };
+    super::decisions::duration(&value)?;
     if value["schema_version"] != 1 {
         return Err("unsupported test duration summary version".into());
     }
@@ -181,19 +181,7 @@ pub fn read_duration_baseline(path: &Path) -> Result<DurationBaseline, String> {
         .ok_or("missing accepted_ms in duration summary")?;
     let accepted: BTreeMap<String, u64> =
         serde_json::from_value(entries.take()).map_err(|e| e.to_string())?;
-    let mut measured: BTreeSet<String> = value
-        .get_mut("measured_checks")
-        .map(|checks| serde_json::from_value(checks.take()))
-        .transpose()
-        .map_err(|e| e.to_string())?
-        .unwrap_or_default();
-    // Older summaries only identify checks that exceeded a limit.
-    measured.extend(
-        accepted
-            .keys()
-            .filter_map(|key| key.split_once(' ').map(|(id, _)| id.to_owned())),
-    );
-    Ok(DurationBaseline { accepted, measured })
+    Ok(DurationBaseline { accepted })
 }
 
 pub fn read_evaluation(directory: &Path) -> Result<Option<Value>, CheckError> {
@@ -206,6 +194,71 @@ pub fn read_evaluation(directory: &Path) -> Result<Option<Value>, CheckError> {
             "unable to read evaluation costs: {error}"
         ))),
     }
+}
+
+fn coverage(rows: &[&Value]) -> Vec<String> {
+    let mut names = rows
+        .iter()
+        .map(|r| {
+            format!(
+                "{} {} {} {}",
+                r["kind"], r["binary"], r["test"], r["status"]
+            )
+        })
+        .collect::<Vec<_>>();
+    names.sort();
+    names
+}
+
+pub fn matching_replay(group: &[&Value], replay: &[&Value]) -> bool {
+    coverage(group) == coverage(replay)
+        && replay.iter().all(|row| {
+            row["duration_ms"].is_number()
+                && (row["test"].is_string() || row["cpu_time_ms"].is_u64())
+        })
+}
+
+pub fn replay_rows(group: &[&Value], samples: &[Value]) -> Result<Vec<Value>, String> {
+    let aliases = group
+        .iter()
+        .map(|r| r["check"].as_str().ok_or("missing replay alias"))
+        .collect::<Result<BTreeSet<_>, _>>()?;
+    let mut replay = Vec::new();
+    for alias in aliases {
+        for mut row in samples.iter().cloned() {
+            row["check"] = serde_json::json!(alias);
+            row["attempt"] = serde_json::json!(2);
+            replay.push(row);
+        }
+    }
+    Ok(replay)
+}
+
+pub fn test_timing_row(
+    check: &str,
+    timing: &bloomery_check_support::progress::TestTiming,
+) -> Value {
+    let mut row = serde_json::json!({
+        "check": check, "kind": timing.kind, "status": timing.status,
+        "duration_ms": timing.duration_ms,
+    });
+    if let Some(cpu) = timing.cpu_time_ms {
+        row["plain_runner"] = serde_json::json!(timing.plain_runner);
+        row["cpu_time_ms"] = serde_json::json!(cpu);
+    }
+    let source = match timing.kind.as_str() {
+        "playwright" => {
+            row["tags"] = serde_json::json!(timing.tags);
+            "file"
+        }
+        "playwright-suite" => "suite",
+        _ => "binary",
+    };
+    row[source] = Value::String(timing.source.clone());
+    if let Some(test) = &timing.test {
+        row["test"] = Value::String(test.clone());
+    }
+    row
 }
 
 pub fn read_test_timings(directory: &Path) -> Result<Vec<Value>, CheckError> {

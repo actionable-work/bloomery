@@ -82,7 +82,9 @@ pub fn run_update(
         Ok(prepared) => prepared,
         Err(failure) => return render_update_failure(context, failure, stdout, stderr),
     };
-    if let Err(message) = atomic_replace(&prepared.destination, &prepared.bytes) {
+    if prepared.changed
+        && let Err(message) = atomic_replace(&prepared.destination, &prepared.bytes)
+    {
         return render_update_failure(
             context,
             UpdateFailure::Rejected {
@@ -101,6 +103,7 @@ struct PreparedHealthUpdate {
     record: RunRecord,
     report: Value,
     destination: PathBuf,
+    changed: bool,
     bytes: Vec<u8>,
 }
 
@@ -146,12 +149,28 @@ fn prepare_health_update(
                 run: record.id.clone(),
             },
         )?;
-    let bytes = serialize_summary(&report).map_err(|message| UpdateFailure::Rejected {
+    let summary = health_summary(&report).map_err(|error| UpdateFailure::Rejected {
+        code: "HealthExportFailed",
+        message: error.to_string(),
+        run: record.id.clone(),
+    })?;
+    let bytes = serialize_summary(&summary).map_err(|message| UpdateFailure::Rejected {
         code: "HealthExportFailed",
         message,
         run: record.id.clone(),
     })?;
+    let changed = bloomery_check_storage::store::read_summary(&destination)
+        .and_then(|prior| {
+            if let Some(value) = prior {
+                bloomery_check_storage::decisions::validate_health_baseline(&value, &value)?;
+                Ok(value != summary)
+            } else {
+                Ok(true)
+            }
+        })
+        .map_err(UpdateFailure::Operational)?;
     Ok(PreparedHealthUpdate {
+        changed,
         record,
         report,
         destination,
@@ -198,7 +217,10 @@ pub fn refresh_baseline(root: &Path, report: &Value) -> Result<(), String> {
     } = load_health_policy(root).map_err(HealthPolicyError::into_message)?;
     let effective_policy = health_policy_value(&policy, &raw_json);
     let destination = validate_destination(root, &policy.baseline, report, &effective_policy)?;
-    let bytes = serialize_summary(report)?;
+    let bytes = serialize_summary(&health_summary(report).map_err(|e| e.to_string())?)?;
+    if destination.try_exists().map_err(|e| e.to_string())? {
+        return Err("health baseline already exists".into());
+    }
     atomic_replace(&destination, &bytes)
 }
 
@@ -267,8 +289,8 @@ fn stale_export(run: &str, message: impl Into<String>) -> UpdateFailure {
     }
 }
 
-fn serialize_summary(report: &Value) -> Result<Vec<u8>, String> {
-    let mut bytes = serde_json::to_vec_pretty(&health_summary(report))
+fn serialize_summary(summary: &Value) -> Result<Vec<u8>, String> {
+    let mut bytes = serde_json::to_vec_pretty(summary)
         .map_err(|error| format!("unable to serialize code health summary: {error}"))?;
     bytes.push(b'\n');
     Ok(bytes)
@@ -320,7 +342,7 @@ fn render_update_success(
         .to_string_lossy();
     let response = json!({
         "run": prepared.record.id,
-        "path": relative,
+        "path": relative,"changed":prepared.changed,
         "crates": prepared.report.get("crates").and_then(Value::as_array).map_or(0, Vec::len),
         "workspace_score_hundredths": prepared.report.pointer("/workspace/score_hundredths"),
     });
@@ -335,7 +357,12 @@ fn render_update_success(
         .unwrap_or_default()
     } else {
         format!(
-            "updated {} from run {} · workspace score {}\n",
+            "{} {} from run {} · workspace score {}\n",
+            if prepared.changed {
+                "updated"
+            } else {
+                "unchanged"
+            },
             relative,
             prepared.record.id,
             display_score(prepared.report.pointer("/workspace/score_hundredths")),
@@ -390,107 +417,29 @@ fn current_input_digest(
     digest.finish(policy)
 }
 
-fn health_summary(report: &Value) -> Value {
-    let mut crates = report
-        .get("crates")
-        .and_then(Value::as_array)
+fn health_summary(report: &Value) -> std::io::Result<Value> {
+    let crates = report["crates"]
+        .as_array()
         .into_iter()
         .flatten()
-        .map(summary_crate)
-        .collect::<Vec<_>>();
-    crates.sort_by(|left, right| {
-        left["manifest_path"]
-            .as_str()
-            .cmp(&right["manifest_path"].as_str())
-    });
-    json!({
-        "schema_version": HEALTH_SUMMARY_SCHEMA_VERSION,
-        "algorithm_version": report.get("algorithm_version"),
-        "policy": {
-            "scoring": report.pointer("/policy/scoring"),
-            "selection": report.pointer("/policy/selection"),
-        },
-        "input_digest": report.get("input_digest"),
-        "workspace": {
-            "crate_count": report.get("crates").and_then(Value::as_array).map_or(0, Vec::len),
-            "sloc": report.pointer("/workspace/total_sloc"),
-            "overall_score": score_value(report.pointer("/workspace/score_hundredths")),
-            "subscores": workspace_subscores(report),
-        },
-        "crates": crates,
-    })
-}
-
-fn summary_crate(crate_record: &Value) -> Value {
-    json!({
-        "manifest_path": crate_record.get("manifest_path"),
-        "name": crate_record.get("name"),
-        "sloc": crate_record.get("sloc"),
-        "overall_score": score_value(crate_record.get("score_hundredths")),
-        "subscores": rounded_penalties(crate_record.get("penalties")),
-    })
-}
-
-fn score_value(score: Option<&Value>) -> Value {
-    score
-        .and_then(Value::as_u64)
-        .map(|hundredths| json!(hundredths as f64 / 100.0))
-        .unwrap_or(Value::Null)
-}
-
-fn rounded_penalties(penalties: Option<&Value>) -> Value {
-    let rounded = |name: &str| {
-        let value = penalties
-            .and_then(|value| value.get(name))
-            .and_then(Value::as_f64)
-            .unwrap_or(0.0);
-        (value * 100.0).round() / 100.0
-    };
-    json!({
-        "complexity": rounded("complexity"),
-        "size": rounded("size"),
-        "nesting": rounded("nesting"),
-        "duplication": rounded("duplication"),
-        "crateSize": rounded("crateSize"),
-    })
-}
-
-fn workspace_subscores(report: &Value) -> Value {
-    let total_sloc = report
-        .pointer("/workspace/total_sloc")
-        .and_then(Value::as_u64)
-        .unwrap_or(0);
-    let weighted_penalty = |name: &str| {
-        if total_sloc == 0 {
-            return 0.0;
-        }
-        let weighted = report
-            .get("crates")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .map(|crate_record| {
-                let sloc = crate_record
-                    .get("sloc")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(0);
-                let penalty = crate_record
-                    .pointer(&format!("/penalties/{name}"))
-                    .and_then(Value::as_f64)
-                    .unwrap_or(0.0);
-                penalty * sloc as f64
-            })
-            .sum::<f64>()
-            / total_sloc as f64;
-        (weighted * 100.0).round() / 100.0
-    };
-    json!({
-        "complexity": weighted_penalty("complexity"),
-        "size": weighted_penalty("size"),
-        "nesting": weighted_penalty("nesting"),
-        "duplication": weighted_penalty("duplication"),
-        "crateSize": weighted_penalty("crateSize"),
-    })
+        .map(|c| {
+            Ok((
+                c["manifest_path"]
+                    .as_str()
+                    .ok_or_else(|| {
+                        std::io::Error::new(
+                            std::io::ErrorKind::InvalidData,
+                            "health report crate is missing manifest_path",
+                        )
+                    })?
+                    .to_owned(),
+                c["score_hundredths"].clone(),
+            ))
+        })
+        .collect::<std::io::Result<serde_json::Map<_, _>>>()?;
+    Ok(
+        json!({"schema_version":HEALTH_SUMMARY_SCHEMA_VERSION,"algorithm_version":report["algorithm_version"],"policy":{"scoring":report["policy"]["scoring"],"selection":report["policy"]["selection"]},"workspace":report["workspace"]["score_hundredths"],"crates":crates}),
+    )
 }
 
 fn update_error(

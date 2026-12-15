@@ -73,12 +73,12 @@ and health passes as `not_applicable` without requiring a baseline. There is
 no separate cross-crate penalty: cross-crate duplicates already contribute to
 each affected crate's duplicate fraction.
 
-Use deterministic arithmetic in algorithm version 2 and snapshot schema version
-4. Persist score values
+Use deterministic arithmetic in algorithm version 2 and decision schema version
+5. Persist score values
 in integer hundredths of a point, round once using nearest with ties upward,
 and compare those values for all gates and deltas. Workspace weighting uses
-the persisted crate values. Display two decimal places. Persist raw metrics,
-soft limits, effective weights, and each weighted penalty so a score can be
+the persisted crate values. Display two decimal places. Retain raw metrics,
+soft limits, effective weights, and each weighted penalty in the run report so a score can be
 explained and reproduced. Thresholds and relative weights are configurable.
 
 ## Policy gates
@@ -95,7 +95,7 @@ limit, crate identity, and source span when applicable.
 
 Compare each matching applicable crate and the workspace against the baseline.
 A decrease greater than `maxRegression` points fails; improvements and equality
-pass. The workspace comparison uses each report's own SLOC weights. Added crates
+pass. Compare the weighted workspace result directly to its reference. Added crates
 have no prior score and must pass absolute gates; removed crates are reported
 as removed. Changes to applicability have nullable deltas. Crate identity is
 the repository-relative manifest path, with package name as a display field;
@@ -104,7 +104,7 @@ renames at the same path retain identity.
 Malformed, unsupported, or policy-incompatible baselines fail health with
 actionable diagnostics after measurement; they never erase a valid current
 report. A missing baseline fails in no-write mode only for applicable health;
-complete write mode initializes it without a failure. Compatibility requires
+a passing write-mode measurement initializes it. Compatibility requires
 matching snapshot schema, algorithm version, effective scoring limits and
 weights, duplicate window size, and source-selection policy (manifest location
 and configured member selection). Absolute score floors,
@@ -146,87 +146,31 @@ lines are added to normal output.
 
 ## Baseline snapshots
 
-`bloomery check health update [--run RUN] [--json]` atomically replaces the file
-at `checks.codeHealth.baseline` with the selected run's complete current
-measurement. A normal write-mode check also replaces this file after
-`static:code-health` completes a measurement. It first compares against the
-existing baseline, then writes the new measurement even when health policy gates
-or unrelated checks fail. If the baseline is missing, a complete write-mode
-check initializes it from the current measurement without a missing-baseline
-failure. Absolute score and hard-limit gates still apply, and the retained report
-records `baseline_status = initialized`. With `--no-write`, an absent baseline
-fails with an instruction to rerun `bloomery check` in write mode or publish a
-retained measurement with `bloomery check health update`. If an existing baseline
-is invalid or incompatible, the check retains the corresponding failure and seeds
-the file from the complete measurement. This makes the file the latest comparison
-point for subsequent checks. Regression limits therefore compare each selected
-write-mode run with the baseline that existed when that run began.
-If atomic replacement fails, report `HealthBaselineWriteFailed`, fail the
-health check with exit code 1, retain the complete measurement, and preserve
-the previous baseline.
+Commit reviewed reference floors at `checks.codeHealth.baseline` (default
+`.bloomery/code-health-summary.json`). Use [decision files](decisions.md).
+Store `policy.scoring`, `policy.selection`, algorithm version 2,
+`workspace` and a `crates` map by manifest path. Each value in the map
+and the workspace value is a reference score from 0 to 10000 or null for
+inapplicable scopes. Apply maxRegression once to those references at
+comparison time. Reject invalid ranges and duplicate paths.
 
-Automatic refresh occurs only when code health is enabled and selected. It does
-not occur after a failed write-mode formatter preflight, an incomplete health
-measurement, or cancellation or interruption before measurement completes.
-With `--no-write`, health still compares against the existing baseline but
-never replaces it. A complete no-write measurement can still be explicitly
-published later with `check health update`.
-`check health update --no-write` is a usage error before Bloomery reads the
-retained measurement or modifies the baseline.
+Compare before any publication. A complete applicable write-mode health
+measurement after successful formatting initializes an absent file only
+if all absolute health gates pass. Record baseline_status as initialized.
+In no-write mode direct users with missing floors to a write-mode check
+or explicit update. Preserve existing files on every ordinary run including
+invalid baselines, regressions, improvements and membership changes.
+Do not initialize on cancellation, interruption or incomplete measurement.
+Report HealthBaselineWriteFailed with exit 1 on failed initialization and
+retain the measurement.
 
-The explicit update command remains available for publishing a retained
-measurement, including one produced by no-write execution. A typical sequence
-is:
-
-```text
-bloomery check --check static:code-health
-bloomery check health --run RUN
-bloomery check health update --run RUN
-```
-
-Update can export a complete measurement whose policy gates failed, including
-a no-write measurement with a missing-baseline failure. It requires passed
-formatting outcomes
-for the run: the `format:workspace` preflight in write mode or the native
-`core:treefmt-check` for every selected system in no-write mode. It also
-requires a finalized, uninterrupted run with complete health measurement;
-unrelated check failures do not prevent export. Verify the current input digest against
-the retained digest using source reads and discovery, without AST parsing,
-formatting, or builds. Reuse the retained module graph for source paths;
-changed graph-defining source or manifest bytes already invalidate its digest.
-Changed sources, manifests, inventory, or effective health configuration
-reject export as stale. Do not copy baseline-relative fields or gate diagnostics
-into the snapshot: it stores current measurements and their provenance, suitable
-for the next comparison.
-
-The checked-in `.bloomery/code-health-summary.json` is both the PR summary and
-the comparison baseline. It uses schema version 4 and has top-level fields
-`schema_version`, `algorithm_version`, `policy`, `input_digest`, `workspace`,
-and `crates`. The workspace and each crate row expose `overall_score`,
-production `sloc`, and category `subscores` for complexity, function size,
-nesting, duplication, and crate size. Subscores are deduction points in each
-category.
-Crate rows also include the display name and repository-relative `manifest_path`
-used as their stable identity. Workspace score and subscores are SLOC weighted
-from crate results. The policy retains effective scoring limits, weights, and
-source-selection inputs; the digest records which inputs produced the snapshot.
-
-The file omits callable metrics and locations, duplicate ranges, source
-inventories, opaque macro locations, and run metadata. Those remain in retained
-run reports and `check details` for deeper investigation. Loaders reject
-duplicate crate identities, invalid score/SLOC combinations, inconsistent
-workspace aggregates, unsupported versions, invalid digests, and incompatible
-scoring or selection policies.
-
-The summary uses stable field and crate order, two-space indentation, and a
-trailing newline. Re-exporting identical measurements produces identical
-bytes. Replace the configured destination through a temporary file and atomic
-rename. The path must remain inside the repository, including through
-symlinks, and cannot overlap source inputs, manifests, configuration, locks, or
-specifications. Report the written path and crate/workspace scores in bounded
-human or JSON output for automatic refresh and explicit update. Invalid
-requests exit 2; stale inputs or write failures exit 1.
-
-Retrieval never modifies the baseline. Git or jujutsu history supplies prior
-snapshots; Bloomery does not create commits or maintain a second repository
-history store.
+Only `bloomery check health update [--run RUN] [--json]` publishes changed
+floors from a retained report. Require a complete, finalized uninterrupted
+run with passed format:workspace or passed native treefmt checks on every
+selected system in no-write mode. Allow policy and unrelated check failures.
+Reject update with --no-write before reading the run. Verify the retained
+input digest against current discovery, source inventory, bytes and effective
+configuration using the retained module graph without parsing, formatting
+or building. Reject stale input. Require users to resolve invalid files
+before replacement. Report path, changed status and scores in bounded output.
+Invalid requests exit 2. Stale inputs and write failures exit 1.

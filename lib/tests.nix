@@ -20,9 +20,8 @@
   optimizeTests = builtins.removeAttrs optimizeTestSuite ["optimizedBinarySmoke"];
   graphTests = import ./graph.test.nix {inherit pkgs lib tools;};
   namingTests = import ./naming.test.nix {inherit pkgs lib tools;};
-  playwrightLazinessTests = import ./playwright/laziness.test.nix {inherit pkgs lib;};
 
-  # Aggregate all colocated unit tests
+  # The guarded Playwright workspace is evaluated by playwright:laziness.
   testCases =
     profile.tests
     // workspace.tests
@@ -37,8 +36,7 @@
     // sourceIsolationTests
     // optimizeTests
     // graphTests
-    // namingTests
-    // playwrightLazinessTests;
+    // namingTests;
 
   failedTests = lib.runTests testCases;
 in {

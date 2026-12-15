@@ -151,7 +151,8 @@ fn prepare_check_run(
         }
     }
     selection.selected_checks = selected.iter().cloned().collect();
-    let needs_host_catalog = !context.no_write || selected.contains("static:code-health");
+    let needs_host_catalog = (!context.no_write && !catalog.catalogs.is_empty())
+        || selected.contains("static:code-health");
     let host_catalog = if needs_host_catalog {
         Some(host_catalog(context.root, context.backend, &catalog)?)
     } else {
@@ -552,6 +553,8 @@ fn assemble_completed_record(
             .as_ref()
             .is_some_and(|format| format.outcome == Outcome::Passed)
         && let Some(report) = report_for_baseline.as_ref()
+        && report["baseline_status"] == "initialized"
+        && !context.interrupt.is_set()
     {
         match super::health::refresh_baseline(context.root, report) {
             Ok(()) => health_baseline_refreshed = true,
@@ -577,6 +580,7 @@ fn assemble_completed_record(
     let status = run_status(
         &context.interrupt,
         operational_error.is_some(),
+        !results.failures.is_empty(),
         &results.outcomes,
     );
     let failures = assign_failure_ids(results.failures);
@@ -669,15 +673,17 @@ fn retain_health_report(
 fn run_status(
     interrupt: &InterruptFlag,
     has_operational_error: bool,
+    has_failures: bool,
     outcomes: &BTreeMap<String, CheckRecord>,
 ) -> RunStatus {
     if interrupt.is_set() {
         RunStatus::Interrupted
     } else if has_operational_error {
         RunStatus::Error
-    } else if outcomes
-        .values()
-        .any(|outcome| outcome.outcome != Outcome::Passed)
+    } else if has_failures
+        || outcomes
+            .values()
+            .any(|outcome| outcome.outcome != Outcome::Passed)
     {
         RunStatus::Failed
     } else {
@@ -847,26 +853,6 @@ pub(super) fn default_jobs() -> usize {
         .max(1)
 }
 
-fn test_timing_row(check: &str, timing: &bloomery_check_support::progress::TestTiming) -> Value {
-    let mut row = serde_json::json!({
-        "check": check, "kind": timing.kind, "status": timing.status,
-        "duration_ms": timing.duration_ms,
-    });
-    let source = match timing.kind.as_str() {
-        "playwright" => {
-            row["tags"] = serde_json::json!(timing.tags);
-            "file"
-        }
-        "playwright-suite" => "suite",
-        _ => "binary",
-    };
-    row[source] = Value::String(timing.source.clone());
-    if let Some(test) = &timing.test {
-        row["test"] = Value::String(test.clone());
-    }
-    row
-}
-
 struct ExecutionResults {
     budget_notices: Vec<super::model::Notice>,
     incomplete_timings: bool,
@@ -969,15 +955,6 @@ impl StaticPolicies {
         let clippy_selected = selected.contains(CLIPPY_SUPPRESSIONS_ID);
         let unused_selected = selected.contains(UNUSED_DEPENDENCIES_ID);
         let slow_selected = selected.contains(SLOW_TESTS_ID);
-        if !slow_selected
-            && !clippy_selected
-            && !unused_selected
-            && !selected
-                .iter()
-                .any(|id| id.starts_with("nix:") || id == "static:code-health")
-        {
-            return Ok(Self::default());
-        }
         let operational = |diagnostic: Diagnostic| CheckError::operational(diagnostic.message);
         let loaded = bloomery_model::config::load_with_raw(root).map_err(operational)?;
         let raw = loaded.raw.as_ref();
@@ -1304,6 +1281,39 @@ fn realize_observing_checks(
     })
 }
 
+fn collect_timings(
+    sink: &ProgressSink,
+    tests: &bloomery_check_support::progress::TestTimings,
+    nix_checks: &[String],
+    plans: &BTreeMap<String, CheckPlan>,
+    outcomes: &mut BTreeMap<String, CheckRecord>,
+) -> (Vec<Value>, bool) {
+    let mut rows = Vec::new();
+    for id in nix_checks {
+        if let Some(drv) = plans.get(id).and_then(|plan| plan.derivation.as_deref()) {
+            let outcome = outcomes.get_mut(id).expect("selected Nix check");
+            outcome.timing = sink.timing(drv).map(|mut timing| {
+                timing.build_outcome = outcome.outcome;
+                timing
+            });
+            if outcome.timing.is_some()
+                && let Some(measurements) = tests.by_derivation.get(drv)
+            {
+                rows.extend(
+                    measurements
+                        .iter()
+                        .map(|test| store::test_timing_row(id, test)),
+                );
+            }
+        }
+    }
+
+    let incomplete = tests.incomplete
+        || nix_checks
+            .iter()
+            .any(|id| outcomes[id].outcome == Outcome::Passed && outcomes[id].timing.is_none());
+    (rows, incomplete)
+}
 fn execute_selected(
     context: &CheckContext<'_>,
     prepared: &PreparedCheckRun,
@@ -1419,26 +1429,7 @@ fn execute_selected(
     };
     apply_nix_outcomes(&nix_checks, &nix_inputs, &mut outcomes, &mut failures);
     let tests = sink.take_test_timings();
-    let mut rows = Vec::new();
-    for id in &nix_checks {
-        if let Some(drv) = plans.get(id).and_then(|plan| plan.derivation.as_deref()) {
-            let outcome = outcomes.get_mut(id).expect("selected Nix check");
-            outcome.timing = sink.timing(drv).map(|mut timing| {
-                timing.build_outcome = outcome.outcome;
-                timing
-            });
-            if outcome.timing.is_some()
-                && let Some(measurements) = tests.by_derivation.get(drv)
-            {
-                rows.extend(measurements.iter().map(|test| test_timing_row(id, test)));
-            }
-        }
-    }
-
-    let incomplete = tests.incomplete
-        || nix_checks
-            .iter()
-            .any(|id| outcomes[id].outcome == Outcome::Passed && outcomes[id].timing.is_none());
+    let (mut rows, incomplete) = collect_timings(&sink, &tests, &nix_checks, plans, &mut outcomes);
     if init_durations && incomplete && failures.is_empty() && !reduction.batch_canceled {
         operational_error.get_or_insert_with(|| {
             "Duration initialization did not capture all selected timings".into()
@@ -1452,9 +1443,28 @@ fn execute_selected(
             root,
             &policy,
             &outcomes,
-            &rows,
+            &mut rows,
             health_report.as_mut(),
-            no_write,
+            bloomery_check_health::DurationRun {
+                catalog: (!prepared.selection.partial).then_some(&prepared.catalog.ids),
+                adopt: init_durations && failures.is_empty(),
+                confirm: &mut |id, selector| {
+                    if context.interrupt.is_set()
+                        || reduction.batch_canceled
+                        || fail_fast && !failures.is_empty()
+                    {
+                        return Err("confirmation canceled".into());
+                    }
+                    backend
+                        .confirm(root, id, selector, &allocation.id)
+                        .map(|samples| {
+                            samples
+                                .iter()
+                                .map(|s| store::test_timing_row(id, s))
+                                .collect()
+                        })
+                },
+            },
             &mut budget_notices,
         ) {
             Ok(durations) => findings.extend(durations),
@@ -1469,7 +1479,9 @@ fn execute_selected(
         }
     }
     for finding in findings {
-        set_outcome(&mut outcomes, &finding.check, Outcome::Failed);
+        if outcomes.contains_key(&finding.check) {
+            set_outcome(&mut outcomes, &finding.check, Outcome::Failed);
+        }
         failures.push(finding);
     }
     finalize_selected_outcomes(selected, &mut outcomes, &sink, &event_receiver, progress);

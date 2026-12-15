@@ -77,8 +77,34 @@ use std::path::PathBuf;
 pub fn duration_sources(
     root: &Path,
     exceptions: &BTreeSet<PathBuf>,
+    roots: &[PathBuf],
 ) -> Result<DurationSources, String> {
     let mut index = DurationSources::default();
+    let tree = FilesystemTree::new(root);
+    for name in tree.paths().map_err(|e| e.to_string())? {
+        let path = Path::new(&name);
+        let Some(owner) = roots
+            .iter()
+            .filter(|r| path.starts_with(r))
+            .max_by_key(|r| r.components().count())
+        else {
+            continue;
+        };
+        if !matches!(
+            path.extension().and_then(|e| e.to_str()),
+            Some("ts" | "tsx" | "js" | "jsx" | "mjs" | "cjs" | "mts" | "cts")
+        ) {
+            continue;
+        }
+        let text = tree.read(&name).map_err(|e| e.to_string())?;
+        for pos in slow_tests::slow_cases(path, &text, exceptions.contains(path)) {
+            index
+                .reasons
+                .entry(owner.display().to_string())
+                .or_default()
+                .insert(pos);
+        }
+    }
     if !root.join("Cargo.toml").is_file() {
         return Ok(index);
     }

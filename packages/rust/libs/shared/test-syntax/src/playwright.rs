@@ -55,6 +55,22 @@ pub fn slow_tag(tag: &str) -> bool {
 }
 
 pub fn playwright_waits(path: &Path, source: &str, threshold: u64) -> Vec<Diagnostic> {
+    scan(path, source, threshold, &mut Vec::new(), false)
+}
+
+pub fn slow_cases(path: &Path, source: &str, file: bool) -> Vec<bloomery_model::SourceLocation> {
+    let mut positions = Vec::new();
+    scan(path, source, u64::MAX, &mut positions, file);
+    positions
+}
+
+fn scan(
+    path: &Path,
+    source: &str,
+    threshold: u64,
+    cases: &mut Vec<bloomery_model::SourceLocation>,
+    file: bool,
+) -> Vec<Diagnostic> {
     let allocator = Allocator::default();
     let parsed = Parser::new(
         &allocator,
@@ -80,6 +96,8 @@ pub fn playwright_waits(path: &Path, source: &str, threshold: u64) -> Vec<Diagno
         ];
     }
     let mut visitor = WaitVisitor {
+        cases,
+        file,
         path,
         positions: SourceMap::new(source),
         threshold,
@@ -90,6 +108,8 @@ pub fn playwright_waits(path: &Path, source: &str, threshold: u64) -> Vec<Diagno
 }
 
 struct WaitVisitor<'a> {
+    cases: &'a mut Vec<bloomery_model::SourceLocation>,
+    file: bool,
     path: &'a Path,
     positions: SourceMap<'a>,
     threshold: u64,
@@ -99,8 +119,12 @@ struct WaitVisitor<'a> {
 impl<'ast> Visit<'ast> for WaitVisitor<'_> {
     fn visit_call_expression(&mut self, call: &CallExpression<'ast>) {
         if matches!(&call.callee, Expression::Identifier(id) if id.name == "test")
-            && tags(call).any(|tag| slow_tag(tag.value.as_ref()))
+            && (self.file || tags(call).any(|tag| slow_tag(tag.value.as_ref())))
         {
+            self.cases.push(
+                self.positions
+                    .location(self.path, call.span.start as usize..call.span.end as usize),
+            );
             return;
         }
         if let Some((name, ms)) = delay(call)

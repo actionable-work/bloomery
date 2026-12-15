@@ -69,14 +69,11 @@ or Nix versions. Use `bloomery check timings` to rank project checks by
 allocation and `bloomery check details f1` to inspect a finding. Costs
 subtract a shared projection and can overlap. Compare plan totals for matching selections.
 
-On upgrade, Bloomery automatically re-measures selected checks and updates
-the evaluation cost summary. Expect a one-time shift in recorded marginals.
-The old anchor absorbed shared work such as evaluating the workspace crate
-graph. That work now counts toward each project check that uses it, typically
-adding tens of thousands of thunks and a few MB per check.
+Keep samples in the workspace cache. Only explicit initialization adopts
+unlisted excesses. Run `bloomery config upgrade` to migrate decision files.
 
 Defaults allow 2 million thunks and 256 MiB per project check. CPU is
 diagnostic. A previously accepted excess has 10 percent headroom per
-metric and retires on recovery. Isolate modules, share evaluations, move
+metric until explicitly removed. Isolate modules, share evaluations, move
 assertions into builders and separate expensive integration work before
 reviewing any increase. Commit the reviewed .bloomery/eval-cost-summary.json.

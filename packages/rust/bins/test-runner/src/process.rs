@@ -8,6 +8,7 @@ use std::{env, thread};
 
 pub struct Run {
     pub log: Vec<u8>,
+    pub cpu: Duration,
     pub elapsed: Duration,
     // None means we killed this binary at the deadline. A test can itself
     // exit with any code, including 124 or 137.
@@ -45,21 +46,30 @@ pub fn capture(mut command: Command, limit: Option<Duration>) -> io::Result<Run>
     command.stdout(file.try_clone()?).stderr(file.try_clone()?);
     let start = Instant::now();
     let mut child = command.spawn()?;
-    let exit = match limit {
+    let (exit, cpu) = match limit {
         Some(limit) => wait(&mut child, start, limit)?,
-        None => Some(child.wait()?),
+        None => (Some(child.wait()?), Duration::ZERO),
     };
     let elapsed = start.elapsed();
     file.rewind()?;
     let mut log = Vec::new();
     file.read_to_end(&mut log)?;
-    Ok(Run { log, elapsed, exit })
+    Ok(Run {
+        log,
+        elapsed,
+        exit,
+        cpu,
+    })
 }
 
-fn wait(child: &mut Child, start: Instant, limit: Duration) -> io::Result<Option<ExitStatus>> {
+fn wait(
+    child: &mut Child,
+    start: Instant,
+    limit: Duration,
+) -> io::Result<(Option<ExitStatus>, Duration)> {
     loop {
-        if let Some(status) = child.try_wait()? {
-            return Ok(Some(status));
+        if let Some((status, cpu)) = reap(child.id(), true)? {
+            return Ok((Some(status), cpu));
         }
         let remaining = limit.saturating_sub(start.elapsed());
         if remaining.is_zero() {
@@ -73,8 +83,11 @@ fn wait(child: &mut Child, start: Instant, limit: Duration) -> io::Result<Option
             {
                 child.kill()?;
             }
-            child.wait()?;
-            return Ok(None);
+            loop {
+                if let Some((_, cpu)) = reap(child.id(), false)? {
+                    return Ok((None, cpu));
+                }
+            }
         }
         thread::sleep(poll_interval(remaining));
     }
@@ -96,4 +109,77 @@ fn polling_respects_the_deadline() {
         Duration::from_millis(3)
     );
     assert_eq!(poll_interval(Duration::ZERO), Duration::ZERO);
+}
+
+// The supported Linux and Darwin ABIs start rusage with two timevals,
+// followed by fourteen long counters. Darwin uses a 32-bit suseconds_t.
+#[repr(C)]
+#[derive(Default)]
+struct Timeval {
+    seconds: std::ffi::c_long,
+    #[cfg(target_os = "macos")]
+    micros: i32,
+    #[cfg(not(target_os = "macos"))]
+    micros: std::ffi::c_long,
+}
+impl Timeval {
+    fn duration(&self) -> Duration {
+        Duration::from_secs(self.seconds as u64) + Duration::from_micros(self.micros as u64)
+    }
+}
+#[repr(C)]
+#[derive(Default)]
+struct Usage {
+    user: Timeval,
+    system: Timeval,
+    counters: [std::ffi::c_long; 14],
+}
+
+fn reap(pid: u32, poll: bool) -> io::Result<Option<(ExitStatus, Duration)>> {
+    use std::os::unix::process::ExitStatusExt;
+    unsafe extern "C" {
+        fn wait4(pid: i32, status: *mut i32, options: i32, usage: *mut Usage) -> i32;
+    }
+    let mut status = 0;
+    let mut usage = Usage::default();
+    const WNOHANG: i32 = 1;
+    // SAFETY: both output pointers remain valid throughout this call.
+    // This is the only waiter for this child while polling the deadline.
+    let result = unsafe {
+        wait4(
+            pid as i32,
+            &mut status,
+            if poll { WNOHANG } else { 0 },
+            &mut usage,
+        )
+    };
+    match result {
+        -1 => {
+            let e = io::Error::last_os_error();
+            if e.kind() == io::ErrorKind::Interrupted {
+                Ok(None)
+            } else {
+                Err(e)
+            }
+        }
+        0 => Ok(None),
+        _ => Ok(Some((
+            ExitStatus::from_raw(status),
+            usage.user.duration() + usage.system.duration(),
+        ))),
+    }
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DURATION-033"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DURATION-040"))]
+fn reaps_only_the_requested_child() {
+    let mut command = Command::new("sh");
+    command.args([
+        "-c",
+        "i=0; while [ $i -lt 10000 ]; do i=$((i+1)); done; exit 7",
+    ]);
+    let run = capture(command, Some(Duration::from_secs(10))).unwrap();
+    assert_eq!(run.exit.unwrap().code(), Some(7));
+    assert!(run.cpu > Duration::ZERO);
 }

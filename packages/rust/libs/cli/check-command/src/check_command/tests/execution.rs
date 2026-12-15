@@ -637,8 +637,7 @@ fn every_execution_shape_formats_once_before_any_check() {
             assert_eq!(catalog_events[1], "format");
             assert!(catalog_events[2].starts_with("plan:"));
         } else {
-            // Static-only selections read only the host catalog's formatter.
-            assert_eq!(catalog_events, ["discover:x86_64-linux", "format"]);
+            assert_eq!(catalog_events, ["format"]);
         }
         assert!(
             events[1..]
@@ -1205,8 +1204,7 @@ fn the_formatter_gate_uses_the_host_catalog_formatter_when_recorded() {
             recorded: recorded.clone(),
             ..FakeNix::default()
         };
-        let mut args = request();
-        args.selectors = vec!["static:structure".to_owned()];
+        let args = request();
         let (status, _, _) = invoke(args, &root, &cache, &backend, true);
         assert_eq!(status, std::process::ExitCode::SUCCESS);
         let expected = recorded.and_then(|catalog| catalog.formatter);
@@ -1269,13 +1267,155 @@ fn project_profiles_use_one_baseline_across_selections_and_refreshes() {
             } else {
                 assert_eq!(calls, expected);
             }
-            let summary: Value = serde_json::from_slice(
-                &fs::read(root.join(".bloomery/eval-cost-summary.json")).unwrap(),
-            )
-            .unwrap();
-            let row = &summary["checks"]["nix:x86_64-linux:project"];
+            assert!(!root.join(".bloomery/eval-cost-summary.json").exists());
+            let store = RunStore::open(&root, Some(&cache)).unwrap();
+            let (_, dir) = store.latest().unwrap();
+            let report: Value =
+                serde_json::from_slice(&fs::read(dir.join("evaluation.json")).unwrap()).unwrap();
+            let row = &report["checks"][0]["cost"];
             assert_eq!(row["thunks"], 7);
             assert_eq!(row["allocated_bytes"], 11);
+        }
+        fs::remove_dir_all(root).unwrap();
+        fs::remove_dir_all(cache).unwrap();
+    }
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DURATION-028"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DURATION-024"))]
+fn cached_suite_over_cap_fails_without_selected_health() {
+    let (root, cache) = fixture_without_specs(
+        true,
+        "[specs]\nenable=false\n[checks.testDuration]\nenable=true\nmaxExceptionsPerCrate=0",
+    );
+    fs::write(
+        root.join(".bloomery/test-duration-summary.json"),
+        r#"{"schema_version":1,"accepted_ms":{"nix:other:web playwright \"a.ts\" login":50000}}"#,
+    )
+    .unwrap();
+    let backend = FakeNix {
+        names: vec!["web".into()],
+        ..FakeNix::default()
+    };
+    let mut args = request();
+    args.selectors = vec!["nix:*:web".into()];
+    let (status, stdout, _) = invoke(args, &root, &cache, &backend, true);
+    assert_eq!(
+        status,
+        std::process::ExitCode::FAILURE,
+        "{}",
+        String::from_utf8_lossy(&stdout)
+    );
+    assert!(String::from_utf8_lossy(&stdout).contains("SlowExceptionLimit"));
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(cache).unwrap();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DURATION-065"))]
+fn static_duration_selection_skips_catalog_and_source_inventory() {
+    let (root, cache) = fixture(true);
+    let config = root.join(".bloomery/config.toml");
+    fs::write(
+        &config,
+        format!(
+            "{}\n[checks.testDuration]\nenable = true\n",
+            fs::read_to_string(&config).unwrap()
+        ),
+    )
+    .unwrap();
+    fs::write(
+        root.join(".bloomery/test-duration-summary.json"),
+        r#"{"schema_version":1,"accepted_ms":{"nix:host:gone unit \"x\" test y":7}}"#,
+    )
+    .unwrap();
+    fs::write(root.join("Cargo.toml"), "invalid manifest").unwrap();
+    let backend = FakeNix::default();
+    let mut args = request();
+    args.selectors = vec!["static:structure".into()];
+    let (status, stdout, _) = invoke(args, &root, &cache, &backend, true);
+    assert_eq!(
+        status,
+        std::process::ExitCode::SUCCESS,
+        "{}",
+        String::from_utf8_lossy(&stdout)
+    );
+    assert_eq!(*backend.catalog_events.lock().unwrap(), ["format"]);
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(cache).unwrap();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-016"))]
+fn evaluation_refresh_prunes_only_missing_attributes_in_known_systems() {
+    let (root, cache) = fixture_without_specs(
+        true,
+        "[specs]\nenable=false\n[checks.evalCost]\nenable=true",
+    );
+    let path = root.join(".bloomery/eval-cost-summary.json");
+    let allowance = serde_json::json!({"accepted":{"thunks":55}});
+    let expected = serde_json::json!({"schema_version":2,"checks":{"nix:x86_64-linux:kept":allowance,"nix:other:gone":allowance}});
+    let mut initial = expected.clone();
+    initial["checks"]["nix:x86_64-linux:gone"] = allowance;
+    fs::write(&path, initial.to_string()).unwrap();
+    let backend = FakeNix {
+        names: vec!["web".into(), "kept".into()],
+        ..FakeNix::default()
+    };
+    let mut args = request();
+    args.selectors = vec!["nix:*:web".into()];
+    args.init_eval_costs = true;
+    let (status, stdout, _) = invoke(args, &root, &cache, &backend, true);
+    assert_eq!(
+        status,
+        std::process::ExitCode::SUCCESS,
+        "{}",
+        String::from_utf8_lossy(&stdout)
+    );
+    assert_eq!(
+        serde_json::from_slice::<Value>(&fs::read(path).unwrap()).unwrap(),
+        expected
+    );
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(cache).unwrap();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-015"))]
+fn fresh_and_cached_evaluations_enforce_the_same_margin() {
+    use std::process::ExitCode;
+
+    // FakeNix charges 11 bytes. The 10% margin includes 11 only for the first allowance.
+    for (accepted, expected) in [(10, ExitCode::SUCCESS), (9, ExitCode::FAILURE)] {
+        let (root, cache) = fixture_without_specs(
+            true,
+            "[specs]\nenable=false\n[checks.evalCost]\nenable=true\nallocatedBytes=1\nregressionPercent=10",
+        );
+        let path = root.join(".bloomery/eval-cost-summary.json");
+        let summary = serde_json::json!({
+            "schema_version": 2,
+            "checks": {"nix:x86_64-linux:web": {"accepted": {"allocated_bytes": accepted}}}
+        })
+        .to_string();
+        fs::write(&path, &summary).unwrap();
+        let backend = FakeNix {
+            names: vec!["web".into()],
+            ..FakeNix::default()
+        };
+        let mut args = request();
+        args.selectors = vec!["nix:*:web".into()];
+        for cached in [false, true] {
+            let (status, stdout, _) = invoke(args.clone(), &root, &cache, &backend, true);
+            let output = String::from_utf8_lossy(&stdout);
+            assert_eq!(status, expected, "{output}");
+            assert_eq!(
+                output.contains("EvalCostBudgetExceeded"),
+                expected == ExitCode::FAILURE
+            );
+            let calls = std::mem::take(&mut *backend.profiles.lock().unwrap());
+            assert_eq!(calls.is_empty(), cached);
+            assert_eq!(fs::read_to_string(&path).unwrap(), summary);
         }
         fs::remove_dir_all(root).unwrap();
         fs::remove_dir_all(cache).unwrap();
