@@ -366,13 +366,14 @@
         if (pkg.depIds or []) != []
         then map (id: byId.${id}) pkg.depIds
         else byName.${actualName} or [];
-      matching = builtins.filter (candidate:
-        candidate.name
-        == actualName
-        && (!(candidate ? version)
-          || candidate.version == null
-          || semver.matchesRange candidate.version (dep.spec.requirement or "*")))
-      candidates;
+      matching =
+        builtins.filter (candidate:
+          candidate.name
+          == actualName
+          && (!(candidate ? version)
+            || candidate.version == null
+            || semver.matchesRange candidate.version (dep.spec.requirement or "*")))
+        candidates;
     in
       if builtins.length matching == 1
       then builtins.head matching
@@ -576,27 +577,29 @@
       then members
       else lockPackages;
 
-    initialActivated = lib.foldl' (acc: p:
-      acc
-      // {
-        "${p.id or (
-          if p ? version && p.version != null
-          then "${p.name}-${p.version}"
-          else p.name
-        )}" =
-          true;
-      }) {}
-    seedPackages;
-    initialFeatures = lib.foldl' (acc: p:
-      acc
-      // {
-        "${p.id or (
-          if p ? version && p.version != null
-          then "${p.name}-${p.version}"
-          else p.name
-        )}" = ["default"];
-      }) {}
-    seedPackages;
+    initialActivated =
+      lib.foldl' (acc: p:
+        acc
+        // {
+          "${p.id or (
+            if p ? version && p.version != null
+            then "${p.name}-${p.version}"
+            else p.name
+          )}" =
+            true;
+        }) {}
+      seedPackages;
+    initialFeatures =
+      lib.foldl' (acc: p:
+        acc
+        // {
+          "${p.id or (
+            if p ? version && p.version != null
+            then "${p.name}-${p.version}"
+            else p.name
+          )}" = ["default"];
+        }) {}
+      seedPackages;
 
     initialState = {
       activatedPackages = initialActivated;

@@ -169,38 +169,39 @@
       ];
     };
   in {
-    validate-library-names = assert builtins.length workspace.contextCrates."consumer-package-0.1.0"."different-name-0.1.0".dependencies == 1;
-    assert workspace.contextCrates."renamed-consumer-0.1.0"."different-name-0.1.0".dependencies == [];
-      pkgs.runCommand "validate-library-names" {
-        nativeBuildInputs = [pkgs.zstd];
-        passthru.bloomery = [
-          "NIXLIB-GRAPH-NAMING-001"
-          "NIXLIB-GRAPH-NAMING-002"
-          "NIXLIB-GRAPH-NAMING-003"
-          "NIXLIB-GRAPH-NAMING-004"
-          "NIXLIB-GRAPH-NAMING-005"
-          "NIXLIB-GRAPH-NAMING-006"
-          "NIXLIB-GRAPH-NAMING-007"
-          "NIXLIB-GRAPH-NAMING-008"
-          "NIXLIB-GRAPH-NAMING-009"
-          "NIXLIB-GRAPH-NAMING-010"
-          "NIXLIB-GRAPH-NAMING-011"
-          "NIXLIB-GRAPH-NAMING-012"
-          "NIXLIB-GRAPH-NAMING-013"
-          "NIXLIB-GRAPH-NAMING-014"
-          "NIXLIB-GRAPH-NAMING-017"
-          "NIXLIB-GRAPH-NAMING-020"
-        ];
-      } ''
-        ${lib.concatMapStringsSep "\n" (check: "test -e ${check}") (checked ++ variants)}
-        test "$(${workspace.packages.named-binary}/bin/named-binary)" = 42
-        grep -q '"crate":"actual_library"' ${dep}/nix-support/meta.json
-        grep -q '"package":"different-name"' ${dep}/nix-support/meta.json
-        tar --zstd -tf ${dep}/lib.tar.zst | grep -E 'libactual_library.*\.rlib$'
-        tar --zstd -tf ${macro}/meta.tar.zst | grep -E 'libactual_macro.*\.(so|dylib)$'
-        tar --zstd -tf ${dep}/meta.tar.zst | grep -E 'libactual_library.*\.rmeta$'
-        mkdir "$out"
-      '';
+    validate-library-names =
+      assert builtins.length workspace.contextCrates."consumer-package-0.1.0"."different-name-0.1.0".dependencies == 1;
+      assert workspace.contextCrates."renamed-consumer-0.1.0"."different-name-0.1.0".dependencies == [];
+        pkgs.runCommand "validate-library-names" {
+          nativeBuildInputs = [pkgs.zstd];
+          passthru.bloomery = [
+            "NIXLIB-GRAPH-NAMING-001"
+            "NIXLIB-GRAPH-NAMING-002"
+            "NIXLIB-GRAPH-NAMING-003"
+            "NIXLIB-GRAPH-NAMING-004"
+            "NIXLIB-GRAPH-NAMING-005"
+            "NIXLIB-GRAPH-NAMING-006"
+            "NIXLIB-GRAPH-NAMING-007"
+            "NIXLIB-GRAPH-NAMING-008"
+            "NIXLIB-GRAPH-NAMING-009"
+            "NIXLIB-GRAPH-NAMING-010"
+            "NIXLIB-GRAPH-NAMING-011"
+            "NIXLIB-GRAPH-NAMING-012"
+            "NIXLIB-GRAPH-NAMING-013"
+            "NIXLIB-GRAPH-NAMING-014"
+            "NIXLIB-GRAPH-NAMING-017"
+            "NIXLIB-GRAPH-NAMING-020"
+          ];
+        } ''
+          ${lib.concatMapStringsSep "\n" (check: "test -e ${check}") (checked ++ variants)}
+          test "$(${workspace.packages.named-binary}/bin/named-binary)" = 42
+          grep -q '"crate":"actual_library"' ${dep}/nix-support/meta.json
+          grep -q '"package":"different-name"' ${dep}/nix-support/meta.json
+          tar --zstd -tf ${dep}/lib.tar.zst | grep -E 'libactual_library.*\.rlib$'
+          tar --zstd -tf ${macro}/meta.tar.zst | grep -E 'libactual_macro.*\.(so|dylib)$'
+          tar --zstd -tf ${dep}/meta.tar.zst | grep -E 'libactual_library.*\.rmeta$'
+          mkdir "$out"
+        '';
     validate-git-sources = import ./git-sources.nix {inherit pkgs lib fetched fetchedLock;};
     validate-library-inputs = import ./library-inputs.nix {inherit pkgs first source version;};
     validate-index-fallback =

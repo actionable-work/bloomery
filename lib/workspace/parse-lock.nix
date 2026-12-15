@@ -80,12 +80,13 @@
         else throw "Dependency '${dep.name}' not found in Cargo.lock";
 
     # For each package, pre-resolve its dependency IDs
-    packagesWithResolvedDeps = map (p:
-      p
-      // {
-        depIds = map resolveDepId p.dependencies;
-      })
-    packages;
+    packagesWithResolvedDeps =
+      map (p:
+        p
+        // {
+          depIds = map resolveDepId p.dependencies;
+        })
+      packages;
 
     byIdResolved = lib.listToAttrs (map (p: {
         name = p.id;

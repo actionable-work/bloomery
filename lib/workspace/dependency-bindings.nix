@@ -23,11 +23,12 @@ in {
       else if projection edges != dependencies
       then invalid "${label} dependencies differ from its edge projection"
       else true;
-    validPackages = lib.mapAttrsToList (key: record:
-      if record ? lib-name && !(identifier record.lib-name)
-      then invalid "${key} has an invalid lib-name"
-      else validateRecord key packages record)
-    packages;
+    validPackages =
+      lib.mapAttrsToList (key: record:
+        if record ? lib-name && !(identifier record.lib-name)
+        then invalid "${key} has an invalid lib-name"
+        else validateRecord key packages record)
+      packages;
     validContexts = lib.concatLists (lib.mapAttrsToList (member: context:
       lib.mapAttrsToList (key: record:
         if !(packages ? ${key})
@@ -43,14 +44,16 @@ in {
     platform,
     matches,
   }: let
-    selected = builtins.filter (edge:
-      builtins.elem edge.kind kinds && matches platform (edge.target or null))
-    edges;
-    groups = lib.groupBy (edge:
-      if (edge.extern-name or null) == null
-      then "@intrinsic:${edge.package}"
-      else edge.extern-name)
-    selected;
+    selected =
+      builtins.filter (edge:
+        builtins.elem edge.kind kinds && matches platform (edge.target or null))
+      edges;
+    groups =
+      lib.groupBy (edge:
+        if (edge.extern-name or null) == null
+        then "@intrinsic:${edge.package}"
+        else edge.extern-name)
+      selected;
     conflicts = lib.filterAttrs (_: bindings: builtins.length (lib.unique (map (edge: edge.package) bindings)) > 1) groups;
   in
     if conflicts != {}

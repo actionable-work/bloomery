@@ -33,29 +33,30 @@
   soaked = serialOrder 1;
   tools = import ../../lib/builders/build-tools.nix {inherit pkgs;};
 in {
-  "core:seeded-tests" = assert !(ordinary ? BLOOMERY_SCHEDULE);
-  assert builtins.hasAttr (builtins.unsafeDiscardStringContext tools.bloomery-test-runner.drvPath) (builtins.getContext ordinary.checkPhase);
-  assert ordinary.drvPath == (ordinary.overrideAttrs {passthru = {};}).drvPath;
-  assert (ordinary.hunt 1).drvPath != (ordinary.hunt 5).drvPath;
-    pkgs.runCommand "seeded-tests" {
-      nativeBuildInputs = [pkgs.rustc pkgs.stdenv.cc];
-      passthru.bloomery = [
-        "CLI-CHECK-FLAKE-008"
-        "CLI-CHECK-FLAKE-009"
-        "CLI-CHECK-FLAKE-012"
-        "CLI-CHECK-FLAKE-013"
-      ];
-    } ''
-      cp ${../../packages/rust/bins/test-runner/src/process.rs} ordinary.rs
-      cp ${../../packages/rust/bins/test-runner/seeded/process.rs} seeded.rs
-      rustc --edition=2024 --test seeded.rs -o runner-tests
-      ./runner-tests
-      grep -F 'tests passed' ${ordinary}/test-summary.txt
-      grep -F 'tests passed' ${ordinary.hunt 5}/test-summary.txt
-      grep -F 'Bloomery hunt seed 1 threads 1' ${failureLog (ordinary.hunt 1)}
-      grep -F '"test":"b","status":"failed"' ${failureLog (ordinary.hunt 1)}
-      grep -F 'Bloomery soak seed 1 threads 1' ${failureLog soaked}
-      grep -F '"test":"b","status":"failed"' ${failureLog soaked}
-      touch "$out"
-    '';
+  "core:seeded-tests" =
+    assert !(ordinary ? BLOOMERY_SCHEDULE);
+    assert builtins.hasAttr (builtins.unsafeDiscardStringContext tools.bloomery-test-runner.drvPath) (builtins.getContext ordinary.checkPhase);
+    assert ordinary.drvPath == (ordinary.overrideAttrs {passthru = {};}).drvPath;
+    assert (ordinary.hunt 1).drvPath != (ordinary.hunt 5).drvPath;
+      pkgs.runCommand "seeded-tests" {
+        nativeBuildInputs = [pkgs.rustc pkgs.stdenv.cc];
+        passthru.bloomery = [
+          "CLI-CHECK-FLAKE-008"
+          "CLI-CHECK-FLAKE-009"
+          "CLI-CHECK-FLAKE-012"
+          "CLI-CHECK-FLAKE-013"
+        ];
+      } ''
+        cp ${../../packages/rust/bins/test-runner/src/process.rs} ordinary.rs
+        cp ${../../packages/rust/bins/test-runner/seeded/process.rs} seeded.rs
+        rustc --edition=2024 --test seeded.rs -o runner-tests
+        ./runner-tests
+        grep -F 'tests passed' ${ordinary}/test-summary.txt
+        grep -F 'tests passed' ${ordinary.hunt 5}/test-summary.txt
+        grep -F 'Bloomery hunt seed 1 threads 1' ${failureLog (ordinary.hunt 1)}
+        grep -F '"test":"b","status":"failed"' ${failureLog (ordinary.hunt 1)}
+        grep -F 'Bloomery soak seed 1 threads 1' ${failureLog soaked}
+        grep -F '"test":"b","status":"failed"' ${failureLog soaked}
+        touch "$out"
+      '';
 }

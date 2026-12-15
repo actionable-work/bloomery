@@ -91,23 +91,24 @@
   };
   builds = consumers arguments;
 in {
-  "core:build-script-results" = assert builds.crate.buildScript == builds.bin.buildScript;
-  assert builds.check.buildScript != builds.crate.buildScript;
-  assert lib.all (drv: drv.buildScript == builds.check.buildScript) [builds.doc builds.doctest builds.test builds.clippy];
-    pkgs.runCommand "build-script-results" {
-      passthru.bloomery = [
-        "NIXLIB-GRAPH-SCRIPTS-001"
-        "NIXLIB-GRAPH-SCRIPTS-003"
-        "NIXLIB-GRAPH-SCRIPTS-004"
-        "NIXLIB-GRAPH-SCRIPTS-005"
-        "NIXLIB-GRAPH-SCRIPTS-006"
-      ];
-      inputs = lib.attrValues builds;
-    } ''
-      test "${builds.check.buildScript.PROFILE}" = debug
-      test "${builds.crate.buildScript.PROFILE}" = release
-      grep -q 'bin:unrelated' ${builds.bin.buildScript}/result.json
-      mkdir "$out"
-    '';
+  "core:build-script-results" =
+    assert builds.crate.buildScript == builds.bin.buildScript;
+    assert builds.check.buildScript != builds.crate.buildScript;
+    assert lib.all (drv: drv.buildScript == builds.check.buildScript) [builds.doc builds.doctest builds.test builds.clippy];
+      pkgs.runCommand "build-script-results" {
+        passthru.bloomery = [
+          "NIXLIB-GRAPH-SCRIPTS-001"
+          "NIXLIB-GRAPH-SCRIPTS-003"
+          "NIXLIB-GRAPH-SCRIPTS-004"
+          "NIXLIB-GRAPH-SCRIPTS-005"
+          "NIXLIB-GRAPH-SCRIPTS-006"
+        ];
+        inputs = lib.attrValues builds;
+      } ''
+        test "${builds.check.buildScript.PROFILE}" = debug
+        test "${builds.crate.buildScript.PROFILE}" = release
+        grep -q 'bin:unrelated' ${builds.bin.buildScript}/result.json
+        mkdir "$out"
+      '';
   "core:build-script-failures" = import ./build-script-failures.nix {inherit pkgs lib arguments consumers builders source;};
 }

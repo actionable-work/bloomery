@@ -39,9 +39,9 @@
 
   renderPath = path: packages:
     lib.concatStringsSep " -> " (map (id: let
-      package = packages.${id} or {name = id;};
-    in "${package.name} (${package.version or "?"})")
-    path);
+        package = packages.${id} or {name = id;};
+      in "${package.name} (${package.version or "?"})")
+      path);
 
   packageEntries = {
     memberId,
@@ -67,12 +67,12 @@
     config,
   }:
     map (entry: entry // {kind = "ban";}) (builtins.filter (entry: let
-      allowed = config.allow == [] || matchesAny config.allow entry;
-      denied = matchesAny config.deny entry;
-      excepted = matchesAny config.exceptions entry;
-    in
-      !excepted && (!allowed || denied))
-    entries);
+        allowed = config.allow == [] || matchesAny config.allow entry;
+        denied = matchesAny config.deny entry;
+        excepted = matchesAny config.exceptions entry;
+      in
+        !excepted && (!allowed || denied))
+      entries);
 
   bans = args:
     bansFromEntries {

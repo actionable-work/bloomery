@@ -37,10 +37,11 @@
     then override.features
     else features;
   featureFlags = map (name: "--cfg=feature=\"${name}\"") effectiveFeatures;
-  flags = lib.filter (f:
-    lib.any (prefix: lib.hasPrefix prefix f)
-    ["-Copt-level=" "-Cdebuginfo=" "-Ctarget-" "-Cpanic=" "-Cdebug-assertions=" "--cfg="])
-  rustFlags;
+  flags =
+    lib.filter (f:
+      lib.any (prefix: lib.hasPrefix prefix f)
+      ["-Copt-level=" "-Cdebuginfo=" "-Ctarget-" "-Cpanic=" "-Cdebug-assertions=" "--cfg="])
+    rustFlags;
   setting = prefix: fallback:
     lib.foldl' (value: f:
       if lib.hasPrefix prefix f

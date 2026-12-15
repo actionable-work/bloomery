@@ -37,11 +37,12 @@
     chunks = builtins.split ''([A-Za-z_][A-Za-z_0-9]*|"[^"]*"|[(),=])'' expression;
     leftovers = builtins.filter builtins.isString chunks;
     valid = builtins.all (part: builtins.match "[[:space:]]*" part != null) leftovers;
-    tokens = lib.concatMap (part:
-      if builtins.isList part
-      then part
-      else [])
-    chunks;
+    tokens =
+      lib.concatMap (part:
+        if builtins.isList part
+        then part
+        else [])
+      chunks;
     token = index:
       if index < builtins.length tokens
       then builtins.elemAt tokens index

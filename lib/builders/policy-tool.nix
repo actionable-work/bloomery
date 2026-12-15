@@ -14,21 +14,22 @@ in
     input = {
       inherit member;
       policy = {inherit family config;};
-      entries = map (entry:
-        {
-          inherit (entry) name version pathText;
-        }
-        // (
-          if family == "licenses"
-          then {
-            inherit (entry.package) isWorkspace;
-            license = entry.metadata.license or null;
+      entries =
+        map (entry:
+          {
+            inherit (entry) name version pathText;
           }
-          else {
-            inherit (entry.package) source;
-          }
-        ))
-      entries;
+          // (
+            if family == "licenses"
+            then {
+              inherit (entry.package) isWorkspace;
+              license = entry.metadata.license or null;
+            }
+            else {
+              inherit (entry.package) source;
+            }
+          ))
+        entries;
     };
     buildCommand = ''
       ${tool}/bin/bloomery-dependency-policy "$policyJSONPath"

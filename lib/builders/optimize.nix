@@ -31,7 +31,9 @@
   # A toolchain without `passthru.llvmPackages`, or a set that lacks the `llvm`
   # or `bolt` members, fails evaluation instead of silently skipping
   # optimization.
-  resolveTools = {rustc ? pkgs.rustc}: let
+  resolveTools = {
+    rustc ? pkgs.rustc,
+  }: let
     llvmPackages =
       if rustc ? passthru && rustc.passthru ? llvmPackages
       then rustc.passthru.llvmPackages

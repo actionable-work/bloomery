@@ -2,613 +2,613 @@
   "checks": {
     "nix:x86_64-linux:benchmarks:quick": {
       "accepted": {},
-      "allocated_bytes": 15263680,
-      "cpu_ms": 98,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 122301
+      "allocated_bytes": 15110992,
+      "cpu_ms": 26,
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 120878
     },
     "nix:x86_64-linux:billet:diagnostics": {
       "accepted": {},
-      "allocated_bytes": 14176016,
-      "cpu_ms": 58,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 122112
+      "allocated_bytes": 6946768,
+      "cpu_ms": 0,
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 120689
     },
     "nix:x86_64-linux:billet:elevation": {
       "accepted": {},
-      "allocated_bytes": 10777056,
-      "cpu_ms": 38,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 122904
+      "allocated_bytes": 10847744,
+      "cpu_ms": 44,
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 122755
     },
     "nix:x86_64-linux:billet:invalid-outputs": {
       "accepted": {},
-      "allocated_bytes": 11389504,
-      "cpu_ms": 91,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 129227
+      "allocated_bytes": 10962656,
+      "cpu_ms": 0,
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 129109
     },
     "nix:x86_64-linux:billet:output-contract": {
       "accepted": {},
-      "allocated_bytes": 55225776,
-      "cpu_ms": 419,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 646589
+      "allocated_bytes": 55318864,
+      "cpu_ms": 358,
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 645646
     },
     "nix:x86_64-linux:check-catalog:budget": {
       "accepted": {},
-      "allocated_bytes": 14317248,
-      "cpu_ms": 110,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 122125
+      "allocated_bytes": 14645856,
+      "cpu_ms": 0,
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 120702
     },
     "nix:x86_64-linux:check-catalog:records": {
       "accepted": {},
-      "allocated_bytes": 48333216,
-      "cpu_ms": 400,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 581888
+      "allocated_bytes": 49079040,
+      "cpu_ms": 296,
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 574137
     },
     "nix:x86_64-linux:core:benchmarks": {
       "accepted": {},
-      "allocated_bytes": 2925664,
-      "cpu_ms": 164,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 19098
+      "allocated_bytes": 3346688,
+      "cpu_ms": 0,
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 18986
     },
     "nix:x86_64-linux:core:benchmarks-report": {
       "accepted": {},
       "allocated_bytes": 0,
       "cpu_ms": 0,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
       "thunks": 93
     },
     "nix:x86_64-linux:core:benchmarks-snapshot": {
       "accepted": {},
       "allocated_bytes": 0,
-      "cpu_ms": 20,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
+      "cpu_ms": 0,
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
       "thunks": 94
     },
     "nix:x86_64-linux:core:binary-assets-conflict": {
       "accepted": {},
-      "allocated_bytes": 5946896,
-      "cpu_ms": 68,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 82662
+      "allocated_bytes": 6202496,
+      "cpu_ms": 0,
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 82388
     },
     "nix:x86_64-linux:core:binary-assets-merge": {
       "accepted": {},
-      "allocated_bytes": 6120400,
-      "cpu_ms": 13,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 85511
+      "allocated_bytes": 7324992,
+      "cpu_ms": 0,
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 85153
     },
     "nix:x86_64-linux:core:build-script-failures": {
       "accepted": {},
-      "allocated_bytes": 6074288,
-      "cpu_ms": 4,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 88309
+      "allocated_bytes": 6543872,
+      "cpu_ms": 0,
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 87917
     },
     "nix:x86_64-linux:core:build-script-results": {
       "accepted": {},
-      "allocated_bytes": 7148384,
+      "allocated_bytes": 7310128,
       "cpu_ms": 0,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 93232
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 92620
     },
     "nix:x86_64-linux:core:build-tools-laziness": {
       "accepted": {},
       "allocated_bytes": 0,
       "cpu_ms": 0,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
       "thunks": 104
     },
     "nix:x86_64-linux:core:builder-linking": {
       "accepted": {},
-      "allocated_bytes": 5727712,
-      "cpu_ms": 59,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 89727
+      "allocated_bytes": 6619600,
+      "cpu_ms": 0,
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 89223
     },
     "nix:x86_64-linux:core:builder-staging-modes": {
       "accepted": {},
       "allocated_bytes": 0,
       "cpu_ms": 0,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 3981
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 3883
     },
     "nix:x86_64-linux:core:check-command-catalog": {
       "accepted": {},
-      "allocated_bytes": 0,
+      "allocated_bytes": 414224,
       "cpu_ms": 0,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
       "thunks": 1405
     },
     "nix:x86_64-linux:core:crate-archives-closure": {
       "accepted": {},
-      "allocated_bytes": 6329104,
-      "cpu_ms": 39,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 85492
+      "allocated_bytes": 7573376,
+      "cpu_ms": 0,
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 85155
     },
     "nix:x86_64-linux:core:crate-archives-contract": {
       "accepted": {},
-      "allocated_bytes": 5999952,
+      "allocated_bytes": 6581392,
       "cpu_ms": 0,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 81984
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 81731
     },
     "nix:x86_64-linux:core:crate-archives-layout": {
       "accepted": {},
-      "allocated_bytes": 6259264,
-      "cpu_ms": 28,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 82838
+      "allocated_bytes": 5483744,
+      "cpu_ms": 0,
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 82564
     },
     "nix:x86_64-linux:core:crate-archives-reproducible": {
       "accepted": {},
-      "allocated_bytes": 6607136,
+      "allocated_bytes": 7051136,
       "cpu_ms": 0,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 86253
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 85895
     },
     "nix:x86_64-linux:core:crate-archives-staging": {
       "accepted": {},
-      "allocated_bytes": 6581600,
+      "allocated_bytes": 6405664,
       "cpu_ms": 0,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 85489
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 85152
     },
     "nix:x86_64-linux:core:integration-test-compile-failures": {
       "accepted": {},
-      "allocated_bytes": 6066352,
-      "cpu_ms": 59,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 87585
+      "allocated_bytes": 7374128,
+      "cpu_ms": 0,
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 87147
     },
     "nix:x86_64-linux:core:library-name-reader": {
       "accepted": {},
-      "allocated_bytes": 7328400,
-      "cpu_ms": 2,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 99951
+      "allocated_bytes": 8336096,
+      "cpu_ms": 0,
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 99130
     },
     "nix:x86_64-linux:core:lock-context-global-record": {
       "accepted": {},
       "allocated_bytes": 0,
       "cpu_ms": 0,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
       "thunks": 145
     },
     "nix:x86_64-linux:core:lock-context-variant": {
       "accepted": {},
       "allocated_bytes": 0,
       "cpu_ms": 0,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
       "thunks": 146
     },
     "nix:x86_64-linux:core:lock-dependency-projection": {
       "accepted": {},
       "allocated_bytes": 0,
       "cpu_ms": 0,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
       "thunks": 172
     },
     "nix:x86_64-linux:core:lock-edge-default-kind": {
       "accepted": {},
       "allocated_bytes": 0,
       "cpu_ms": 0,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
       "thunks": 145
     },
     "nix:x86_64-linux:core:lock-edge-default-name": {
       "accepted": {},
       "allocated_bytes": 0,
       "cpu_ms": 0,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
       "thunks": 138
     },
     "nix:x86_64-linux:core:lock-missing-variant": {
       "accepted": {},
-      "allocated_bytes": 0,
+      "allocated_bytes": 238576,
       "cpu_ms": 0,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
       "thunks": 291
     },
     "nix:x86_64-linux:core:lock-version-three": {
       "accepted": {},
       "allocated_bytes": 0,
       "cpu_ms": 0,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
       "thunks": 121
     },
     "nix:x86_64-linux:core:proc-macro-crate-type": {
       "accepted": {},
-      "allocated_bytes": 0,
+      "allocated_bytes": 224384,
       "cpu_ms": 0,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 3770
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 3652
     },
     "nix:x86_64-linux:core:seeded-tests": {
       "accepted": {},
-      "allocated_bytes": 13317712,
-      "cpu_ms": 112,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 177132
+      "allocated_bytes": 13783792,
+      "cpu_ms": 97,
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 176163
     },
     "nix:x86_64-linux:core:static-scanning-parity": {
       "accepted": {},
-      "allocated_bytes": 23832592,
-      "cpu_ms": 136,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 259003
+      "allocated_bytes": 24642896,
+      "cpu_ms": 96,
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 252334
     },
     "nix:x86_64-linux:core:test-execution": {
       "accepted": {},
-      "allocated_bytes": 7668256,
-      "cpu_ms": 63,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 90456
+      "allocated_bytes": 6728928,
+      "cpu_ms": 0,
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 89950
     },
     "nix:x86_64-linux:core:test-timings": {
       "accepted": {},
-      "allocated_bytes": 6526048,
+      "allocated_bytes": 7308720,
       "cpu_ms": 0,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 90457
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 89951
     },
     "nix:x86_64-linux:core:unit-tests": {
       "accepted": {
         "allocated_bytes": 382339664,
         "thunks": 3832375
       },
-      "allocated_bytes": 380853040,
-      "cpu_ms": 1870,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 3837626
+      "allocated_bytes": 376014112,
+      "cpu_ms": 1765,
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 3758040
     },
     "nix:x86_64-linux:core:unused-dependencies-allow": {
       "accepted": {},
-      "allocated_bytes": 9859600,
+      "allocated_bytes": 9794000,
       "cpu_ms": 0,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 125733
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 124791
     },
     "nix:x86_64-linux:core:unused-dependencies-binary": {
       "accepted": {},
-      "allocated_bytes": 10029744,
+      "allocated_bytes": 9452000,
       "cpu_ms": 0,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 125733
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 124791
     },
     "nix:x86_64-linux:core:unused-dependencies-build": {
       "accepted": {},
-      "allocated_bytes": 9642560,
-      "cpu_ms": 0,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 125733
+      "allocated_bytes": 10253264,
+      "cpu_ms": 21,
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 124791
     },
     "nix:x86_64-linux:core:unused-dependencies-build-environment": {
       "accepted": {},
-      "allocated_bytes": 9834704,
+      "allocated_bytes": 9979248,
       "cpu_ms": 0,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 125733
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 124791
     },
     "nix:x86_64-linux:core:unused-dependencies-dev": {
       "accepted": {},
-      "allocated_bytes": 9463232,
+      "allocated_bytes": 10099504,
       "cpu_ms": 0,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 125733
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 124791
     },
     "nix:x86_64-linux:core:unused-dependencies-doctests": {
       "accepted": {},
-      "allocated_bytes": 9871040,
-      "cpu_ms": 0,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 125733
+      "allocated_bytes": 9704448,
+      "cpu_ms": 81,
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 124791
     },
     "nix:x86_64-linux:core:unused-dependencies-examples": {
       "accepted": {},
-      "allocated_bytes": 9859824,
-      "cpu_ms": 0,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 125733
+      "allocated_bytes": 11002000,
+      "cpu_ms": 15,
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 124791
     },
     "nix:x86_64-linux:core:unused-dependencies-exceptions": {
       "accepted": {},
-      "allocated_bytes": 8934000,
+      "allocated_bytes": 9102400,
       "cpu_ms": 0,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 125733
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 124791
     },
     "nix:x86_64-linux:core:unused-dependencies-integration-test": {
       "accepted": {},
-      "allocated_bytes": 9582720,
+      "allocated_bytes": 10639936,
       "cpu_ms": 0,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 125733
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 124791
     },
     "nix:x86_64-linux:core:unused-dependencies-library": {
       "accepted": {},
-      "allocated_bytes": 8261616,
+      "allocated_bytes": 9965344,
       "cpu_ms": 0,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 125733
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 124791
     },
     "nix:x86_64-linux:core:unused-dependencies-loading": {
       "accepted": {},
-      "allocated_bytes": 9718784,
+      "allocated_bytes": 9543616,
       "cpu_ms": 0,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 125535
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 124612
     },
     "nix:x86_64-linux:core:unused-dependencies-normal": {
       "accepted": {},
-      "allocated_bytes": 9479696,
+      "allocated_bytes": 10412448,
       "cpu_ms": 0,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 125733
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 124791
     },
     "nix:x86_64-linux:core:unused-dependencies-report": {
       "accepted": {},
-      "allocated_bytes": 9623504,
+      "allocated_bytes": 10477232,
       "cpu_ms": 0,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 127995
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 127038
     },
     "nix:x86_64-linux:core:unused-dependencies-skipped": {
       "accepted": {},
-      "allocated_bytes": 8930256,
+      "allocated_bytes": 9592096,
       "cpu_ms": 0,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 122976
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 121914
     },
     "nix:x86_64-linux:core:unused-dependencies-units": {
       "accepted": {},
-      "allocated_bytes": 9352128,
+      "allocated_bytes": 12063424,
       "cpu_ms": 0,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 134768
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 133901
     },
     "nix:x86_64-linux:core:validate-docs-assets": {
       "accepted": {},
-      "allocated_bytes": 14865536,
-      "cpu_ms": 0,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 180361
+      "allocated_bytes": 15211424,
+      "cpu_ms": 51,
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 176457
     },
     "nix:x86_64-linux:core:validate-docs-consistency": {
       "accepted": {},
-      "allocated_bytes": 8518944,
+      "allocated_bytes": 9013840,
       "cpu_ms": 0,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 104415
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 103424
     },
     "nix:x86_64-linux:core:vulnerability-policy": {
       "accepted": {},
-      "allocated_bytes": 7170512,
+      "allocated_bytes": 7991712,
       "cpu_ms": 0,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 97690
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 96888
     },
     "nix:x86_64-linux:docs:playwright": {
       "accepted": {},
-      "allocated_bytes": 33987648,
-      "cpu_ms": 144,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 330371
+      "allocated_bytes": 34237760,
+      "cpu_ms": 223,
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 324982
     },
     "nix:x86_64-linux:interface:cli-runtime-deps": {
       "accepted": {},
-      "allocated_bytes": 33276112,
-      "cpu_ms": 103,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 316438
+      "allocated_bytes": 32358880,
+      "cpu_ms": 139,
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 311114
     },
     "nix:x86_64-linux:interface:exports": {
       "accepted": {},
-      "allocated_bytes": 0,
+      "allocated_bytes": 116240,
       "cpu_ms": 0,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
       "thunks": 85
     },
     "nix:x86_64-linux:interface:self-host-devshell": {
       "accepted": {},
-      "allocated_bytes": 0,
+      "allocated_bytes": 925584,
       "cpu_ms": 0,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 10437
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 10440
     },
     "nix:x86_64-linux:isolation:binaries": {
       "accepted": {},
-      "allocated_bytes": 32026048,
-      "cpu_ms": 126,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 318087
+      "allocated_bytes": 33017568,
+      "cpu_ms": 243,
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 312598
     },
     "nix:x86_64-linux:isolation:config_scope": {
       "accepted": {},
-      "allocated_bytes": 33126048,
-      "cpu_ms": 142,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 318087
+      "allocated_bytes": 32519792,
+      "cpu_ms": 170,
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 312598
     },
     "nix:x86_64-linux:isolation:freshness": {
       "accepted": {},
-      "allocated_bytes": 32645792,
-      "cpu_ms": 127,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 318087
+      "allocated_bytes": 33773808,
+      "cpu_ms": 173,
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 312598
     },
     "nix:x86_64-linux:isolation:locks": {
       "accepted": {},
-      "allocated_bytes": 32465200,
-      "cpu_ms": 152,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 318087
+      "allocated_bytes": 32601424,
+      "cpu_ms": 134,
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 312598
     },
     "nix:x86_64-linux:isolation:manifests": {
       "accepted": {},
-      "allocated_bytes": 32333824,
-      "cpu_ms": 84,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 318087
+      "allocated_bytes": 32871440,
+      "cpu_ms": 257,
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 312598
     },
     "nix:x86_64-linux:isolation:members": {
       "accepted": {},
-      "allocated_bytes": 33236832,
-      "cpu_ms": 160,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 318087
+      "allocated_bytes": 33208720,
+      "cpu_ms": 174,
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 312598
     },
     "nix:x86_64-linux:isolation:profiles": {
       "accepted": {},
-      "allocated_bytes": 33897120,
-      "cpu_ms": 159,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 318087
+      "allocated_bytes": 33035920,
+      "cpu_ms": 213,
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 312598
     },
     "nix:x86_64-linux:isolation:registry": {
       "accepted": {},
-      "allocated_bytes": 34017872,
-      "cpu_ms": 218,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 318087
+      "allocated_bytes": 32710656,
+      "cpu_ms": 189,
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 312598
     },
     "nix:x86_64-linux:isolation:targets": {
       "accepted": {},
-      "allocated_bytes": 34127696,
-      "cpu_ms": 200,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 318087
+      "allocated_bytes": 33207264,
+      "cpu_ms": 193,
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 312598
     },
     "nix:x86_64-linux:naming-public-compatibility": {
       "accepted": {
         "allocated_bytes": 486392752,
         "thunks": 5112397
       },
-      "allocated_bytes": 488654304,
-      "cpu_ms": 2579,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 5173104
+      "allocated_bytes": 483146000,
+      "cpu_ms": 2687,
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 5065259
     },
     "nix:x86_64-linux:optimization-smoke": {
       "accepted": {},
-      "allocated_bytes": 0,
+      "allocated_bytes": 2120880,
       "cpu_ms": 0,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 17304
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 16736
     },
     "nix:x86_64-linux:playwright:assertion-failure": {
       "accepted": {},
-      "allocated_bytes": 17476272,
-      "cpu_ms": 0,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 150557
+      "allocated_bytes": 17946208,
+      "cpu_ms": 27,
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 149069
     },
     "nix:x86_64-linux:playwright:empty-suite": {
       "accepted": {},
-      "allocated_bytes": 17825904,
-      "cpu_ms": 46,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 150556
+      "allocated_bytes": 17051312,
+      "cpu_ms": 110,
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 149068
     },
     "nix:x86_64-linux:playwright:focused-test": {
       "accepted": {},
-      "allocated_bytes": 18862624,
-      "cpu_ms": 0,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 150556
+      "allocated_bytes": 16317344,
+      "cpu_ms": 77,
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 149068
     },
     "nix:x86_64-linux:playwright:fully-parallel": {
       "accepted": {},
-      "allocated_bytes": 17853744,
-      "cpu_ms": 65,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 150173
+      "allocated_bytes": 18043968,
+      "cpu_ms": 116,
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 148688
     },
     "nix:x86_64-linux:playwright:laziness": {
       "accepted": {},
-      "allocated_bytes": 41640448,
-      "cpu_ms": 235,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 446257
+      "allocated_bytes": 41720528,
+      "cpu_ms": 207,
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 438415
     },
     "nix:x86_64-linux:playwright:parallel-default": {
       "accepted": {},
-      "allocated_bytes": 17316192,
-      "cpu_ms": 6,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 150256
+      "allocated_bytes": 18105296,
+      "cpu_ms": 107,
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 148771
     },
     "nix:x86_64-linux:playwright:parallel-files": {
       "accepted": {},
-      "allocated_bytes": 17831312,
-      "cpu_ms": 0,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 150256
+      "allocated_bytes": 17260224,
+      "cpu_ms": 47,
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 148771
     },
     "nix:x86_64-linux:playwright:reports": {
       "accepted": {},
-      "allocated_bytes": 17548816,
-      "cpu_ms": 43,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 150185
+      "allocated_bytes": 17440128,
+      "cpu_ms": 59,
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 148700
     },
     "nix:x86_64-linux:playwright:reproducibility": {
       "accepted": {},
-      "allocated_bytes": 460160,
+      "allocated_bytes": 503872,
       "cpu_ms": 0,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
       "thunks": 5497
     },
     "nix:x86_64-linux:playwright:serial-pinned": {
       "accepted": {},
-      "allocated_bytes": 17632272,
-      "cpu_ms": 66,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 150256
+      "allocated_bytes": 17102240,
+      "cpu_ms": 56,
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 148771
     },
     "nix:x86_64-linux:playwright:server-failure": {
       "accepted": {},
-      "allocated_bytes": 18535856,
-      "cpu_ms": 3,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 150556
+      "allocated_bytes": 17782304,
+      "cpu_ms": 51,
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 149068
     },
     "nix:x86_64-linux:playwright:server-timeout": {
       "accepted": {},
-      "allocated_bytes": 17034064,
-      "cpu_ms": 47,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 150557
+      "allocated_bytes": 17351744,
+      "cpu_ms": 58,
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 149069
     },
     "nix:x86_64-linux:playwright:two-cores": {
       "accepted": {},
-      "allocated_bytes": 18111184,
-      "cpu_ms": 5,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 150256
+      "allocated_bytes": 17553168,
+      "cpu_ms": 110,
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 148771
     },
     "nix:x86_64-linux:template-workspaces": {
       "accepted": {},
-      "allocated_bytes": 54442064,
-      "cpu_ms": 192,
-      "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-      "thunks": 637954
+      "allocated_bytes": 53579392,
+      "cpu_ms": 234,
+      "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+      "thunks": 621234
     }
   },
   "plans": {
     "x86_64-linux": {
       "b1f0eca1e5b6ba8b8b67aa12c8912d62570f38b7415b1be4c6f00cc0178e1bf4": {
-        "allocated_bytes": 1476727248,
-        "cpu_ms": 11908,
-        "inputs": "6dbac22404694a56e3724cfec9a6806cbbc2b8d1551a75878ba8ac1a718ac1d1",
-        "thunks": 15513124
+        "allocated_bytes": 1473774288,
+        "cpu_ms": 11739,
+        "inputs": "b005639a48afe3baa5ec98f39698b91473e0ee44cc86632b089843098eb619a3",
+        "thunks": 15343805
       }
     }
   },

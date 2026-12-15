@@ -301,15 +301,16 @@ in
     memberHasLib = name: (memberSourceInfo.${name} or {}).hasLibrary or false;
     testMemberHasLib = name: (testMemberSourceInfo.${name} or {}).hasLibrary or false;
     memberHasBuildScript = name: (memberMetadata.${name}.buildPath or null) != null;
-    memberMetadata = lib.mapAttrs (name: src:
-      cargoTargets.metadata {
-        crateDir =
-          if lib.isDerivation src
-          then discoveredWorkspaceMembers.${name}
-          else src;
-        workspacePackage = rootToml.workspace.package or {};
-      })
-    discoveredMembers;
+    memberMetadata =
+      lib.mapAttrs (name: src:
+        cargoTargets.metadata {
+          crateDir =
+            if lib.isDerivation src
+            then discoveredWorkspaceMembers.${name}
+            else src;
+          workspacePackage = rootToml.workspace.package or {};
+        })
+      discoveredMembers;
 
     builderCrate = builders.buildCrateWith {inherit rustc stdenv mold lld defaultLinker;};
     builderBin = builders.buildBinWith {inherit rustc stdenv mold lld defaultLinker;};
@@ -388,9 +389,10 @@ in
           else throw "bloomery: Invalid bloomeryLock argument: expected path or attribute set.";
         expectedHash = builtins.hashString "sha256" (lib.replaceStrings ["\r\n"] ["\n"] (builtins.readFile cargoLock));
         manifestHash = import ./workspace/manifest-hash.nix (rootToml.workspace or {});
-        stale = lib.findFirst (member:
-          (lockData.manifest-hashes.${member.package.name} or null) != manifestHash member)
-        null (map workspace.sources.readManifest (builtins.attrValues discoveredWorkspaceMembers));
+        stale =
+          lib.findFirst (member:
+            (lockData.manifest-hashes.${member.package.name} or null) != manifestHash member)
+          null (map workspace.sources.readManifest (builtins.attrValues discoveredWorkspaceMembers));
         actualHash = lockData."cargo-lock-hash" or lockData.cargo_lock_hash or null;
       in
         if stale != null
@@ -621,14 +623,15 @@ in
       };
 
     # Global unified view: one cargo-like node per package.
-    globalCrates = lib.mapAttrs (pkgKey: _:
-      mkCrateNode {
-        key = pkgKey;
-        package = pkgKey;
-        rustFlags = releaseCrateRustcFlags;
-        resolveDep = dep: globalCrates.${dep};
-      })
-    parsed.byId;
+    globalCrates =
+      lib.mapAttrs (pkgKey: _:
+        mkCrateNode {
+          key = pkgKey;
+          package = pkgKey;
+          rustFlags = releaseCrateRustcFlags;
+          resolveDep = dep: globalCrates.${dep};
+        })
+      parsed.byId;
 
     # Per-member resolution contexts: each is a fully-unified closure.
     lockContexts =
@@ -651,19 +654,20 @@ in
 
     # Roots select edges and features. Keep them out of derivation names so
     # Nix shares builds whenever the resulting inputs match.
-    contextCrates = lib.mapAttrs (root: context:
-      lib.mapAttrs (pkgKey: entry:
-        mkCrateNode {
-          key = pkgKey;
-          package = pkgKey;
-          inherit (entry) features;
-          edges = entry.dependency-edges;
-          resolveHostDep = dep: contextHostCrates.${root}.${dep};
-          rustFlags = releaseCrateRustcFlags;
-          resolveDep = dep: contextCrates.${root}.${dep};
-        })
-      context)
-    lockContexts;
+    contextCrates =
+      lib.mapAttrs (root: context:
+        lib.mapAttrs (pkgKey: entry:
+          mkCrateNode {
+            key = pkgKey;
+            package = pkgKey;
+            inherit (entry) features;
+            edges = entry.dependency-edges;
+            resolveHostDep = dep: contextHostCrates.${root}.${dep};
+            rustFlags = releaseCrateRustcFlags;
+            resolveDep = dep: contextCrates.${root}.${dep};
+          })
+        context)
+      lockContexts;
 
     globalHostCrates =
       if nativeBuild
@@ -710,17 +714,18 @@ in
       scope,
       variantName ? null,
     }: let
-      graph = lib.mapAttrs (pkgKey: _:
-        if rebuildsIn scope pkgKey
-        then
-          mkCrateNode {
-            key = pkgKey;
-            package = pkgKey;
-            inherit rustFlags variantName scriptProfile;
-            resolveDep = dep: graph.${dep};
-          }
-        else globalCrates.${pkgKey})
-      parsed.byId;
+      graph =
+        lib.mapAttrs (pkgKey: _:
+          if rebuildsIn scope pkgKey
+          then
+            mkCrateNode {
+              key = pkgKey;
+              package = pkgKey;
+              inherit rustFlags variantName scriptProfile;
+              resolveDep = dep: graph.${dep};
+            }
+          else globalCrates.${pkgKey})
+        parsed.byId;
     in
       graph;
 
@@ -731,20 +736,21 @@ in
       root,
       variantName ? null,
     }: let
-      graph = lib.mapAttrs (pkgKey: entry:
-        if rebuildsIn scope pkgKey
-        then
-          mkCrateNode {
-            key = pkgKey;
-            package = pkgKey;
-            inherit (entry) features;
-            edges = entry.dependency-edges;
-            resolveHostDep = dep: contextHostCrates.${root}.${dep};
-            inherit rustFlags variantName scriptProfile;
-            resolveDep = dep: graph.${dep};
-          }
-        else contextCrates.${root}.${pkgKey})
-      lockContexts.${root};
+      graph =
+        lib.mapAttrs (pkgKey: entry:
+          if rebuildsIn scope pkgKey
+          then
+            mkCrateNode {
+              key = pkgKey;
+              package = pkgKey;
+              inherit (entry) features;
+              edges = entry.dependency-edges;
+              resolveHostDep = dep: contextHostCrates.${root}.${dep};
+              inherit rustFlags variantName scriptProfile;
+              resolveDep = dep: graph.${dep};
+            }
+          else contextCrates.${root}.${pkgKey})
+        lockContexts.${root};
     in
       graph;
 

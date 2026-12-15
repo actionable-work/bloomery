@@ -95,7 +95,9 @@ in rec {
   }:
     import ./doctest.nix {inherit pkgs lib tools rustc stdenv mold lld useMold useLld defaultLinker;};
 
-  optimizeToolsWith = {rustc ? pkgs.rustc}:
+  optimizeToolsWith = {
+    rustc ? pkgs.rustc,
+  }:
     (import ./optimize.nix {inherit pkgs lib;}).resolveTools {inherit rustc;};
 
   optimizeBinWith = {
