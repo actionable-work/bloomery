@@ -40,15 +40,22 @@ manages specifications. Other projects depend on it.
 
 ## Workflow
 
-- We use jujutsu with conventional commits.
-- When an agent is assigned a change through the team's review pipeline, it
-  commits the change and pushes its own pull request branch. In sessions I run
-  directly, don't create commits or push; I do that manually. Nobody pushes
-  `main`.
+- Use Jujutsu and Conventional Commits. Commit your changes, push a branch,
+  and open a pull request. Nobody pushes `main`.
+- Merge pull requests only through the Mergify queue after review and green CI.
+  Apply `queue:ready` after review. Bot pull requests from `deps/weekly-update`
+  that change only lock files queue automatically without review or that label.
+- Changes under `.github/` or to the Mergify configuration also require
+  `maintainer:approved`. Only a maintainer may add that label.
 - Other agents may work in this repository at the same time. Use a separate jj
   workspace for parallel work. Stop only your own long-running commands; never
   `pkill` shared tools.
 - Run `bloomery sync` after changing dependencies or crate layout.
+- `bloomery sync --update` respects the crates.io cooldown (`sync.cooldownDays`
+  in `.bloomery/config.toml`) and automatically moves locked crates off yanked
+  versions. Review any reported cooldown bypass. If `workspace:yanked` still
+  fails, upgrade to a newer non-yanked version. Use an expiring exception only
+  as a last resort.
 - Confirm with me before adding a third-party dependency. Splitting internal
   crates is always allowed.
 
