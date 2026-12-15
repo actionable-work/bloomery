@@ -575,6 +575,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bloomery-unused-analyzer"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "bloomery-unused-deps"
 version = "0.1.0"
 dependencies = [

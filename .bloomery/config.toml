@@ -139,6 +139,9 @@ features = ["NIXLIB/GRAPH"]
 [checks.specifications.crates."packages/rust/bins/topcoat-bundler/Cargo.toml"]
 features = ["NIXLIB/GRAPH"]
 
+[checks.specifications.crates."packages/rust/bins/unused-analyzer/Cargo.toml"]
+features = ["NIXLIB/GRAPH"]
+
 [checks.specifications.crates."packages/rust/libs/cli/build-command/Cargo.toml"]
 features = ["CLI/BUILD"] # Feature identifiers owned by this crate.
 

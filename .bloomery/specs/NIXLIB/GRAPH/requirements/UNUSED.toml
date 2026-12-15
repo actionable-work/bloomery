@@ -140,3 +140,10 @@ title = "Lockless workspaces resolve extern names"
 manual = false
 design = "design/unused-dependency-checks.md#compilation-units"
 ears = { type = "state", state = "the workspace has no bloomery.lock", system = "the <crate>:unused-dependencies check", action = "name every declaration by its rename or the dependency library crate name" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-UNUSED-021"
+title = "Malformed stderr lines do not discard lint diagnostics"
+manual = false
+design = "design/unused-dependency-checks.md#analysis"
+ears = { type = "unwanted_behavior", trigger = "a successful compilation emits a malformed JSON line", system = "the unused dependency analyzer", action = "ignore that line and process the remaining diagnostics" }

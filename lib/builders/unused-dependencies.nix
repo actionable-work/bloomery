@@ -9,6 +9,7 @@
 {
   pkgs,
   lib,
+  tools ? import ./build-tools.nix {inherit pkgs;},
   rustc ? pkgs.rustc,
   stdenv ? pkgs.stdenv,
   mold ? pkgs.mold,
@@ -35,6 +36,7 @@
   defaultRustcFlags ? [],
   edition ? null,
 }: let
+  analyzer = tools.bloomery-unused-analyzer;
   compilerFlags = import ./compiler-flags.nix {inherit pkgs lib stdenv;};
   linker = (import ./linker.nix {inherit pkgs lib;}).resolve {inherit defaultLinker mold lld;};
   pname = pkg.name;
@@ -140,7 +142,7 @@ in
       buildPhase = ''
         runHook preBuild
 
-        declare -A USED=()
+        ANALYSIS=()
         UNIT=0
         mkdir -p _unused
 
@@ -149,7 +151,7 @@ in
         analyze() {
           local label="$1" kind="$2" names="$3"
           shift 3
-          local log name
+          local log
           UNIT=$((UNIT + 1))
           log="_unused/$UNIT.json"
           mkdir -p "_unused/$UNIT"
@@ -159,27 +161,11 @@ in
             "$@" --out-dir "_unused/$UNIT" --cap-lints=warn >&2 || true
             exit 1
           fi
-          local unused
-          unused=" $({ grep -F '"code":{"code":"unused_crate_dependencies"' "$log" || true; } \
-            | sed -n 's/^[^`]*"message":"extern crate `\([^`]*\)`.*/\1/p' | tr '\n' ' ') "
-          for name in $names; do
-            if [[ "$unused" != *" $name "* ]]; then USED["$kind:$name"]=1; fi
-          done
+          ANALYSIS+=(unit "$kind" "$log" "$names")
         }
 
-        # Sections a skipped target could satisfy are not checked.
-        declare -A UNCHECKED=()
         skipped() {
-          local kind="$1" path="$2" enabled="$3" reason="outside the source selection"
-          if [ "$enabled" = 0 ]; then reason="its required-features are not enabled"; fi
-          case "$kind" in
-            build) UNCHECKED[build]+="$kind $path ($reason); " ;;
-            lib | proc-macro | bin)
-              UNCHECKED[normal]+="$kind $path ($reason); "
-              UNCHECKED[dev]+="$kind $path ($reason); "
-              ;;
-            *) UNCHECKED[dev]+="$kind $path ($reason); " ;;
-          esac
+          ANALYSIS+=(skipped "$1" "$2" "$3")
         }
 
         # The environment Cargo gives build scripts.
@@ -279,44 +265,7 @@ in
           esac
         done <<< "$TARGETS"
 
-        # Doctests compile with dev-dependencies; count path roots in
-        # documentation comments and Markdown files as their uses.
-        if [ "$DOCTESTS" = 1 ]; then
-          DOC_TEXT=$(find . \( -name _deps -o -name _deps_bs -o -name _unused \) -prune \
-            -o -type f \( -name '*.rs' -o -name '*.md' \) -print0 \
-            | xargs -0 -r awk 'FILENAME ~ /\.md$/ || /^[[:space:]]*\/\/[\/!]/')
-          for name in $DEV_EXTERNS; do
-            if [ -z "''${USED["dev:$name"]:-}" ] && grep -qE \
-              "(^|[^A-Za-z0-9_:.])(::)?$name::|^[[:space:]/!#]*(pub +)?use +(::)?$name([^A-Za-z0-9_]|$)|extern +crate +$name([^A-Za-z0-9_]|$)" \
-              <<< "$DOC_TEXT"; then
-              echo "Documentation tests reference $name."
-              USED["dev:$name"]=1
-            fi
-          done
-        fi
-
-        for section in normal dev build; do
-          if [ -n "''${UNCHECKED[$section]:-}" ]; then
-            echo "Not checking $section declarations: skipped ''${UNCHECKED[$section]%; }." | tee -a _unused/notes.txt
-          fi
-        done
-
-        FINDINGS=()
-        while read -r kind name package; do
-          if [ -z "$kind" ] || [ -n "''${USED["$kind:$name"]:-}" ] || [ -n "''${UNCHECKED[$kind]:-}" ]; then continue; fi
-          case "$kind" in
-            normal) FINDINGS+=("dependencies entry '$package' (extern \`$name\`): no non-test library or binary target uses it") ;;
-            dev) FINDINGS+=("dev-dependencies entry '$package' (extern \`$name\`): no test, example, benchmark, or unit test target uses it") ;;
-            build) FINDINGS+=("build-dependencies entry '$package' (extern \`$name\`): the build script does not use it") ;;
-          esac
-        done <<< "$DECLARATIONS"
-
-        if [ ''${#FINDINGS[@]} -gt 0 ]; then
-          echo "UNUSED DEPENDENCY CHECK FAILED for $PKG_NAME" >&2
-          for finding in "''${FINDINGS[@]}"; do echo "  $finding" >&2; done
-          echo "Remove each entry, move it to the section whose targets use it, add \`use <extern> as _;\` to a target that needs it only for linking, or list the package in checks.unusedDependencies.exceptions." >&2
-          exit 1
-        fi
+        ${analyzer}/bin/bloomery-unused-analyzer "''${ANALYSIS[@]}"
 
         runHook postBuild
       '';

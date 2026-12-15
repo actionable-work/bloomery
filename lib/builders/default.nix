@@ -71,7 +71,7 @@ in rec {
     useLld ? null,
     defaultLinker ? linker.defaultFor {inherit stdenv useMold useLld;},
   }:
-    import ./unused-dependencies.nix {inherit pkgs lib rustc stdenv mold lld defaultLinker;};
+    import ./unused-dependencies.nix {inherit pkgs lib tools rustc stdenv mold lld defaultLinker;};
 
   docCrateWith = {
     rustc ? pkgs.rustc,
