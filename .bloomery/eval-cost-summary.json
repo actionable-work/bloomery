@@ -261,13 +261,13 @@
     },
     "nix:x86_64-linux:core:unit-tests": {
       "accepted": {
-        "allocated_bytes": 382339664,
-        "thunks": 3832375
+        "allocated_bytes": 443709952,
+        "thunks": 4172232
       },
-      "allocated_bytes": 386019232,
-      "cpu_ms": 2231,
-      "inputs": "183bad4b379f649bdce6947d8860a58f637cdbe5a01a28daa96c50be8d762680",
-      "thunks": 3873241
+      "allocated_bytes": 443709952,
+      "cpu_ms": 2508,
+      "inputs": "8231a8b675ea1ffcdb839f0d93f25c4dac241d324e7c5ef7e38c9da679b4b30f",
+      "thunks": 4172232
     },
     "nix:x86_64-linux:core:unused-dependencies-allow": {
       "accepted": {},
@@ -495,13 +495,13 @@
     },
     "nix:x86_64-linux:naming-public-compatibility": {
       "accepted": {
-        "allocated_bytes": 486392752,
-        "thunks": 5112397
+        "allocated_bytes": 635311744,
+        "thunks": 6188432
       },
-      "allocated_bytes": 513329792,
-      "cpu_ms": 3002,
-      "inputs": "183bad4b379f649bdce6947d8860a58f637cdbe5a01a28daa96c50be8d762680",
-      "thunks": 5426102
+      "allocated_bytes": 635311744,
+      "cpu_ms": 4791,
+      "inputs": "8231a8b675ea1ffcdb839f0d93f25c4dac241d324e7c5ef7e38c9da679b4b30f",
+      "thunks": 6188432
     },
     "nix:x86_64-linux:optimization-smoke": {
       "accepted": {},
@@ -611,11 +611,11 @@
   },
   "plans": {
     "x86_64-linux": {
-      "e8eb2d03710bc9e1fe813acafed2fadfc65a6862d3a5babdea4dfdbc60546906": {
-        "allocated_bytes": 1551558176,
-        "cpu_ms": 12696,
-        "inputs": "183bad4b379f649bdce6947d8860a58f637cdbe5a01a28daa96c50be8d762680",
-        "thunks": 16231003
+      "e5dbeaf99b7dc0e441ffe16c3af7694a33973baefa66d9770b175fad9224e19e": {
+        "allocated_bytes": 858586320,
+        "cpu_ms": 5863,
+        "inputs": "8231a8b675ea1ffcdb839f0d93f25c4dac241d324e7c5ef7e38c9da679b4b30f",
+        "thunks": 8450185
       }
     }
   },
