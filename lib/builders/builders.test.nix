@@ -242,7 +242,7 @@ in {
       (builtins.unsafeDiscardStringContext prebuiltWithAssets.installPhase);
   in {
     expr = {
-      usesCompiledBundle = contains "${binDrv}/bin/$dir";
+      usesCompiledBundle = contains "${binDrv}/bin/";
       usesPublishedShare = contains "${binDrv}/share/$BIN_NAME/.";
       skipsBundling = !(contains "TOPCOAT_INDEX");
     };

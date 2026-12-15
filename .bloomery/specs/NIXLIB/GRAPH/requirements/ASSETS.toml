@@ -182,3 +182,31 @@ title = "Prebuilt Topcoat binaries require compiled assets"
 manual = false
 design = "design/topcoat-assets.md#binary-bundling"
 ears = { type = "unwanted_behavior", trigger = "a prebuilt binary whose dependencies carry Topcoat assets is given no compiled output to take assets from", system = "the binary builder", action = "fail evaluation and name the binary" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-ASSETS-027"
+title = "Binary assets follow dependency metadata"
+manual = false
+design = "design/derivations.md#assets"
+ears = { type = "ubiquitous", system = "the binary builder", action = "merge the asset directories declared by dependency closure metadata in sorted crate output path order" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-ASSETS-028"
+title = "Identical dependency assets share a destination"
+manual = false
+design = "design/derivations.md#assets"
+ears = { type = "event", trigger = "dependencies supply identical files at one relative path", system = "the binary builder", action = "install one copy per asset tree" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-ASSETS-029"
+title = "Conflicting dependency assets fail collection"
+manual = false
+design = "design/derivations.md#assets"
+ears = { type = "unwanted_behavior", trigger = "two dependencies supply different files at the same relative path", system = "the binary builder", action = "fail naming both sources and the conflicting path" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-ASSETS-030"
+title = "Binary asset overrides have defined precedence"
+manual = false
+design = "design/derivations.md#assets"
+ears = { type = "ubiquitous", system = "the binary builder", action = "resolve asset paths in decreasing priority from explicit overrides through binary-local files and dependency files to workspace files" }

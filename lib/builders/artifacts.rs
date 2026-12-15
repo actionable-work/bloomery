@@ -106,9 +106,7 @@ fn install(src: &Path, dst: &Path, mode: Install) -> Result<()> {
         if metadata.is_file() && dst.is_file() && read(src)? == read(dst)? {
             return Ok(());
         }
-        {
-            return Err(format!("conflict copying {} to {}", src.display(), dst.display()).into());
-        }
+        return Err(format!("conflict copying {} to {}", src.display(), dst.display()).into());
     }
     match mode {
         Install::Link => return at(dst, symlink(at(src, src.canonicalize())?, dst)),
@@ -545,6 +543,112 @@ fn package(json: &str, deps: &[PathBuf]) -> Result<()> {
     )
 }
 
+#[derive(Clone, Copy)]
+enum Layer {
+    Dependency,
+    Workspace,
+    Override,
+}
+
+struct Asset {
+    source: PathBuf,
+    directory: bool,
+}
+
+// Resolve before writing either tree. This keeps both providers available
+// for diagnostics and prevents an override from hiding a dependency clash.
+#[derive(Default)]
+struct Assets(BTreeMap<PathBuf, Asset>);
+
+impl Assets {
+    fn add(&mut self, src: &Path, dest: &Path, layer: Layer) -> Result<()> {
+        let meta = at(src, fs::metadata(src))?;
+        let directory = meta.is_dir();
+        if !meta.is_file() && (!directory || at(src, fs::symlink_metadata(src))?.is_symlink()) {
+            return Err(format!("unsupported asset {}", src.display()).into());
+        }
+        if let Some(old) = self.0.get(dest) {
+            if old.directory != directory
+                || (!directory
+                    && matches!(layer, Layer::Dependency)
+                    && read(&old.source)? != read(src)?)
+            {
+                return Err(format!(
+                    "conflicting asset {} from {} and {}",
+                    dest.display(),
+                    old.source.display(),
+                    src.display()
+                )
+                .into());
+            }
+            if !directory && !matches!(layer, Layer::Override) {
+                return Ok(());
+            }
+        }
+        self.0.insert(
+            dest.to_owned(),
+            Asset {
+                source: src.to_owned(),
+                directory,
+            },
+        );
+        if directory {
+            for file in entries(src)? {
+                self.add(&file, &dest.join(file.file_name().unwrap()), layer)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn publish(&self, root: &Path) -> Result<()> {
+        for (path, asset) in &self.0 {
+            let target = root.join(path);
+            if asset.directory {
+                directory(&target)?;
+            } else {
+                directory(target.parent().unwrap())?;
+                install(&asset.source, &target, Install::Copy)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+fn assets(json: &str, deps: &[PathBuf]) -> Result<()> {
+    let out = PathBuf::from(env::var("out")?);
+    let bin = env::var("BIN_NAME")?;
+    let mut files = Assets::default();
+    for (path, dep) in metadata(&closure(deps)?)? {
+        for dir in dep.assets {
+            files.add(&path.join(&dir), relative(&dir)?, Layer::Dependency)?;
+        }
+    }
+    let sources = config(
+        json,
+        r#"
+        ($config.workspace | to_entries[] | "workspace", .value, .key),
+        ($config.local[] | "local", ., .),
+        ($config.extra[] | "extra", .path, .name)
+    "#,
+    )?;
+    for row in sources.chunks_exact(3) {
+        let src = Path::new(&row[1]);
+        let dest = relative(&row[2])?;
+        match row[0].as_str() {
+            "workspace" => files.add(src, dest, Layer::Workspace)?,
+            "local" => {
+                if at(src, src.try_exists())? && src.is_dir() {
+                    files.add(src, dest, Layer::Override)?;
+                }
+            }
+            "extra" => files.add(src, &Path::new("assets").join(dest), Layer::Override)?,
+            _ => return Err("invalid asset layer".into()),
+        }
+    }
+    files.publish(&out.join("bin"))?;
+    files.publish(&out.join("share").join(bin))
+}
+
 fn main() {
     let args: Vec<_> = env::args().skip(1).collect();
     let result = match args.as_slice() {
@@ -554,10 +658,17 @@ fn main() {
             mode,
             &deps.iter().map(PathBuf::from).collect::<Vec<_>>(),
         ),
-        [cmd, json, deps @ ..] if cmd == "package" => {
-            package(json, &deps.iter().map(PathBuf::from).collect::<Vec<_>>())
+        [cmd, json, deps @ ..] if matches!(cmd.as_str(), "package" | "assets") => {
+            let paths = deps.iter().map(PathBuf::from).collect::<Vec<_>>();
+            if cmd == "assets" {
+                assets(json, &paths)
+            } else {
+                package(json, &paths)
+            }
         }
-        _ => Err("expected stage JSON DIR MODE [DEPS...] or package JSON [DEPS...]".into()),
+        _ => {
+            Err("expected stage JSON DIR MODE [DEPS...] or (package|assets) JSON [DEPS...]".into())
+        }
     };
     if let Err(e) = result {
         eprintln!(

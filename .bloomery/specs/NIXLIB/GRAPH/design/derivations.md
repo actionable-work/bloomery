@@ -103,13 +103,19 @@ binary's compilation inputs.
 
 ## Assets
 
-Crate derivations install local `assets`, `static`, and `public` directories
-plus configured asset directories, and forward dependency assets. Binary
-derivations bundle dependency, workspace, and crate-local assets into
-`$out/bin/<dir>` and `$out/share/<bin>/<dir>`; explicit override assets are
-bundled under `assets/`. Binary-local assets take precedence over dependency
-assets. Topcoat `asset!` declarations are indexed and bundled as described in
-[Topcoat assets](topcoat-assets.md).
+Crates publish local and forwarded asset directories in versioned metadata.
+The Rust artifact tool visits the binary's dependency closure in sorted output
+path order and traverses asset trees in sorted name order. Equal files at the
+same relative path share one destination. Different contents or incompatible
+file types fail with both sources and the path.
+
+Workspace files fill gaps. Binary-local directories (`assets`, `static`,
+`public` and configured names) override dependency and workspace files.
+Explicit overrides under `assets/` take final precedence in declaration order.
+The tool installs the result beside the executable at `$out/bin/<dir>` for
+runtime discovery and at `$out/share/<bin>/<dir>` for package consumers.
+Optimized binaries reuse both trees. Topcoat `asset!` declarations are indexed
+and bundled as described in [Topcoat assets](topcoat-assets.md).
 
 ## Compressed crate artifacts
 
