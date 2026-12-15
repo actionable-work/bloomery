@@ -165,7 +165,7 @@ fn validity(script: &mut NixFixture, paths: &[(&str, bool)]) {
         })
         .collect::<serde_json::Map<_, _>>();
     let call = script.expect(
-        &strings(&["path-info", "--json", "--stdin"]),
+        &strings(&["path-info", "--json", "--stdin", "--offline"]),
         &json!(result).to_string(),
     );
     fs::write(
@@ -1404,7 +1404,6 @@ fn duration_init_requires_write_mode_and_enabled_budgets() {
 #[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-004"))]
 #[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-007"))]
 #[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-008"))]
-#[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-012"))]
 fn expensive_project_evaluation_survives_cached_build_and_retrieval() {
     let (root, cache) = fixture(true);
     fs::write(
@@ -1439,6 +1438,7 @@ fn expensive_project_evaluation_survives_cached_build_and_retrieval() {
         build(&mut script, &[SHARED], false);
         validity(&mut script, &[(OUTPUT, true)]);
         let mut args = selected();
+        args.eval_costs = Some(bloomery_cli_types::EvalCosts::Enforce);
         args.init_eval_costs = force;
         let (result, stdout, stderr) = invoke(args, &root, &cache, &backend, true);
         assert_eq!(
@@ -1924,5 +1924,110 @@ fn recorded_cases_charge_the_crate_without_source_exceptions() {
     let failures = duration_case(&root, None, &[], false, Some(&mut report));
     assert_eq!(duration_errors(&failures), [("SlowExceptionLimit", "demo")]);
     assert_eq!(report["crates"][0]["slow_exceptions"], 1);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-026"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-030"))]
+fn canceled_profile_reaps_its_child_and_removes_partial_stats() {
+    use crate::check_command::catalog::EvalBaseline;
+    let (root, _) = fixture(true);
+    let mut script = NixFixture::new(&root);
+    let mut args = plan_args("x86_64-linux", &[]);
+    args.push("--no-eval-cache".into());
+    let call = script.expect(&args, "");
+    fs::write(call.join("block"), "").unwrap();
+    fs::write(call.join("hold-pipes"), "").unwrap();
+    let stats = root.join("eval-stats-0.json");
+    fs::write(&stats, "{").unwrap();
+    let token = CancellationToken::new(InterruptFlag::new());
+    let backend = script.backend();
+    std::thread::scope(|scope| {
+        let child = scope.spawn(|| {
+            backend.eval_cost(
+                &root,
+                "x86_64-linux",
+                &[],
+                EvalBaseline::Discovery,
+                &stats,
+                &token,
+            )
+        });
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while !call.join("blocked").exists() {
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        token.cancel();
+        let canceled = Instant::now();
+        assert_eq!(
+            child.join().unwrap().unwrap_err(),
+            "evaluation profiling canceled"
+        );
+        assert!(canceled.elapsed() < Duration::from_secs(3));
+    });
+    assert!(call.join("block").exists());
+    fs::remove_file(call.join("block")).unwrap();
+    assert!(!stats.exists());
+    script.verify().unwrap();
+    fs::remove_dir_all(call.parent().unwrap()).unwrap();
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-NIX-027"))]
+fn observed_outputs_require_no_final_query() {
+    let (root, cache) = fixture(true);
+    let script = NixFixture::new(&root);
+    let plan = CheckPlan {
+        attribute: "web".into(),
+        derivation: Some(SHARED.into()),
+        eval_error: None,
+        outputs: vec![OUTPUT.into()],
+    };
+    let mut error = None;
+    let valid = bloomery_check_selection::selection::validate_selected_outputs(
+        &root,
+        &["web".into()],
+        &[("web".into(), plan)].into(),
+        &script.backend(),
+        [OUTPUT.into()].into(),
+        &mut error,
+    );
+    assert!(error.is_none());
+    assert!(valid.contains(OUTPUT));
+    script.verify().unwrap();
+    fs::remove_dir_all(root.with_extension("nix-fixture")).unwrap();
+    fs::remove_dir_all(root).unwrap();
+    let _ = fs::remove_dir_all(cache);
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-PROGRESS-043"))]
+fn in_flight_output_query_can_be_abandoned() {
+    let (root, _) = fixture(true);
+    let mut script = NixFixture::new(&root);
+    let call = script.expect(
+        &strings(&["path-info", "--json", "--stdin", "--offline"]),
+        "{}",
+    );
+    fs::write(call.join("stdin"), format!("{OUTPUT}\n")).unwrap();
+    fs::write(call.join("block"), "").unwrap();
+    let backend = script.backend();
+    let token = CancellationToken::new(InterruptFlag::new());
+    std::thread::scope(|scope| {
+        let query = scope.spawn(|| backend.poll_outputs(&root, &[OUTPUT.into()], &token));
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while !call.join("blocked").exists() {
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        token.cancel();
+        assert!(query.join().unwrap().is_err());
+        assert!(Instant::now() < deadline);
+    });
+    script.verify().unwrap();
+    fs::remove_dir_all(call.parent().unwrap()).unwrap();
     fs::remove_dir_all(root).unwrap();
 }

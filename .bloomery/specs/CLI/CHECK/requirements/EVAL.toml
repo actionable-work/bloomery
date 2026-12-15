@@ -27,14 +27,14 @@ id = "CLI-CHECK-EVAL-004"
 title = "Reuse measurements"
 manual = false
 design = "design/evaluation.md"
-ears = { type = "ubiquitous", system = "Bloomery", action = "reuse measurements until Nix sources or flake locks change or --init-eval-costs forces a refresh" }
+ears = { type = "ubiquitous", system = "Bloomery", action = "invalidate measurements when Nix sources, flake locks, .bloomery/config.toml, Cargo.lock, bloomery.lock, any workspace Cargo.toml or the Nix version changes" }
 
 [[requirements]]
 id = "CLI-CHECK-EVAL-007"
 title = "Explain expensive evaluations"
 manual = false
 design = "design/evaluation.md"
-ears = { type = "ubiquitous", system = "Bloomery", action = "retain numbered evaluation findings with costs, comparisons and ordered remediation" }
+ears = { type = "ubiquitous", system = "Bloomery", action = "in enforce mode, retain numbered evaluation findings with costs, comparisons and ordered remediation" }
 
 [[requirements]]
 id = "CLI-CHECK-EVAL-008"
@@ -65,13 +65,6 @@ design = "design/evaluation.md"
 ears = { type = "ubiquitous", system = "Bloomery", action = "use identical marginal projections on cache misses and forced evaluation refreshes" }
 
 [[requirements]]
-id = "CLI-CHECK-EVAL-012"
-title = "Keep evaluation samples local"
-manual = false
-design = "design/evaluation.md"
-ears = { type = "ubiquitous", system = "Bloomery", action = "reuse evaluation samples only from private workspace storage" }
-
-[[requirements]]
 id = "CLI-CHECK-EVAL-013"
 title = "Preserve accepted evaluation ceilings"
 manual = false
@@ -83,14 +76,14 @@ id = "CLI-CHECK-EVAL-014"
 title = "Enforce first evaluation costs"
 manual = false
 design = "design/evaluation.md"
-ears = { type = "ubiquitous", system = "Bloomery", action = "enforce configured evaluation limits on unlisted subjects even on the first run" }
+ears = { type = "ubiquitous", system = "Bloomery", action = "in enforce mode, enforce configured evaluation limits on unlisted subjects even on the first run" }
 
 [[requirements]]
 id = "CLI-CHECK-EVAL-015"
 title = "Limit evaluation regressions"
 manual = false
 design = "design/evaluation.md"
-ears = { type = "ubiquitous", system = "Bloomery", action = "apply the same accepted excess and percentage allowance to fresh and cached samples and fail each metric above that ceiling" }
+ears = { type = "ubiquitous", system = "Bloomery", action = "in enforce mode, apply the same accepted excess and percentage allowance to fresh and cached samples and fail each metric above that ceiling" }
 
 [[requirements]]
 id = "CLI-CHECK-EVAL-016"
@@ -98,3 +91,136 @@ title = "Prune removed checks"
 manual = false
 design = "design/evaluation.md"
 ears = { type = "event", trigger = "--init-eval-costs refreshes allowances", system = "Bloomery", action = "remove allowances for missing attributes on discovered systems and preserve other systems and deselected attributes" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-017"
+title = "Use available profiling slots"
+manual = false
+design = "design/evaluation.md"
+ears = { type = "ubiquitous", system = "bloomery check", action = "fill free slots within the shared job limit with isolated profiling processes, limiting report mode to two concurrent projections alongside the build" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-018"
+title = "Isolate workspace measurements"
+manual = false
+design = "design/evaluation.md"
+ears = { type = "ubiquitous", system = "bloomery check", action = "reuse matching samples only within the same canonical workspace root under evaluation/v1 and remove its obsolete evaluation-cache.json on first use" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-019"
+title = "Publish complete samples"
+manual = false
+design = "design/evaluation.md"
+ears = { type = "ubiquitous", system = "bloomery check", action = "publish each shared sample by atomic replacement" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-020"
+title = "Reject corrupt measurements"
+manual = false
+design = "design/evaluation.md"
+ears = { type = "ubiquitous", system = "bloomery check", action = "report an operational error for malformed shared samples during ordinary runs" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-021"
+title = "Start static checks early"
+manual = false
+design = "design/execution.md"
+ears = { type = "ubiquitous", system = "bloomery check", action = "admit independent static checks alongside write-mode planning after formatting when at least two jobs are available" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-022"
+title = "Avoid pre-build validity probes"
+manual = false
+design = "design/evaluation.md"
+ears = { type = "ubiquitous", system = "bloomery check", action = "launch the batch without a preliminary output validity query" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-023"
+title = "Reduce concurrent findings"
+manual = false
+design = "design/evaluation.md"
+ears = { type = "ubiquitous", system = "bloomery check", action = "in enforce mode, apply evaluation failures to the corresponding completed check outcomes" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-024"
+title = "Overlap evaluation review"
+manual = false
+design = "design/evaluation.md"
+ears = { type = "ubiquitous", system = "bloomery check", action = "start the batch build before waiting for evaluation review" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-025"
+title = "Stop on operational review errors"
+manual = false
+design = "design/evaluation.md"
+ears = { type = "event", trigger = "evaluation review returns an operational error", system = "bloomery check", action = "in enforce mode, stop admission and cancel the running build even without --fail-fast" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-026"
+title = "Cancel profiling"
+manual = false
+design = "design/evaluation.md"
+ears = { type = "event", trigger = "the run is canceled or interrupted, fail-fast fires or the batch has an operational error", system = "bloomery check", action = "stop requesting profiles, kill and reap active profiling children and remove partial statistics files" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-027"
+title = "Repair evaluation data"
+manual = false
+design = "design/evaluation.md"
+ears = { type = "event", trigger = "--init-eval-costs refreshes evaluation data", system = "bloomery check", action = "replace corrupt samples and malformed decisions while preserving valid allowances" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-028"
+title = "Select evaluation policy"
+manual = false
+design = "design/evaluation.md"
+ears = { type = "ubiquitous", system = "bloomery check", action = "default enabled evaluation budgets to report locally and enforce for nonempty CI except 0 or false (case-insensitive), honor --eval-costs over CI and always enforce a full refresh for --init-eval-costs" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-029"
+title = "Warn on local findings"
+manual = false
+design = "design/evaluation.md"
+ears = { type = "event", trigger = "report mode finishes evaluation review", system = "bloomery check", action = "surface excesses and profiling errors as warnings without changing decisions or the run outcome" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-030"
+title = "Retire unfinished profiles"
+manual = false
+design = "design/execution.md"
+ears = { type = "event", trigger = "foreground checks finish in report mode", system = "bloomery check", action = "stop outstanding profiling, reap its children, remove statistics files and announce incomplete review without caching partial samples" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-031"
+title = "Skip evaluation profiling"
+manual = false
+design = "design/evaluation.md"
+ears = { type = "event", trigger = "--eval-costs=off is selected without initialization", system = "bloomery check", action = "skip evaluation review entirely" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-032"
+title = "Resume interrupted profiles"
+manual = false
+design = "design/evaluation.md"
+ears = { type = "ubiquitous", system = "bloomery check", action = "publish each complete anchor, marginal with its anchor available, and plan total immediately so later runs measure only missing samples" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-033"
+title = "Expire unused samples"
+manual = false
+design = "design/evaluation.md"
+ears = { type = "ubiquitous", system = "bloomery check", action = "prune evaluation samples unused for 30 days on cache access" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-034"
+title = "Review passing siblings"
+manual = false
+design = "design/evaluation.md"
+ears = { type = "ubiquitous", system = "bloomery check", action = "retain enforced evaluation findings for passing checks after ordinary batch failures without fail-fast" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-035"
+title = "Skip empty profiles quietly"
+manual = false
+design = "design/evaluation.md"
+ears = { type = "ubiquitous", system = "bloomery check", action = "omit incomplete profiling warnings when no plan has a derivation" }

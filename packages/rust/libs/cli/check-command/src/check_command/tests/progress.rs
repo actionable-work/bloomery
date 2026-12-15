@@ -488,6 +488,7 @@ fn warm_selected_outputs_count_once_and_unused_dependencies_are_excluded() {
 
 #[test]
 #[cfg_attr(any(), bloomery("CLI-CHECK-PROGRESS-009"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-PROGRESS-043"))]
 fn completed_check_outputs_advance_progress_before_the_batch_returns() {
     let (root, cache) = fixture(true);
     let release = Arc::new(std::sync::Barrier::new(2));
@@ -552,6 +553,15 @@ fn completed_check_outputs_advance_progress_before_the_batch_returns() {
         "check completion must be visible while another output is missing"
     );
     assert_eq!(status, std::process::ExitCode::SUCCESS);
+    let queries = backend.queried_outputs.lock().unwrap();
+    assert_eq!(queries.last().unwrap(), &["/nix/store/second-out"]);
+    assert_eq!(
+        queries
+            .iter()
+            .filter(|q| q.iter().any(|p| p.ends_with("/first-out")))
+            .count(),
+        1
+    );
     let _ = std::fs::remove_dir_all(root);
     let _ = std::fs::remove_dir_all(cache);
 }
@@ -695,6 +705,8 @@ fn finalization_is_published_while_another_worker_is_still_running() {
             ),
         ];
         run_with_followups(FollowupSchedule {
+            background: None,
+            tracker: Default::default(),
             tasks,
             jobs: 2,
             interrupt: InterruptFlag::new(),
@@ -830,4 +842,38 @@ fn interval_controls_only_plain_output() {
     }
     terminal.stderr_is_terminal = true;
     assert!(terminal.progress_eligible(false));
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-021"))]
+fn structure_completes_while_write_mode_planning_is_blocked() {
+    let (root, cache) = fixture(true);
+    let progress = Arc::new(Mutex::new(Vec::new()));
+    let backend = FakeNix {
+        names: vec!["web".into()],
+        planning_progress: Some(progress.clone()),
+        ..Default::default()
+    };
+    let mut args = request();
+    args.jobs = Some(2);
+    args.selectors = vec!["static:structure".into(), "nix:*".into()];
+    let status = run_at_with(
+        args,
+        CheckContext {
+            root: &root,
+            json_mode: false,
+            color: bloomery_cli_output::ColorMode::Auto,
+            no_write: false,
+            backend: &backend,
+            interrupt: InterruptFlag::new(),
+            cache_base: Some(&cache),
+            terminal: tty(),
+        },
+        &mut Vec::new(),
+        &mut SharedWriter(progress),
+    );
+    assert_eq!(status, std::process::ExitCode::SUCCESS);
+    assert_eq!(backend.evaluations.load(Ordering::SeqCst), 1);
+    std::fs::remove_dir_all(root).unwrap();
+    std::fs::remove_dir_all(cache).unwrap();
 }

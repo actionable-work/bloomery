@@ -71,7 +71,14 @@ fn run(root: &Path) -> io::Result<i32> {
     io::stdout().write_all(&fs::read(call.join("stdout"))?)?;
     io::stderr().write_all(&fs::read(call.join("stderr"))?)?;
     if call.join("block").exists() {
-        fs::write(call.join("blocked"), b"")?;
+        if call.join("hold-pipes").exists() {
+            let _holder = std::process::Command::new(std::env::current_exe()?)
+                .arg("hold-pipes")
+                .arg(&call)
+                .spawn()?;
+        } else {
+            fs::write(call.join("blocked"), b"")?;
+        }
         // The adapter must cancel this owned child. Bound the wait so regressions fail.
         thread::sleep(Duration::from_secs(10));
         return Err(io::Error::other("fixture was not canceled"));
@@ -91,6 +98,16 @@ fn records_dir(workspace: &Path) -> PathBuf {
 }
 
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("hold-pipes") {
+        let call = PathBuf::from(std::env::args_os().nth(2).unwrap());
+        let marker = call.join("block");
+        fs::write(call.join("blocked"), b"").unwrap();
+        let deadline = Instant::now() + Duration::from_secs(6);
+        while marker.exists() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(10));
+        }
+        return;
+    }
     let root = records_dir(&std::env::current_dir().expect("fixture cwd"));
     match run(&root) {
         Ok(status) => std::process::exit(status),

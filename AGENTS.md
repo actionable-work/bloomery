@@ -78,7 +78,10 @@ manages specifications. Other projects depend on it.
   `checks.evalCost`. Keep reviewed changes to both cost summaries in
   `.bloomery/` alongside the health summary. Duration coverage includes
   Playwright. Use `check --init-durations` to rebuild cached selections
-  and `check --init-eval-costs` after Nix upgrades or imported data changes.
+  and `check --init-eval-costs` for other imported data or directory symlink
+  changes. Cache keys already cover the workspace path, Nix version, system,
+  projection, Nix files, flake locks, Bloomery config and lock, Cargo
+  manifests and Cargo locks.
   Neither resets accepted limits.
 - Use `check timings --run RUN`, then `--tests` or `--binaries` to locate
   slow cases. Fix `static:slow-tests` with condition waits or controlled

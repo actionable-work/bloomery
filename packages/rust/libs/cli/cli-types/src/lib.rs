@@ -145,6 +145,45 @@ pub struct CheckArgs {
     pub fail_fast: bool,
     pub init_durations: bool,
     pub init_eval_costs: bool,
+    pub eval_costs: Option<EvalCosts>,
+}
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum EvalCosts {
+    Enforce,
+    Report,
+    Off,
+}
+
+impl std::str::FromStr for EvalCosts {
+    type Err = String;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value {
+            "enforce" => Ok(Self::Enforce),
+            "report" => Ok(Self::Report),
+            "off" => Ok(Self::Off),
+            _ => Err("expected enforce, report or off".into()),
+        }
+    }
+}
+
+impl CheckArgs {
+    pub fn eval_mode(&self, ci: Option<&str>) -> EvalCosts {
+        if self.init_eval_costs {
+            EvalCosts::Enforce
+        } else {
+            self.eval_costs.unwrap_or(
+                if ci.is_some_and(|value| {
+                    !value.is_empty() && value != "0" && !value.eq_ignore_ascii_case("false")
+                }) {
+                    EvalCosts::Enforce
+                } else {
+                    EvalCosts::Report
+                },
+            )
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

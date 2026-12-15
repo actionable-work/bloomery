@@ -41,6 +41,13 @@ Use `bloomery check timings --run RUN --limit 10` for builds and evaluation,
 suites. Store hits have no fresh build times. Look for expensive setup when
 the binary is slow but its tests are fast.
 
+Local checks warn on completed evaluation findings and cancel unfinished
+profiles at completion. Nonempty `CI` except `0` or `false` (case-insensitive) enforces enabled budgets. Override with
+`bloomery check --eval-costs=enforce` to wait and fail on excesses,
+`bloomery check --eval-costs=report` for warnings or
+`bloomery check --eval-costs=off` to skip profiling.
+Initialization always waits for a full refresh.
+
 Templates recommend `checks.testDuration` and `checks.evalCost`. With each
 enabled, run `bloomery check --init-durations` and
 `bloomery check --init-eval-costs` on each system before changing tests.

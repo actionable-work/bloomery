@@ -1,4 +1,4 @@
-use bloomery_check_support::interrupt::CancellationToken;
+use bloomery_check_support::interrupt::{CancellationToken, InterruptFlag};
 use bloomery_check_support::model::{Notice, valid_system_name};
 use bloomery_check_support::private_file::{private_open_options, restrict_to_owner};
 use bloomery_check_support::progress::ProgressSink;
@@ -211,6 +211,7 @@ pub struct FailureBlock {
 /// Result of one batched realization invocation.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BatchRealization {
+    pub observed_valid: BTreeSet<String>,
     pub failures: BTreeMap<String, FailureBlock>,
     pub dependencies: BTreeMap<String, Vec<String>>,
     pub canceled: bool,
@@ -223,22 +224,7 @@ pub struct BatchOptions {
     pub rebuild: bool,
 }
 
-#[derive(Clone, Copy, Default, Debug)]
-pub struct EvalCost {
-    pub thunks: u64,
-    pub bytes: u64,
-    pub cpu_ms: u64,
-}
-
-impl EvalCost {
-    pub fn marginal(self, common: Self) -> Self {
-        Self {
-            thunks: self.thunks.saturating_sub(common.thunks),
-            bytes: self.bytes.saturating_sub(common.bytes),
-            cpu_ms: self.cpu_ms.saturating_sub(common.cpu_ms),
-        }
-    }
-}
+pub use bloomery_nix::{EvalCost, EvalSamples, Projection};
 
 pub use bloomery_check_support::model::HuntVariant;
 
@@ -252,6 +238,9 @@ pub trait NixBackend: Send + Sync {
     ) -> Result<Vec<bloomery_check_support::progress::TestTiming>, String> {
         Err("binary confirmation unavailable".into())
     }
+    fn nix_version(&self, _root: &Path, _cancel: &CancellationToken) -> Result<Vec<u8>, String> {
+        Err("this backend cannot identify Nix".into())
+    }
     fn eval_cost(
         &self,
         _root: &Path,
@@ -259,6 +248,7 @@ pub trait NixBackend: Send + Sync {
         _names: &[String],
         _baseline: EvalBaseline,
         _stats: &Path,
+        _cancel: &CancellationToken,
     ) -> Result<EvalCost, String> {
         Err("this backend cannot measure Nix evaluation".into())
     }
@@ -306,6 +296,14 @@ pub trait NixBackend: Send + Sync {
     ) -> BatchRealization;
     /// Resolve which of the supplied output store paths are valid after
     /// realization in one structured query.
+    fn poll_outputs(
+        &self,
+        root: &Path,
+        outputs: &[String],
+        _cancel: &CancellationToken,
+    ) -> Result<BTreeSet<String>, String> {
+        self.validate_outputs(root, outputs)
+    }
     fn validate_outputs(
         &self,
         root: &Path,
@@ -669,6 +667,29 @@ fn confirmation_inputs_are_unique() {
     assert!(first.contains("integration:one"));
 }
 
+struct ProfileStats<'a>(&'a Path);
+
+impl Drop for ProfileStats<'_> {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(self.0);
+    }
+}
+
+fn profile_output(command: &mut Command, cancel: &CancellationToken) -> Result<Vec<u8>, String> {
+    let output =
+        bloomery_nix::cancellable_output(command, || cancel.is_canceled()).map_err(|e| {
+            if cancel.is_canceled() {
+                "evaluation profiling canceled".to_string()
+            } else {
+                nix_start_error("evaluation profiling", e)
+            }
+        })?;
+    if !output.status.success() {
+        return Err(catalog_failure("evaluation profiling", &output));
+    }
+    Ok(output.stdout)
+}
+
 impl NixBackend for NixCli {
     fn confirm(
         &self,
@@ -722,6 +743,15 @@ impl NixBackend for NixCli {
         }
         Ok(rows)
     }
+    fn nix_version(&self, root: &Path, cancel: &CancellationToken) -> Result<Vec<u8>, String> {
+        profile_output(
+            Command::new(&self.executable)
+                .current_dir(root)
+                .arg("--version"),
+            cancel,
+        )
+    }
+
     fn eval_cost(
         &self,
         root: &Path,
@@ -729,39 +759,25 @@ impl NixBackend for NixCli {
         names: &[String],
         baseline: EvalBaseline,
         stats: &Path,
+        cancel: &CancellationToken,
     ) -> Result<EvalCost, String> {
-        let output = Command::new(&self.executable)
-            .current_dir(root)
-            .args(projection_args(system, names, baseline))
-            .arg("--no-eval-cache")
-            .env("NIX_SHOW_STATS", "1")
-            .env("NIX_SHOW_STATS_PATH", stats)
-            .output()
-            .map_err(|e| nix_start_error("evaluation profiling", e))?;
-        if !output.status.success() {
-            return Err(catalog_failure("evaluation profiling", &output));
-        }
-        let plan: Value = serde_json::from_slice(&output.stdout).map_err(|e| e.to_string())?;
+        let _cleanup = ProfileStats(stats);
+        let output = profile_output(
+            Command::new(&self.executable)
+                .current_dir(root)
+                .args(projection_args(system, names, baseline))
+                .arg("--no-eval-cache")
+                .env("NIX_SHOW_STATS", "1")
+                .env("NIX_SHOW_STATS_PATH", stats),
+            cancel,
+        )?;
+        let plan: Value = serde_json::from_slice(&output).map_err(|e| e.to_string())?;
         for name in names {
             if plan["plan"][name]["success"] != true {
                 return Err(format!("could not evaluate {system}.{name} for profiling"));
             }
         }
-        let bytes = fs::read(stats).map_err(|e| format!("cannot read NIX_SHOW_STATS_PATH: {e}"))?;
-        fs::remove_file(stats).map_err(|e| e.to_string())?;
-        let data: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
-        Ok(EvalCost {
-            thunks: data["nrThunks"].as_u64().ok_or("missing Nix nrThunks")?,
-            bytes: data["gc"]["totalBytes"]
-                .as_u64()
-                .ok_or("missing Nix gc.totalBytes")?,
-            cpu_ms: (data["cpuTime"]
-                .as_f64()
-                .or_else(|| data["time"]["cpu"].as_f64())
-                .ok_or("missing Nix CPU time")?
-                * 1000.0)
-                .round() as u64,
-        })
+        EvalCost::read(stats)
     }
 
     fn hunt(
@@ -955,29 +971,26 @@ impl NixBackend for NixCli {
         root: &Path,
         outputs: &[String],
     ) -> Result<BTreeSet<String>, String> {
+        self.poll_outputs(root, outputs, &CancellationToken::new(InterruptFlag::new()))
+    }
+
+    fn poll_outputs(
+        &self,
+        root: &Path,
+        outputs: &[String],
+        cancel: &CancellationToken,
+    ) -> Result<BTreeSet<String>, String> {
         if outputs.is_empty() {
             return Ok(BTreeSet::new());
         }
-        let args = validity_args();
-        let mut child = Command::new(&self.executable)
-            .args(args)
-            .current_dir(root)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|error| nix_start_error("output validity", error))?;
-        let mut input = outputs.join("\n");
-        input.push('\n');
-        child
-            .stdin
-            .take()
-            .expect("stdin is piped")
-            .write_all(input.as_bytes())
-            .map_err(|error| format!("could not send output paths to Nix: {error}"))?;
-        let result = child
-            .wait_with_output()
-            .map_err(|error| format!("could not read Nix output validity: {error}"))?;
+        let result = bloomery_nix::cancellable_input_output(
+            Command::new(&self.executable)
+                .args(validity_args())
+                .current_dir(root),
+            Some(outputs.join("\n") + "\n"),
+            || cancel.is_canceled(),
+        )
+        .map_err(|error| nix_start_error("output validity", error))?;
         parse_valid_outputs(outputs, &result.stdout)
     }
 
@@ -1055,6 +1068,7 @@ impl NixBackend for NixCli {
                     dependencies,
                     canceled: false,
                     operational_error,
+                    ..Default::default()
                 }
             }
             NixTaskResult::Canceled => {
@@ -1709,7 +1723,7 @@ fn batch_build_args(derivations: &[String], fail_fast: bool) -> Vec<OsString> {
 }
 
 fn validity_args() -> Vec<OsString> {
-    ["path-info", "--json", "--stdin"]
+    ["path-info", "--json", "--stdin", "--offline"]
         .into_iter()
         .map(OsString::from)
         .collect()

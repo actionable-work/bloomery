@@ -1,10 +1,10 @@
 use crate::check_command::command::{
     CheckArgs, CheckOperation, FailureArgs, ListArgs, discover_for_selection, validate_args,
 };
-use crate::check_command::execution::validate_execution_selection;
 use crate::check_command::test_support::{
     FakeNix, fixture, fixture_without_specs, invoke, request,
 };
+use bloomery_check_selection::selection::validate_execution_selection;
 use serde_json::Value;
 use std::fs;
 use std::sync::atomic::Ordering;

@@ -563,7 +563,8 @@ struct RawCheckArgs {
     #[arg(long = "system", value_name = "SYSTEM", action = ArgAction::Append)]
     systems: Vec<String>,
 
-    /// Maximum number of Bloomery-owned check tasks running at once.
+    /// Maximum concurrent jobs shared by static tasks, planning and the batch (one job),
+    /// and profiling (one job per process). Nix controls builder concurrency.
     #[arg(long, value_name = "N")]
     jobs: Option<usize>,
 
@@ -577,6 +578,10 @@ struct RawCheckArgs {
     /// Refresh enabled evaluation budgets for selected project checks.
     #[arg(long)]
     init_eval_costs: bool,
+
+    /// Override enabled evaluation budgets (nonempty CI except 0 or false enforces, otherwise report). Initialization always enforces.
+    #[arg(long, value_name = "enforce|report|off")]
+    eval_costs: Option<bloomery_cli_types::EvalCosts>,
 }
 
 impl From<RawCheckArgs> for CheckArgs {
@@ -589,6 +594,7 @@ impl From<RawCheckArgs> for CheckArgs {
             fail_fast: args.fail_fast,
             init_durations: args.init_durations,
             init_eval_costs: args.init_eval_costs,
+            eval_costs: args.eval_costs,
         }
     }
 }

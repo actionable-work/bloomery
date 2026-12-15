@@ -9,11 +9,15 @@
 in {
   # Only profiling uses a real evaluator. Keep the fixture's builder inert.
   test.env.BLOOMERY_PROFILE_FIXTURE = toString (pkgs.writeShellScript "profile-fixture" ''
-    if [[ "$NIX_SHOW_STATS_PATH" != */eval-stats.json ]]; then
+    if [[ "$1" == --version ]]; then
+      exec ${pkgs.nix}/bin/nix --version
+    fi
+    if [[ "$NIX_SHOW_STATS_PATH" != */eval-stats-*.json ]]; then
       exec ${fixture}/bin/nix-cli-fixture "$@"
     fi
     echo profile >> "$PWD.profiles"
-    export HOME="$PWD.home" NIX_CONF_DIR="$PWD.home/etc" NIX_STORE_DIR="$PWD.home/store"
+    export HOME="$NIX_SHOW_STATS_PATH.home"
+    export NIX_CONF_DIR="$HOME/etc" NIX_STORE_DIR="$HOME/store"
     export NIX_STATE_DIR="$HOME/var/nix" NIX_LOCALSTATE_DIR="$HOME/var" NIX_LOG_DIR="$HOME/var/log"
     export NIX_CONFIG="experimental-features = nix-command flakes"
     exec ${pkgs.nix}/bin/nix "$@"

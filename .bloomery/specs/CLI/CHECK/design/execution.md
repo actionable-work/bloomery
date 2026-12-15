@@ -148,7 +148,7 @@ with valid empty check sets are distinct from missing system outputs.
 
 After the write-mode formatter gate passes, run independent specification
 static checks, health, Clippy suppression and unused dependency policies, and
-Nix tasks concurrently.
+Nix planning concurrently. Launch the batch and evaluation review together after successful planning.
 In no-write mode, the native formatter check shares the batched Nix realization
 with selected Nix checks while static checks run concurrently. Admit
 traceability as soon as structure passes and a task slot is available, ahead of
@@ -156,10 +156,16 @@ queued independent work; do not wait for Nix completion.
 The Nix branch is one batched realization task; Nix realizes independent
 derivations concurrently within it. All tasks share admission and cancellation.
 `--jobs N` is positive, defaults to the available logical CPU count, and has a
-minimum of one. The limit applies to Bloomery-owned active tasks, but not the
-write-mode serial formatter preflight, catalog evaluation, the batched
-realization, or all
-builders and dependencies inside the Nix daemon. Do not override users' Nix
+minimum of one. Charge one slot for planning through batch completion,
+one per active static task and one per isolated profile.
+After formatting, admit a ready static task alongside planning with two
+or more slots. Give profiling the remaining slots as workers retire.
+In report mode, admit profiling behind foreground tasks only in free slots.
+Once all foreground tasks and follow-ups finish, skip queued review and cancel
+active profiling. Kill and reap its children, remove temporary statistics and
+announce incomplete profiling in the summary. Never wait for measurements.
+With one slot, skip report profiling and run enforced review after the batch. The serial formatter preflight,
+catalog discovery and Nix daemon builders are outside the limit. Do not override users' Nix
 builder configuration to imply a global process bound.
 
 Track each selected check and the write-mode `format:workspace` task as passed,

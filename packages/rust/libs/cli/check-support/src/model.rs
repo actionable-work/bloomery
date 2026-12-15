@@ -1,4 +1,4 @@
-pub use bloomery_nix::valid_system_name;
+pub use bloomery_nix::{EvalCost, valid_system_name, visit_evaluation_inputs};
 use std::collections::BTreeMap;
 
 pub const OUTPUT_BYTE_LIMIT: usize = 8 * 1024;

@@ -3,6 +3,63 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
+/// Dynamically distribute independent requests and return results in input order.
+/// Cancel sibling requests on the first failure and preserve its diagnostic.
+pub fn try_map<T: Sync, U: Send, E: Send>(
+    inputs: &[T],
+    jobs: usize,
+    tracker: &WorkerTracker,
+    cancellation: &CancellationToken,
+    work: impl Fn(usize, &T, &CancellationToken) -> Result<U, E> + Sync,
+) -> Result<Vec<U>, E> {
+    let mut results: Vec<_> = inputs.iter().map(|_| None).collect();
+    let queue = Mutex::new(inputs.iter().zip(&mut results).enumerate());
+    let pool = cancellation.child();
+    let failure = Mutex::new(None);
+    std::thread::scope(|scope| {
+        for index in 0..inputs.len().min(jobs) {
+            let queue = &queue;
+            let pool = &pool;
+            let failure = &failure;
+            let work = &work;
+            scope.spawn(move || {
+                // The review owns one outer slot. Other workers retire permanently
+                // when their queue drains, releasing their slots to the review.
+                let (active, changed) = &*tracker.state;
+                let mut count = active.lock().unwrap();
+                while *count > jobs - index && queue.lock().unwrap().len() > 0 {
+                    count = changed.wait(count).unwrap();
+                }
+                drop(count);
+                loop {
+                    let Some((index, (input, slot))) = queue.lock().unwrap().next() else {
+                        break;
+                    };
+                    match work(index, input, pool) {
+                        Ok(value) => *slot = Some(value),
+                        Err(error) => {
+                            failure.lock().unwrap().get_or_insert(error);
+                            pool.cancel();
+                            queue.lock().unwrap().by_ref().for_each(drop);
+                            break;
+                        }
+                    }
+                }
+                // Wake idle workers even if the batch is waiting for cancellation.
+                let _guard = active.lock().unwrap();
+                changed.notify_all();
+            });
+        }
+    });
+    if let Some(error) = failure.into_inner().unwrap() {
+        return Err(error);
+    }
+    Ok(results
+        .into_iter()
+        .map(|v| v.expect("completed request"))
+        .collect())
+}
+
 pub enum ScheduledState<T> {
     Completed(T),
     Canceled,
@@ -21,17 +78,12 @@ pub struct ScheduleReport<T> {
 /// Tracks worker completion so a caller-thread progress consumer knows when no
 /// further events can be produced. Workers hold a guard that decrements the
 /// count as their last action.
+#[derive(Clone, Default)]
 pub struct WorkerTracker {
     state: Arc<(Mutex<usize>, Condvar)>,
 }
 
 impl WorkerTracker {
-    fn new(count: usize) -> Self {
-        Self {
-            state: Arc::new((Mutex::new(count), Condvar::new())),
-        }
-    }
-
     fn guard(&self) -> WorkerGuard {
         WorkerGuard {
             state: self.state.clone(),
@@ -73,6 +125,9 @@ type StopHook<'scope> = dyn Fn(&[String]) + Sync + 'scope;
 type SpawnHook<'scope> = dyn FnOnce(&WorkerTracker) + 'scope;
 
 pub struct FollowupSchedule<'scope, T> {
+    /// Cancel this task once all other tasks, including follow-ups, finish.
+    pub background: Option<&'scope str>,
+    pub tracker: WorkerTracker,
     pub tasks: Vec<(String, Task<'scope, T>)>,
     pub jobs: usize,
     pub interrupt: InterruptFlag,
@@ -129,6 +184,8 @@ where
     IsFailure: Fn(&T) -> bool + Sync + 'scope,
 {
     run_with_followups(FollowupSchedule {
+        background: None,
+        tracker: Default::default(),
         tasks: tasks
             .into_iter()
             .map(|(id, task)| (id, Box::new(task) as Task<'scope, T>))
@@ -158,6 +215,8 @@ where
     T: Send + 'scope,
 {
     let FollowupSchedule {
+        background,
+        tracker,
         tasks,
         jobs,
         interrupt,
@@ -167,6 +226,7 @@ where
         on_stopped,
         on_spawned,
     } = schedule;
+    let worker_count = jobs.max(1).min(tasks.len());
     let count = tasks.len();
     if count == 0 {
         return ScheduleReport {
@@ -187,8 +247,7 @@ where
         admission_stopped: false,
     });
     let token = CancellationToken::new(interrupt);
-    let worker_count = jobs.max(1).min(count);
-    let tracker = WorkerTracker::new(worker_count);
+    *tracker.state.0.lock().unwrap() = worker_count;
 
     std::thread::scope(|scope| {
         for _ in 0..worker_count {
@@ -252,6 +311,16 @@ where
                     let completed_id = scheduler.ids[index].clone();
                     on_complete(&completed_id, &result);
                     scheduler.slots[index] = Slot::Completed(result);
+                    // Follow-ups have already been admitted under this lock.
+                    if let Some(id) = background
+                        && scheduler
+                            .ids
+                            .iter()
+                            .zip(&scheduler.slots)
+                            .all(|(name, slot)| name == id || matches!(slot, Slot::Completed(_)))
+                    {
+                        token.cancel();
+                    }
                 }
             });
         }
@@ -283,6 +352,30 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Barrier};
     use std::time::Duration;
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-017"))]
+    fn profiles_claim_the_released_batch_slot_even_above_eight_jobs() {
+        let tracker = super::WorkerTracker::default();
+        *tracker.state.0.lock().unwrap() = 2;
+        let batch = std::sync::Mutex::new(Some(tracker.guard()));
+        let token = CancellationToken::new(InterruptFlag::new());
+        let arrivals = std::sync::Mutex::new(0);
+        let ready = std::sync::Condvar::new();
+        super::try_map(&[(); 9], 9, &tracker, &token, |_, _, _| {
+            let mut count = arrivals.lock().unwrap();
+            *count += 1;
+            if *count == 8 {
+                batch.lock().unwrap().take();
+            }
+            ready.notify_all();
+            let (count, _) = ready
+                .wait_timeout_while(count, Duration::from_secs(3), |n| *n < 9)
+                .unwrap();
+            (*count == 9).then_some(()).ok_or("unused profile slot")
+        })
+        .unwrap();
+    }
 
     #[derive(Debug, PartialEq, Eq)]
     enum TaskResult {
@@ -327,6 +420,8 @@ mod tests {
         let queued_not_run = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
         let observed_queued = queued_not_run.clone();
         let report = run_with_followups(FollowupSchedule {
+            background: None,
+            tracker: Default::default(),
             tasks,
             jobs: 2,
             interrupt: InterruptFlag::new(),

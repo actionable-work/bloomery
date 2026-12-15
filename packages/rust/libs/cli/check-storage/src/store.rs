@@ -3,7 +3,10 @@ use bloomery_check_support::model::{
     CheckRecord, FailureLocation, FailureRecord, Notice, Outcome, RunMode, RunRecord, RunSelection,
     RunStatus,
 };
-use bloomery_check_support::private_file::{private_open_options, restrict_to_owner};
+use bloomery_check_support::private_file::{
+    create_private_dir, private_open_options, restrict_to_owner, set_private_directory_permissions,
+    write_private_file,
+};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
@@ -295,6 +298,28 @@ pub struct SourceMetadata {
     pub dirty: Option<bool>,
 }
 
+fn cache_directory(path: &Path) -> Result<(), String> {
+    create_private_dir(path).map_err(|e| format!("cannot create cache {}: {e}", path.display()))
+}
+
+fn expire_evaluation_samples(directory: &Path) -> io::Result<()> {
+    let expiry = std::time::Duration::from_secs(30 * 86400);
+    for entry in fs::read_dir(directory)? {
+        let entry = entry?;
+        if entry.path().extension() != Some(OsStr::new("json")) {
+            continue;
+        }
+        // Another workspace can prune the same directory concurrently.
+        let Ok(metadata) = entry.metadata() else {
+            continue;
+        };
+        if metadata.is_file() && metadata.modified()?.elapsed().is_ok_and(|age| age > expiry) {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+    Ok(())
+}
+
 impl RunStore {
     pub fn open(root: &Path, cache_base: Option<&Path>) -> Result<Self, String> {
         let root = fs::canonicalize(root)
@@ -307,19 +332,21 @@ impl RunStore {
             .join("bloomery")
             .join("check")
             .join(workspace_key(&root));
-        create_private_dir(&namespace).map_err(|error| {
-            format!(
-                "unable to create private check cache {}: {error}",
-                namespace.display()
-            )
-        })?;
-        create_private_dir(&namespace.join("runs")).map_err(|error| {
-            format!(
-                "unable to create run cache {}: {error}",
-                namespace.display()
-            )
-        })?;
+        cache_directory(&namespace)?;
+        cache_directory(&namespace.join("runs"))?;
         Ok(Self { root, namespace })
+    }
+
+    pub fn evaluation_cache(&self) -> Result<PathBuf, String> {
+        let path = self.namespace.parent().unwrap().join("evaluation/v1");
+        cache_directory(&path)?;
+        match fs::remove_file(self.namespace.join("runs/evaluation-cache.json")) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.to_string()),
+            _ => {}
+        }
+        expire_evaluation_samples(&path)
+            .map_err(|e| format!("cannot prune evaluation cache: {e}"))?;
+        Ok(path)
     }
 
     pub fn root(&self) -> &Path {
@@ -340,12 +367,7 @@ impl RunStore {
                         )
                     })?;
                     let logs = directory.join("logs");
-                    create_private_dir(&logs).map_err(|error| {
-                        format!(
-                            "unable to create run log directory {}: {error}",
-                            logs.display()
-                        )
-                    })?;
+                    cache_directory(&logs)?;
                     return Ok(RunAllocation {
                         start: std::time::Instant::now(),
                         id,
@@ -652,31 +674,6 @@ fn valid_log_name(name: &str) -> bool {
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
         && !name.starts_with('.')
-}
-
-fn create_private_dir(path: &Path) -> io::Result<()> {
-    fs::create_dir_all(path)?;
-    set_private_directory_permissions(path)
-}
-
-fn set_private_directory_permissions(path: &Path) -> io::Result<()> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
-    }
-    Ok(())
-}
-
-fn write_private_file(path: &Path, contents: &[u8]) -> io::Result<()> {
-    let mut file = private_open_options()
-        .create(true)
-        .truncate(true)
-        .write(true)
-        .open(path)?;
-    restrict_to_owner(path)?;
-    file.write_all(contents)?;
-    file.sync_all()
 }
 
 fn workspace_key(root: &Path) -> String {
@@ -1052,6 +1049,31 @@ mod tests {
         ));
         fs::create_dir_all(&root).expect("workspace root");
         (root, cache)
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-033"))]
+    fn old_unused_evaluation_samples_expire() {
+        let (root, cache) = paths();
+        let store = RunStore::open(&root, Some(&cache)).unwrap();
+        let directory = store.evaluation_cache().unwrap();
+        let samples = crate::decisions::EvaluationCache {
+            directory: &directory,
+            force: false,
+        };
+        for key in ["unused", "recent"] {
+            samples.publish(key, Default::default()).unwrap();
+            fs::File::open(directory.join(format!("{key}.json")))
+                .unwrap()
+                .set_modified(std::time::UNIX_EPOCH)
+                .unwrap();
+        }
+        samples.read("recent").unwrap().unwrap();
+        store.evaluation_cache().unwrap();
+        assert!(samples.read("unused").unwrap().is_none());
+        assert!(samples.read("recent").unwrap().is_some());
+        fs::remove_dir_all(root).unwrap();
+        fs::remove_dir_all(cache).unwrap();
     }
 
     #[test]

@@ -77,3 +77,10 @@ title = "Reject extraOutputs Billets alongside elevated Billets"
 manual = false
 design = "design/billets.md"
 ears = { type = "unwanted_behavior", trigger = "a sub-flake elevates Billets and extraOutputs.billets is supplied", system = "mkFlake", action = "reject the competing definitions" }
+
+[[requirements]]
+id = "NIXLIB-FLAKE-BILLETS-012"
+title = "Isolate callback diagnostics"
+manual = false
+design = "design/billets.md"
+ears = { type = "ubiquitous", system = "the Billet diagnostic check", action = "evaluate callback errors with only mk-flake.nix, build-config.nix and fixture configuration as repository inputs" }
