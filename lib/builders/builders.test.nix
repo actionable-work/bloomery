@@ -1,8 +1,9 @@
 {
   pkgs,
+  tools ? import ./build-tools.nix {inherit pkgs;},
   lib ? pkgs.lib,
 }: let
-  builderExports = import ./default.nix {inherit pkgs lib;};
+  builderExports = import ./default.nix {inherit pkgs lib tools;};
   policyFinding = {
     member = "app-0.1.0";
     name = "serde";
@@ -26,7 +27,7 @@
     crateName = "proc_macro_fixture";
   };
   source = ./.;
-  procMacroWorkspace = (import ../mk-workspace.nix {inherit pkgs lib;}) {
+  procMacroWorkspace = (import ../mk-workspace.nix {inherit pkgs lib tools;}) {
     root = ../../packages/rust/libs/shared/test-macros;
     checks.enable = true;
     source.cargoLock = builtins.toFile "proc-macro-builder-tests-Cargo.lock" ''

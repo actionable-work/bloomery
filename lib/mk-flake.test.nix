@@ -1,24 +1,23 @@
 {
   pkgs,
+  tools ? import ./builders/build-tools.nix {inherit pkgs;},
   lib ? pkgs.lib,
   treefmtNix ? null,
   flakeParts ? null,
 }: let
+  bloomeryLib = {
+    pkgs,
+    lib,
+  }: {
+    mkWorkspace = import ./mk-workspace.nix {inherit pkgs lib tools treefmtNix;};
+  };
   bloomeryApi = {inherit mkFlake;};
   mkFlake = import ./mk-flake.nix {
-    bloomeryLib = {
-      pkgs,
-      lib,
-    }:
-      import ./. {inherit pkgs lib treefmtNix;};
+    inherit bloomeryLib;
     defaultInputs = {bloomery = bloomeryApi;};
   };
   mkFlakeWithCli = import ./mk-flake.nix {
-    bloomeryLib = {
-      pkgs,
-      lib,
-    }:
-      import ./. {inherit pkgs lib treefmtNix;};
+    inherit bloomeryLib;
     bloomeryCli = {pkgs, ...}: pkgs.hello;
     defaultInputs = {bloomery = bloomeryApi;};
   };

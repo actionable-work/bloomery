@@ -1,8 +1,9 @@
 {
   pkgs,
+  tools ? import ./builders/build-tools.nix {inherit pkgs;},
   lib ? pkgs.lib,
 }: let
-  mkWorkspace = import ./mk-workspace.nix {inherit pkgs lib;};
+  mkWorkspace = import ./mk-workspace.nix {inherit pkgs lib tools;};
   writeLock = import ./test-lock.nix {inherit lib;};
   root = ../tests/library-names-workspace;
   data = builtins.fromTOML (builtins.readFile (root + "/bloomery.lock"));

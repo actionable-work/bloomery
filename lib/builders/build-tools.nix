@@ -17,7 +17,7 @@
       mkdir -p "$out/bin"
       rustc --edition=2024 -O ${./artifacts.rs} -o "$out/bin/bloomery-artifacts"
     '';
-  tools =
+  packages =
     (workspace {
       root = ../..;
       source.members = [
@@ -29,15 +29,25 @@
       ];
       checks.enable = false;
       devShell.enable = false;
-    }).packages
-    // {inherit artifacts;};
-in
-  tools
-  // {
+    }).packages;
+  # Selecting the bootstrap binary must not enumerate workspace packages.
+  tools = {
+    inherit artifacts;
+    inherit
+      (packages)
+      bloomery-build-script
+      bloomery-dependency-policy
+      bloomery-test-runner
+      bloomery-topcoat-bundler
+      bloomery-unused-analyzer
+      default
+      ;
     seededRunner = tools.bloomery-test-runner.overrideAttrs {
       postUnpack = ''
         mv src/process.rs src/ordinary.rs
         cp ${../../packages/rust/bins/test-runner/seeded/process.rs} src/process.rs
       '';
     };
-  }
+  };
+in
+  tools

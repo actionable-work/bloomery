@@ -13,7 +13,7 @@ id = "REPOSITORY-BENCHMARKS-QUICK-002"
 title = "Incremental package graph budgets"
 manual = false
 design = "design/quick.md"
-ears = { type = "ubiquitous", system = "the quick benchmark", action = "bound newly introduced simple package derivations for each incremental scenario" }
+ears = { type = "ubiquitous", system = "the quick benchmark", action = "bound newly introduced simple package derivations for each incremental scenario by evaluating only its package graph" }
 
 [[requirements]]
 id = "REPOSITORY-BENCHMARKS-QUICK-003"

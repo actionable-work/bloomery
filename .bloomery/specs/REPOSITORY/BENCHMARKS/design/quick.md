@@ -3,7 +3,8 @@
 A private Nix store isolates offline Bloomery evaluations. Both fixtures
 contribute evaluator thunk counts and package and check derivation counts.
 The simple fixture also measures new package derivations after each catalog
-mutation against the same unmodified workspace. Committed upper bounds include
+mutation against the same unmodified workspace. Only the package graph is
+evaluated for mutations. Committed upper bounds include
 an explicit tolerance. Failures identify the sample and explain budget renewal.
 
 The manual runner warms the simple fixture and alternates baseline and working

@@ -1,8 +1,9 @@
 {
   pkgs,
+  tools ? import ./builders/build-tools.nix {inherit pkgs;},
   lib ? pkgs.lib,
 }: let
-  rawMkWorkspace = import ./mk-workspace.nix {inherit pkgs lib;};
+  rawMkWorkspace = import ./mk-workspace.nix {inherit pkgs lib tools;};
   mkWorkspace = args:
     rawMkWorkspace (args
       // {
@@ -29,7 +30,7 @@
   };
   mkGitWorkspace = root:
     (import ./mk-workspace.nix {
-      inherit pkgs lib;
+      inherit pkgs lib tools;
       gitFetch = _: gitRepoFixture;
     }) {
       inherit root;
@@ -94,11 +95,7 @@
   };
 
   mkFlake = import ./mk-flake.nix {
-    bloomeryLib = {
-      pkgs,
-      lib,
-    }:
-      import ./. {inherit pkgs lib;};
+    bloomeryLib = _: {mkWorkspace = rawMkWorkspace;};
   };
 
   mockNixpkgs = {
@@ -236,8 +233,8 @@
   # tools change; the release build and its checks must stay put.
   optimizeRoot = ../tests/optimize-workspace;
   optimizeBaseArgs = (import ./build-config.nix {inherit pkgs lib;}).load {root = optimizeRoot;};
-  mkOptimize = extra: (import ./mk-workspace.nix {inherit pkgs lib;}) (optimizeBaseArgs // extra);
-  optimizeBase = (import ./mk-workspace.nix {inherit pkgs lib;}) optimizeBaseArgs;
+  mkOptimize = extra: rawMkWorkspace (optimizeBaseArgs // extra);
+  optimizeBase = rawMkWorkspace optimizeBaseArgs;
   optimizeScriptChange = mkOptimize {
     optimize =
       optimizeBaseArgs.optimize

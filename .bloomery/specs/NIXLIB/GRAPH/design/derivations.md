@@ -15,6 +15,9 @@ evaluation with the crate ID and a request to run `bloomery sync`.
 
 The test runner, Topcoat bundler, unused dependency analyzer and dependency
 policy tool share one build-platform workspace with checks and dev shells disabled.
+Each workspace tool is selected lazily. The standalone artifacts binary can
+be selected without evaluating that workspace. Evaluation tests reuse one
+tool set for fixtures with the same package set.
 
 ## Crate compilation
 

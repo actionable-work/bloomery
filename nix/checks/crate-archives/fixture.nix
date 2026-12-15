@@ -3,7 +3,7 @@
   pkgs,
   lib,
 }: rec {
-  builders = import ../../../lib/builders/default.nix {inherit pkgs lib;};
+  builders = import ../../../lib/builders/default.nix {inherit pkgs lib tools;};
   buildCrate = builders.buildCrateWith {};
   tools = import ../../../lib/builders/build-tools.nix {inherit pkgs;};
   staging = import ../../../lib/builders/dependencies.nix {inherit lib tools;} {};

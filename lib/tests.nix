@@ -4,21 +4,22 @@
   treefmtNix ? null,
   flakeParts ? null,
 }: let
+  tools = import ./builders/build-tools.nix {inherit pkgs;};
   profile = import ./profile {inherit lib;};
   workspace = import ./workspace {inherit pkgs lib;};
-  mkFlakeTests = import ./mk-flake.test.nix {inherit pkgs lib treefmtNix flakeParts;};
+  mkFlakeTests = import ./mk-flake.test.nix {inherit pkgs lib tools treefmtNix flakeParts;};
   formatterTests = import ./formatters.test.nix {inherit pkgs lib treefmtNix;};
   buildConfigTests = import ./build-config.test.nix {inherit pkgs lib;};
-  mkWorkspaceTests = import ./mk-workspace.test.nix {inherit pkgs lib treefmtNix;};
+  mkWorkspaceTests = import ./mk-workspace.test.nix {inherit pkgs lib tools treefmtNix;};
   flakeModuleTests = import ./modules/flake-module.test.nix {inherit pkgs lib;};
-  builderTests = import ./builders/builders.test.nix {inherit pkgs lib;};
+  builderTests = import ./builders/builders.test.nix {inherit pkgs lib tools;};
   repositoryLayoutTests = import ./repository-layout.test.nix {inherit lib;};
   templatesSourceTests = import ./templates-source.test.nix {inherit pkgs lib;};
-  sourceIsolationTests = import ./source-isolation.test.nix {inherit pkgs lib;};
-  optimizeTestSuite = import ./optimize.test.nix {inherit pkgs lib;};
+  sourceIsolationTests = import ./source-isolation.test.nix {inherit pkgs lib tools;};
+  optimizeTestSuite = import ./optimize.test.nix {inherit pkgs lib tools;};
   optimizeTests = builtins.removeAttrs optimizeTestSuite ["optimizedBinarySmoke"];
-  graphTests = import ./graph.test.nix {inherit pkgs lib;};
-  namingTests = import ./naming.test.nix {inherit pkgs lib;};
+  graphTests = import ./graph.test.nix {inherit pkgs lib tools;};
+  namingTests = import ./naming.test.nix {inherit pkgs lib tools;};
   playwrightLazinessTests = import ./playwright/laziness.test.nix {inherit pkgs lib;};
 
   # Aggregate all colocated unit tests

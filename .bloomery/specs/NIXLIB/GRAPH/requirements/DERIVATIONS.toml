@@ -620,3 +620,10 @@ title = "External targets require metadata"
 manual = false
 design = "design/derivations.md#manifest-inputs"
 ears = { type = "unwanted_behavior", trigger = "an external crate lacks locked target metadata", system = "Bloomery", action = "fail evaluation naming the crate and directing the user to run bloomery sync" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-066"
+title = "Independent artifacts tool lookup"
+manual = false
+design = "design/derivations.md#manifest-inputs"
+ears = { type = "event", trigger = "a builder selects the artifacts tool", system = "Bloomery", action = "provide the bootstrap binary without evaluating the tool workspace" }

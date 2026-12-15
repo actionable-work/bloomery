@@ -19,6 +19,7 @@
 // (import ./unused-dependencies {inherit pkgs lib;})
 // (import ./lock-format {inherit pkgs lib;})
 // {
+  "core:build-tools-laziness" = import ../../lib/builders/build-tools.test.nix {inherit pkgs;};
   "core:check-command-catalog" = import ./check-command-catalog.test.nix {inherit pkgs lib system;};
   "core:library-name-reader" = import ./library-name-reader.nix {inherit pkgs lib;};
   # A generated database exercises the full check without evaluation-time reads.

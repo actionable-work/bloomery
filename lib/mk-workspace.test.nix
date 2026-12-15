@@ -1,9 +1,10 @@
 {
   pkgs,
+  tools ? import ./builders/build-tools.nix {inherit pkgs;},
   lib ? pkgs.lib,
   treefmtNix ? null,
 }: let
-  rawMkWorkspace = import ./mk-workspace.nix {inherit pkgs lib treefmtNix;};
+  rawMkWorkspace = import ./mk-workspace.nix {inherit pkgs lib tools treefmtNix;};
   mkWorkspace = args:
     rawMkWorkspace (args
       // {

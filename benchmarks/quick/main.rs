@@ -53,10 +53,8 @@ fn nix(program: &str, source: &Path, root: &Path) -> Command {
 }
 
 type Graph = BTreeSet<String>;
-fn closure(json: &Path, group: &str) -> Graph {
-    let paths = run(Command::new("jq")
-        .args(["-er", &format!(".{group}[]")])
-        .arg(json));
+fn closure(json: &Path, selector: &str) -> Graph {
+    let paths = run(Command::new("jq").args(["-er", selector]).arg(json));
     let deps = run(Command::new("nix-store").arg("-qR").args(paths.lines()));
     let graph: Graph = deps
         .lines()
@@ -68,6 +66,15 @@ fn closure(json: &Path, group: &str) -> Graph {
 }
 
 type Metrics = BTreeMap<String, usize>;
+
+fn graph_selection(mutation: bool) -> (&'static str, &'static str) {
+    if mutation {
+        ("graphs.packages", ".[]")
+    } else {
+        ("graphs", ".packages[]")
+    }
+}
+
 fn measure(name: &str, scenario: Option<&Scenario>, metrics: &mut Metrics) -> Graph {
     let root = fixture(name);
     if let Some(s) = scenario {
@@ -87,6 +94,7 @@ fn measure(name: &str, scenario: Option<&Scenario>, metrics: &mut Metrics) -> Gr
     }
     let stats = env::temp_dir().join("stats.json");
     let json = env::temp_dir().join("graphs.json");
+    let (attribute, packages_selector) = graph_selection(scenario.is_some());
     let output = run(nix("nix-instantiate", &env::current_dir().unwrap(), &root)
         .args([
             "--eval",
@@ -94,16 +102,16 @@ fn measure(name: &str, scenario: Option<&Scenario>, metrics: &mut Metrics) -> Gr
             "--strict",
             "--json",
             "-A",
-            "graphs",
+            attribute,
         ])
         .env("NIX_SHOW_STATS", "1")
         .env("NIX_SHOW_STATS_PATH", &stats));
     fs::write(&json, output).unwrap();
-    let packages = closure(&json, "packages");
+    let packages = closure(&json, packages_selector);
     if scenario.is_none() {
         let thunks = run(Command::new("jq").args(["-er", ".nrThunks"]).arg(stats));
         metrics.insert(format!("{name}.thunks"), thunks.trim().parse().unwrap());
-        metrics.insert(format!("{name}.checks"), closure(&json, "checks").len());
+        metrics.insert(format!("{name}.checks"), closure(&json, ".checks[]").len());
         metrics.insert(format!("{name}.packages"), packages.len());
     }
     fs::remove_dir_all(root).unwrap();
@@ -252,6 +260,12 @@ fn main() {
         Some("timed") => timed(&scenarios),
         _ => unreachable!(),
     }
+}
+
+#[test]
+fn only_baselines_request_checks() {
+    assert_eq!(graph_selection(false), ("graphs", ".packages[]"));
+    assert_eq!(graph_selection(true), ("graphs.packages", ".[]"));
 }
 
 #[test]

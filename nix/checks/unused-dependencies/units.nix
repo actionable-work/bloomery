@@ -2,10 +2,11 @@
 # compiler flags.
 {
   pkgs,
+  tools,
   lib,
 }: let
-  workspaceTests = import ../../../lib/mk-workspace.test.nix {inherit pkgs lib;};
-  builderTests = import ../../../lib/builders/builders.test.nix {inherit pkgs lib;};
+  workspaceTests = import ../../../lib/mk-workspace.test.nix {inherit pkgs lib tools;};
+  builderTests = import ../../../lib/builders/builders.test.nix {inherit pkgs lib tools;};
   targetTests = import ../../../lib/workspace/cargo-targets.test.nix {inherit lib;};
   failures = lib.runTests (
     {
