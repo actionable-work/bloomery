@@ -143,6 +143,12 @@ pub struct BatchRealization {
     pub operational_error: Option<String>,
 }
 
+#[derive(Clone, Copy, Default)]
+pub struct BatchOptions {
+    pub fail_fast: bool,
+    pub rebuild: bool,
+}
+
 pub trait NixBackend: Send + Sync {
     fn host_system(&self, root: &Path) -> Result<String, String>;
     /// Read one system's check catalog.
@@ -171,7 +177,7 @@ pub trait NixBackend: Send + Sync {
         &self,
         root: &Path,
         plans: &[CheckPlan],
-        fail_fast: bool,
+        options: BatchOptions,
         log_path: &Path,
         cancellation: CancellationToken,
         progress: &ProgressSink,
@@ -681,7 +687,7 @@ impl NixBackend for NixCli {
         &self,
         root: &Path,
         plans: &[CheckPlan],
-        fail_fast: bool,
+        options: BatchOptions,
         log_path: &Path,
         cancellation: CancellationToken,
         progress: &ProgressSink,
@@ -707,7 +713,10 @@ impl NixBackend for NixCli {
             collector.set_output_metadata(metadata);
             collector.defer_unmapped_substitutions();
         }
-        let mut args = batch_build_args(&derivations, fail_fast);
+        let mut args = batch_build_args(&derivations, options.fail_fast);
+        if options.rebuild {
+            args.push("--rebuild".into());
+        }
         if active {
             args.push(OsString::from("--log-format"));
             args.push(OsString::from("internal-json"));
@@ -736,6 +745,10 @@ impl NixBackend for NixCli {
             NixTaskResult::Failed { .. } => {
                 collector.finish_failure();
                 let text = String::from_utf8_lossy(&retained);
+                // A failed rebuild can leave every original output valid.
+                let operational_error = options.rebuild.then(|| {
+                    "Duration initialization rebuild failed. See nix-batch.log".to_owned()
+                });
                 BatchRealization {
                     failures: segment_failure_blocks(&text)
                         .into_iter()
@@ -743,7 +756,7 @@ impl NixBackend for NixCli {
                         .collect(),
                     dependencies,
                     canceled: false,
-                    operational_error: None,
+                    operational_error,
                 }
             }
             NixTaskResult::Canceled => {
@@ -1599,7 +1612,7 @@ mod tests {
             &self,
             _root: &Path,
             _plans: &[super::CheckPlan],
-            _fail_fast: bool,
+            _options: super::BatchOptions,
             _log_path: &Path,
             _cancellation: CancellationToken,
             _progress: &bloomery_check_support::progress::ProgressSink,

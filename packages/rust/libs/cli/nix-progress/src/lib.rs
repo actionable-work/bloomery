@@ -337,12 +337,17 @@ fn parse_test(payload: &str, binary: bool) -> Option<TestTiming> {
     } else {
         Vec::new()
     };
+    let status = match field("status") {
+        Some(status) => status,
+        None if kind == "playwright-suite" && value.get("status").is_none() => "unknown".into(),
+        None => return None,
+    };
     Some(TestTiming {
         kind,
         source,
         test,
         tags,
-        status: field("status")?,
+        status,
         duration_ms,
     })
 }

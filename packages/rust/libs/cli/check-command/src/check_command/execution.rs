@@ -1,6 +1,6 @@
 use super::catalog::{
-    BatchRealization, CheckPlan, NixBackend, NixTaskResult, RecordedFormatter, SystemCatalog,
-    TREEFMT_CHECK_ATTRIBUTE, nix_check_id,
+    BatchOptions, BatchRealization, CheckPlan, NixBackend, NixTaskResult, RecordedFormatter,
+    SystemCatalog, TREEFMT_CHECK_ATTRIBUTE, nix_check_id,
 };
 use super::command::{
     Catalog, CheckArgs, CheckContext, CheckError, PlannedCatalog, discover_for_selection,
@@ -75,6 +75,11 @@ fn prepare_check_run(
     args: &CheckArgs,
     context: &CheckContext<'_>,
 ) -> Result<PreparedCheckRun, CheckError> {
+    if args.init_durations && context.no_write {
+        return Err(CheckError::usage(
+            "--init-durations requires write mode. Remove --no-write.",
+        ));
+    }
     // No-write mode needs the native formatter derivation even for a
     // static-only partial selection, so it always reads system catalogs.
     let discovery_selectors: &[String] = if context.no_write {
@@ -138,7 +143,20 @@ fn prepare_check_run(
         .as_ref()
         .and_then(|(_, catalog)| catalog.recorded.as_ref())
         .and_then(|recorded| recorded.formatter.clone());
-    let policies = StaticPolicies::load(context.root, &selected)?;
+    let mut policies = StaticPolicies::load(context.root, &selected)?;
+    if args.init_durations {
+        if !selected.iter().any(|id| id.starts_with("nix:")) {
+            return Err(CheckError::usage(
+                "--init-durations requires selected Nix checks",
+            ));
+        }
+        if policies.duration.is_none() {
+            return Err(CheckError::usage(
+                "Set checks.testDuration.enable = true before using --init-durations",
+            ));
+        }
+        policies.init_durations = true;
+    }
     let store =
         store::RunStore::open(context.root, context.cache_base).map_err(CheckError::operational)?;
     let allocation = store.allocate().map_err(CheckError::operational)?;
@@ -364,6 +382,7 @@ fn execute_after_formatter(
 
 fn not_run_results(selected: &BTreeSet<String>, format: &FormatGate) -> ExecutionResults {
     ExecutionResults {
+        duration_notices: Vec::new(),
         incomplete_timings: false,
         outcomes: selected
             .iter()
@@ -540,6 +559,7 @@ fn assemble_completed_record(
         health_report_available,
         operational_error.is_none(),
     );
+    notices.splice(0..0, results.duration_notices);
     if results.incomplete_timings {
         notices.insert(
             0,
@@ -822,6 +842,7 @@ fn test_timing_row(check: &str, timing: &bloomery_check_support::progress::TestT
 }
 
 struct ExecutionResults {
+    duration_notices: Vec<super::model::Notice>,
     incomplete_timings: bool,
     outcomes: BTreeMap<String, CheckRecord>,
     failures: Vec<FailureDraft>,
@@ -909,6 +930,7 @@ const UNUSED_DEPENDENCIES_ID: &str = "static:unused-dependencies";
 /// policy is present exactly when its check is selected.
 #[derive(Clone, Default)]
 struct StaticPolicies {
+    init_durations: bool,
     duration: Option<bloomery_model::slow_tests::DurationPolicy>,
     slow: Option<(bloomery_model::slow_tests::SlowTests, Vec<String>)>,
     clippy: Option<bloomery_model::clippy::ClippySuppressionConfig>,
@@ -933,6 +955,7 @@ impl StaticPolicies {
         let loaded = bloomery_model::config::load_with_raw(root).map_err(operational)?;
         let raw = loaded.raw.as_ref();
         Ok(Self {
+            init_durations: false,
             duration: bloomery_model::slow_tests::DurationPolicy::from_raw(raw),
             slow: slow_selected.then(|| {
                 (
@@ -1040,6 +1063,7 @@ fn build_initial_tasks<'a>(inputs: InitialTaskInputs<'a>) -> Vec<InitialWork<'a>
             batch_plans,
             batch_derivations,
             batch_outputs,
+            init_durations: policies.init_durations,
             fail_fast,
             sink,
         }));
@@ -1063,6 +1087,7 @@ struct BatchTaskInputs<'a> {
     batch_plans: Vec<CheckPlan>,
     batch_derivations: Vec<String>,
     batch_outputs: BTreeMap<String, Vec<String>>,
+    init_durations: bool,
     fail_fast: bool,
     sink: &'a ProgressSink,
 }
@@ -1075,6 +1100,7 @@ fn batch_task<'a>(inputs: BatchTaskInputs<'a>) -> InitialWork<'a> {
         batch_plans,
         batch_derivations,
         batch_outputs,
+        init_durations,
         fail_fast,
         sink,
     } = inputs;
@@ -1128,7 +1154,10 @@ fn batch_task<'a>(inputs: BatchTaskInputs<'a>) -> InitialWork<'a> {
                     backend,
                     &root,
                     &batch_plans,
-                    fail_fast,
+                    BatchOptions {
+                        fail_fast,
+                        rebuild: init_durations,
+                    },
                     &log_path,
                     cancellation,
                     &sink,
@@ -1184,19 +1213,49 @@ fn realize_observing_checks(
     backend: &dyn NixBackend,
     root: &Path,
     plans: &[CheckPlan],
-    fail_fast: bool,
+    options: BatchOptions,
     log_path: &Path,
     cancellation: CancellationToken,
     sink: &ProgressSink,
 ) -> BatchRealization {
+    if options.rebuild {
+        // Nix requires valid outputs for --rebuild. Warm missing outputs first,
+        // then rerun only checks that were reused or substituted.
+        let warm = backend.realize_batch(
+            root,
+            plans,
+            BatchOptions {
+                rebuild: false,
+                ..options
+            },
+            log_path,
+            cancellation.clone(),
+            sink,
+        );
+        if warm.canceled || warm.operational_error.is_some() || !warm.failures.is_empty() {
+            return warm;
+        }
+        let cached = plans
+            .iter()
+            .filter(|plan| {
+                plan.derivation
+                    .as_ref()
+                    .is_some_and(|drv| sink.timing(drv).is_none())
+            })
+            .cloned()
+            .collect::<Vec<_>>();
+        if cached.is_empty() {
+            return warm;
+        }
+        return backend.realize_batch(root, &cached, options, log_path, cancellation, sink);
+    }
     if !sink.is_enabled() {
-        return backend.realize_batch(root, plans, fail_fast, log_path, cancellation, sink);
+        return backend.realize_batch(root, plans, options, log_path, cancellation, sink);
     }
     std::thread::scope(|scope| {
         let (sender, receiver) = mpsc::channel();
         scope.spawn(move || {
-            let result =
-                backend.realize_batch(root, plans, fail_fast, log_path, cancellation, sink);
+            let result = backend.realize_batch(root, plans, options, log_path, cancellation, sink);
             let _ = sender.send(result);
         });
         let mut pending = plans.to_vec();
@@ -1287,6 +1346,7 @@ fn execute_selected<W: Write>(
     let sink = ProgressSink::new(event_sender, progress.is_enabled())
         .with_metadata(checks, output_metadata)
         .with_run_start(allocation.start);
+    let init_durations = policies.init_durations;
     let duration = policies.duration.clone();
     let initial_tasks = build_initial_tasks(InitialTaskInputs {
         root,
@@ -1357,7 +1417,20 @@ fn execute_selected<W: Write>(
         }
     }
 
-    if let Some(policy) = duration {
+    let mut duration_notices = Vec::new();
+    let incomplete = tests.incomplete
+        || nix_checks
+            .iter()
+            .any(|id| outcomes[id].outcome == Outcome::Passed && outcomes[id].timing.is_none());
+    if init_durations && incomplete && failures.is_empty() && !reduction.batch_canceled {
+        operational_error.get_or_insert_with(|| {
+            "Duration initialization did not capture all selected timings".into()
+        });
+    }
+    if let Some(policy) = duration
+        && (!init_durations
+            || (operational_error.is_none() && !incomplete && !reduction.batch_canceled))
+    {
         match bloomery_check_health::duration_findings(
             root,
             &policy,
@@ -1365,6 +1438,7 @@ fn execute_selected<W: Write>(
             &rows,
             health_report.as_mut(),
             no_write,
+            &mut duration_notices,
         ) {
             Ok(findings) => {
                 for finding in findings {
@@ -1386,6 +1460,7 @@ fn execute_selected<W: Write>(
 
     let stored = allocation.retain_test_timings(&rows);
     Ok(ExecutionResults {
+        duration_notices,
         incomplete_timings: tests.incomplete || stored.is_err(),
         outcomes,
         failures,

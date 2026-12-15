@@ -220,6 +220,7 @@ pub(super) fn run_at_with(
         selectors,
         systems,
         jobs,
+        init_durations,
         fail_fast,
     } = args;
     match operation {
@@ -259,6 +260,7 @@ pub(super) fn run_at_with(
                 selectors,
                 systems,
                 jobs,
+                init_durations,
                 fail_fast,
             },
             &context,

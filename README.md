@@ -16,6 +16,20 @@ Inspired by `oxalica/nocargo`, this flake:
 
 ---
 
+## Adopting test duration budgets
+
+Set `checks.testDuration.enable = true` in `.bloomery/config.toml`. Before
+editing tests, run `bloomery check --init-durations` on each CI system and
+commit `.bloomery/test-duration-summary.json` (or your configured baseline).
+This builds all selected Nix checks and uses `nix build --rebuild` for cache
+hits, including Rust and Playwright checks. Use `--check` to limit the scope.
+
+Run `bloomery check --no-write` in CI. First measurements above budget produce
+notices in CI. A local write run accepts them, including slow tests added in
+the same edit that first measures a check. Commit baseline updates so CI can
+enforce subsequent regressions and new slow tests. Repeating initialization
+keeps existing limits in force.
+
 ## Consumer API
 
 Bloomery exposes a single constructor, `bloomery.mkFlake`. It reads every build

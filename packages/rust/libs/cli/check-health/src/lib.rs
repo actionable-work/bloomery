@@ -2,15 +2,19 @@ pub mod health;
 pub mod health_report;
 
 use bloomery_check::slow_tests::{duration_sources, slow_tag};
-use bloomery_check_support::model::{CheckRecord, FailureDraft, FailureLocation, Outcome};
+use bloomery_check_support::model::{CheckRecord, FailureDraft, FailureLocation, Notice, Outcome};
 use bloomery_check_support::model::{DurationMeasurement, DurationReview, finding};
 use bloomery_model::slow_tests::DurationPolicy;
 use bloomery_model::slow_tests::DurationSources;
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-type Accepted = BTreeMap<String, u64>;
+#[derive(Clone, Default, PartialEq)]
+struct Baseline {
+    accepted: BTreeMap<String, u64>,
+    measured: BTreeSet<String>,
+}
 
 /// Evaluate after output validation, while failures can still join the run's numbering.
 pub fn duration_findings(
@@ -20,6 +24,7 @@ pub fn duration_findings(
     rows: &[Value],
     report: Option<&mut Value>,
     no_write: bool,
+    notices: &mut Vec<Notice>,
 ) -> Result<Vec<FailureDraft>, String> {
     let mut failures = Vec::new();
     let sources = if report.is_some()
@@ -47,13 +52,15 @@ pub fn duration_findings(
     }
     let destination =
         health::validate_destination(root, &policy.baseline, &Value::Null, &Value::Null)?;
-    let previous = read_accepted(&destination)?;
-    let mut accepted = previous.clone().unwrap_or_default();
+    let previous = read_baseline(&destination)?;
+    let mut next = previous.clone();
     let mut review = DurationReview {
         margin: policy.margin,
         percent: policy.percent,
-        bootstrap: previous.is_none() && !no_write,
-        accepted: &mut accepted,
+        measured: &previous.measured,
+        notices,
+        no_write,
+        accepted: &mut next.accepted,
         failures: &mut failures,
     };
     for (check, ms) in &built {
@@ -76,8 +83,11 @@ pub fn duration_findings(
             review.measure(check, sample);
         }
     }
-    if !no_write && previous.as_ref() != Some(&accepted) {
-        let summary = json!({"schema_version":1,"accepted_ms":accepted});
+    next.measured
+        .extend(built.keys().map(|check| check.to_string()));
+    if !no_write && previous != next {
+        let summary =
+            json!({"schema_version":1,"accepted_ms":next.accepted,"measured_checks":next.measured});
         let mut bytes = serde_json::to_vec_pretty(&summary).map_err(|e| e.to_string())?;
         bytes.push(b'\n');
         bloomery_check_storage::store::atomic_replace(&destination, &bytes)?;
@@ -85,10 +95,10 @@ pub fn duration_findings(
     Ok(failures)
 }
 
-fn read_accepted(path: &Path) -> Result<Option<Accepted>, String> {
+fn read_baseline(path: &Path) -> Result<Baseline, String> {
     let bytes = match std::fs::read(path) {
         Ok(bytes) => bytes,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Baseline::default()),
         Err(e) => return Err(e.to_string()),
     };
     let mut value: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
@@ -98,9 +108,21 @@ fn read_accepted(path: &Path) -> Result<Option<Accepted>, String> {
     let entries = value
         .get_mut("accepted_ms")
         .ok_or("missing accepted_ms in duration summary")?;
-    serde_json::from_value(entries.take())
-        .map(Some)
-        .map_err(|e| e.to_string())
+    let accepted: BTreeMap<String, u64> =
+        serde_json::from_value(entries.take()).map_err(|e| e.to_string())?;
+    let mut measured: BTreeSet<String> = value
+        .get_mut("measured_checks")
+        .map(|checks| serde_json::from_value(checks.take()))
+        .transpose()
+        .map_err(|e| e.to_string())?
+        .unwrap_or_default();
+    // Older summaries only identify checks that exceeded a limit.
+    measured.extend(
+        accepted
+            .keys()
+            .filter_map(|key| key.split_once(' ').map(|(id, _)| id.to_owned())),
+    );
+    Ok(Baseline { accepted, measured })
 }
 
 fn test_sample(

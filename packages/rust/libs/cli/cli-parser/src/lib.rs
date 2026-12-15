@@ -552,6 +552,10 @@ struct RawCheckArgs {
     /// Stop admitting checks after the first observed check failure.
     #[arg(long)]
     fail_fast: bool,
+
+    /// Initialize enabled duration budgets by rebuilding cached selected checks.
+    #[arg(long)]
+    init_durations: bool,
 }
 
 impl From<RawCheckArgs> for CheckArgs {
@@ -562,6 +566,7 @@ impl From<RawCheckArgs> for CheckArgs {
             systems: args.systems,
             jobs: args.jobs,
             fail_fast: args.fail_fast,
+            init_durations: args.init_durations,
         }
     }
 }

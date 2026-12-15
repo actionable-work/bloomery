@@ -260,7 +260,9 @@ pub struct DurationMeasurement {
 pub struct DurationReview<'a> {
     pub percent: u64,
     pub margin: u64,
-    pub bootstrap: bool,
+    pub measured: &'a std::collections::BTreeSet<String>,
+    pub notices: &'a mut Vec<Notice>,
+    pub no_write: bool,
     pub accepted: &'a mut BTreeMap<String, u64>,
     pub failures: &'a mut Vec<FailureDraft>,
 }
@@ -279,8 +281,15 @@ impl DurationReview<'_> {
             self.accepted.remove(&key);
             return;
         }
-        if self.bootstrap {
-            self.accepted.insert(key, ms);
+        if !self.measured.contains(check) {
+            if self.no_write {
+                self.notices.push(Notice {
+                    code: "DurationFirstMeasurement".into(),
+                    message: format!("{key} took {ms} ms (limit {limit} ms) on first measurement. Run bloomery check --init-durations to record the baseline."),
+                });
+            } else {
+                self.accepted.insert(key, ms);
+            }
             return;
         }
         let baseline = self.accepted.get(&key).copied();
@@ -338,7 +347,9 @@ mod tests {
         let mut review = super::DurationReview {
             percent: 50,
             margin: 2000,
-            bootstrap: false,
+            measured: &std::collections::BTreeSet::from(["check".into()]),
+            notices: &mut Vec::new(),
+            no_write: false,
             accepted: &mut accepted,
             failures: &mut failures,
         };

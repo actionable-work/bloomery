@@ -136,6 +136,7 @@ pub struct CheckArgs {
     pub systems: Vec<String>,
     pub jobs: Option<usize>,
     pub fail_fast: bool,
+    pub init_durations: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

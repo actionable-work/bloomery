@@ -108,7 +108,10 @@ Realize the selected derivation plan with one `nix build --no-link` invocation
 for the run, passing each evaluated derivation as an output installable
 (`<drv>^*`) so no flake attribute is re-evaluated. Nix owns the dependency graph
 and deduplicates shared derivations through its store locks; Bloomery submits the
-plan once and retains an outcome for each selected check.
+plan once and retains an outcome for each selected check. For explicit duration
+initialization only, follow successful realization with one batched
+`nix build --rebuild` for selected derivations without fresh timings.
+A rebuild error prevents initialization even if old outputs remain valid.
 
 Default execution passes `--keep-going`, so Nix attempts every derivation whose
 prerequisites permit realization, including siblings of a failing derivation.

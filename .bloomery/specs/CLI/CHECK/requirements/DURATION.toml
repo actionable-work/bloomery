@@ -13,14 +13,14 @@ id = "CLI-CHECK-DURATION-002"
 title = "Initialize the duration baseline"
 manual = false
 design = "design/duration.md"
-ears = { type = "ubiquitous", system = "Bloomery", action = "accept existing excesses on the first write with built checks" }
+ears = { type = "event", trigger = "a write run first measures a check", system = "Bloomery", action = "accept its existing duration excesses" }
 
 [[requirements]]
 id = "CLI-CHECK-DURATION-003"
 title = "Limit new durations"
 manual = false
 design = "design/duration.md"
-ears = { type = "ubiquitous", system = "Bloomery", action = "fail fresh tests, Rust binaries and derivations above their limits plus the noise margin" }
+ears = { type = "state", state = "a check has been measured previously", system = "Bloomery", action = "fail new tests, Rust binaries and derivations above their limits plus the noise margin" }
 
 [[requirements]]
 id = "CLI-CHECK-DURATION-004"
@@ -70,3 +70,31 @@ title = "Limit crate exceptions"
 manual = false
 design = "design/duration.md"
 ears = { type = "ubiquitous", system = "Bloomery", action = "report slow exception counts and caps per crate in check health and fail above the cap" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-011"
+title = "Record measured checks"
+manual = false
+design = "design/duration.md"
+ears = { type = "event", trigger = "a write run measures a successful check", system = "Bloomery", action = "persist its system-qualified identity even when all durations meet budget" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-012"
+title = "Report first observations"
+manual = false
+design = "design/duration.md"
+ears = { type = "event", trigger = "a no-write run first measures a check", system = "Bloomery", action = "report its excesses without failing or changing the baseline" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-013"
+title = "Initialize cached durations"
+manual = false
+design = "design/duration.md"
+ears = { type = "event", trigger = "check --init-durations runs with budgets enabled in write mode", system = "Bloomery", action = "force fresh measurements for selected cached derivations including Rust and Playwright tests" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-014"
+title = "Guard duration initialization"
+manual = false
+design = "design/duration.md"
+ears = { type = "event", trigger = "duration initialization is requested without enabled budgets or in no-write mode", system = "Bloomery", action = "reject the request before building" }
