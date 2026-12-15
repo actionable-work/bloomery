@@ -66,6 +66,48 @@ pub struct PlanError {
     pub message: String,
 }
 
+impl CheckPlan {
+    pub fn output_error(&self, valid: &BTreeSet<String>) -> Option<PlanError> {
+        if self.eval_error.is_some()
+            || !self.attribute.ends_with("workspace:yanked")
+            || !self.outputs.iter().all(|p| valid.contains(p))
+        {
+            return self.eval_error.clone();
+        }
+        check_yank_expiry(&self.outputs)
+            .err()
+            .map(|message| PlanError {
+                code: "YankExceptionExpiry".into(),
+                message,
+            })
+    }
+}
+
+// A cached derivation can outlive its reviewed exceptions.
+fn check_yank_expiry(outputs: &[String]) -> Result<(), String> {
+    for output in outputs {
+        let path = Path::new(output).join("yank-expiries.json");
+        if !path.try_exists().map_err(|e| e.to_string())? {
+            continue;
+        }
+        let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+        let deadlines: BTreeMap<String, u64> =
+            serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|e| e.to_string())?
+            .as_secs();
+        for (key, end) in deadlines {
+            if now >= end {
+                return Err(format!(
+                    "{key} yank exception expired. Run `bloomery sync --update`."
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Maps derivation store paths to their output paths and direct input
 /// derivations: `(outputs_by_derivation, dependencies_by_derivation)`.
 type PlanMetadata = (BTreeMap<String, Vec<String>>, BTreeMap<String, Vec<String>>);
@@ -2168,6 +2210,28 @@ mod tests {
             nix_log_store_path(format!("build output mentions nix log {path}").as_bytes())
                 .is_none()
         );
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("NIXLIB-GRAPH-POLICY-028"))]
+    fn cached_success_expires_without_rebuilding() {
+        let dir = std::env::temp_dir().join(format!("bloomery-expiry-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("yank-expiries.json");
+        let output = dir.display().to_string();
+        let plan = super::CheckPlan {
+            attribute: "workspace:yanked".into(),
+            eval_error: None,
+            derivation: None,
+            outputs: vec![output.clone()],
+        };
+        let valid = BTreeSet::from([output]);
+        fs::write(&path, r#"{"demo@1.0.0":4102444800}"#).unwrap();
+        assert!(plan.output_error(&valid).is_none());
+        fs::write(path, r#"{"demo@1.0.0":1}"#).unwrap();
+        let error = plan.output_error(&valid).unwrap();
+        fs::remove_dir_all(dir).unwrap();
+        assert!(error.message.contains("demo@1.0.0 yank exception expired"));
     }
 
     fn strings(arguments: &[OsString]) -> Vec<String> {

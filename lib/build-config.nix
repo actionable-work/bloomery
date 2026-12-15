@@ -595,7 +595,18 @@
         yanked = let
           config = checkTable "checks.yanked" ["enable" "exceptions"] (rawChecks.yanked or {});
           exceptions = config.exceptions or {};
-          valid = key: lib.hasInfix "@" key && builtins.match packageSelectorPattern key != null && isString exceptions.${key} && builtins.match ".*[^[:space:]].*" exceptions.${key} != null;
+          valid = key: let
+            entry = exceptions.${key};
+            reason =
+              if isAttrs entry
+              then entry.reason or null
+              else entry;
+          in
+            lib.hasInfix "@" key
+            && builtins.match packageSelectorPattern key != null
+            && isString reason
+            && builtins.match ".*[^[:space:]].*" reason != null
+            && (!isAttrs entry || (builtins.removeAttrs entry ["reason" "until"] == {} && (!(entry ? until) || builtins.match "[0-9]{4}-[0-9]{2}-[0-9]{2}" entry.until != null)));
         in
           if isAttrs exceptions && builtins.all valid (attrNames exceptions)
           then checkBooleanEnable "checks.yanked" config

@@ -235,9 +235,9 @@ pub fn run_with_options(
     })
 }
 
-struct Releases {
+struct Releases<L> {
     policy: cooldown::Policy,
-    registry: cooldown::Registry<cooldown::CratesIo>,
+    registry: cooldown::Registry<L>,
     held_back: Vec<Hold>,
 }
 
@@ -265,7 +265,7 @@ fn sync_flake(
     stdout: &mut impl Write,
     stderr: &mut impl Write,
     state: &mut RunState,
-    releases: &mut Releases,
+    releases: &mut Releases<impl cooldown::Lookup>,
 ) -> Result<(), SyncError> {
     let root = &flake.root;
     if plan.update_nix {
@@ -325,16 +325,55 @@ fn sync_flake(
         stage,
         stderr,
         state,
-    )?;
+    );
+    // An exact yanked requirement can stop Cargo before it writes any lock.
+    // Run the same precise repair against the original graph in that case.
+    let rejection = match output {
+        Ok(output) => {
+            if plan.update_rust {
+                forward_stream(&output.stdout, stdout, "Cargo update output", state)?;
+            }
+            None
+        }
+        Err(error) if original.is_some() && cooldown::cargo_rejected_yank(error.message()) => {
+            Some(error)
+        }
+        Err(error) => return Err(error),
+    };
     if plan.update_rust {
-        forward_stream(&output.stdout, stdout, "Cargo update output", state)?;
         let result = cooldown::enforce(
             root,
             original.as_deref(),
             &releases.policy,
             &mut releases.registry,
             |spec, version| pin_release(root, runner, spec, version),
-        );
+        )
+        .and_then(|holds| {
+            if let Some(error) = rejection {
+                if std::fs::read(&path).ok() == original {
+                    return Err(error.message);
+                }
+                // Repeat the broad update so unrelated dependencies are still updated.
+                execute(
+                    runner,
+                    OsStr::new("cargo"),
+                    &arguments,
+                    root,
+                    stage,
+                    stderr,
+                    state,
+                )
+                .map_err(|e| e.message)?;
+                return cooldown::enforce(
+                    root,
+                    original.as_deref(),
+                    &releases.policy,
+                    &mut releases.registry,
+                    |spec, version| pin_release(root, runner, spec, version),
+                );
+            }
+            Ok(holds)
+        });
         let holds = result.map_err(|error| {
             let restored = match original {
                 Some(bytes) => std::fs::write(path, bytes),
@@ -709,7 +748,12 @@ mod tests {
                         .first()
                         .is_some_and(|arg| arg == "update") =>
                 {
-                    if !working_directory.join("Cargo.lock").exists() {
+                    if invocation.arguments.get(1).is_some_and(|s| s == "-p") {
+                        let path = working_directory.join("Cargo.lock");
+                        let (_, old) = invocation.arguments[2].split_once('@').unwrap();
+                        let lock = fs::read_to_string(&path)?;
+                        fs::write(path, lock.replace(old, &invocation.arguments[4]))?;
+                    } else if !working_directory.join("Cargo.lock").exists() {
                         fs::write(working_directory.join("Cargo.lock"), "version = 4\n")?;
                     } else {
                         let mut lock = fs::read(working_directory.join("Cargo.lock"))?;
@@ -1105,6 +1149,147 @@ mod tests {
         );
         assert!(stdout.contains("updated ecosystems: nix"));
         assert!(fixture.root.join("flake.lock").exists());
+    }
+
+    struct Yanked(bool);
+    impl super::cooldown::Lookup for Yanked {
+        fn releases(&self, name: &str) -> Result<Vec<super::cooldown::Release>, String> {
+            assert_eq!(name, "fixture-a");
+            let mut records = vec![super::cooldown::Release {
+                version: "1.0.0".into(),
+                published: "2026-01-01T00:00:00Z".into(),
+                yanked: true,
+            }];
+            if self.0 {
+                records.insert(
+                    0,
+                    super::cooldown::Release {
+                        version: "1.0.1".into(),
+                        published: "2026-01-02T00:00:00Z".into(),
+                        yanked: false,
+                    },
+                );
+            }
+            Ok(records)
+        }
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-SYNC-COOLDOWN-022"))]
+    fn retries_broad_update_only_for_cargo_yank_diagnostics() {
+        for message in [
+            "error: /tmp/yanked/Cargo.toml",
+            "error: crate yanked-helper",
+            "version file is yanked",
+        ] {
+            assert!(!super::cooldown::cargo_rejected_yank(message));
+        }
+        let fixture = Fixture::new();
+        fs::write(fixture.root.join("Cargo.lock"), "version=4\n[[package]]\nname='fixture-a'\nversion='1.0.0'\nsource='registry+https://index.crates.io'\n").unwrap();
+        let mut runner = FakeRunner {
+            fail_at: Some(1),
+            failure_stderr: b"error: failed to select a version\n  version 1.0.0 is yanked\n"
+                .to_vec(),
+            metadata: String::from_utf8(fixture_metadata())
+                .unwrap()
+                .replace("1.0.0", "1.0.1")
+                .into_bytes(),
+            ..Default::default()
+        };
+        let mut releases = super::Releases {
+            policy: super::cooldown::Policy::from_config(None, &Default::default()).unwrap(),
+            registry: super::cooldown::Registry::new(Yanked(true)),
+            held_back: vec![],
+        };
+        super::sync_flake(
+            &super::traversal::Flake {
+                root: fixture.root.clone(),
+                relative: PathBuf::new(),
+                has_cargo: true,
+            },
+            &super::UpdatePlan {
+                update_rust: true,
+                update_nix: false,
+            },
+            &mut runner,
+            &mut Vec::new(),
+            &mut Vec::new(),
+            &mut super::RunState::default(),
+            &mut releases,
+        )
+        .unwrap();
+        assert_eq!(runner.calls[0].arguments, runner.calls[2].arguments);
+        assert_eq!(
+            runner.calls[1].arguments,
+            ["update", "-p", "fixture-a@1.0.0", "--precise", "1.0.1"]
+        );
+        assert_eq!(runner.calls[3].arguments[0], "metadata");
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-SYNC-COOLDOWN-020"))]
+    #[cfg_attr(any(), bloomery("CLI-SYNC-COOLDOWN-019"))]
+    fn plain_sync_snapshots_a_yank_and_failed_update_restores_the_lock() {
+        let fixture = Fixture::new();
+        let path = fixture.root.join("Cargo.lock");
+        let lock = "version=4
+[[package]]
+name='fixture-a'
+version='1.0.0'
+source='registry+https://index.crates.io'
+";
+        fs::write(&path, lock).unwrap();
+        let mut releases = super::Releases {
+            policy: super::cooldown::Policy::from_config(None, &Default::default()).unwrap(),
+            registry: super::cooldown::Registry::new(Yanked(false)),
+            held_back: vec![],
+        };
+        for update_rust in [false, true] {
+            let mut runner = FakeRunner {
+                fail_at: update_rust.then_some(1),
+                failure_stderr: b"version 1.0.0 is yanked".to_vec(),
+                ..Default::default()
+            };
+            let result = super::sync_flake(
+                &super::traversal::Flake {
+                    root: fixture.root.clone(),
+                    relative: PathBuf::new(),
+                    has_cargo: true,
+                },
+                &super::UpdatePlan {
+                    update_rust,
+                    update_nix: false,
+                },
+                &mut runner,
+                &mut Vec::new(),
+                &mut Vec::new(),
+                &mut super::RunState::default(),
+                &mut releases,
+            );
+            if update_rust {
+                assert!(
+                    result
+                        .unwrap_err()
+                        .message()
+                        .contains("cannot move yanked fixture-a@1.0.0")
+                );
+            } else {
+                result.unwrap();
+                assert!(
+                    runner
+                        .calls
+                        .iter()
+                        .all(|call| call.arguments[0] == "metadata")
+                );
+                let snapshot = fs::read_to_string(fixture.root.join("bloomery.lock")).unwrap();
+                assert_eq!(
+                    bloomery_lockfile::decode(&snapshot).unwrap().packages["fixture-a-1.0.0"]
+                        .yanked,
+                    Some(true)
+                );
+            }
+            assert_eq!(fs::read_to_string(&path).unwrap(), lock);
+        }
     }
 
     #[test]

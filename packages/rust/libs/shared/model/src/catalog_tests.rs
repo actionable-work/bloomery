@@ -502,7 +502,7 @@ fn nix_test_paths_are_catalogued() {
 #[test]
 #[cfg_attr(any(), bloomery("PARSER-CONFIGURATION-CATALOG-005"))]
 fn catalog_version_tracks_the_binary() {
-    assert_eq!(CATALOG_VERSION, 23);
+    assert_eq!(CATALOG_VERSION, 24);
     assert!(!CATALOG.is_empty());
 }
 
@@ -754,4 +754,22 @@ fn validation_accepts_valid_build_tables() {
     )
     .expect("toml");
     assert!(validate_raw(&raw).is_ok());
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("NIXLIB-GRAPH-POLICY-027"))]
+fn yank_exception_tables_validate_calendar_dates_and_reasons() {
+    for (entry, ok) in [
+        ("'reviewed'", true),
+        ("{reason='ok',until='2028-02-29'}", true),
+        ("{reason='ok',until='2027-02-29'}", false),
+        ("{reason=' '}", false),
+        ("{until='2028-02-29'}", false),
+    ] {
+        let raw = toml::from_str(&format!(
+            "version=3\n[checks.yanked.exceptions]\n'demo@1.0.0'={entry}"
+        ))
+        .unwrap();
+        assert_eq!(validate_raw(&raw).is_ok(), ok, "{entry}");
+    }
 }

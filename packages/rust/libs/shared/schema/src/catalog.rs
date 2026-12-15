@@ -101,7 +101,7 @@ impl KeySpec {
 }
 
 /// Increment when the catalog changes.
-pub const CATALOG_VERSION: u32 = 23;
+pub const CATALOG_VERSION: u32 = 24;
 
 fn is_check_control(path: &[&str]) -> bool {
     matches!(
@@ -1312,12 +1312,20 @@ fn flake_key(path: &[&str]) -> Option<KeySpec> {
 }
 
 fn license_override_key(path: &[&str]) -> Option<KeySpec> {
-    if let ["checks", "yanked", "exceptions", selector] = path {
+    if let ["checks", "yanked", "exceptions", selector]
+    | [
+        "checks",
+        "yanked",
+        "exceptions",
+        selector,
+        "reason" | "until",
+    ] = path
+    {
         return (selector.contains('@') && valid_package_selector(selector)).then(|| KeySpec {
             path: path.iter().map(|segment| (*segment).to_owned()).collect(),
             value_type: ValueType::String,
             recommended: None,
-            documentation: "Reason for allowing this exact yanked name@version.",
+            documentation: "Exact yank exception reason or inclusive UTC expiry (until, YYYY-MM-DD).",
         });
     }
     let ["checks", "licenses", "overrides", selector] = path else {
@@ -1392,7 +1400,7 @@ pub const DYNAMIC_TABLES: &[&[&str]] = &[
     &["checks", "codeHealth", "crateExceptions", "<manifest>"],
     &["checks", "slowTests", "exceptions"],
     &["checks", "licenses", "overrides"],
-    &["checks", "yanked", "exceptions"],
+    &["checks", "yanked", "exceptions", "<selector>"],
     &["formatters", "<name>"],
     &["flakes", "<name>"],
     &["optimize", "<bin>", "systems", "<system>"],
@@ -1568,14 +1576,23 @@ pub fn validate_raw(raw: &Value) -> Result<(), Diagnostic> {
     if let Some(entries) =
         raw_at(raw, &["checks", "yanked", "exceptions"]).and_then(Value::as_table)
     {
-        for (key, reason) in entries {
-            if !key.contains('@')
+        for (key, entry) in entries {
+            let reason = entry.get("reason").unwrap_or(entry);
+            let invalid_date = entry.get("until").is_some_and(|v| {
+                !v.as_str().is_some_and(|s| {
+                    s.len() == 10
+                        && s.parse::<toml::value::Datetime>()
+                            .is_ok_and(|d| d.date.is_some())
+                })
+            });
+            if invalid_date
+                || !key.contains('@')
                 || !valid_package_selector(key)
                 || reason.as_str().is_none_or(|v| v.trim().is_empty())
             {
                 return Err(Diagnostic::new(
                     "ConfigurationError",
-                    "checks.yanked.exceptions requires exact name@version keys with nonempty reasons",
+                    "checks.yanked.exceptions requires exact name@version keys with nonempty reasons and optional until dates (YYYY-MM-DD)",
                 ));
             }
         }

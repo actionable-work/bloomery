@@ -254,7 +254,13 @@
     "nix:x86_64-linux:bloomery-nix:licenses",
     "nix:x86_64-linux:bloomery-nix:test",
     "nix:x86_64-linux:bloomery-nix:unused-dependencies",
+    "nix:x86_64-linux:bloomery-releases:check",
+    "nix:x86_64-linux:bloomery-releases:clippy",
+    "nix:x86_64-linux:bloomery-releases:doc",
+    "nix:x86_64-linux:bloomery-releases:doctest",
+    "nix:x86_64-linux:bloomery-releases:licenses",
     "nix:x86_64-linux:bloomery-releases:test",
+    "nix:x86_64-linux:bloomery-releases:unused-dependencies",
     "nix:x86_64-linux:bloomery-review:bans",
     "nix:x86_64-linux:bloomery-review:check",
     "nix:x86_64-linux:bloomery-review:clippy",
@@ -279,6 +285,7 @@
     "nix:x86_64-linux:bloomery-schema:licenses",
     "nix:x86_64-linux:bloomery-schema:test",
     "nix:x86_64-linux:bloomery-schema:unused-dependencies",
+    "nix:x86_64-linux:bloomery-semver:licenses",
     "nix:x86_64-linux:bloomery-semver:test",
     "nix:x86_64-linux:bloomery-spec:bans",
     "nix:x86_64-linux:bloomery-spec:check",
@@ -454,7 +461,8 @@
     "nix:x86_64-linux:topcoat-assets-workspace:checks",
     "nix:x86_64-linux:workspace:default-features",
     "nix:x86_64-linux:workspace:dependencies",
-    "nix:x86_64-linux:workspace:lock"
+    "nix:x86_64-linux:workspace:lock",
+    "nix:x86_64-linux:workspace:yanked"
   ],
   "schema_version": 1
 }

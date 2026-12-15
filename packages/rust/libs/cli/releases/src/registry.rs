@@ -161,6 +161,12 @@ fn sparse(name: &str) -> Result<Vec<IndexRecord>, String> {
 impl Lookup for CratesIo {
     fn releases(&self, name: &str) -> Result<Vec<Release>, String> {
         let rows = sparse(name)?;
+        self.join_versions(name, rows)
+    }
+}
+
+impl CratesIo {
+    fn join_versions(&self, name: &str, rows: Vec<IndexRecord>) -> Result<Vec<Release>, String> {
         let api = self.versions(name)?;
         let mut releases = Vec::new();
         for row in rows {
@@ -189,5 +195,54 @@ impl Lookup for CratesIo {
         }
         releases.sort_by(|a, b| b.0.cmp(&a.0));
         Ok(releases.into_iter().map(|(_, v)| v).collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Overrides, Policy, Registry, enforce};
+
+    struct Offline(bool);
+    impl Lookup for Offline {
+        fn releases(&self, name: &str) -> Result<Vec<Release>, String> {
+            CratesIo { agent: None }.join_versions(
+                name,
+                vec![IndexRecord {
+                    vers: "1.0.0".into(),
+                    yanked: false,
+                    pubtime: self.0.then(|| "2026-01-01T00:00:00Z".into()),
+                }],
+            )
+        }
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-SYNC-COOLDOWN-021"))]
+    fn zero_cooldown_uses_offline_sparse_records() {
+        let policy = Policy::from_config(
+            None,
+            &Overrides {
+                cooldown: Some("0"),
+                cutoff: None,
+            },
+        )
+        .unwrap();
+        let root = env::temp_dir().join(format!("bloomery-offline-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let lock=b"[[package]]\nname='demo'\nversion='1.0.0'\nsource='registry+https://index.crates.io'\n";
+        fs::write(root.join("Cargo.lock"), lock).unwrap();
+        let run = |present| {
+            enforce(
+                &root,
+                Some(lock),
+                &policy,
+                &mut Registry::new(Offline(present)),
+                |_, _| unreachable!(),
+            )
+        };
+        assert!(run(true).unwrap().is_empty());
+        assert!(run(false).unwrap_err().contains("missing pubtime"));
+        fs::remove_dir_all(root).unwrap();
     }
 }
