@@ -123,13 +123,18 @@ project checks by allocation. Use `check details fN` for remediation.
 
 A cold profile adds one uncached Nix evaluation for the selected plan, one
 shared evaluation and one per selected project check per system. The shared
-projection forces the first selected generated check when available. Subtracting it
-from each isolated projection discounts common workspace and nixpkgs work.
+projection evaluates check names, the workspace's resolved Rust compiler and
+its optional formatter. Plain flakes and older catalogs share discovery alone.
+Every selection subtracts the same baseline, including project-only runs.
 Work shared only among project checks can appear in several estimates.
-A project-only selection subtracts discovery alone, so it can include more
-shared work. Initialize and refresh with the same selection for comparisons.
 Small differences include evaluator and allocator overhead. Negative deltas
 are clamped to zero. Totals are measured separately.
+
+On upgrade, Bloomery automatically re-measures selected checks and updates
+the evaluation cost summary. Expect a one-time shift in recorded marginals.
+The old anchor absorbed shared work such as evaluating the workspace crate
+graph. That work now counts toward each project check that uses it, typically
+adding tens of thousands of thunks and a few MB per check.
 
 Unchanged selections reuse committed measurements after hashing `*.nix` and
 `flake.lock` files outside VCS, target, node_modules and .direnv directories.

@@ -26,10 +26,25 @@
       });
     };
   };
+  # Stand in for a workspace with a non-default compiler and no formatter.
+  pinned =
+    (import ./mk-flake.nix {
+      bloomeryLib = _: {
+        mkWorkspace = _: {
+          config.toolchain.rustc = pkgs.hello;
+          formatter = null;
+          checks = throw "baseline forced workspace checks";
+        };
+      };
+    }) {
+      inherit nixpkgs systems;
+      root = ../tests/basic-workspace;
+    };
   checks = flake.checks.${system};
   # The CLI reads records as text, so references do not matter here.
   readRecord = record: field: builtins.fromJSON (builtins.unsafeDiscardStringContext record.${field});
   catalog = readRecord flake.bloomeryCatalog.${system} "catalog";
+  evaluation = flake.bloomeryCatalog.${system}.evaluation;
   plan = readRecord flake.bloomeryPlan.${system} "plan";
   formatter = flake.formatter.${system};
   plainReferences = record: field:
@@ -46,6 +61,12 @@ in {
     assert catalog.checks == builtins.attrNames (builtins.removeAttrs checks ["bloomery:check"]);
     assert catalog.projectChecks == ["billet:service:validate" "broken" "custom"];
     assert catalog.legacy;
+    # A broken check must stay lazy when profiling the shared baseline.
+    assert !(builtins.tryEval evaluation.checks.broken).success;
+    assert catalog.evaluationBaseline;
+    assert pinned.bloomeryCatalog.${system}.evaluation.baseline == [pkgs.hello.drvPath];
+    assert evaluation.baseline == [pkgs.rustc.drvPath formatter.drvPath];
+    assert builtins.attrNames evaluation.checks == builtins.attrNames checks;
     assert catalog.formatCheck
     == {
       success = true;

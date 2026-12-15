@@ -1215,3 +1215,69 @@ fn the_formatter_gate_uses_the_host_catalog_formatter_when_recorded() {
         let _ = fs::remove_dir_all(cache);
     }
 }
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-010"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-011"))]
+fn project_profiles_use_one_baseline_across_selections_and_refreshes() {
+    use crate::check_command::catalog::{
+        EvalBaseline::{Discovery, Workspace},
+        RecordedCatalog,
+    };
+    for (selectors, plan) in [
+        (vec![], vec!["a", "b", "project"]),
+        (vec!["project"], vec!["project"]),
+        (vec!["b", "project"], vec!["b", "project"]),
+    ] {
+        let (root, cache) = fixture(true);
+        fs::write(
+            root.join(".bloomery/config.toml"),
+            "version = 3\nchecks.evalCost.enable = true\nchecks.codeHealth.enable = false\n",
+        )
+        .unwrap();
+        let backend = FakeNix {
+            names: vec!["a".into(), "b".into(), "project".into()],
+            recorded: Some(RecordedCatalog {
+                project_checks: Some(["project".to_owned()].into()),
+                evaluation_baseline: Workspace,
+                ..Default::default()
+            }),
+            ..FakeNix::default()
+        };
+        let mut args = request();
+        args.selectors = selectors
+            .iter()
+            .map(|name| format!("nix:x86_64-linux:{name}"))
+            .collect();
+        let expected = vec![
+            (Workspace, vec![]),
+            (Workspace, vec!["project".into()]),
+            (Discovery, plan.into_iter().map(str::to_owned).collect()),
+        ];
+        for (force, cached) in [(false, false), (false, true), (true, false)] {
+            args.init_eval_costs = force;
+            let (status, stdout, _) = invoke(args.clone(), &root, &cache, &backend, true);
+            assert_eq!(
+                status,
+                std::process::ExitCode::SUCCESS,
+                "{}",
+                String::from_utf8_lossy(&stdout)
+            );
+            let calls = std::mem::take(&mut *backend.profiles.lock().unwrap());
+            if cached {
+                assert!(calls.is_empty());
+            } else {
+                assert_eq!(calls, expected);
+            }
+            let summary: Value = serde_json::from_slice(
+                &fs::read(root.join(".bloomery/eval-cost-summary.json")).unwrap(),
+            )
+            .unwrap();
+            let row = &summary["checks"]["nix:x86_64-linux:project"];
+            assert_eq!(row["thunks"], 7);
+            assert_eq!(row["allocated_bytes"], 11);
+        }
+        fs::remove_dir_all(root).unwrap();
+        fs::remove_dir_all(cache).unwrap();
+    }
+}

@@ -63,11 +63,17 @@ with the actual system and check. Compare uncached projections on the same
 Nix version. In the Bloomery repository, `nix run .#bench-quick -- REV`
 interleaves builds against a compatible Git revision.
 
-Enable `checks.evalCost` and run `bloomery check --init-eval-costs` with
-the same selection before and after. Refresh after changing imported data
+Enable `checks.evalCost` and run `bloomery check --init-eval-costs` to
+refresh selected measurements. Refresh after changing imported data
 or Nix versions. Use `bloomery check timings` to rank project checks by
 allocation and `bloomery check details f1` to inspect a finding. Costs
-subtract a shared projection and can overlap. Compare plan totals separately.
+subtract a shared projection and can overlap. Compare plan totals for matching selections.
+
+On upgrade, Bloomery automatically re-measures selected checks and updates
+the evaluation cost summary. Expect a one-time shift in recorded marginals.
+The old anchor absorbed shared work such as evaluating the workspace crate
+graph. That work now counts toward each project check that uses it, typically
+adding tens of thousands of thunks and a few MB per check.
 
 Defaults allow 2 million thunks and 256 MiB per project check. CPU is
 diagnostic. A previously accepted excess has 10 percent headroom per

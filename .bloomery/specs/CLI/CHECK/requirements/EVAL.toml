@@ -63,3 +63,17 @@ title = "Guard evaluation initialization"
 manual = false
 design = "design/evaluation.md"
 ears = { type = "ubiquitous", system = "Bloomery", action = "require enabled budgets and write mode for explicit evaluation initialization" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-010"
+title = "Keep the evaluation baseline independent of selection"
+manual = false
+design = "design/evaluation.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "use a fixed per-system baseline that forces no check derivations for every selection of project checks" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-011"
+title = "Refresh comparable evaluation samples"
+manual = false
+design = "design/evaluation.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "use identical marginal projections on cache misses and forced evaluation refreshes" }

@@ -15,9 +15,11 @@ or flake locks, and explicit --init-eval-costs in enabled write mode. Force
 a refresh for other inputs such as imported data or Nix version changes.
 Reuse measurements on unchanged runs. Recheck limits even on cache hits.
 
-Run uncached plan projections with Nix statistics. Subtract a common
-projection forcing the first selected generated check when available from each projection
-adding one project check. Clamp negative differences to zero. Shared work
+Run uncached plan projections with Nix statistics. Use identical projections
+for cache misses and forced refreshes. Subtract discovery plus the catalog's
+fixed tool baseline from the same projection adding one selected project
+check. Use discovery alone for plain flakes and catalogs without a baseline.
+Never force a deselected check for profiling. Clamp negative differences to zero. Shared work
 outside that anchor can be charged to multiple checks. Small allocation
 differences include evaluator overhead. Measure the selected plan separately.
 Rank costs by allocation in check timings. CPU is diagnostic only.
