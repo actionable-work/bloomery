@@ -12,15 +12,18 @@
     pkgs.testers.testBuildFailure' {
       name = "playwright-${name}";
       drv = workspace.playwrightTest (fixture // options // {name = "playwright-${name}-fixture";});
-      expectedBuilderLogEntries = [message];
+      expectedBuilderLogEntries = pkgs.lib.toList message;
     };
 in {
-  "playwright:assertion-failure" =
-    (expectFailure "assertion-failure" {
+  "playwright:assertion-failure" = (expectFailure "assertion-failure" {
       src = ../../tests/playwright-runner/failure;
-    } "runner must propagate assertion failures").overrideAttrs (_: {
-      passthru.bloomery = ["NIXLIB-PLAYWRIGHT-RUNNER-004"];
-    });
+    } [
+      "runner must propagate assertion failures"
+      ''@bloomery-test {"kind":"playwright","check":"playwright-assertion-failure-fixture"''
+      ''@bloomery-test {"kind":"playwright-suite","duration_ms":''
+    ]).overrideAttrs (_: {
+    passthru.bloomery = ["NIXLIB-PLAYWRIGHT-RUNNER-004"];
+  });
 
   "playwright:focused-test" =
     (expectFailure "focused-test" {

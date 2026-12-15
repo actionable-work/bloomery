@@ -90,3 +90,17 @@ title = "Spread one file's tests across workers"
 manual = false
 design = "design/runner.md#execution"
 ears = { type = "optional", feature = "a workspace enables fullyParallel", system = "the Playwright runner", action = "run tests from one file concurrently on the configured workers" }
+
+[[requirements]]
+id = "NIXLIB-PLAYWRIGHT-RUNNER-014"
+title = "Log Playwright test durations"
+manual = false
+design = "design/runner.md#build-log-timings"
+ears = { type = "event", trigger = "a native report includes a test", system = "the Playwright runner", action = "log one @bloomery-test playwright JSON record with check, file, full title, tags, outcome, total attempt duration in milliseconds and retry count even on failed runs" }
+
+[[requirements]]
+id = "NIXLIB-PLAYWRIGHT-RUNNER-015"
+title = "Log Playwright suite duration"
+manual = false
+design = "design/runner.md#build-log-timings"
+ears = { type = "event", trigger = "a native report is available", system = "the Playwright runner", action = "log one final @bloomery-test playwright-suite JSON record with elapsed milliseconds, configured worker count and test count even on failed runs" }

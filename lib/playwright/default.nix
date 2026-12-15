@@ -52,7 +52,12 @@ in
       cp ${./config.cjs} playwright.config.cjs
       cp ${settings} settings.json
       export BLOOMERY_PLAYWRIGHT_REPORT_DIR="$PWD/artifacts"
+      status=0
       node ${playwright}/lib/node_modules/@playwright/test/cli.js test \
-        --config=playwright.config.cjs
-      node ${./report.cjs} "$BLOOMERY_PLAYWRIGHT_REPORT_DIR/results.json" "$out"
+        --config=playwright.config.cjs || status=$?
+      report="$BLOOMERY_PLAYWRIGHT_REPORT_DIR/results.json"
+      if [ "$status" -eq 0 ] || [ -f "$report" ]; then
+        node ${./report.cjs} "$report" "$out" ${lib.escapeShellArg name}
+      fi
+      exit "$status"
     ''

@@ -56,6 +56,20 @@ summaries. JSON version 1 contains outcome counts and sorted test records with
 suite titles, relative source locations, projects, sorted tags, expected statuses
 and outcomes. HTML presents the same test outcomes and escapes authored text.
 
+## Build log timings
+
+For each native JSON report, including failed runs, the runner logs one compact
+JSON object per line after the literal prefix `@bloomery-test `.
+
+- Each test produces one `playwright` record with `kind`, derivation name
+  (`check`), relative `file`, full suite and test `title` joined with ` › `,
+  sorted `tags`, `status`, total `duration_ms` across attempts and `retries`
+  beyond the first attempt. Expected outcomes map to `passed`, unexpected
+  outcomes to `failed`. The other outcomes are `skipped` and `flaky`.
+- One final `playwright-suite` record contains `kind`, elapsed `duration_ms`
+  rounded to the nearest millisecond, configured `workers` and the number of
+  test records (`tests`).
+
 ## Reproducibility
 
 Successful outputs exclude timestamps, durations, worker indices, generated
