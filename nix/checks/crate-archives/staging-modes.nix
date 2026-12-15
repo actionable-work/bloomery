@@ -42,9 +42,6 @@
       && configures ["crate"] "EXTRA_CRATE_TYPES[@]";
     "binaries, tests, and doctests stage libraries" = configures ["bin" "test" "doctest"] "_deps link $dependencies $crateDrv";
     "build scripts stage libraries" = configures ["crate" "check" "clippy" "doc" "test" "doctest" "bin"] "_deps_bs link $buildScriptDependencies";
-    "integration tests compile in parallel before running" =
-      lib.hasInfix ''compile_integration_test "$testfile" &'' phases.test.checkPhase
-      && lib.hasInfix ''while [ "$(jobs -rp | wc -l)" -ge "$jobs_limit" ]'' phases.test.checkPhase;
   };
   broken = lib.attrNames (lib.filterAttrs (_: holds: !holds) contracts);
 in
@@ -54,7 +51,6 @@ in
       "NIXLIB-GRAPH-ARCHIVES-011"
       "NIXLIB-GRAPH-ARCHIVES-015"
       "NIXLIB-GRAPH-ARCHIVES-016"
-      "NIXLIB-GRAPH-DERIVATIONS-050"
     ];
   } ''
     ${lib.concatMapStrings (contract: "echo ${lib.escapeShellArg "broken contract: ${contract}"} >&2\n") broken}

@@ -537,6 +537,13 @@ name = "bloomery-test-macros"
 version = "0.1.0"
 
 [[package]]
+name = "bloomery-test-runner"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "bloomery-topcoat-bundler"
 version = "0.1.0"
 dependencies = [

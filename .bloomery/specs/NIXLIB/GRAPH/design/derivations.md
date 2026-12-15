@@ -105,6 +105,26 @@ and the combined output of each binary in file order, then lists all failures.
 Each unit or integration binary has 900 seconds to finish, configurable with
 `test.timeoutSeconds` (positive integer). On expiry the builder kills the
 binary and reports its kind, name and time limit. Any failure fails the check.
+Timeout diagnostics name tests with a libtest long-running warning and
+no subsequent result. Short deadlines can expire before any warning.
+
+Only the running test binary receives `RUSTC_BOOTSTRAP=1` for libtest's
+`--report-time -Z unstable-options`. The test builder uses a plain build of
+`bloomery-test-runner` from a checks-disabled build-platform workspace.
+This Rust runner measures execution with a monotonic clock, preserves
+native pretty output including failure sections and parses result lines
+before the failure sections. Each record is a single-line JSON object
+after the literal prefix and space below.
+
+- `@bloomery-test ` identifies a libtest result. Fields are `kind` (`unit` or
+  `integration`), `binary` (crate or integration target name), `test` (full
+  path), `status` (`ok`, `failed` or `ignored`) and `exec_time_ms` (zero for
+  ignored tests).
+- `@bloomery-test-binary ` identifies a binary run. Fields are `kind`,
+  `binary`, `status` (`ok`, `failed` or `timeout`) and `wall_time_ms`.
+
+Durations are numeric milliseconds with fractional precision. Timing data
+stays in the build log. Successful runs install only `test-summary.txt`.
 
 `<crate>:clippy` runs `clippy-driver` with
 warnings denied by default. `<crate>:doc` builds rustdoc output.

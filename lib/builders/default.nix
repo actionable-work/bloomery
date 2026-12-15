@@ -2,8 +2,8 @@
   pkgs,
   lib ? pkgs.lib,
 }: let
-  # One Topcoat bundler per package set; every crate and binary shares it.
-  topcoat = import ./topcoat-tool.nix {inherit pkgs;};
+  tools = import ./build-tools.nix {inherit pkgs;};
+  topcoat = import ./topcoat-tool.nix {inherit pkgs tools;};
   linker = import ./linker.nix {inherit pkgs lib;};
 in rec {
   buildCrateWith = {
@@ -37,7 +37,7 @@ in rec {
     useLld ? null,
     defaultLinker ? linker.defaultFor {inherit stdenv useMold useLld;},
   }:
-    import ./test.nix {inherit pkgs lib rustc stdenv mold lld useMold useLld defaultLinker;};
+    import ./test.nix {inherit pkgs lib tools rustc stdenv mold lld useMold useLld defaultLinker;};
 
   clippyCrateWith = {
     rustc ? pkgs.rustc,

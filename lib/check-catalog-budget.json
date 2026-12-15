@@ -1,6 +1,6 @@
 {
   "x86_64-linux": {
-    "manifest-policy-workspace": 465000,
+    "manifest-policy-workspace": 555000,
     "topcoat-assets-workspace": 723000
   }
 }

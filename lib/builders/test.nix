@@ -1,6 +1,7 @@
 {
   pkgs,
   lib,
+  tools ? import ./build-tools.nix {inherit pkgs;},
   rustc ? pkgs.rustc,
   stdenv ? pkgs.stdenv,
   mold ? pkgs.mold,
@@ -75,6 +76,10 @@
     else if builtins.isBool value
     then value
     else throw "bloomery: ${pname} test.parallelIntegrationTests must be a boolean";
+  mode =
+    if parallel
+    then "parallel"
+    else "serial";
   timeout = override.test.timeoutSeconds or null;
   timeoutSeconds =
     if timeout == null
@@ -276,95 +281,17 @@ in
 
       checkPhase = ''
         runHook preCheck
-        run_test_binary() {
-          local label="$1" binary="$2" status=0
-          # Reserve timeout's exit codes even if the test itself exits 124 or 137.
-          timeout --signal=KILL ${toString timeoutSeconds}s \
-            bash -c '"$@" || exit 1' _ "$binary" --color always || status=$?
-          if [ "$status" = 124 ] || [ "$status" = 137 ]; then
-            echo "$label timed out after ${toString timeoutSeconds}s" >&2
-          fi
-          return "$status"
-        }
-        if [ -f _unit_test_runner ]; then
-          echo "Running unit tests for $CRATE_NAME..."
-          run_test_binary "Unit test $CRATE_NAME" ./_unit_test_runner
-        fi
 
-        # Preserve discovery order for compilation diagnostics and test logs.
-        INTEGRATION_TESTS=()
-        if [ -d tests ]; then
-          for testfile in tests/*.rs tests/*/main.rs; do
-            if [ -f "$testfile" ]; then INTEGRATION_TESTS+=("$testfile"); fi
-          done
-        fi
-        integration_test_name() {
-          case "$1" in
-            */main.rs) basename "$(dirname "$1")" ;;
-            *) basename "$1" .rs ;;
-          esac
-        }
-        compile_integration_test() {
-          local testfile="$1" testname status=0
-          testname=$(integration_test_name "$testfile")
-          CARGO_CRATE_NAME="$testname" $RUSTC --test "$testfile" \
-            --crate-name "$testname" \
-            $EDITION_FLAG \
-            -L dependency=_deps \
-            "''${EXTERN_FLAGS[@]}" \
-            "''${BUILD_SCRIPT_FLAGS[@]}" \
-            "''${EXTRA_LINK_FLAGS[@]}" \
-            ${lib.escapeShellArgs (extraRustcFlags ++ compilerFlags.target)} \
-            -o "_test_$testname" > "_test_$testname.log" 2>&1 || status=$?
-          echo "$status" > "_test_$testname.status"
-        }
-        jobs_limit="''${NIX_BUILD_CORES:-1}"
-        if [ "$jobs_limit" -lt 1 ]; then jobs_limit=1; fi
-        wait_for_test_slot() {
-          while [ "$(jobs -rp | wc -l)" -ge "$jobs_limit" ]; do wait -n || true; done
-        }
-        for testfile in "''${INTEGRATION_TESTS[@]}"; do
-          wait_for_test_slot
-          echo "Compiling integration test $(integration_test_name "$testfile") from $testfile..."
-          compile_integration_test "$testfile" &
+        tests=()
+        for file in tests/*.rs tests/*/main.rs; do
+          if [ -f "$file" ]; then tests+=("$file"); fi
         done
-        wait
-        compile_failed=0
-        for testfile in "''${INTEGRATION_TESTS[@]}"; do
-          testname=$(integration_test_name "$testfile")
-          cat "_test_$testname.log"
-          if [ "$(cat "_test_$testname.status")" != 0 ]; then
-            echo "Integration test $testname failed to compile" >&2
-            compile_failed=1
-          fi
-        done
-        if [ "$compile_failed" = 1 ]; then exit 1; fi
+        ${tools.bloomery-test-runner}/bin/bloomery-test-runner \
+          ${toString timeoutSeconds} ${mode} \
+          "''${tests[@]}" -- "$EDITION_FLAG" -L dependency=_deps \
+          "''${EXTERN_FLAGS[@]}" "''${BUILD_SCRIPT_FLAGS[@]}" "''${EXTRA_LINK_FLAGS[@]}" \
+          ${lib.escapeShellArgs (extraRustcFlags ++ compilerFlags.target)}
 
-        run_integration_test() {
-          local name="$1" status=0
-          run_test_binary "Integration test $name" "./_test_$name" \
-            > "_test_$name.run.log" 2>&1 || status=$?
-          echo "$status" > "_test_$name.run.status"
-        }
-        ${lib.optionalString (!parallel) "jobs_limit=1"}
-        for testfile in "''${INTEGRATION_TESTS[@]}"; do
-          wait_for_test_slot
-          run_integration_test "$(integration_test_name "$testfile")" &
-        done
-        wait
-        failed_tests=()
-        for testfile in "''${INTEGRATION_TESTS[@]}"; do
-          testname=$(integration_test_name "$testfile")
-          echo "Running integration test $testname..."
-          cat "_test_$testname.run.log"
-          if [ "$(cat "_test_$testname.run.status")" != 0 ]; then
-            failed_tests+=("$testname")
-          fi
-        done
-        if [ "''${#failed_tests[@]}" -gt 0 ]; then
-          echo "Failed integration tests: ''${failed_tests[*]}" >&2
-          exit 1
-        fi
         runHook postCheck
       '';
 
