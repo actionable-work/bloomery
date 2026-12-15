@@ -556,6 +556,9 @@ struct RawCheckArgs {
     /// Initialize enabled duration budgets by rebuilding cached selected checks.
     #[arg(long)]
     init_durations: bool,
+    /// Refresh enabled evaluation budgets for selected project checks.
+    #[arg(long)]
+    init_eval_costs: bool,
 }
 
 impl From<RawCheckArgs> for CheckArgs {
@@ -567,6 +570,7 @@ impl From<RawCheckArgs> for CheckArgs {
             jobs: args.jobs,
             fail_fast: args.fail_fast,
             init_durations: args.init_durations,
+            init_eval_costs: args.init_eval_costs,
         }
     }
 }

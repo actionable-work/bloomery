@@ -96,6 +96,7 @@ pub fn missing_check_controls(
         ),
         ("checks.noDefaultFeatures.enable", "nix:no-default-features"),
         ("checks.testDuration.enable", "nix:*"),
+        ("checks.evalCost.enable", "nix:*"),
         ("checks.slowTests.enable", "static:slow-tests"),
         ("checks.codeHealth.enable", "static:code-health"),
         (

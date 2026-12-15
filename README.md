@@ -30,6 +30,38 @@ the same edit that first measures a check. Commit baseline updates so CI can
 enforce subsequent regressions and new slow tests. Repeating initialization
 keeps existing limits in force.
 
+## Budgeting Nix evaluation
+
+Set `checks.evalCost.enable = true`, run `bloomery check --init-eval-costs`
+on each system and commit `.bloomery/eval-cost-summary.json`. This file is
+independent of build durations because evaluation can regress without changing
+a derivation. First measurements grandfather existing excesses per check.
+Use `--no-write` in CI to report first excesses without accepting them.
+Repeated initialization refreshes measurements and enforces existing budgets.
+
+The defaults are `thunks = 2000000`, `allocatedBytes = 268435456` (256 MiB)
+and `regressionPercent = 10`. Each accepted excess may grow by that percentage
+until it meets its limit, which retires the allowance. CPU is diagnostic only.
+Use `bloomery check timings` to see the uncached plan total and the largest
+project checks by allocation. Use `check details fN` for remediation.
+
+A cold profile adds one uncached Nix evaluation for the selected plan, one
+shared evaluation and one per selected project check per system. The shared
+projection forces the first selected generated check when available. Subtracting it
+from each isolated projection discounts common workspace and nixpkgs work.
+Work shared only among project checks can appear in several estimates.
+A project-only selection subtracts discovery alone, so it can include more
+shared work. Initialize and refresh with the same selection for comparisons.
+Small differences include evaluator and allocator overhead. Negative deltas
+are clamped to zero. Totals are measured separately.
+
+Unchanged selections reuse committed measurements after hashing `*.nix` and
+`flake.lock` files outside VCS, target, node_modules and .direnv directories.
+A new selection needs a fresh plan total. Force a refresh for Nix upgrades,
+imported data or changes behind directory symlinks. Older Bloomery flakes
+need an updated catalog with project check names. Plain flakes treat all
+non-formatter checks as project checks.
+
 ## Consumer API
 
 Bloomery exposes a single constructor, `bloomery.mkFlake`. It reads every build

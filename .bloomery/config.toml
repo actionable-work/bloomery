@@ -71,6 +71,12 @@ size = 20        # Relative code health score weight for callable body size.
 [checks.crates]
 enable = true # Generate per-crate type-check entries.
 
+[checks.evalCost]
+allocatedBytes = 268435456
+enable = false
+regressionPercent = 10
+thunks = 2000000
+
 [checks.licenses]
 allow = [
   "Apache-2.0",

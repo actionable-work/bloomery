@@ -8,10 +8,11 @@ pub fn validate_args(args: &CheckArgs) -> Result<(), CheckError> {
             || !args.systems.is_empty()
             || args.jobs.is_some()
             || args.init_durations
+            || args.init_eval_costs
             || args.fail_fast)
     {
         return Err(CheckError::usage(
-            "execution options --check, --system, --jobs, --init-durations, and --fail-fast are not accepted before retrieval subcommands",
+            "execution options --check, --system, --jobs, --init-durations, --init-eval-costs, and --fail-fast are not accepted before retrieval subcommands",
         ));
     }
     if args.jobs == Some(0) {

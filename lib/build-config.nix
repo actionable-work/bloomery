@@ -51,7 +51,7 @@
     ];
     flags = ["rustc" "test" "clippy" "doc" "doctest"];
     devShell = ["enable" "packages" "shellHook"];
-    checks = ["enable" "profile" "crates" "packages" "lockFreshness" "workspaceDependencies" "noDefaultFeatures" "vulnerabilities" "licenses" "bans" "codeHealth" "specifications" "clippySuppressions" "slowTests" "testDuration" "unusedDependencies"];
+    checks = ["enable" "profile" "crates" "packages" "lockFreshness" "workspaceDependencies" "noDefaultFeatures" "vulnerabilities" "licenses" "bans" "codeHealth" "specifications" "clippySuppressions" "slowTests" "testDuration" "evalCost" "unusedDependencies"];
     features = ["cratesIoIndex"];
   };
 
@@ -545,11 +545,21 @@
     checkedLicenses = checkLicenses (rawChecks.licenses or {});
     checkedHealth = lib.optionalAttrs (rawChecks ? codeHealth) {codeHealth = checkCodeHealth rawChecks.codeHealth;};
     checkedSpecifications = lib.optionalAttrs (rawChecks ? specifications) {specifications = checkSpecifications rawChecks.specifications;};
+    checkedEval = let
+      config = checkTable "checks.evalCost" ["enable" "thunks" "allocatedBytes" "regressionPercent"] (rawChecks.evalCost or {});
+      positive = key: let n = config.${key} or 1; in isInt n && n > 0;
+      percent = config.regressionPercent or 0;
+    in
+      if !(builtins.isBool (config.enable or false) && positive "thunks" && positive "allocatedBytes" && isInt percent && percent >= 0 && percent <= 4294967295)
+      then throw "bloomery: checks.evalCost requires boolean enable, positive integer limits and unsigned regressionPercent"
+      else if (config.enable or false) && elem ".bloomery/eval-cost-summary.json" [(rawChecks.codeHealth.baseline or null) (rawChecks.testDuration.baseline or null)]
+      then throw "bloomery: evaluation costs require a distinct baseline"
+      else config;
     checkedDuration = checkDuration (rawChecks.codeHealth.baseline or ".bloomery/code-health-summary.json") (rawChecks.testDuration or {});
     checkedSlowTests = checkSlowTests (rawChecks.slowTests or {});
     checkedClippySuppressions = lib.optionalAttrs (rawChecks ? clippySuppressions) {clippySuppressions = checkClippySuppressions rawChecks.clippySuppressions;};
     checkedUnusedDependencies = lib.optionalAttrs (rawChecks ? unusedDependencies) {unusedDependencies = checkUnusedDependencies rawChecks.unusedDependencies;};
-    checks = builtins.deepSeq [checkedCrates checkedPackages checkedLockFreshness checkedWorkspaceDependencies checkedNoDefaultFeatures checkedVulnerabilities checkedBans checkedLicenses checkedHealth checkedSpecifications checkedDuration checkedSlowTests checkedClippySuppressions checkedUnusedDependencies] (
+    checks = builtins.deepSeq [checkedCrates checkedPackages checkedLockFreshness checkedWorkspaceDependencies checkedNoDefaultFeatures checkedVulnerabilities checkedBans checkedLicenses checkedHealth checkedSpecifications checkedEval checkedDuration checkedSlowTests checkedClippySuppressions checkedUnusedDependencies] (
       builtins.removeAttrs rawChecks [
         "crates"
         "packages"
@@ -563,6 +573,7 @@
         "specifications"
         "slowTests"
         "testDuration"
+        "evalCost"
         "clippySuppressions"
         "unusedDependencies"
       ]

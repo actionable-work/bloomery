@@ -90,6 +90,8 @@ pub struct RecordedFormatter {
 /// Catalog facts available only from a flake's `bloomeryCatalog.<system>`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RecordedCatalog {
+    /// Absent on older Bloomery flakes.
+    pub project_checks: Option<BTreeSet<String>>,
     /// The evaluated native formatter check, when the catalog has one.
     pub format_check: Option<CheckPlan>,
     pub formatter: Option<RecordedFormatter>,
@@ -103,6 +105,33 @@ pub struct SystemCatalog {
     pub attributes: Vec<String>,
     /// `None` for flakes without Bloomery catalog outputs.
     pub recorded: Option<RecordedCatalog>,
+}
+
+impl SystemCatalog {
+    /// Split the selected plan into project measurements and a shared generated
+    /// derivation. Profiling must never force a deselected check.
+    pub fn evaluation_targets<'a>(
+        &self,
+        names: &'a [String],
+    ) -> Result<(Vec<&'a String>, Vec<String>), String> {
+        let Some(record) = &self.recorded else {
+            return Ok((names.iter().collect(), Vec::new()));
+        };
+        let project = record.project_checks.as_ref().ok_or(
+            "Update the Bloomery flake input to expose projectChecks before enabling checks.evalCost",
+        )?;
+        let checks = names
+            .iter()
+            .filter(|name| project.contains(*name))
+            .collect();
+        let anchor = names
+            .iter()
+            .find(|name| !project.contains(*name))
+            .cloned()
+            .into_iter()
+            .collect();
+        Ok((checks, anchor))
+    }
 }
 
 /// The selected attributes one system's plan must cover.
@@ -149,7 +178,33 @@ pub struct BatchOptions {
     pub rebuild: bool,
 }
 
+#[derive(Clone, Copy, Default, Debug)]
+pub struct EvalCost {
+    pub thunks: u64,
+    pub bytes: u64,
+    pub cpu_ms: u64,
+}
+
+impl EvalCost {
+    pub fn marginal(self, common: Self) -> Self {
+        Self {
+            thunks: self.thunks.saturating_sub(common.thunks),
+            bytes: self.bytes.saturating_sub(common.bytes),
+            cpu_ms: self.cpu_ms.saturating_sub(common.cpu_ms),
+        }
+    }
+}
+
 pub trait NixBackend: Send + Sync {
+    fn eval_cost(
+        &self,
+        _root: &Path,
+        _system: &str,
+        _names: &[String],
+        _stats: &Path,
+    ) -> Result<EvalCost, String> {
+        Err("this backend cannot measure Nix evaluation".into())
+    }
     fn host_system(&self, root: &Path) -> Result<String, String>;
     /// Read one system's check catalog.
     fn catalog(&self, root: &Path, system: &str) -> Result<SystemCatalog, String>;
@@ -512,6 +567,47 @@ impl NixCli {
 }
 
 impl NixBackend for NixCli {
+    fn eval_cost(
+        &self,
+        root: &Path,
+        system: &str,
+        names: &[String],
+        stats: &Path,
+    ) -> Result<EvalCost, String> {
+        let output = Command::new(&self.executable)
+            .current_dir(root)
+            .args(plan_args(system, names))
+            .arg("--no-eval-cache")
+            .env("NIX_SHOW_STATS", "1")
+            .env("NIX_SHOW_STATS_PATH", stats)
+            .output()
+            .map_err(|e| nix_start_error("evaluation profiling", e))?;
+        if !output.status.success() {
+            return Err(catalog_failure("evaluation profiling", &output));
+        }
+        let plan: Value = serde_json::from_slice(&output.stdout).map_err(|e| e.to_string())?;
+        for name in names {
+            if plan["plan"][name]["success"] != true {
+                return Err(format!("could not evaluate {system}.{name} for profiling"));
+            }
+        }
+        let bytes = fs::read(stats).map_err(|e| format!("cannot read NIX_SHOW_STATS_PATH: {e}"))?;
+        fs::remove_file(stats).map_err(|e| e.to_string())?;
+        let data: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+        Ok(EvalCost {
+            thunks: data["nrThunks"].as_u64().ok_or("missing Nix nrThunks")?,
+            bytes: data["gc"]["totalBytes"]
+                .as_u64()
+                .ok_or("missing Nix gc.totalBytes")?,
+            cpu_ms: (data["cpuTime"]
+                .as_f64()
+                .or_else(|| data["time"]["cpu"].as_f64())
+                .ok_or("missing Nix CPU time")?
+                * 1000.0)
+                .round() as u64,
+        })
+    }
+
     fn host_system(&self, _root: &Path) -> Result<String, String> {
         bloomery_nix::host_nix_system()
     }
@@ -1049,6 +1145,10 @@ fn parse_recorded_catalog(value: &Value) -> Result<SystemCatalog, String> {
     Ok(SystemCatalog {
         attributes,
         recorded: Some(RecordedCatalog {
+            project_checks: value
+                .get("projectChecks")
+                .map(|v| string_list(v, "project checks").map(|names| names.into_iter().collect()))
+                .transpose()?,
             format_check,
             formatter,
             health_sources,
@@ -1684,11 +1784,13 @@ mod tests {
     #[test]
     #[cfg_attr(any(), bloomery("CLI-CHECK-NIX-033"))]
     #[cfg_attr(any(), bloomery("CLI-CHECK-NIX-039"))]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-002"))]
     fn recorded_catalogs_carry_names_formatter_check_formatter_and_health_sources() {
         let drv = "/nix/store/0123456789abcdfghijklmnpqrsvwxyz-treefmt-check.drv";
         let formatter = "/nix/store/0123456789abcdfghijklmnpqrsvwxyz-treefmt.drv";
         let value = serde_json::json!({
             "checks": ["core:treefmt-check", "unit-tests"],
+            "projectChecks":["unit-tests"],
             "legacy": true,
             "formatCheck": {"success": true, "drvPath": drv},
             "formatter": {"drvPath": formatter, "program": "/nix/store/x-treefmt/bin/treefmt"},
@@ -1703,7 +1805,22 @@ mod tests {
             catalog.attributes,
             ["core:treefmt-check", "unit-tests", LEGACY_CHECK_ATTRIBUTE]
         );
+        let selected = vec!["generated".to_owned(), "unit-tests".to_owned()];
+        let (checks, anchor) = catalog.evaluation_targets(&selected).unwrap();
+        assert_eq!(checks, [&selected[1]]);
+        assert_eq!(anchor, ["generated"]);
+        assert!(
+            catalog
+                .evaluation_targets(&selected[1..])
+                .unwrap()
+                .1
+                .is_empty()
+        );
         let recorded = catalog.recorded.expect("recorded facts");
+        assert_eq!(
+            recorded.project_checks,
+            Some(["unit-tests".to_owned()].into())
+        );
         assert_eq!(
             recorded.format_check.and_then(|plan| plan.derivation),
             Some(drv.to_owned())

@@ -221,6 +221,7 @@ pub(super) fn run_at_with(
         systems,
         jobs,
         init_durations,
+        init_eval_costs,
         fail_fast,
     } = args;
     match operation {
@@ -261,6 +262,7 @@ pub(super) fn run_at_with(
                 systems,
                 jobs,
                 init_durations,
+                init_eval_costs,
                 fail_fast,
             },
             &context,

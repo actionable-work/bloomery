@@ -5,10 +5,11 @@ use bloomery_check_support::model::{
 };
 use bloomery_check_support::private_file::{private_open_options, restrict_to_owner};
 use serde_json::{Map, Value, json};
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io::{self, Write};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -59,6 +60,150 @@ pub fn atomic_replace(destination: &Path, bytes: &[u8]) -> Result<(), String> {
         let _ = fs::remove_file(&temporary);
     }
     result
+}
+
+pub fn validate_destination(
+    root: &Path,
+    baseline: &str,
+    report: &Value,
+    policy: &Value,
+) -> Result<PathBuf, String> {
+    let root = fs::canonicalize(root)
+        .map_err(|error| format!("unable to resolve repository root: {error}"))?;
+    let relative = Path::new(baseline);
+    if relative.is_absolute()
+        || relative
+            .components()
+            .any(|component| !matches!(component, Component::Normal(_)))
+    {
+        return Err("baseline destination must stay inside the repository".to_owned());
+    }
+    let destination = root.join(relative);
+    let parent = destination
+        .parent()
+        .ok_or_else(|| "baseline destination has no parent".to_owned())?;
+    let mut current = root.clone();
+    for component in parent
+        .strip_prefix(&root)
+        .map_err(|_| "baseline destination escapes the repository".to_owned())?
+        .components()
+    {
+        current.push(component);
+        match fs::symlink_metadata(&current) {
+            Ok(metadata) if metadata.file_type().is_symlink() => {
+                let resolved = fs::canonicalize(&current).map_err(|error| {
+                    format!("unable to resolve baseline parent symlink: {error}")
+                })?;
+                if !resolved.starts_with(&root) {
+                    return Err("baseline parent symlink escapes the repository".to_owned());
+                }
+            }
+            Ok(metadata) if !metadata.is_dir() => {
+                return Err("baseline parent component is not a directory".to_owned());
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => break,
+            Err(error) => return Err(format!("unable to inspect baseline parent: {error}")),
+        }
+    }
+    if let Ok(metadata) = fs::symlink_metadata(&destination)
+        && (metadata.file_type().is_symlink() || !metadata.is_file())
+    {
+        return Err("baseline destination must be a regular repository file".to_owned());
+    }
+    let mut protected = BTreeSet::from([
+        root.join(".bloomery/config.toml"),
+        root.join("Cargo.lock"),
+        root.join("flake.lock"),
+        root.join(".bloomery/specs"),
+    ]);
+    if let Some(manifest) = policy
+        .pointer("/selection/manifest")
+        .and_then(Value::as_str)
+    {
+        protected.insert(root.join(manifest));
+    }
+    if let Some(crate_records) = report.get("crates").and_then(Value::as_array) {
+        for crate_record in crate_records {
+            if let Some(manifest) = crate_record.get("manifest_path").and_then(Value::as_str) {
+                protected.insert(root.join(manifest));
+            }
+            if let Some(sources) = crate_record.get("sources").and_then(Value::as_array) {
+                for source in sources.iter().filter_map(Value::as_str) {
+                    protected.insert(root.join(source));
+                }
+            }
+        }
+    }
+    if protected
+        .iter()
+        .any(|path| destination.starts_with(path) || path.starts_with(&destination))
+    {
+        return Err("baseline destination overlaps a manifest, source, configuration, lockfile, or specification".to_owned());
+    }
+    Ok(destination)
+}
+
+pub fn write_summary(path: &Path, summary: &Value) -> Result<(), String> {
+    let mut bytes = serde_json::to_vec_pretty(summary).map_err(|e| e.to_string())?;
+    bytes.push(b'\n');
+    atomic_replace(path, &bytes)
+}
+
+pub fn read_summary(path: &Path) -> Result<Option<Value>, String> {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.to_string()),
+    };
+    serde_json::from_slice(&bytes)
+        .map(Some)
+        .map_err(|e| e.to_string())
+}
+
+#[derive(Clone, Default, PartialEq)]
+pub struct DurationBaseline {
+    pub accepted: BTreeMap<String, u64>,
+    pub measured: BTreeSet<String>,
+}
+
+pub fn read_duration_baseline(path: &Path) -> Result<DurationBaseline, String> {
+    let Some(mut value) = read_summary(path)? else {
+        return Ok(DurationBaseline::default());
+    };
+    if value["schema_version"] != 1 {
+        return Err("unsupported test duration summary version".into());
+    }
+    let entries = value
+        .get_mut("accepted_ms")
+        .ok_or("missing accepted_ms in duration summary")?;
+    let accepted: BTreeMap<String, u64> =
+        serde_json::from_value(entries.take()).map_err(|e| e.to_string())?;
+    let mut measured: BTreeSet<String> = value
+        .get_mut("measured_checks")
+        .map(|checks| serde_json::from_value(checks.take()))
+        .transpose()
+        .map_err(|e| e.to_string())?
+        .unwrap_or_default();
+    // Older summaries only identify checks that exceeded a limit.
+    measured.extend(
+        accepted
+            .keys()
+            .filter_map(|key| key.split_once(' ').map(|(id, _)| id.to_owned())),
+    );
+    Ok(DurationBaseline { accepted, measured })
+}
+
+pub fn read_evaluation(directory: &Path) -> Result<Option<Value>, CheckError> {
+    match fs::read(directory.join("evaluation.json")) {
+        Ok(bytes) => serde_json::from_slice(&bytes)
+            .map(Some)
+            .map_err(|error| CheckError::retrieval(format!("invalid evaluation costs: {error}"))),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(CheckError::retrieval(format!(
+            "unable to read evaluation costs: {error}"
+        ))),
+    }
 }
 
 pub fn read_test_timings(directory: &Path) -> Result<Vec<Value>, CheckError> {

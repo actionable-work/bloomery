@@ -75,6 +75,11 @@ fn prepare_check_run(
     args: &CheckArgs,
     context: &CheckContext<'_>,
 ) -> Result<PreparedCheckRun, CheckError> {
+    if args.init_eval_costs && context.no_write {
+        return Err(CheckError::usage(
+            "--init-eval-costs requires write mode. Remove --no-write.",
+        ));
+    }
     if args.init_durations && context.no_write {
         return Err(CheckError::usage(
             "--init-durations requires write mode. Remove --no-write.",
@@ -144,6 +149,13 @@ fn prepare_check_run(
         .and_then(|(_, catalog)| catalog.recorded.as_ref())
         .and_then(|recorded| recorded.formatter.clone());
     let mut policies = StaticPolicies::load(context.root, &selected)?;
+    if args.init_eval_costs
+        && (policies.eval.is_none() || !selected.iter().any(|id| id.starts_with("nix:")))
+    {
+        return Err(CheckError::usage(
+            "--init-eval-costs requires selected Nix checks and checks.evalCost.enable = true",
+        ));
+    }
     if args.init_durations {
         if !selected.iter().any(|id| id.starts_with("nix:")) {
             return Err(CheckError::usage(
@@ -315,26 +327,20 @@ fn execute_after_formatter(
     format: Option<&FormatGate>,
     progress: &mut ProgressReporter<impl Write>,
 ) -> Result<ExecutionResults, String> {
-    if context.no_write {
-        return execute_selected(SelectedExecutionInputs {
-            root: context.root,
-            selected: &prepared.selected,
-            allocation: &prepared.allocation,
-            backend: context.backend,
-            plans: &prepared.planned.plans,
-            outputs_by_derivation: &prepared.planned.outputs_by_derivation,
-            dependencies: &prepared.planned.dependencies,
-            health_sources: prepared.health_sources.clone(),
-            policies: prepared.policies.clone(),
-            no_write: context.no_write,
-            interrupt: context.interrupt.clone(),
-            jobs: prepared.jobs,
-            fail_fast: args.fail_fast,
-            progress,
-        });
+    if let Some(format) = format.filter(|f| f.outcome != Outcome::Passed) {
+        for id in &prepared.selected {
+            progress.apply(ProgressEvent::CheckFinalized {
+                id: id.clone(),
+                outcome: Outcome::NotRun,
+            });
+        }
+        return Ok(not_run_results(&prepared.selected, format));
     }
-    if format.is_some_and(|format| format.outcome == Outcome::Passed) {
-        let planned = plan_selected(
+    let refreshed;
+    let planned = if context.no_write {
+        &prepared.planned
+    } else {
+        refreshed = plan_selected(
             context.root,
             &prepared.catalog,
             &prepared.selected,
@@ -344,7 +350,7 @@ fn execute_after_formatter(
         let missing = prepared
             .selected
             .iter()
-            .filter(|id| id.starts_with("nix:") && !planned.plans.contains_key(*id))
+            .filter(|id| id.starts_with("nix:") && !refreshed.plans.contains_key(*id))
             .cloned()
             .collect::<Vec<_>>();
         if !missing.is_empty() {
@@ -353,36 +359,45 @@ fn execute_after_formatter(
                 missing.join(", ")
             ));
         }
-        return execute_selected(SelectedExecutionInputs {
+        &refreshed
+    };
+    let mut budget_notices = Vec::new();
+    let mut findings = Vec::new();
+    if let Some(policy) = &prepared.policies.eval
+        && !planned.plans.is_empty()
+        && planned.plans.values().all(|plan| plan.derivation.is_some())
+    {
+        let review = bloomery_check_health::evaluation::Review {
             root: context.root,
-            selected: &prepared.selected,
-            allocation: &prepared.allocation,
+            directory: &prepared.allocation.directory,
             backend: context.backend,
-            plans: &planned.plans,
-            outputs_by_derivation: &planned.outputs_by_derivation,
-            dependencies: &planned.dependencies,
-            health_sources: prepared.health_sources.clone(),
-            policies: prepared.policies.clone(),
+            policy,
             no_write: context.no_write,
-            interrupt: context.interrupt.clone(),
-            jobs: prepared.jobs,
-            fail_fast: args.fail_fast,
-            progress,
-        });
+            force: args.init_eval_costs,
+            interrupt: &context.interrupt,
+        };
+        findings = review
+            .run(
+                &prepared.catalog.catalogs,
+                &prepared.selected,
+                &mut budget_notices,
+            )
+            .map_err(|e| format!("Unable to check evaluation costs: {e}"))?;
     }
-    let format = format.expect("write mode always has a formatter gate");
-    for id in &prepared.selected {
-        progress.apply(ProgressEvent::CheckFinalized {
-            id: id.clone(),
-            outcome: Outcome::NotRun,
-        });
-    }
-    Ok(not_run_results(&prepared.selected, format))
+    execute_selected(
+        context,
+        prepared,
+        planned,
+        args.fail_fast,
+        progress,
+        findings,
+        budget_notices,
+    )
 }
 
 fn not_run_results(selected: &BTreeSet<String>, format: &FormatGate) -> ExecutionResults {
     ExecutionResults {
-        duration_notices: Vec::new(),
+        budget_notices: Vec::new(),
         incomplete_timings: false,
         outcomes: selected
             .iter()
@@ -559,7 +574,7 @@ fn assemble_completed_record(
         health_report_available,
         operational_error.is_none(),
     );
-    notices.splice(0..0, results.duration_notices);
+    notices.splice(0..0, results.budget_notices);
     if results.incomplete_timings {
         notices.insert(
             0,
@@ -842,7 +857,7 @@ fn test_timing_row(check: &str, timing: &bloomery_check_support::progress::TestT
 }
 
 struct ExecutionResults {
-    duration_notices: Vec<super::model::Notice>,
+    budget_notices: Vec<super::model::Notice>,
     incomplete_timings: bool,
     outcomes: BTreeMap<String, CheckRecord>,
     failures: Vec<FailureDraft>,
@@ -930,6 +945,7 @@ const UNUSED_DEPENDENCIES_ID: &str = "static:unused-dependencies";
 /// policy is present exactly when its check is selected.
 #[derive(Clone, Default)]
 struct StaticPolicies {
+    eval: Option<bloomery_model::slow_tests::EvalPolicy>,
     init_durations: bool,
     duration: Option<bloomery_model::slow_tests::DurationPolicy>,
     slow: Option<(bloomery_model::slow_tests::SlowTests, Vec<String>)>,
@@ -955,6 +971,7 @@ impl StaticPolicies {
         let loaded = bloomery_model::config::load_with_raw(root).map_err(operational)?;
         let raw = loaded.raw.as_ref();
         Ok(Self {
+            eval: bloomery_model::slow_tests::EvalPolicy::from_raw(raw),
             init_durations: false,
             duration: bloomery_model::slow_tests::DurationPolicy::from_raw(raw),
             slow: slow_selected.then(|| {
@@ -1276,42 +1293,29 @@ fn realize_observing_checks(
     })
 }
 
-struct SelectedExecutionInputs<'a, W: Write> {
-    root: &'a Path,
-    selected: &'a BTreeSet<String>,
-    allocation: &'a store::RunAllocation,
-    backend: &'a dyn NixBackend,
-    plans: &'a BTreeMap<String, CheckPlan>,
-    outputs_by_derivation: &'a BTreeMap<String, Vec<String>>,
-    dependencies: &'a BTreeMap<String, Vec<String>>,
-    health_sources: Option<Result<Vec<bloomery_check::HealthSourceCrate>, String>>,
-    policies: StaticPolicies,
-    no_write: bool,
-    interrupt: InterruptFlag,
-    jobs: usize,
+fn execute_selected(
+    context: &CheckContext<'_>,
+    prepared: &PreparedCheckRun,
+    planned: &PlannedCatalog,
     fail_fast: bool,
-    progress: &'a mut ProgressReporter<W>,
-}
-
-fn execute_selected<W: Write>(
-    inputs: SelectedExecutionInputs<'_, W>,
+    progress: &mut ProgressReporter<impl Write>,
+    mut findings: Vec<FailureDraft>,
+    mut budget_notices: Vec<super::model::Notice>,
 ) -> Result<ExecutionResults, String> {
-    let SelectedExecutionInputs {
-        root,
-        selected,
-        allocation,
-        backend,
+    let root = context.root;
+    let backend = context.backend;
+    let no_write = context.no_write;
+    let interrupt = context.interrupt.clone();
+    let selected = &prepared.selected;
+    let allocation = &prepared.allocation;
+    let policies = prepared.policies.clone();
+    let health_sources = prepared.health_sources.clone();
+    let jobs = prepared.jobs;
+    let PlannedCatalog {
         plans,
         outputs_by_derivation,
         dependencies,
-        health_sources,
-        policies,
-        no_write,
-        interrupt,
-        jobs,
-        fail_fast,
-        progress,
-    } = inputs;
+    } = planned;
     let mut outcomes = initial_outcomes(selected);
     let nix_checks = selected
         .iter()
@@ -1417,7 +1421,6 @@ fn execute_selected<W: Write>(
         }
     }
 
-    let mut duration_notices = Vec::new();
     let incomplete = tests.incomplete
         || nix_checks
             .iter()
@@ -1438,14 +1441,9 @@ fn execute_selected<W: Write>(
             &rows,
             health_report.as_mut(),
             no_write,
-            &mut duration_notices,
+            &mut budget_notices,
         ) {
-            Ok(findings) => {
-                for finding in findings {
-                    set_outcome(&mut outcomes, &finding.check, Outcome::Failed);
-                    failures.push(finding);
-                }
-            }
+            Ok(durations) => findings.extend(durations),
             Err(error) => {
                 operational_error.get_or_insert_with(|| {
                     format!(
@@ -1456,11 +1454,15 @@ fn execute_selected<W: Write>(
             }
         }
     }
+    for finding in findings {
+        set_outcome(&mut outcomes, &finding.check, Outcome::Failed);
+        failures.push(finding);
+    }
     finalize_selected_outcomes(selected, &mut outcomes, &sink, &event_receiver, progress);
 
     let stored = allocation.retain_test_timings(&rows);
     Ok(ExecutionResults {
-        duration_notices,
+        budget_notices,
         incomplete_timings: tests.incomplete || stored.is_err(),
         outcomes,
         failures,

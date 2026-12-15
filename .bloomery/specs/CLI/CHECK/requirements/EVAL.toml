@@ -1,0 +1,65 @@
+schema_version = 1
+group = "EVAL"
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-001"
+title = "Configure evaluation budgets"
+manual = false
+design = "design/evaluation.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "offer validated opt-in thunk and allocation limits and a regression percentage" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-002"
+title = "Identify project checks"
+manual = false
+design = "design/evaluation.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "distinguish project additions from generated workspace checks in the catalog" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-003"
+title = "Measure marginal cost"
+manual = false
+design = "design/evaluation.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "subtract shared evaluation statistics from isolated selected project check measurements" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-004"
+title = "Reuse measurements"
+manual = false
+design = "design/evaluation.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "reuse measurements until Nix sources or flake locks change or --init-eval-costs forces a refresh" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-005"
+title = "Adopt evaluation costs"
+manual = false
+design = "design/evaluation.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "grandfather first measurements in write mode and report first excesses without writing in no-write mode" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-006"
+title = "Limit evaluation regressions"
+manual = false
+design = "design/evaluation.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "fail excesses beyond each accepted allowance plus its percentage and retire recovered allowances" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-007"
+title = "Explain expensive evaluations"
+manual = false
+design = "design/evaluation.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "retain numbered evaluation findings with costs, comparisons and ordered remediation" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-008"
+title = "Rank evaluation costs"
+manual = false
+design = "design/evaluation.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "show plan totals and the largest measured project costs in check timings" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-009"
+title = "Guard evaluation initialization"
+manual = false
+design = "design/evaluation.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "require enabled budgets and write mode for explicit evaluation initialization" }

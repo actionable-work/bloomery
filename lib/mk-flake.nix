@@ -262,6 +262,9 @@ in
         checkCatalog.catalog {
           inherit system;
           checks = composedOutputs.checks.${system};
+          projectChecks = builtins.attrNames (builtins.removeAttrs
+            ((extra.checks.${system} or {}) // (lib.optionalAttrs (billets != null) (billetChecks system)))
+            ["bloomery:check"]);
           formatter = composedOutputs.formatter.${system} or null;
           healthSources = composedOutputs.healthSources.${system} or null;
         });

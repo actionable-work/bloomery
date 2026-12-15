@@ -137,6 +137,7 @@ pub struct CheckArgs {
     pub jobs: Option<usize>,
     pub fail_fast: bool,
     pub init_durations: bool,
+    pub init_eval_costs: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

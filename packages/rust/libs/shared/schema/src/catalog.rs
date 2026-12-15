@@ -101,7 +101,7 @@ impl KeySpec {
 }
 
 /// Increment when the catalog changes.
-pub const CATALOG_VERSION: u32 = 20;
+pub const CATALOG_VERSION: u32 = 21;
 
 fn is_check_control(path: &[&str]) -> bool {
     matches!(
@@ -671,6 +671,25 @@ pub const CATALOG: &[CatalogEntry] = &[
         value_type: ValueType::Bool,
         recommended: Some(DefaultValue::Bool(false)),
         documentation: "Require an ownership mapping or exclusion for every selected workspace crate.",
+    },
+    recommended_check!("evalCost", "Budget project check evaluation."),
+    CatalogEntry {
+        path: &["checks", "evalCost", "allocatedBytes"],
+        value_type: ValueType::PositiveInteger,
+        recommended: Some(DefaultValue::Integer(268435456)),
+        documentation: "Allocated bytes per project check.",
+    },
+    CatalogEntry {
+        path: &["checks", "evalCost", "regressionPercent"],
+        value_type: ValueType::UnsignedUpTo(u32::MAX as u64),
+        recommended: Some(DefaultValue::Integer(10)),
+        documentation: "Allowed growth of grandfathered evaluation costs.",
+    },
+    CatalogEntry {
+        path: &["checks", "evalCost", "thunks"],
+        value_type: ValueType::PositiveInteger,
+        recommended: Some(DefaultValue::Integer(2000000)),
+        documentation: "Thunks per project check.",
     },
     recommended_check!("testDuration", "Enforce duration budgets on fresh builds."),
     CatalogEntry {
@@ -1472,6 +1491,20 @@ fn validate_slow_tests(raw: &Value) -> Result<(), Diagnostic> {
         path.split('/')
             .all(|part| !part.trim().is_empty() && !matches!(part, "." | ".."))
     };
+    if effective_value(Some(raw), &["checks", "evalCost", "enable"]).and_then(|v| v.as_bool())
+        == Some(true)
+        && ["codeHealth", "testDuration"].iter().any(|key| {
+            effective_value(Some(raw), &["checks", key, "baseline"])
+                .as_ref()
+                .and_then(Value::as_str)
+                == Some(".bloomery/eval-cost-summary.json")
+        })
+    {
+        return Err(Diagnostic::new(
+            "ConfigurationError",
+            "Evaluation costs require a distinct .bloomery/eval-cost-summary.json",
+        ));
+    }
     if let Some(path) = effective_value(Some(raw), &["checks", "testDuration", "baseline"])
         .as_ref()
         .and_then(Value::as_str)

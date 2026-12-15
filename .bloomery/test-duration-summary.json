@@ -3,6 +3,7 @@
   "measured_checks": [
     "nix:x86_64-linux:basic-workspace:checks",
     "nix:x86_64-linux:benchmarks:quick",
+    "nix:x86_64-linux:billet:diagnostics",
     "nix:x86_64-linux:bloomery-build-command:check",
     "nix:x86_64-linux:bloomery-build-command:clippy",
     "nix:x86_64-linux:bloomery-build-command:doc",
@@ -137,7 +138,10 @@
     "nix:x86_64-linux:core:static-scanning-parity",
     "nix:x86_64-linux:core:validate-docs-consistency",
     "nix:x86_64-linux:interface:cli-runtime-deps",
-    "nix:x86_64-linux:naming-public-compatibility"
+    "nix:x86_64-linux:naming-public-compatibility",
+    "nix:x86_64-linux:template-axum:checks",
+    "nix:x86_64-linux:template-topcoat:checks",
+    "nix:x86_64-linux:template-workspaces"
   ],
   "schema_version": 1
 }

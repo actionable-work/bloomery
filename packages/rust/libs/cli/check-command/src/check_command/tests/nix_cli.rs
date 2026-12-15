@@ -1373,3 +1373,119 @@ fn duration_init_requires_write_mode_and_enabled_budgets() {
     assert!(String::from_utf8_lossy(&stdout).contains("checks.testDuration.enable"));
     script.verify().unwrap();
 }
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-003"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-004"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-007"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-008"))]
+fn expensive_project_evaluation_survives_cached_build_and_retrieval() {
+    let (root, cache) = fixture(true);
+    fs::write(
+        root.join(".bloomery/config.toml"),
+        "version = 3\nchecks.evalCost.enable = true\nchecks.evalCost.allocatedBytes = 1000000\n",
+    )
+    .unwrap();
+    let mut script = NixFixture::new(&root);
+    let backend = NixCli::with_executable(std::env::var_os("BLOOMERY_PROFILE_FIXTURE").unwrap());
+    for (n, force, status) in [
+        (0, false, ExitCode::SUCCESS),
+        (50000, false, ExitCode::FAILURE),
+        (50000, true, ExitCode::FAILURE),
+        (50000, false, ExitCode::FAILURE),
+    ] {
+        let flake = r#"{ outputs = { self }: {
+            checks.x86_64-linux.web = builtins.deepSeq (builtins.genList (i: i + 1) COUNT)
+              (derivation { name = "fixture"; system = "x86_64-linux"; builder = "/bin/false"; });
+        }; }"#;
+        fs::write(
+            root.join("flake.nix"),
+            flake.replace("COUNT", &n.to_string()),
+        )
+        .unwrap();
+        discover_calls(&mut script, "x86_64-linux", &["web"]);
+        formatter(&mut script);
+        plan_calls(
+            &mut script,
+            &[("web", SHARED)],
+            metadata(&[(SHARED, OUTPUT, &[])]),
+        );
+        build(&mut script, &[SHARED], false);
+        validity(&mut script, &[(OUTPUT, true)]);
+        let mut args = selected();
+        args.init_eval_costs = force;
+        let (result, stdout, stderr) = invoke(args, &root, &cache, &backend, true);
+        assert_eq!(
+            result,
+            status,
+            "{} {}",
+            String::from_utf8_lossy(&stdout),
+            String::from_utf8_lossy(&stderr)
+        );
+    }
+    assert_eq!(
+        fs::read_to_string(root.with_extension("profiles"))
+            .unwrap()
+            .lines()
+            .count(),
+        9
+    );
+    let mut args = request();
+    args.operation = Some(CheckOperation::Details(DetailsArgs {
+        failure: "f1".into(),
+        run: None,
+        offset: None,
+        limit: 100,
+    }));
+    let (status, stdout, _) = invoke(args, &root, &cache, &backend, true);
+    assert_eq!(status, ExitCode::SUCCESS);
+    let details = String::from_utf8(stdout).unwrap();
+    for phrase in [
+        "nix:x86_64-linux:web",
+        "thunks",
+        "allocated_bytes",
+        "CPU",
+        "limit 1000000",
+        "baseline none",
+        "lib.evalModules",
+        "Share one",
+        "JSON",
+        "opt-in",
+        "Only then",
+    ] {
+        assert!(details.contains(phrase), "{details}");
+    }
+    args = request();
+    args.operation = Some(CheckOperation::Timings(bloomery_cli_types::TimingsArgs {
+        view: bloomery_cli_types::TimingView::Checks,
+        run: None,
+        limit: 5,
+    }));
+    let (status, stdout, _) = invoke(args, &root, &cache, &backend, false);
+    assert_eq!(status, ExitCode::SUCCESS);
+    let text = String::from_utf8(stdout).unwrap();
+    assert!(
+        text.contains("Plan evaluation x86_64-linux")
+            && text.contains("Evaluation nix:x86_64-linux:web"),
+        "{text}"
+    );
+    script.verify().unwrap();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-009"))]
+fn evaluation_init_requires_write_mode_and_enabled_budgets() {
+    let (root, cache) = fixture(true);
+    let mut script = NixFixture::new(&root);
+    let mut args = selected();
+    args.init_eval_costs = true;
+    let (status, stdout, _) =
+        invoke_with_mode(args.clone(), &root, &cache, &script.backend(), true, true);
+    assert_ne!(status, ExitCode::SUCCESS);
+    assert!(String::from_utf8_lossy(&stdout).contains("--no-write"));
+    discover_calls(&mut script, "x86_64-linux", &["web"]);
+    let (status, stdout, _) = invoke(args, &root, &cache, &script.backend(), true);
+    assert_ne!(status, ExitCode::SUCCESS);
+    assert!(String::from_utf8_lossy(&stdout).contains("checks.evalCost.enable"));
+    script.verify().unwrap();
+}

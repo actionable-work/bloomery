@@ -41,6 +41,26 @@ impl SlowTests {
 }
 
 #[derive(Clone, Debug)]
+pub struct EvalPolicy {
+    pub thunks: u64,
+    pub bytes: u64,
+    pub percent: u64,
+}
+
+impl EvalPolicy {
+    pub fn from_raw(raw: Option<&Value>) -> Option<Self> {
+        let setting =
+            |key| effective_value(raw, &["checks", "evalCost", key]).expect("catalog default");
+        let number = |key| setting(key).as_integer().expect("validated integer") as u64;
+        setting("enable").as_bool()?.then(|| Self {
+            thunks: number("thunks"),
+            bytes: number("allocatedBytes"),
+            percent: number("regressionPercent"),
+        })
+    }
+}
+
+#[derive(Clone, Debug)]
 pub struct DurationPolicy {
     pub baseline: String,
     pub rust_test: u64,
@@ -184,6 +204,22 @@ mod tests {
             "baseline = '../out.json'",
         ] {
             let raw = toml::from_str(&format!("[checks.testDuration]\n{bad}")).unwrap();
+            assert!(validate_raw(&raw).is_err());
+        }
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-001"))]
+    fn evaluation_limits_are_opt_in() {
+        assert!(EvalPolicy::from_raw(None).is_none());
+        let raw = toml::from_str("checks.evalCost.enable=true").unwrap();
+        let policy = EvalPolicy::from_raw(Some(&raw)).unwrap();
+        assert_eq!(
+            (policy.thunks, policy.bytes, policy.percent),
+            (2000000, 268435456, 10)
+        );
+        for bad in ["thunks=0", "allocatedBytes=-1", "regressionPercent=-1"] {
+            let raw = toml::from_str(&format!("[checks.evalCost]\n{bad}")).unwrap();
             assert!(validate_raw(&raw).is_err());
         }
     }

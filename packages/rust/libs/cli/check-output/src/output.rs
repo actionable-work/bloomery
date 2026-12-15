@@ -88,7 +88,34 @@ fn finish_page(
     }
 }
 
-pub fn timings(record: &RunRecord, limit: usize, json_mode: bool) -> Vec<u8> {
+pub fn timings(
+    record: &RunRecord,
+    limit: usize,
+    json_mode: bool,
+    mut evaluation: Option<Value>,
+) -> Vec<u8> {
+    // Reserve room for build timings even with unusually long attribute names.
+    if let Some(costs) = &mut evaluation {
+        let mut remaining = OUTPUT_BYTE_LIMIT / 2;
+        for group in ["plans", "checks"] {
+            if let Some(rows) = costs[group].as_array_mut() {
+                if group == "checks" {
+                    rows.truncate(limit);
+                }
+                let count = rows
+                    .iter()
+                    .take_while(|row| {
+                        let Some(left) = remaining.checked_sub(row.to_string().len() + 1) else {
+                            return false;
+                        };
+                        remaining = left;
+                        true
+                    })
+                    .count();
+                rows.truncate(count);
+            }
+        }
+    }
     let mut builds = record
         .outcomes
         .iter()
@@ -110,13 +137,34 @@ pub fn timings(record: &RunRecord, limit: usize, json_mode: bool) -> Vec<u8> {
                     })
                 })
                 .collect::<Vec<_>>();
-            json!({"run": record.id, "total_ms": record.total_ms, "timings": rows})
+            let mut page = json!({"run": record.id, "total_ms": record.total_ms, "timings": rows});
+            if let Some(costs) = &evaluation {
+                page["evaluation"] = costs.clone();
+            }
+            page
         },
     );
     if json_mode {
         return envelope_bytes("timings", Status::Succeeded, &value);
     }
     let mut text = format!("Run {}  total {} ms\n", record.id, record.total_ms);
+    if let Some(costs) = evaluation {
+        for (group, key, label) in [
+            ("plans", "system", "Plan evaluation"),
+            ("checks", "check", "Evaluation"),
+        ] {
+            for row in costs[group].as_array().into_iter().flatten() {
+                let cost = &row["cost"];
+                text.push_str(&format!(
+                    "{label} {}  {} thunks  {} allocated bytes  {} ms CPU\n",
+                    safe_field(row[key].as_str().unwrap_or_default(), 2048),
+                    cost["thunks"],
+                    cost["allocated_bytes"],
+                    cost["cpu_ms"]
+                ));
+            }
+        }
+    }
     for (id, timing) in &builds[..count] {
         text.push_str(&format!(
             "{:>8} ms  {}\n",
@@ -1109,7 +1157,7 @@ mod tests {
             });
         }
         let doc: serde_json::Value =
-            serde_json::from_slice(&super::timings(&run, 2, true)).unwrap();
+            serde_json::from_slice(&super::timings(&run, 2, true, None)).unwrap();
         assert_eq!(doc["operation"], "timings");
         assert_eq!(
             doc["result"],
@@ -1118,7 +1166,7 @@ mod tests {
                 {"check":"b","started_ms":2,"duration_ms":8}
             ]})
         );
-        let human = String::from_utf8(super::timings(&run, 1, false)).unwrap();
+        let human = String::from_utf8(super::timings(&run, 1, false, None)).unwrap();
         assert_eq!(human, "Run r123  total 10 ms\n       8 ms  a\n");
     }
 

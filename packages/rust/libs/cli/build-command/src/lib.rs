@@ -158,6 +158,7 @@ impl CheckGate for CheckCommandGate {
             jobs: None,
             fail_fast: false,
             init_durations: false,
+            init_eval_costs: false,
         };
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();

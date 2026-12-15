@@ -98,7 +98,13 @@ pub fn run_timings(
         };
     use bloomery_cli_types::TimingView;
     let bytes = match args.view {
-        TimingView::Checks => output::timings(&record, args.limit, context.json_mode),
+        TimingView::Checks => {
+            let evaluation = match store::read_evaluation(&directory) {
+                Ok(costs) => costs,
+                Err(error) => return report_error(context.json_mode, &error, None, stdout, stderr),
+            };
+            output::timings(&record, args.limit, context.json_mode, evaluation)
+        }
         TimingView::Tests | TimingView::Binaries => {
             let rows = match store::read_test_timings(&directory) {
                 Ok(rows) => rows,

@@ -39,6 +39,7 @@ in {
     checks,
     formatter,
     healthSources,
+    projectChecks,
   }:
     record {
       name = "bloomery-catalog";
@@ -58,7 +59,7 @@ in {
             drvPath = derivationReference formatter.drvPath;
             program = builtins.unsafeDiscardStringContext (lib.getExe formatter);
           };
-        inherit healthSources;
+        inherit healthSources projectChecks;
       };
     };
 

@@ -64,6 +64,12 @@ size = 20
 [checks.crates]
 enable = true
 
+[checks.evalCost]
+allocatedBytes = 268435456
+enable = true
+regressionPercent = 10
+thunks = 2000000
+
 [checks.licenses]
 allow = []
 deny = []
