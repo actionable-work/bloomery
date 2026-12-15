@@ -138,6 +138,10 @@
   overridesExplicitWorkspace = mkWorkspace {
     root = ../tests/overrides-workspace;
     overrides.bin-calc.env.SHARED_OVERRIDE_VAR = "explicit";
+    overrides.bin-calc.test = {
+      parallelIntegrationTests = false;
+      timeoutSeconds = 42;
+    };
   };
   customDevShellWorkspace = mkWorkspace {
     root = ../tests/basic-workspace;
@@ -736,11 +740,15 @@ in {
       colocatedEnv = overridesWorkspace.packages."bin-calc".COLOCATED_OVERRIDE_VAR == "injected_from_member_override";
       sharedColocated = overridesWorkspace.packages."bin-calc".SHARED_OVERRIDE_VAR == "colocated";
       sharedExplicit = overridesExplicitWorkspace.packages."bin-calc".SHARED_OVERRIDE_VAR == "explicit";
+      serial = lib.hasInfix "jobs_limit=1\n" overridesExplicitWorkspace.checks."bin-calc:test".checkPhase;
+      timeout = lib.hasInfix "42s" overridesExplicitWorkspace.checks."bin-calc:test".checkPhase;
     };
     expected = {
       colocatedEnv = true;
       sharedColocated = true;
       sharedExplicit = true;
+      serial = true;
+      timeout = true;
     };
   };
 

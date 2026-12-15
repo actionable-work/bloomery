@@ -97,8 +97,16 @@ Crate outputs are compressed archives staged per compilation mode; see
 `<crate>:check` type-checks a workspace crate with `rustc --emit=metadata`.
 `<crate>:test` compiles and runs unit tests and integration tests with
 `rustc --test` and test overrides. Integration test binaries compile in
-parallel, bounded by the build cores, before any of them runs; they then run in
-file order. `<crate>:clippy` runs `clippy-driver` with
+parallel before any runs. Execution also runs in parallel by default.
+Each phase uses at most one job per build core. A member's `overrides.nix`
+can set `test.parallelIntegrationTests = false;` to serialize execution.
+After all runs finish, the builder prints `Running integration test <name>...`
+and the combined output of each binary in file order, then lists all failures.
+Each unit or integration binary has 900 seconds to finish, configurable with
+`test.timeoutSeconds` (positive integer). On expiry the builder kills the
+binary and reports its kind, name and time limit. Any failure fails the check.
+
+`<crate>:clippy` runs `clippy-driver` with
 warnings denied by default. `<crate>:doc` builds rustdoc output.
 `<crate>:doctest` runs rustdoc tests for library crates.
 `<crate>:unused-dependencies` compiles every target with rustc's

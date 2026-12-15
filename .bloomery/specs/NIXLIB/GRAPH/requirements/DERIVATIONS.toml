@@ -526,3 +526,38 @@ title = "Integration test compile failures stop the run"
 manual = false
 design = "design/derivations.md#checks"
 ears = { type = "event", system = "the test builder", trigger = "an integration test fails to compile", action = "report every compile failure and fail before running integration tests" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-052"
+title = "Integration binaries run concurrently"
+manual = false
+design = "design/derivations.md#checks"
+ears = { type = "ubiquitous", system = "the test builder", action = "run integration binaries concurrently by default with at most one active binary per build core" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-053"
+title = "Members can serialize integration binaries"
+manual = false
+design = "design/derivations.md#checks"
+ears = { type = "state", state = "the member sets test.parallelIntegrationTests to false", system = "the test builder", action = "run that member’s integration binaries one at a time without serializing compilation" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-054"
+title = "Integration output follows file order"
+manual = false
+design = "design/derivations.md#checks"
+ears = { type = "ubiquitous", system = "the test builder", action = "replay each binary’s combined stdout and stderr in discovery order after all runs finish, prefixed by Running integration test <name>..." }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-055"
+title = "Integration failures are collected"
+manual = false
+design = "design/derivations.md#checks"
+ears = { type = "unwanted_behavior", trigger = "one or more integration binaries fail", system = "the test builder", action = "finish the suite and fail with a final list naming every failed binary" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-056"
+title = "Test binaries have a deadline"
+manual = false
+design = "design/derivations.md#checks"
+ears = { type = "unwanted_behavior", trigger = "a unit or integration binary reaches the member’s test.timeoutSeconds limit or its default of 900 seconds", system = "the test builder", action = "kill the binary, report its kind, name and timeout in seconds and fail the check" }

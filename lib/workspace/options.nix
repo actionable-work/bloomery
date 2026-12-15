@@ -10,6 +10,16 @@
   # packaging.
   testOverrideOptionModule = {
     options = {
+      parallelIntegrationTests = lib.mkOption {
+        type = types.nullOr types.bool;
+        default = null;
+        description = "Run integration binaries concurrently up to NIX_BUILD_CORES (default true).";
+      };
+      timeoutSeconds = lib.mkOption {
+        type = types.nullOr types.ints.positive;
+        default = null;
+        description = "Time limit in seconds for each unit or integration test binary (default 900).";
+      };
       nativeBuildInputs = lib.mkOption {
         type = types.listOf types.package;
         default = [];
@@ -132,7 +142,7 @@
       test = lib.mkOption {
         type = types.submodule testOverrideOptionModule;
         default = {};
-        description = "Test-only overrides (native inputs, environment, additive fixture fileset).";
+        description = "Test-only overrides for inputs, environment, fixtures and execution.";
       };
       optimize = lib.mkOption {
         type = types.submodule optimizeOverrideOptionModule;

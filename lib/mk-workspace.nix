@@ -151,6 +151,14 @@ in
     colocatedOverrides = lib.mapAttrs (_cname: crateDir: loadColocatedOverride crateDir) discoveredWorkspaceMembers;
 
     mergeTestOverrides = a: b: {
+      parallelIntegrationTests =
+        if b.parallelIntegrationTests or null != null
+        then b.parallelIntegrationTests
+        else a.parallelIntegrationTests or null;
+      timeoutSeconds =
+        if b.timeoutSeconds or null != null
+        then b.timeoutSeconds
+        else a.timeoutSeconds or null;
       nativeBuildInputs = (a.nativeBuildInputs or []) ++ (b.nativeBuildInputs or []);
       buildInputs = (a.buildInputs or []) ++ (b.buildInputs or []);
       env = (a.env or {}) // (b.env or {});
