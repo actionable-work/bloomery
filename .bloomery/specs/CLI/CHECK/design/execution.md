@@ -236,3 +236,20 @@ the same run selection, limit and formats as check timings. Rank individual
 tests or binary and suite wall times by descending duration. Include check,
 binary or file, test name where applicable, duration_ms and status. Report
 the number of unbuilt checks without records. Missing data yields no rows.
+
+## Flake evidence
+
+Compare build outcomes before applying duration and evaluation cost budgets.
+Retain the Nix derivation path of each measured build and test results
+from failed builds. If a build emitted test results but lacks a closing
+activity, measure through failed batch completion. At completion compare actual builds across distinct
+retained runs of this workspace on this machine. Match exact derivation
+paths, including across check aliases. Compare individual tests by kind,
+binary or file, and test name. Only explicit passes and failures count.
+A test can alternate even when both builds fail.
+
+Report conflicting outcomes as advisory notices. Keep one witness pair
+per derivation and per alternating test in private workspace history
+outside the run directories. List evidence with `bloomery check flakes`
+in text or JSON, including check, optional test, derivation and the
+failed and passed run IDs. History errors leave run status unchanged.

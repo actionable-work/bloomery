@@ -133,6 +133,8 @@ pub struct FailureDraft {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BuildTiming {
+    pub build_outcome: Outcome,
+    pub derivation: Option<String>,
     pub started_ms: u64,
     pub duration_ms: u64,
 }

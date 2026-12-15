@@ -1131,6 +1131,55 @@ fn append_next_offset(header: &mut String, next: Option<usize>) {
     }
 }
 
+pub fn flakes(rows: &[Value], offset: usize, limit: usize, json_mode: bool) -> Vec<u8> {
+    let window = page_window(rows.len(), offset, limit);
+    let start = window.offset;
+    let mut entries = rows[start..window.end].to_vec();
+    for row in &mut entries {
+        for key in ["check", "source", "test"] {
+            if let Some(text) = row[key].as_str()
+                && text.len() > 256
+            {
+                row[key] = json!(truncate_utf8(text, 256).0);
+                row["truncated"] = json!(true);
+            }
+        }
+    }
+    let (value, count) = largest_fitting_page(
+        "flakes",
+        Status::Succeeded,
+        entries.len(),
+        |count| json!({"scope":"local workspace", "total":rows.len(), "offset":start, "next":rows.len(), "flakes": &entries[..count]}),
+    );
+    let page = finish_page("flakes", Status::Succeeded, value, start, count, rows.len());
+    if json_mode {
+        return page.bytes;
+    }
+    let mut text = format!(
+        "Flake findings from locally retained workspace runs: {}\n",
+        rows.len()
+    );
+    for row in &entries[..count] {
+        let field = |key: &str| safe_field(row[key].as_str().unwrap_or_default(), 512);
+        let test = if row.get("test").is_some() {
+            format!(" {} {} {}", field("kind"), field("source"), field("test"))
+        } else {
+            String::new()
+        };
+        text.push_str(&format!(
+            "{}{test} {} failed in {}, passed in {}\n",
+            field("check"),
+            field("derivation"),
+            field("failed_run"),
+            field("passed_run")
+        ));
+    }
+    if let Some(next) = page.next {
+        text.push_str(&format!("More: bloomery check flakes --offset {next}\n"));
+    }
+    text.into_bytes()
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -1150,6 +1199,8 @@ mod tests {
             run.outcomes.push(CheckRecord {
                 id: id.to_owned(),
                 timing: Some(bloomery_check_support::model::BuildTiming {
+                    build_outcome: Outcome::Passed,
+                    derivation: None,
                     started_ms: 2,
                     duration_ms,
                 }),

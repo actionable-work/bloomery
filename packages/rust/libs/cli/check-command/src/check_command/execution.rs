@@ -428,9 +428,12 @@ fn complete_check_run(
     stderr: &mut impl Write,
 ) -> ExitCode {
     let completed_at = store::timestamp_millis();
-    let (record, operational_error, final_metrics) =
+    let (mut record, operational_error, final_metrics) =
         assemble_run_record(context, &prepared, execution, completed_at);
-    if let Err(message) = prepared.store.finalize(&prepared.allocation, &record) {
+    if let Err(message) = prepared
+        .store
+        .finalize_with_flakes(&prepared.allocation, &mut record)
+    {
         return report_error(
             context.json_mode,
             &CheckError::operational(format!("unable to finalize retained run: {message}")),
@@ -1412,7 +1415,10 @@ fn execute_selected(
     for id in &nix_checks {
         if let Some(drv) = plans.get(id).and_then(|plan| plan.derivation.as_deref()) {
             let outcome = outcomes.get_mut(id).expect("selected Nix check");
-            outcome.timing = sink.timing(drv);
+            outcome.timing = sink.timing(drv).map(|mut timing| {
+                timing.build_outcome = outcome.outcome;
+                timing
+            });
             if outcome.timing.is_some()
                 && let Some(measurements) = tests.by_derivation.get(drv)
             {

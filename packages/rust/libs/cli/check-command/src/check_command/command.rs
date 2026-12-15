@@ -246,6 +246,9 @@ pub(super) fn run_at_with(
         Some(CheckOperation::Details(details)) => {
             run_details(details, &health_context(&context), stdout, stderr)
         }
+        Some(CheckOperation::Flakes { offset, limit }) => {
+            super::retrieval::run_flakes(offset, limit, &health_context(&context), stdout, stderr)
+        }
         Some(CheckOperation::Timings(args)) => {
             run_timings(args, &health_context(&context), stdout, stderr)
         }

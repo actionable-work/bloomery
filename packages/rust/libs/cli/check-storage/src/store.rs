@@ -14,6 +14,8 @@ use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+mod flakes;
+
 static RUN_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 const TEST_TIMINGS_FILE: &str = "test-timings.json";
@@ -652,6 +654,8 @@ fn record_to_json(record: &RunRecord) -> Value {
             });
             value["built"] = Value::Bool(outcome.timing.is_some());
             if let Some(timing) = &outcome.timing {
+                value["derivation"] = json!(timing.derivation);
+                value["build_outcome"] = json!(timing.build_outcome.as_str());
                 value["started_ms"] = json!(timing.started_ms);
                 value["duration_ms"] = json!(timing.duration_ms);
             }
@@ -778,6 +782,13 @@ fn record_from_json(value: &Value) -> Result<RunRecord, String> {
             Ok(CheckRecord {
                 timing: match entry.get("built") {
                     Some(Value::Bool(true)) => Some(bloomery_check_support::model::BuildTiming {
+                        derivation: optional_string(entry, "derivation")?,
+                        build_outcome: match optional_string(entry, "build_outcome")? {
+                            Some(raw) => Outcome::parse(&raw).ok_or_else(|| {
+                                "retained check manifest has an invalid build outcome".to_owned()
+                            })?,
+                            None => outcome,
+                        },
                         started_ms: number(entry, "started_ms")?,
                         duration_ms: number(entry, "duration_ms")?,
                     }),
@@ -992,6 +1003,7 @@ mod tests {
 
     #[test]
     #[cfg_attr(any(), bloomery("CLI-CHECK-TIMING-002"))]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-FLAKE-001"))]
     fn manifest_round_trips_builds_and_accepts_legacy_runs() {
         let (root, cache) = paths();
         let store = RunStore::open(&root, Some(&cache)).unwrap();
@@ -1000,6 +1012,8 @@ mod tests {
         run.outcomes.push(CheckRecord {
             id: "nix:built".to_owned(),
             timing: Some(bloomery_check_support::model::BuildTiming {
+                build_outcome: Outcome::Passed,
+                derivation: Some("/nix/store/example.drv".into()),
                 started_ms: 3,
                 duration_ms: 42,
             }),
@@ -1010,6 +1024,18 @@ mod tests {
         assert!(doc["outcomes"][0].get("duration_ms").is_none());
         assert_eq!(doc["outcomes"][1]["built"], true);
         assert_eq!(super::record_from_json(&doc).unwrap(), run);
+        doc["outcomes"][1]
+            .as_object_mut()
+            .unwrap()
+            .remove("derivation");
+        assert!(
+            super::record_from_json(&doc).unwrap().outcomes[1]
+                .timing
+                .as_ref()
+                .unwrap()
+                .derivation
+                .is_none()
+        );
         doc.as_object_mut().unwrap().remove("total_ms");
         doc["outcomes"][0].as_object_mut().unwrap().remove("built");
         assert_eq!(super::record_from_json(&doc).unwrap().total_ms, 120);
@@ -1223,5 +1249,47 @@ fi
         assert_eq!(directory_mode, 0o700);
         let _ = fs::remove_dir_all(root);
         let _ = fs::remove_dir_all(cache);
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-FLAKE-004"))]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-FLAKE-005"))]
+    fn alternating_tests_in_failed_builds_survive_pruning() {
+        let (root, cache) = paths();
+        let store = RunStore::open(&root, Some(&cache)).unwrap();
+        let retain = |drv: &str, status: &str, binary: &str| {
+            let allocation = store.allocate().unwrap();
+            let mut run = sample_record(&store, allocation.id.clone());
+            run.outcomes[0].timing = Some(bloomery_check_support::model::BuildTiming {
+                build_outcome: Outcome::Failed,
+                derivation: Some(drv.into()),
+                started_ms: 0,
+                duration_ms: 1,
+            });
+            allocation.retain_test_timings(&[serde_json::json!({
+                "check":run.outcomes[0].id, "kind":"unit","binary":binary,"test":"example","status":status
+            })]).unwrap();
+            store.finalize_with_flakes(&allocation, &mut run).unwrap();
+            allocation
+        };
+        let pass = retain("/a.drv", "ok", "a");
+        retain("/b.drv", "failed", "a");
+        retain("/a.drv", "failed", "b");
+        retain("/a.drv", "ignored", "a");
+        assert!(store.flakes().unwrap().is_empty());
+        let fail = retain("/a.drv", "failed", "a");
+        retain("/a.drv", "failed", "a");
+        fs::remove_dir_all(pass.directory).unwrap();
+        fs::remove_dir_all(fail.directory).unwrap();
+        let rows = RunStore::open(&root, Some(&cache))
+            .unwrap()
+            .flakes()
+            .unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["test"], "example");
+        assert_eq!(rows[0]["passed_run"], pass.id);
+        assert_eq!(rows[0]["failed_run"], fail.id);
+        fs::remove_dir_all(root).unwrap();
+        fs::remove_dir_all(cache).unwrap();
     }
 }

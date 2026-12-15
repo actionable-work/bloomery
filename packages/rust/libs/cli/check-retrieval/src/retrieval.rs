@@ -239,3 +239,33 @@ fn detail_records(
         Ok(records)
     }
 }
+
+pub fn run_flakes(
+    offset: usize,
+    limit: usize,
+    context: &HealthContext<'_, dyn NixBackend + '_>,
+    stdout: &mut impl Write,
+    stderr: &mut impl Write,
+) -> ExitCode {
+    let history = store::RunStore::open(context.root, context.cache_base).and_then(|store| {
+        store
+            .flakes()
+            .map_err(|error| format!("Unable to read local flake history: {error}"))
+    });
+    match history {
+        Ok(rows) => write_page(
+            context.json_mode,
+            context.color,
+            output::flakes(&rows, offset, limit, context.json_mode),
+            stdout,
+            stderr,
+        ),
+        Err(message) => report_error(
+            context.json_mode,
+            &CheckError::retrieval(message),
+            None,
+            stdout,
+            stderr,
+        ),
+    }
+}

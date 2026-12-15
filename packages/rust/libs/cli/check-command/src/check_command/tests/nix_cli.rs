@@ -1075,6 +1075,7 @@ fn generic_flakes_discover_with_nix_eval_and_format_with_nix_fmt() {
 
 #[test]
 #[cfg_attr(any(), bloomery("CLI-CHECK-DURATION-008"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-FLAKE-007"))]
 fn duration_failure_survives_details_retrieval() {
     let (root, cache) = fixture(true);
     fs::write(
@@ -1109,6 +1110,19 @@ fn duration_failure_survives_details_retrieval() {
     let backend = script.backend();
     let (status, _, _) = invoke(selected(), &root, &cache, &backend, true);
     assert_eq!(status, ExitCode::FAILURE);
+    let store = RunStore::open(&root, Some(&cache)).unwrap();
+    let (record, directory) = store.latest().unwrap();
+    let web = record
+        .outcomes
+        .iter()
+        .find(|check| check.id == "nix:x86_64-linux:web")
+        .unwrap();
+    assert_eq!(web.outcome, Outcome::Failed);
+    let timing = web.timing.as_ref().unwrap();
+    assert_eq!(timing.build_outcome, Outcome::Passed);
+    assert_eq!(timing.derivation.as_deref(), Some(SHARED));
+    let rows = crate::check_command::store::read_test_timings(&directory).unwrap();
+    assert_eq!(rows[0]["status"], "passed");
     let mut args = request();
     args.operation = Some(CheckOperation::Details(DetailsArgs {
         failure: "f1".into(),
@@ -1153,6 +1167,8 @@ fn duration_case(
         id: "nix:host:demo:test".into(),
         outcome: Outcome::Passed,
         timing: built.map(|duration_ms| BuildTiming {
+            derivation: None,
+            build_outcome: Outcome::Passed,
             started_ms: 0,
             duration_ms,
         }),
@@ -1276,6 +1292,8 @@ fn first_read_only_measurement_is_a_notice() {
     let record = CheckRecord {
         id: "nix:host:web".into(),
         timing: Some(BuildTiming {
+            derivation: None,
+            build_outcome: Outcome::Passed,
             started_ms: 0,
             duration_ms: 1,
         }),
@@ -1488,4 +1506,91 @@ fn evaluation_init_requires_write_mode_and_enabled_budgets() {
     assert_ne!(status, ExitCode::SUCCESS);
     assert!(String::from_utf8_lossy(&stdout).contains("checks.evalCost.enable"));
     script.verify().unwrap();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-FLAKE-002"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-FLAKE-003"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-FLAKE-006"))]
+fn failed_test_then_success_produces_advisory_local_evidence() {
+    let (root, cache) = fixture(true);
+    let mut script = NixFixture::new(&root);
+    let backend = script.backend();
+    let store = RunStore::open(&root, Some(&cache)).unwrap();
+    let mut ids = Vec::new();
+    for failed in [true, false] {
+        discover_calls(&mut script, "x86_64-linux", &["example"]);
+        formatter(&mut script);
+        let data = metadata(&[(SHARED, OUTPUT, &[])]);
+        plan_calls(&mut script, &[("example", SHARED)], data.clone());
+        let batch = build(&mut script, &[SHARED], false);
+        let status = if failed { "failed" } else { "ok" };
+        let line = format!(
+            "@bloomery-test {}",
+            json!({"kind":"unit","binary":"lib","test":"race","exec_time_ms":2,"status":status})
+        );
+        let mut log = format!(
+            "@nix {}\n@nix {}\n",
+            json!({"action":"start","type":105,"id":1,"fields":[SHARED]}),
+            json!({"action":"result","type":101,"id":1,"fields":[line]}),
+        );
+        if failed {
+            fs::write(batch.join("status"), "1").unwrap();
+            log.push_str(&format!("error: Cannot build '{SHARED}'.\n  Reason: builder failed\n  For full logs, run: nix log {SHARED}\n"));
+            script.expect(
+                &strings(&["derivation", "show", "--recursive", SHARED]),
+                &data.to_string(),
+            );
+        } else {
+            log.push_str(&format!("@nix {}\n", json!({"action":"stop","id":1})));
+        }
+        fs::write(batch.join("stderr"), log).unwrap();
+        validity(&mut script, &[(OUTPUT, !failed)]);
+        let (exit, stdout, _) = invoke(selected(), &root, &cache, &backend, true);
+        assert_eq!(
+            exit,
+            if failed {
+                ExitCode::FAILURE
+            } else {
+                ExitCode::SUCCESS
+            },
+            "{}",
+            String::from_utf8_lossy(&stdout)
+        );
+        let (record, directory) = store.latest().unwrap();
+        assert_eq!(
+            crate::check_command::store::read_test_timings(&directory).unwrap()[0]["status"],
+            status
+        );
+        assert_eq!(
+            record.notices.iter().any(|n| n.code == "FlakeDetected"),
+            !failed
+        );
+        ids.push(record.id);
+    }
+    let mut args = request();
+    args.operation = Some(CheckOperation::Flakes {
+        offset: 0,
+        limit: 20,
+    });
+    let (exit, stdout, _) = invoke(args.clone(), &root, &cache, &backend, true);
+    assert_eq!(exit, ExitCode::SUCCESS);
+    let doc: Value = serde_json::from_slice(&stdout).unwrap();
+    let rows = doc["result"]["flakes"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().any(|row| row["test"] == "race"));
+    for row in rows {
+        assert_eq!(row["check"], "nix:x86_64-linux:example");
+        assert_eq!(row["derivation"], SHARED);
+        assert_eq!(row["failed_run"], ids[0]);
+        assert_eq!(row["passed_run"], ids[1]);
+    }
+    let (_, stdout, _) = invoke(args, &root, &cache, &backend, false);
+    let text = String::from_utf8(stdout).unwrap();
+    for value in ["local", "race", SHARED, &ids[0], &ids[1]] {
+        assert!(text.contains(value), "{text}");
+    }
+    script.verify().unwrap();
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(cache).unwrap();
 }

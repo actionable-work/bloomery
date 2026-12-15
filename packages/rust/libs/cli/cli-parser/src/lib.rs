@@ -583,6 +583,13 @@ enum RawCheckOperation {
     Failures(RawFailureArgs),
     /// Retrieve the retained details for one failure ID.
     Details(RawDetailsArgs),
+    /// List flake evidence from this workspace's locally retained runs.
+    Flakes {
+        #[arg(long, default_value_t = 0)]
+        offset: usize,
+        #[arg(long, default_value_t = DEFAULT_PAGE_LIMIT)]
+        limit: usize,
+    },
     /// Show the slowest builds in a retained check run.
     Timings {
         /// Retained run ID (defaults to the latest completed run).
@@ -608,6 +615,7 @@ impl From<RawCheckOperation> for CheckOperation {
             RawCheckOperation::List(args) => Self::List(args.into()),
             RawCheckOperation::Failures(args) => Self::Failures(args.into()),
             RawCheckOperation::Details(args) => Self::Details(args.into()),
+            RawCheckOperation::Flakes { offset, limit } => Self::Flakes { offset, limit },
             RawCheckOperation::Timings {
                 run,
                 limit,

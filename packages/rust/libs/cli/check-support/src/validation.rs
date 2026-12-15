@@ -53,6 +53,7 @@ pub fn validate_args(args: &CheckArgs) -> Result<(), CheckError> {
                 return Err(CheckError::usage("failure ID must not be empty"));
             }
         }
+        Some(CheckOperation::Flakes { offset, limit }) => validate_page_values(*offset, *limit)?,
         Some(CheckOperation::Timings(args)) => validate_page_values(0, args.limit)?,
         Some(CheckOperation::Health(health)) => {
             validate_page_values(health.offset, health.limit)?;

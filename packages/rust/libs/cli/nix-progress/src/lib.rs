@@ -221,6 +221,13 @@ impl NixProgressCollector {
         let Ok(mut state) = self.inner.lock() else {
             return;
         };
+        // A failed batch can end without closing a test build's activity.
+        // Keep results already attributed to that build without inferring success.
+        for (drv, (_, start)) in std::mem::take(&mut state.starts) {
+            if state.sink.has_test_results(&drv) {
+                state.sink.record_build(drv, start);
+            }
+        }
         finish(&mut state, Finish::Failure);
     }
 

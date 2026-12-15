@@ -109,6 +109,12 @@ impl ProgressSink {
         }
     }
 
+    pub fn has_test_results(&self, drv: &str) -> bool {
+        self.tests
+            .lock()
+            .is_ok_and(|tests| tests.by_derivation.contains_key(drv))
+    }
+
     pub fn take_test_timings(&self) -> TestTimings {
         self.tests
             .lock()
@@ -124,8 +130,10 @@ impl ProgressSink {
             && let Ok(mut timings) = self.timings.lock()
         {
             timings.insert(
-                drv,
+                drv.clone(),
                 BuildTiming {
+                    build_outcome: Outcome::NotRun,
+                    derivation: Some(drv),
                     started_ms: start.duration_since(origin).as_millis() as u64,
                     duration_ms: start.elapsed().as_millis() as u64,
                 },
