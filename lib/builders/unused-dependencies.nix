@@ -128,7 +128,7 @@ in
         export CARGO_MANIFEST_DIR="$PWD"
         ${import ./library-metadata.nix {inherit lib;} {inherit pkg src edition;}}
 
-        ${import ./dependencies.nix {inherit lib;} {inherit dependencyBindings buildScriptBindings;}}
+        ${import ./dependencies.nix {inherit lib tools;} {inherit dependencyBindings buildScriptBindings;}}
         STAGED_EXTERN_FLAGS=()
         STAGED_LINK_FLAGS=()
         resolve_deps STAGED_EXTERN_FLAGS STAGED_LINK_FLAGS _deps meta $dependencies

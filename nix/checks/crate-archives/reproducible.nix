@@ -13,6 +13,10 @@ in
       names="$(tar --zstd -tf "$archive")"
       [ "$names" = "$(printf '%s\n' "$names" | LC_ALL=C sort)" ] || fail "$archive members are not sorted"
       TZ=UTC tar --zstd -tvf "$archive" --numeric-owner --full-time | while read -r mode owner size day time name; do
+        case "$mode" in
+          drwxr-xr-x|-rw-r--r--) ;;
+          *) fail "$archive member $name has mode $mode" ;;
+        esac
         [ "$owner" = 0/0 ] || fail "$archive member $name has owner $owner"
         [ "$day $time" = "1970-01-01 00:00:01" ] || fail "$archive member $name has mtime $day $time"
       done

@@ -29,10 +29,10 @@ covered independently of evidence annotations.
 ## Dependency wiring and metadata
 
 Direct dependencies are exposed with `--extern <edge-name>=<artifact-path>`
-using resolved edge names and each dependency's `nix-support/meta.sh`, following
+using resolved edge names and each dependency's `nix-support/meta.json`, following
 [Library names and dependency aliases](library-names.md). Each
-crate records its name, library path, proc-macro flag, link flags, assets, and
-sys-crate `DEP_<LINKS>_<KEY>` values in that metadata, and publishes a
+crate records its name, library path, proc-macro flag, link flags and assets.
+It publishes sys-crate `DEP_<LINKS>_<KEY>` values in `nix-support/build-script.json` and a
 `deps-closure` of the crates downstream compilation stages, as described in
 [Crate archives and dependency staging](crate-archives.md).
 
@@ -107,7 +107,7 @@ Crate derivations install local `assets`, `static`, and `public` directories
 plus configured asset directories, and forward dependency assets. Binary
 derivations bundle dependency, workspace, and crate-local assets into
 `$out/bin/<dir>` and `$out/share/<bin>/<dir>`; explicit override assets are
-bundled under `assets/`. Crate-local assets take precedence over dependency
+bundled under `assets/`. Binary-local assets take precedence over dependency
 assets. Topcoat `asset!` declarations are indexed and bundled as described in
 [Topcoat assets](topcoat-assets.md).
 

@@ -26,7 +26,7 @@
       }
 
       check_asset ${./packages/rust/site_ui/assets/site.css} site css
-      check_asset ${./packages/rust/site_brand/assets/site.css} site css
+      check_asset ${./packages/rust/site_brand/assets/brand/site.css} site css
       check_asset ${./packages/rust/site/assets/robots.txt} robots txt
 
       test "$(grep -c '^\[\[assets\]\]$' "$manifest")" -eq 4

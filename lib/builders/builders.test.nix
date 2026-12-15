@@ -366,25 +366,13 @@ in {
   testCrateBuilderDependencyWiringAndMetadata = {
     expr = {
       wiresExterns = lib.hasInfix "--extern" crateDrv.configurePhase;
-      handlesRenamedDependencies = lib.hasInfix "add_extern_bindings" crateDrv.configurePhase;
-      writesMeta = lib.hasInfix "nix-support/meta.sh" crateDrv.installPhase;
-      propagatesLibraryArchive = lib.hasInfix "DEP_LIB_ARCHIVE" crateDrv.installPhase;
-      propagatesLibraryName = lib.hasInfix "DEP_LIB_NAME" crateDrv.installPhase;
-      compressesLibrary = lib.hasInfix "lib.tar.zst" crateDrv.installPhase;
-      extractsDependencyArchives = lib.hasInfix "tar --zstd" crateDrv.configurePhase;
-      propagatesLinkFlags = lib.hasInfix "DEP_RUSTC_LINK_FLAGS" crateDrv.installPhase;
-      publishesClosure = lib.hasInfix "deps-closure" crateDrv.installPhase;
+      stages = lib.hasInfix "bloomery-artifacts stage" crateDrv.configurePhase;
+      packages = lib.hasInfix "bloomery-artifacts package" crateDrv.installPhase;
     };
     expected = {
       wiresExterns = true;
-      handlesRenamedDependencies = true;
-      writesMeta = true;
-      propagatesLibraryArchive = true;
-      propagatesLibraryName = true;
-      compressesLibrary = true;
-      extractsDependencyArchives = true;
-      propagatesLinkFlags = true;
-      publishesClosure = true;
+      stages = true;
+      packages = true;
     };
   };
 
@@ -407,15 +395,10 @@ in {
 
   testCrateBuilderNativeArtifactPropagation = {
     expr = {
-      installsNativeLibraries =
-        lib.hasInfix "-name '*.a'" crateDrv.installPhase
-        && lib.hasInfix "-name '*.so'" crateDrv.installPhase
-        && lib.hasInfix "-name '*.dylib'" crateDrv.installPhase;
-      archivesNativeLibraries = lib.hasInfix "lib.tar.zst" crateDrv.installPhase;
+      suppliesScriptResult = lib.hasInfix ''SCRIPT_RESULT="$SCRIPT_RESULT"'' crateDrv.installPhase;
     };
     expected = {
-      installsNativeLibraries = true;
-      archivesNativeLibraries = true;
+      suppliesScriptResult = true;
     };
   };
 

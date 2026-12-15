@@ -297,7 +297,7 @@ id = "NIXLIB-GRAPH-DERIVATIONS-028"
 title = "Crate metadata advertises the archives"
 manual = false
 design = "design/crate-archives.md#archive-layout"
-ears = { type = "ubiquitous", system = "the crate builder", action = "publish each archive path and the primary archive member for each staging mode through the crate's metadata script" }
+ears = { type = "ubiquitous", system = "the crate builder", action = "publish each archive path and primary member in versioned nix-support/meta.json" }
 
 [[requirements]]
 id = "NIXLIB-GRAPH-DERIVATIONS-029"

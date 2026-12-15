@@ -5,7 +5,8 @@
 }: rec {
   builders = import ../../../lib/builders/default.nix {inherit pkgs lib;};
   buildCrate = builders.buildCrateWith {};
-  staging = import ../../../lib/builders/dependencies.nix {inherit lib;} {};
+  tools = import ../../../lib/builders/build-tools.nix {inherit pkgs;};
+  staging = import ../../../lib/builders/dependencies.nix {inherit lib tools;} {};
 
   # d -> {b, c}, b -> {a, m}, c -> a.
   crate = name: text: args:
@@ -44,7 +45,7 @@
 
   check = name: attrs: script:
     pkgs.runCommand "bloomery-crate-archives-${name}" ({
-        nativeBuildInputs = [pkgs.rustc pkgs.stdenv.cc pkgs.lld pkgs.zstd pkgs.diffutils];
+        nativeBuildInputs = [pkgs.rustc pkgs.stdenv.cc pkgs.lld pkgs.zstd pkgs.diffutils pkgs.jq];
       }
       // attrs) ''
       set -euo pipefail

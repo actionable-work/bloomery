@@ -7,6 +7,16 @@
     pkgs = pkgs.buildPackages;
     inherit tools;
   };
+  # Every crate, including the tool workspace, needs this bootstrap binary.
+  build = pkgs.buildPackages;
+  artifacts =
+    build.runCommandCC "bloomery-artifacts" {
+      nativeBuildInputs = [build.rustc];
+      JQ = build.lib.getExe build.jq;
+    } ''
+      mkdir -p "$out/bin"
+      rustc --edition=2024 -O ${./artifacts.rs} -o "$out/bin/bloomery-artifacts"
+    '';
   tools =
     (workspace {
       root = ../..;
@@ -19,7 +29,8 @@
       ];
       checks.enable = false;
       devShell.enable = false;
-    }).packages;
+    }).packages
+    // {inherit artifacts;};
 in
   tools
   // {

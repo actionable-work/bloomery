@@ -112,3 +112,31 @@ title = "Linking compilations stage libraries"
 manual = false
 design = "design/crate-archives.md#staging"
 ears = { type = "ubiquitous", system = "the Rust builders", action = "stage in link mode for binaries, tests, doctests, build scripts, proc macros, and crates with cdylib or staticlib outputs" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-ARCHIVES-017"
+title = "Missing artifacts fail packaging"
+manual = false
+design = "design/crate-archives.md#archive-layout"
+ears = { type = "unwanted_behavior", trigger = "an expected compiler output is missing", system = "the artifact tool", action = "fail packaging naming the crate and path" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-ARCHIVES-018"
+title = "Staged files cannot conflict"
+manual = false
+design = "design/crate-archives.md#staging"
+ears = { type = "unwanted_behavior", trigger = "different files share a destination", system = "the artifact tool", action = "fail with the crate and conflicting path" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-ARCHIVES-019"
+title = "Metadata versions are checked"
+manual = false
+design = "design/crate-archives.md#archive-layout"
+ears = { type = "unwanted_behavior", trigger = "a dependency advertises an unsupported metadata version", system = "the artifact tool", action = "reject the dependency naming its metadata file" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-ARCHIVES-020"
+title = "Loose libraries stage as links"
+manual = false
+design = "design/crate-archives.md#staging"
+ears = { type = "ubiquitous", system = "the artifact tool", action = "stage loose dependency libraries as symbolic links" }

@@ -218,7 +218,7 @@ in
                   exit 1
                 fi
 
-            ${import ./dependencies.nix {inherit lib;} {inherit dependencyBindings;}}
+            ${import ./dependencies.nix {inherit lib tools;} {inherit dependencyBindings;}}
             EXTERN_FLAGS=()
             EXTRA_LINK_FLAGS=()
             resolve_deps EXTERN_FLAGS EXTRA_LINK_FLAGS _deps link $dependencies $crateDrv

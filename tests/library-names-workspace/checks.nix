@@ -180,8 +180,8 @@
       } ''
         ${lib.concatMapStringsSep "\n" (check: "test -e ${check}") (checked ++ variants)}
         test "$(${workspace.packages.named-binary}/bin/named-binary)" = 42
-        grep -q 'DEP_CRATE_NAME="actual_library"' ${dep}/nix-support/meta.sh
-        grep -q 'DEP_PKG_NAME="different-name"' ${dep}/nix-support/meta.sh
+        grep -q '"crate":"actual_library"' ${dep}/nix-support/meta.json
+        grep -q '"package":"different-name"' ${dep}/nix-support/meta.json
         tar --zstd -tf ${dep}/lib.tar.zst | grep -E 'libactual_library.*\.rlib$'
         tar --zstd -tf ${macro}/meta.tar.zst | grep -E 'libactual_macro.*\.(so|dylib)$'
         tar --zstd -tf ${dep}/meta.tar.zst | grep -E 'libactual_library.*\.rmeta$'

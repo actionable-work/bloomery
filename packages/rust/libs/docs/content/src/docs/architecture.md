@@ -24,14 +24,14 @@ Every crate in `Cargo.lock` is compiled by `builderCrate` into a dedicated Nix s
 crates.io tarball (.crate)
          │
          ▼
-  [builderCrate] ──> /nix/store/...-crate-0.1.0/lib/libcrate.rlib
-         │                                       /nix/support/meta.sh
+  [builderCrate] ──> /nix/store/...-crate-0.1.0/lib.tar.zst
+         │                                       /nix-support/meta.json
          ▼
   [builderBin]   ──> /nix/store/...-binary-0.1.0/bin/binary
                                                  /nix/store/...-binary-0.1.0/bin/assets/
 ```
 
-- **Metadata Propagation**: Each compiled crate emits a `nix-support/meta.sh` script containing its crate name, library archive path, and sys-crate `DEP_<LINKS>_<KEY>` variables.
+- **Metadata Propagation**: Each compiled crate emits a `nix-support/meta.json` document with version 1, crate and package names, archive paths, primary members, link flags and asset directories. Sys-crate metadata lives in `nix-support/build-script.json`.
 - **Transitive Closure**: Each crate lists the crate outputs a consumer must stage in `nix-support/deps-closure`. Builders extract each listed archive once, in parallel, so `rustc` resolves indirect dependencies without re-scanning the tree.
 - **Split Archives**: Crates publish compile-time artifacts (`.rmeta`, proc-macro libraries, native libraries) in `meta.tar.zst` and linkable `.rlib` outputs in `lib.tar.zst`. Compilations that do not link stage only the metadata archives. Archives are byte-reproducible.
 
@@ -56,7 +56,7 @@ Modern Rust GUI, game, and web frameworks (such as Topcoat, Dioxus, Bevy, or Lep
 
 Bloomery solves this natively inside `builderCrate` and `builderBin`:
 
-1. **Automatic Library Export**: When a library crate contains `assets/`, `static/`, or `public/` directories, `builderCrate` installs them into the crate derivation and sets `DEP_HAS_ASSETS=1` in `nix-support/meta.sh`.
+1. **Automatic Library Export**: When a library crate contains `assets/`, `static/`, or `public/` directories, `builderCrate` installs them into the crate derivation and lists their names in `nix-support/meta.json`.
 2. **Binary Aggregation**: When compiling a binary, `builderBin` automatically scans its direct and transitive dependency closure. Any assets discovered in upstream libraries are copied into `$out/bin/assets/` and `$out/share/<binName>/assets/`.
 3. **Workspace & Custom Overrides**: Workspace-level assets and crate-specific directories (`assetDirs = [ "templates" ];` or `assets = [ ./data.txt ];`) are seamlessly bundled into the final executable package.
 4. **Zero-Configuration Serving**: Binary executables can find their bundled assets alongside their executable path (`std::env::current_exe().parent().join("assets")`) in development and production alike.

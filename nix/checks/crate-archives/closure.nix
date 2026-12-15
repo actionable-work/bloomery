@@ -18,7 +18,7 @@ in
     [ "$(cat ${d}/nix-support/deps-closure)" = "$expected" ] || fail "d closure is not {a, b, c, d, m}"
     unexpected="$(LC_ALL=C comm -23 <(LC_ALL=C sort "$closure") ${d}/nix-support/deps-closure)"
     [ -z "$unexpected" ] || fail "d references paths outside its closure: $unexpected"
-    if grep -q '/build' ${d}/nix-support/meta.sh ${d}/nix-support/deps-closure; then
+    if grep -q '/build' ${d}/nix-support/meta.json ${d}/nix-support/deps-closure; then
       fail "d metadata names a build-local path"
     fi
   ''

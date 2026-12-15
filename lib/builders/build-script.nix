@@ -120,7 +120,7 @@
               ''
             }
             fi
-            ${import ./dependencies.nix {inherit lib;} {inherit buildScriptBindings;}}
+            ${import ./dependencies.nix {inherit lib tools;} {inherit buildScriptBindings;}}
             BUILD_SCRIPT_EXTERN_FLAGS=()
             BUILD_SCRIPT_DEP_LINK_FLAGS=()
             resolve_deps BUILD_SCRIPT_EXTERN_FLAGS BUILD_SCRIPT_DEP_LINK_FLAGS _deps_bs link $buildScriptDependencies

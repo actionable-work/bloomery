@@ -61,12 +61,12 @@
             printf '%s\n' "$links_list" | grep -Eq 'liblinks_sys_shared\.(so|dylib)' || { echo "missing shared native library in links-sys archive"; exit 1; }
             grep -qx "${linksSys}" "${linksSys}/nix-support/deps-closure" || { echo "links-sys missing from its dependency closure"; exit 1; }
 
-            grep -q 'DEP_RUSTC_LINK_FLAGS' "${linksSys}/nix-support/meta.sh" || { echo "missing propagated link flags"; exit 1; }
-            if grep -q '_build_script' "${linksSys}/nix-support/meta.sh"; then
+            grep -q '"links":' "${linksSys}/nix-support/meta.json" || { echo "missing propagated link flags"; exit 1; }
+            if grep -q '_build_script' "${linksSys}/nix-support/meta.json"; then
               echo "propagated link flags must not reference build-time paths"
               exit 1
             fi
-            grep -q '_deps' "${linksSys}/nix-support/meta.sh" || { echo "propagated link flags must reference the extraction directory"; exit 1; }
+            grep -q '_deps' "${linksSys}/nix-support/meta.json" || { echo "propagated link flags must reference the extraction directory"; exit 1; }
 
             mkdir "$out"
             echo "OK" > "$out/success"

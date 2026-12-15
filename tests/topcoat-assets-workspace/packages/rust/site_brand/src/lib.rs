@@ -3,4 +3,4 @@
 use topcoat::asset::{Asset, asset};
 
 /// The brand stylesheet.
-pub const STYLE: Asset = asset!("assets/site.css");
+pub const STYLE: Asset = asset!("assets/brand/site.css");

@@ -2,7 +2,10 @@
   pkgs,
   workspace,
 }: let
-  dependencies = import ../../lib/builders/dependencies.nix {lib = pkgs.lib;} {};
+  dependencies = import ../../lib/builders/dependencies.nix {
+    lib = pkgs.lib;
+    tools = import ../../lib/builders/build-tools.nix {inherit pkgs;};
+  } {};
   serdeJson = import ../../lib/test-package.nix workspace.lock "serde_json";
 in
   pkgs.runCommand "bloomery-static-scanning-parity" {
