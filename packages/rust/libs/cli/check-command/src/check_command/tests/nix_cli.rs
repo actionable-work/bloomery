@@ -1062,3 +1062,170 @@ fn generic_flakes_discover_with_nix_eval_and_format_with_nix_fmt() {
     assert_eq!(status, ExitCode::SUCCESS);
     script.verify().unwrap();
 }
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DURATION-008"))]
+fn duration_failure_survives_details_retrieval() {
+    let (root, cache) = fixture(true);
+    fs::write(
+        root.join(".bloomery/config.toml"),
+        "version = 3\nchecks.testDuration.enable = true\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join(".bloomery/test-duration-summary.json"),
+        r#"{"schema_version":1,"accepted_ms":{}}"#,
+    )
+    .unwrap();
+    let mut script = NixFixture::new(&root);
+    discover_calls(&mut script, "x86_64-linux", &["web"]);
+    formatter(&mut script);
+    plan_calls(
+        &mut script,
+        &[("web", SHARED)],
+        metadata(&[(SHARED, OUTPUT, &[])]),
+    );
+    let batch = build(&mut script, &[SHARED], false);
+    let test = r#"@bloomery-test {"kind":"playwright","file":"a.ts","title":"checkout","tags":[],"duration_ms":15001,"status":"passed"}"#;
+    let log = [
+        json!({"action":"start","type":105,"id":1,"fields":[SHARED]}),
+        json!({"action":"result","type":101,"id":1,"fields":[test]}),
+        json!({"action":"stop","id":1}),
+    ]
+    .map(|event| format!("@nix {event}\n"))
+    .concat();
+    fs::write(batch.join("stderr"), log).unwrap();
+    validity(&mut script, &[(OUTPUT, true)]);
+    let backend = script.backend();
+    let (status, _, _) = invoke(selected(), &root, &cache, &backend, true);
+    assert_eq!(status, ExitCode::FAILURE);
+    let mut args = request();
+    args.operation = Some(CheckOperation::Details(DetailsArgs {
+        failure: "f1".into(),
+        run: None,
+        offset: None,
+        limit: 100,
+    }));
+    let (status, stdout, _) = invoke(args, &root, &cache, &backend, true);
+    assert_eq!(status, ExitCode::SUCCESS);
+    let details = String::from_utf8(stdout).unwrap();
+    for phrase in [
+        "checkout",
+        "a.ts",
+        "15001 ms",
+        "limit 10000",
+        "baseline none",
+        "clock",
+        "fixtures",
+        "parallel",
+        "Share",
+        "slow exception",
+    ] {
+        assert!(details.contains(phrase), "{details}");
+    }
+    script.verify().unwrap();
+}
+
+fn duration_case(
+    root: &Path,
+    built: Option<u64>,
+    rows: &[Value],
+    no_write: bool,
+    report: Option<&mut Value>,
+) -> Vec<crate::check_command::model::FailureDraft> {
+    use crate::check_command::model::{BuildTiming, CheckRecord};
+    let raw = toml::from_str(
+        "checks.testDuration.enable = true\nchecks.testDuration.maxExceptionsPerCrate = 0\nchecks.slowTests.exceptions.'timers.ts' = 'timer coverage'",
+    )
+    .unwrap();
+    let policy = bloomery_model::slow_tests::DurationPolicy::from_raw(Some(&raw)).unwrap();
+    let record = CheckRecord {
+        id: "nix:host:demo:test".into(),
+        outcome: Outcome::Passed,
+        timing: built.map(|duration_ms| BuildTiming {
+            started_ms: 0,
+            duration_ms,
+        }),
+        blocked_by: None,
+        logs: Vec::new(),
+    };
+    bloomery_check_health::duration_findings(
+        root,
+        &policy,
+        &[(record.id.clone(), record)].into(),
+        rows,
+        report,
+        no_write,
+    )
+    .unwrap()
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DURATION-002"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DURATION-004"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DURATION-005"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DURATION-006"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DURATION-007"))]
+fn duration_baseline_only_retires_measured_debt() {
+    let (root, _) = fixture(true);
+    let path = root.join(".bloomery/test-duration-summary.json");
+    let sample = |ms: u64| json!({"check":"nix:host:demo:test","kind":"unit","binary":"demo","test":"test","duration_ms":ms});
+    let run = |built, ms, no_write| duration_case(&root, built, &[sample(ms)], no_write, None);
+    assert!(run(Some(300000), 10000, false).is_empty());
+    let initial = fs::read(&path).unwrap();
+    assert!(run(None, 30000, false).is_empty());
+    assert!(run(Some(450000), 15000, false).is_empty());
+    assert_eq!(run(Some(450001), 15001, false).len(), 2);
+    assert!(run(Some(1), 1, true).is_empty());
+    assert_eq!(fs::read(&path).unwrap(), initial);
+    assert!(run(Some(1), 1, false).is_empty());
+    let updated: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    assert_eq!(updated["accepted_ms"], json!({}));
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DURATION-003"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DURATION-009"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DURATION-010"))]
+fn duration_exceptions_are_scoped_and_counted() {
+    let (root, _) = fixture(true);
+    fs::write(
+        root.join("Cargo.toml"),
+        "[package]\nname='demo'\nversion='0.1.0'\nedition='2024'\n",
+    )
+    .unwrap();
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::write(root.join("src/lib.rs"), "#[cfg(test)] mod tests;").unwrap();
+    fs::write(
+        root.join("src/tests.rs"),
+        r#"#[test] #[cfg_attr(any(), bloomery(slow = "real timer"))] fn allowed(){}
+#[test] fn fast(){}"#,
+    )
+    .unwrap();
+    let mut report = json!({"crates":[{"name":"demo","manifest_path":"Cargo.toml"}]});
+    let rows = [
+        json!({"kind":"playwright","file":"timers.ts","test":"timer","tags":[]}),
+        json!({"kind":"unit","binary":"demo","test":"tests::allowed"}),
+        json!({"kind":"unit","binary":"demo","test":"tests::fast"}),
+        json!({"kind":"integration","binary":"fixture"}),
+        json!({"kind":"playwright","file":"web.ts","test":"timer","tags":["@bloomery:slow real time"]}),
+        json!({"kind":"playwright","file":"web.ts","test":"fast","tags":["@bloomery:slow"]}),
+    ].map(|mut row| {
+        row["duration_ms"]=json!(25000);
+        row["check"]=json!("nix:host:demo:test");
+        row
+    });
+    let failures = duration_case(&root, Some(270001), &rows, true, Some(&mut report));
+    assert_eq!(failures.len(), 5);
+    assert_eq!(failures[0].code, "SlowExceptionLimit");
+    let location = failures[2].location.as_ref().unwrap();
+    assert_eq!(
+        (location.path.as_str(), location.line),
+        ("src/tests.rs", Some(2))
+    );
+    let page = crate::check_command::output::health_page(&report, "r1", 0, 10).unwrap();
+    assert!(
+        crate::check_command::output::health_page_text(&page.value, 0)
+            .contains("slow exceptions 1/0")
+    );
+}

@@ -68,3 +68,33 @@ fn playwright_source(path: &Path, policy: &SlowTests, specs: &[String]) -> bool 
             .iter()
             .any(|pattern| bloomery_glob::path_matches(pattern, path)))
 }
+
+use bloomery_model::slow_tests::DurationSources;
+pub use bloomery_scanning::slow_tests::slow_tag;
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+
+pub fn duration_sources(
+    root: &Path,
+    exceptions: &BTreeSet<PathBuf>,
+) -> Result<DurationSources, String> {
+    let mut index = DurationSources::default();
+    if !root.join("Cargo.toml").is_file() {
+        return Ok(index);
+    }
+    let root = root.canonicalize().map_err(|e| e.to_string())?;
+    let session = crate::AnalysisSession::new();
+    for package in Metadata::load(&root)?.workspace_packages() {
+        for target in &package.targets {
+            let integration = target.has_kind(&["test"]);
+            if integration
+                || target.has_kind(&["bin"])
+                || target.has_kind(&bloomery_cargo_metadata::LIBRARY_KINDS)
+            {
+                let tests = slow_tests::timed_tests(&root, &target.src_path, &session)?;
+                index.add(&package.name, &target.name, integration, tests, exceptions);
+            }
+        }
+    }
+    Ok(index)
+}

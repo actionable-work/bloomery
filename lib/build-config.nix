@@ -51,7 +51,7 @@
     ];
     flags = ["rustc" "test" "clippy" "doc" "doctest"];
     devShell = ["enable" "packages" "shellHook"];
-    checks = ["enable" "profile" "crates" "packages" "lockFreshness" "workspaceDependencies" "noDefaultFeatures" "vulnerabilities" "licenses" "bans" "codeHealth" "specifications" "clippySuppressions" "slowTests" "unusedDependencies"];
+    checks = ["enable" "profile" "crates" "packages" "lockFreshness" "workspaceDependencies" "noDefaultFeatures" "vulnerabilities" "licenses" "bans" "codeHealth" "specifications" "clippySuppressions" "slowTests" "testDuration" "unusedDependencies"];
     features = ["cratesIoIndex"];
   };
 
@@ -208,6 +208,22 @@
     else config;
 
   checkSpecifications = import ./specification-policy.nix {inherit lib;};
+
+  checkDuration = healthBaseline: value: let
+    limits = ["rustTestMs" "binaryMs" "playwrightTestMs" "checkMs"];
+    margins = ["regressionPercent" "regressionMs" "maxExceptionsPerCrate"];
+    config = checkTable "checks.testDuration" (["enable" "baseline"] ++ limits ++ margins) value;
+    baseline = config.baseline or ".bloomery/test-duration-summary.json";
+    positive = key: let n = config.${key} or 1; in isInt n && n > 0;
+    unsigned = key: let n = config.${key} or 0; in isInt n && n >= 0 && n <= 4294967295;
+  in
+    if !(builtins.isBool (config.enable or false))
+    then throw "bloomery: checks.testDuration.enable must be a boolean"
+    else if !(builtins.all positive limits && builtins.all unsigned margins)
+    then throw "bloomery: checks.testDuration requires positive integer limits and unsigned margins and cap"
+    else if !(isString baseline && baseline != healthBaseline && lib.hasSuffix ".json" baseline && builtins.all (part: builtins.match "[[:space:]]*" part == null && !(elem part ["." ".."])) (lib.splitString "/" baseline))
+    then throw "bloomery: checks.testDuration.baseline must be a repository-relative .json file"
+    else config;
 
   checkSlowTests = value: let
     config = checkTable "checks.slowTests" ["enable" "thresholdMs" "playwrightRoots" "exceptions"] value;
@@ -529,10 +545,11 @@
     checkedLicenses = checkLicenses (rawChecks.licenses or {});
     checkedHealth = lib.optionalAttrs (rawChecks ? codeHealth) {codeHealth = checkCodeHealth rawChecks.codeHealth;};
     checkedSpecifications = lib.optionalAttrs (rawChecks ? specifications) {specifications = checkSpecifications rawChecks.specifications;};
+    checkedDuration = checkDuration (rawChecks.codeHealth.baseline or ".bloomery/code-health-summary.json") (rawChecks.testDuration or {});
     checkedSlowTests = checkSlowTests (rawChecks.slowTests or {});
     checkedClippySuppressions = lib.optionalAttrs (rawChecks ? clippySuppressions) {clippySuppressions = checkClippySuppressions rawChecks.clippySuppressions;};
     checkedUnusedDependencies = lib.optionalAttrs (rawChecks ? unusedDependencies) {unusedDependencies = checkUnusedDependencies rawChecks.unusedDependencies;};
-    checks = builtins.deepSeq [checkedCrates checkedPackages checkedLockFreshness checkedWorkspaceDependencies checkedNoDefaultFeatures checkedVulnerabilities checkedBans checkedLicenses checkedHealth checkedSpecifications checkedSlowTests checkedClippySuppressions checkedUnusedDependencies] (
+    checks = builtins.deepSeq [checkedCrates checkedPackages checkedLockFreshness checkedWorkspaceDependencies checkedNoDefaultFeatures checkedVulnerabilities checkedBans checkedLicenses checkedHealth checkedSpecifications checkedDuration checkedSlowTests checkedClippySuppressions checkedUnusedDependencies] (
       builtins.removeAttrs rawChecks [
         "crates"
         "packages"
@@ -545,6 +562,7 @@
         "codeHealth"
         "specifications"
         "slowTests"
+        "testDuration"
         "clippySuppressions"
         "unusedDependencies"
       ]

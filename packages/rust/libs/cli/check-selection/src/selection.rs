@@ -95,6 +95,7 @@ pub fn missing_check_controls(
             "nix:workspace-dependencies",
         ),
         ("checks.noDefaultFeatures.enable", "nix:no-default-features"),
+        ("checks.testDuration.enable", "nix:*"),
         ("checks.slowTests.enable", "static:slow-tests"),
         ("checks.codeHealth.enable", "static:code-health"),
         (

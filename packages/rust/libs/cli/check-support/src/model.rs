@@ -249,9 +249,114 @@ pub fn truncate_utf8(value: &str, maximum_bytes: usize) -> (String, bool) {
     (format!("{}{marker}", &value[..end]), true)
 }
 
+pub struct DurationMeasurement {
+    pub subject: String,
+    pub ms: u64,
+    pub limit: u64,
+    pub location: Option<FailureLocation>,
+    pub exempt: bool,
+}
+
+pub struct DurationReview<'a> {
+    pub percent: u64,
+    pub margin: u64,
+    pub bootstrap: bool,
+    pub accepted: &'a mut BTreeMap<String, u64>,
+    pub failures: &'a mut Vec<FailureDraft>,
+}
+
+impl DurationReview<'_> {
+    pub fn measure(&mut self, check: &str, sample: DurationMeasurement) {
+        let DurationMeasurement {
+            subject,
+            ms,
+            limit,
+            location,
+            exempt,
+        } = sample;
+        let key = format!("{check} {subject}");
+        if exempt || ms <= limit {
+            self.accepted.remove(&key);
+            return;
+        }
+        if self.bootstrap {
+            self.accepted.insert(key, ms);
+            return;
+        }
+        let baseline = self.accepted.get(&key).copied();
+        let reference = baseline.unwrap_or(limit).max(limit);
+        let margin =
+            (u128::from(reference) * u128::from(self.percent) / 100).max(u128::from(self.margin));
+        if u128::from(ms) <= u128::from(reference) + margin {
+            return;
+        }
+        let baseline = baseline.map_or_else(|| "none".into(), |ms| format!("{ms} ms"));
+        let mut failure = finding(
+            check,
+            "DurationBudgetExceeded",
+            &subject,
+            format!(
+                "{subject} took {ms} ms (limit {limit} ms, baseline {baseline}, margin {margin} ms)"
+            ),
+        );
+        failure.location = location;
+        failure.notes = vec![
+            "1. Inject or pause a clock instead of sleeping.".into(),
+            "2. Shrink fixtures.".into(),
+            "3. Split tests proving several requirements so parts run in parallel.".into(),
+            "4. Share expensive setup.".into(),
+            "5. Only then use a slow exception with a reason for an individual test. Aggregate budgets still apply.".into(),
+        ];
+        self.failures.push(failure);
+    }
+}
+
+pub fn finding(check: &str, code: &str, subject: &str, message: String) -> FailureDraft {
+    FailureDraft {
+        check: check.into(),
+        code: code.into(),
+        subject: Some(subject.into()),
+        message,
+        location: None,
+        notes: Vec::new(),
+        log: None,
+        nix_log: None,
+        focus_tail: false,
+        occurrence: 0,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{page_window, truncate_utf8, valid_system_name};
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-DURATION-004"))]
+    fn absolute_margin_protects_short_baselines() {
+        let mut failures = Vec::new();
+        let mut accepted = std::collections::BTreeMap::from([("check short".into(), 1000)]);
+        let mut review = super::DurationReview {
+            percent: 50,
+            margin: 2000,
+            bootstrap: false,
+            accepted: &mut accepted,
+            failures: &mut failures,
+        };
+        for ms in [3000, 3001] {
+            review.measure(
+                "check",
+                super::DurationMeasurement {
+                    subject: "short".into(),
+                    ms,
+                    limit: 500,
+                    location: None,
+                    exempt: false,
+                },
+            );
+        }
+        assert_eq!(failures.len(), 1);
+        assert!(failures[0].message.contains("3001 ms"));
+    }
 
     #[test]
     #[cfg_attr(any(), bloomery("CLI-CHECK-SELECT-016"))]

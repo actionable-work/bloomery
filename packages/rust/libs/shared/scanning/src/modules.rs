@@ -62,48 +62,4 @@ pub(crate) fn root_modules(
     project().map_err(|error| vec![Diagnostic::new("RustModuleRootError", error).at(root, None)])
 }
 
-pub(crate) fn module_paths(
-    module: &syn::ItemMod,
-    module_dir: &Path,
-    exists: impl Fn(&Path) -> bool,
-) -> Vec<PathBuf> {
-    let explicit = module
-        .attrs
-        .iter()
-        .filter(|attr| attr.path().is_ident("path"))
-        .filter_map(|attr| match &attr.meta {
-            syn::Meta::NameValue(value) => match &value.value {
-                syn::Expr::Lit(expression) => match &expression.lit {
-                    syn::Lit::Str(path) => Some(path.value()),
-                    _ => None,
-                },
-                _ => None,
-            },
-            _ => None,
-        })
-        .map(|path| module_dir.join(path))
-        .collect::<Vec<_>>();
-    if !explicit.is_empty() {
-        return explicit;
-    }
-    let name = module.ident.to_string();
-    let first = module_dir.join(format!("{name}.rs"));
-    let second = module_dir.join(name).join("mod.rs");
-    let paths = [first.clone(), second]
-        .into_iter()
-        .filter(|path| exists(path))
-        .collect::<Vec<_>>();
-    if paths.is_empty() { vec![first] } else { paths }
-}
-
-/// Directory holding child module files of the module loaded from `path`.
-pub(crate) fn module_child_dir(path: &Path) -> PathBuf {
-    let parent = path.parent().unwrap_or(Path::new("."));
-    if path.file_name().is_some_and(|name| name == "mod.rs") {
-        parent.to_path_buf()
-    } else {
-        parent.join(path.file_stem().unwrap_or_default())
-    }
-}
-
-pub(crate) use bloomery_test_syntax::is_test_fn;
+pub(crate) use bloomery_test_syntax::{is_test_fn, module_child_dir, module_paths};

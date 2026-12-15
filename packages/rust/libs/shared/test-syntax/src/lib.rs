@@ -3,7 +3,8 @@ use crate::positions::SourceMap;
 pub mod playwright;
 pub mod positions;
 use bloomery_model::Diagnostic;
-use std::path::Path;
+use bloomery_model::slow_tests::TimedTest;
+use std::path::{Path, PathBuf};
 use syn::{
     Expr, Meta,
     punctuated::Punctuated,
@@ -177,6 +178,83 @@ pub fn is_test_fn(attrs: &[syn::Attribute]) -> bool {
             .last()
             .is_some_and(|segment| segment.ident == "test")
     })
+}
+
+pub fn module_paths(
+    module: &syn::ItemMod,
+    module_dir: &Path,
+    exists: impl Fn(&Path) -> bool,
+) -> Vec<PathBuf> {
+    let explicit = module
+        .attrs
+        .iter()
+        .filter(|attr| attr.path().is_ident("path"))
+        .filter_map(|attr| match &attr.meta {
+            syn::Meta::NameValue(value) => match &value.value {
+                syn::Expr::Lit(expression) => match &expression.lit {
+                    syn::Lit::Str(path) => Some(path.value()),
+                    _ => None,
+                },
+                _ => None,
+            },
+            _ => None,
+        })
+        .map(|path| module_dir.join(path))
+        .collect::<Vec<_>>();
+    if !explicit.is_empty() {
+        return explicit;
+    }
+    let name = module.ident.to_string();
+    let first = module_dir.join(format!("{name}.rs"));
+    let second = module_dir.join(name).join("mod.rs");
+    let paths = [first.clone(), second]
+        .into_iter()
+        .filter(|path| exists(path))
+        .collect::<Vec<_>>();
+    if paths.is_empty() { vec![first] } else { paths }
+}
+
+/// Directory holding child module files of the module loaded from `path`.
+pub fn module_child_dir(path: &Path) -> PathBuf {
+    let parent = path.parent().unwrap_or(Path::new("."));
+    if path.file_name().is_some_and(|name| name == "mod.rs") {
+        parent.to_path_buf()
+    } else {
+        parent.join(path.file_stem().unwrap_or_default())
+    }
+}
+
+pub fn collect_tests(
+    items: &[syn::Item],
+    prefix: &str,
+    path: &Path,
+    positions: &SourceMap<'_>,
+    tests: &mut Vec<TimedTest>,
+) {
+    for item in items {
+        match item {
+            syn::Item::Mod(module) => {
+                if let Some((_, children)) = &module.content {
+                    collect_tests(
+                        children,
+                        &format!("{prefix}{}::", module.ident),
+                        path,
+                        positions,
+                        tests,
+                    );
+                }
+            }
+            syn::Item::Fn(function) if is_test_fn(&function.attrs) => {
+                let ident = &function.sig.ident;
+                tests.push(TimedTest {
+                    name: format!("{prefix}{ident}"),
+                    location: positions.location(path, ident.span().byte_range()),
+                    exempt: function.attrs.iter().any(exempt),
+                });
+            }
+            _ => {}
+        }
+    }
 }
 
 #[cfg(test)]

@@ -909,6 +909,7 @@ const UNUSED_DEPENDENCIES_ID: &str = "static:unused-dependencies";
 /// policy is present exactly when its check is selected.
 #[derive(Clone, Default)]
 struct StaticPolicies {
+    duration: Option<bloomery_model::slow_tests::DurationPolicy>,
     slow: Option<(bloomery_model::slow_tests::SlowTests, Vec<String>)>,
     clippy: Option<bloomery_model::clippy::ClippySuppressionConfig>,
     unused_dependencies: Option<bloomery_model::unused_dependencies::UnusedDependencyConfig>,
@@ -919,13 +920,20 @@ impl StaticPolicies {
         let clippy_selected = selected.contains(CLIPPY_SUPPRESSIONS_ID);
         let unused_selected = selected.contains(UNUSED_DEPENDENCIES_ID);
         let slow_selected = selected.contains(SLOW_TESTS_ID);
-        if !slow_selected && !clippy_selected && !unused_selected {
+        if !slow_selected
+            && !clippy_selected
+            && !unused_selected
+            && !selected
+                .iter()
+                .any(|id| id.starts_with("nix:") || id == "static:code-health")
+        {
             return Ok(Self::default());
         }
         let operational = |diagnostic: Diagnostic| CheckError::operational(diagnostic.message);
         let loaded = bloomery_model::config::load_with_raw(root).map_err(operational)?;
         let raw = loaded.raw.as_ref();
         Ok(Self {
+            duration: bloomery_model::slow_tests::DurationPolicy::from_raw(raw),
             slow: slow_selected.then(|| {
                 (
                     bloomery_model::slow_tests::SlowTests::from_raw(raw),
@@ -1279,6 +1287,7 @@ fn execute_selected<W: Write>(
     let sink = ProgressSink::new(event_sender, progress.is_enabled())
         .with_metadata(checks, output_metadata)
         .with_run_start(allocation.start);
+    let duration = policies.duration.clone();
     let initial_tasks = build_initial_tasks(InitialTaskInputs {
         root,
         selected,
@@ -1348,6 +1357,31 @@ fn execute_selected<W: Write>(
         }
     }
 
+    if let Some(policy) = duration {
+        match bloomery_check_health::duration_findings(
+            root,
+            &policy,
+            &outcomes,
+            &rows,
+            health_report.as_mut(),
+            no_write,
+        ) {
+            Ok(findings) => {
+                for finding in findings {
+                    set_outcome(&mut outcomes, &finding.check, Outcome::Failed);
+                    failures.push(finding);
+                }
+            }
+            Err(error) => {
+                operational_error.get_or_insert_with(|| {
+                    format!(
+                        "Unable to check test durations ({}): {error}",
+                        policy.baseline
+                    )
+                });
+            }
+        }
+    }
     finalize_selected_outcomes(selected, &mut outcomes, &sink, &event_receiver, progress);
 
     let stored = allocation.retain_test_timings(&rows);

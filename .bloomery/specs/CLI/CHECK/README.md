@@ -52,6 +52,7 @@ without specification passes.
 - [Test requirement breadth](design/test-breadth.md)
 - [Untied tests and crate ownership](design/spec-quality.md)
 - [Selection and parallel execution](design/execution.md)
+- [Test duration budgets](design/duration.md)
 - [Terminal progress and work metrics](design/progress.md)
 - [Failure summaries and diagnostics](design/diagnostics.md)
 - [Retained runs and seekable details](design/details.md)

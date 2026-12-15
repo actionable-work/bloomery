@@ -314,6 +314,8 @@ fn health_page_document(
                 "manifest_path": truncate_utf8(manifest, 512).0,
                 "name": crate_record.get("name").and_then(Value::as_str).map(|name| truncate_utf8(name, 256).0),
                 "sloc": crate_record.get("sloc"),
+                "slow_exceptions": crate_record.get("slow_exceptions"),
+                "max_slow_exceptions": crate_record.get("max_slow_exceptions"),
                 "score_hundredths": crate_record.get("score_hundredths"),
                 "applicability": crate_record.get("applicability"),
                 "baseline_score_hundredths": comparison.and_then(|value| value.get("baseline_score_hundredths")),
@@ -1026,7 +1028,7 @@ pub fn health_page_text(page: &Value, requested_offset: usize) -> String {
     if let Some(crates) = page.get("crates").and_then(Value::as_array) {
         for crate_record in crates {
             text.push_str(&format!(
-                "{} · {} · delta {}\n",
+                "{} · {} · delta {}",
                 crate_record
                     .get("manifest_path")
                     .and_then(Value::as_str)
@@ -1034,6 +1036,13 @@ pub fn health_page_text(page: &Value, requested_offset: usize) -> String {
                 display_score(crate_record.get("score_hundredths")),
                 display_delta(crate_record.get("delta_hundredths")),
             ));
+            if let Some(count) = crate_record["slow_exceptions"].as_u64() {
+                text.push_str(&format!(
+                    " · slow exceptions {count}/{}",
+                    crate_record["max_slow_exceptions"]
+                ));
+            }
+            text.push('\n');
         }
     }
     text

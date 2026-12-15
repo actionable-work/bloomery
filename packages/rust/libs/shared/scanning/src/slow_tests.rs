@@ -52,6 +52,31 @@ pub fn rust_targets(
     diagnostics
 }
 
+use bloomery_model::slow_tests::TimedTest;
+pub use bloomery_test_syntax::playwright::slow_tag;
+pub fn timed_tests(
+    root: &Path,
+    entry: &Path,
+    session: &AnalysisSession,
+) -> Result<Vec<TimedTest>, String> {
+    let mut tests = Vec::new();
+    for file in crate::module_tree::named_files(entry, session, &mut BTreeSet::new(), &|_| false) {
+        let (parsed, _, prefix) = file.map_err(|err| err.message)?;
+        let path = parsed
+            .path
+            .strip_prefix(root)
+            .map_err(|_| "Test source outside repository")?;
+        bloomery_test_syntax::collect_tests(
+            &parsed.syntax.items,
+            &prefix,
+            path,
+            &crate::positions::SourceMap::new(&parsed.source),
+            &mut tests,
+        );
+    }
+    Ok(tests)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

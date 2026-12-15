@@ -495,6 +495,17 @@ name = "upgrade_adds_absent_recommended_keys_in_sorted_order"                   
 path = "packages/rust/libs/cli/config/src/lib.rs"                                                                   # Repository-relative path glob for this test breadth exception.
 reason = "One complete upgrade verifies recommended defaults, opt-in controls and stable insertion order together." # Reason for this specification policy exception or ownership.
 
+[checks.testDuration]
+baseline = ".bloomery/test-duration-summary.json"
+binaryMs = 15000
+checkMs = 180000
+enable = true
+maxExceptionsPerCrate = 5
+playwrightTestMs = 10000
+regressionMs = 2000
+regressionPercent = 50
+rustTestMs = 5000
+
 [checks.unusedDependencies]
 compiler = true # Generate per-crate Nix checks that confirm dependency use with rustc.
 enable = true # Enable the unused Cargo dependency check.

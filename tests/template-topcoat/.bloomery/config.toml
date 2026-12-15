@@ -92,6 +92,17 @@ maxUntiedTests = 0
 requireCrateOwnership = false
 untiedTests = "report"
 
+[checks.testDuration]
+baseline = ".bloomery/test-duration-summary.json"
+binaryMs = 15000
+checkMs = 180000
+enable = true
+maxExceptionsPerCrate = 5
+playwrightTestMs = 10000
+regressionMs = 2000
+regressionPercent = 50
+rustTestMs = 5000
+
 [checks.unusedDependencies]
 compiler = true
 enable = true

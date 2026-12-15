@@ -5,6 +5,7 @@ use crate::health_report::{
 use bloomery_check_catalog::catalog::NixBackend;
 use bloomery_check_output::output::{compact_json, display_score, health_page, health_page_text};
 use bloomery_check_output::render::{report_error, write_page};
+use bloomery_check_storage::store::atomic_replace;
 use bloomery_check_storage::store::{RunStore, load_run};
 use bloomery_check_support::context::{CheckError, HealthContext};
 use bloomery_check_support::model::{Outcome, RunMode, RunRecord, RunStatus};
@@ -13,7 +14,7 @@ use bloomery_cli_types::{HealthArgs, HealthUpdateArgs};
 use bloomery_model::health::HealthConfig;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
@@ -492,7 +493,7 @@ fn workspace_subscores(report: &Value) -> Value {
     })
 }
 
-fn validate_destination(
+pub(crate) fn validate_destination(
     root: &Path,
     baseline: &str,
     report: &Value,
@@ -572,50 +573,6 @@ fn validate_destination(
         return Err("baseline destination overlaps a manifest, source, configuration, lockfile, or specification".to_owned());
     }
     Ok(destination)
-}
-
-fn atomic_replace(destination: &Path, bytes: &[u8]) -> Result<(), String> {
-    let parent = destination
-        .parent()
-        .ok_or_else(|| "baseline destination has no parent".to_owned())?;
-    fs::create_dir_all(parent)
-        .map_err(|error| format!("unable to create baseline directory: {error}"))?;
-    let file_name = destination
-        .file_name()
-        .ok_or_else(|| "baseline destination has no file name".to_owned())?
-        .to_string_lossy();
-    let temporary = parent.join(format!(".{file_name}.{}.tmp", std::process::id()));
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o644);
-    }
-    let mut created = false;
-    let result = (|| {
-        let mut file = options
-            .open(&temporary)
-            .map_err(|error| format!("unable to create temporary baseline: {error}"))?;
-        created = true;
-        file.write_all(bytes)
-            .map_err(|error| format!("unable to write temporary baseline: {error}"))?;
-        file.sync_all()
-            .map_err(|error| format!("unable to sync temporary baseline: {error}"))?;
-        fs::rename(&temporary, destination)
-            .map_err(|error| format!("unable to atomically replace baseline: {error}"))?;
-        // The rename is the commit point. Directory fsync is best-effort so a
-        // durability warning cannot turn a successful replacement into a
-        // reported failure after the previous baseline has already moved.
-        if let Ok(directory) = fs::File::open(parent) {
-            let _ = directory.sync_all();
-        }
-        Ok(())
-    })();
-    if result.is_err() && created {
-        let _ = fs::remove_file(&temporary);
-    }
-    result
 }
 
 fn update_error(

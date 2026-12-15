@@ -17,6 +17,50 @@ static RUN_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 const TEST_TIMINGS_FILE: &str = "test-timings.json";
 
+pub fn atomic_replace(destination: &Path, bytes: &[u8]) -> Result<(), String> {
+    let parent = destination
+        .parent()
+        .ok_or_else(|| "baseline destination has no parent".to_owned())?;
+    fs::create_dir_all(parent)
+        .map_err(|error| format!("unable to create baseline directory: {error}"))?;
+    let file_name = destination
+        .file_name()
+        .ok_or_else(|| "baseline destination has no file name".to_owned())?
+        .to_string_lossy();
+    let temporary = parent.join(format!(".{file_name}.{}.tmp", std::process::id()));
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o644);
+    }
+    let mut created = false;
+    let result = (|| {
+        let mut file = options
+            .open(&temporary)
+            .map_err(|error| format!("unable to create temporary baseline: {error}"))?;
+        created = true;
+        file.write_all(bytes)
+            .map_err(|error| format!("unable to write temporary baseline: {error}"))?;
+        file.sync_all()
+            .map_err(|error| format!("unable to sync temporary baseline: {error}"))?;
+        fs::rename(&temporary, destination)
+            .map_err(|error| format!("unable to atomically replace baseline: {error}"))?;
+        // The rename is the commit point. Directory fsync is best-effort so a
+        // durability warning cannot turn a successful replacement into a
+        // reported failure after the previous baseline has already moved.
+        if let Ok(directory) = fs::File::open(parent) {
+            let _ = directory.sync_all();
+        }
+        Ok(())
+    })();
+    if result.is_err() && created {
+        let _ = fs::remove_file(&temporary);
+    }
+    result
+}
+
 pub fn read_test_timings(directory: &Path) -> Result<Vec<Value>, CheckError> {
     match fs::read(directory.join(TEST_TIMINGS_FILE)) {
         Ok(bytes) => serde_json::from_slice(&bytes)

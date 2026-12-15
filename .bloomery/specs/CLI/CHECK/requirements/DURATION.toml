@@ -1,0 +1,72 @@
+schema_version = 1
+group = "DURATION"
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-001"
+title = "Configure duration budgets"
+manual = false
+design = "design/duration.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "offer opt-in test and build duration limits with template defaults and validated settings" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-002"
+title = "Initialize the duration baseline"
+manual = false
+design = "design/duration.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "accept existing excesses on the first write with built checks" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-003"
+title = "Limit new durations"
+manual = false
+design = "design/duration.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "fail fresh tests, Rust binaries and derivations above their limits plus the noise margin" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-004"
+title = "Bound accepted regressions"
+manual = false
+design = "design/duration.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "fail accepted durations only beyond both regression allowances without raising the baseline" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-005"
+title = "Preserve cached budgets"
+manual = false
+design = "design/duration.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "ignore unbuilt checks and preserve their accepted durations" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-006"
+title = "Retire recovered durations"
+manual = false
+design = "design/duration.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "remove accepted entries measured within budget in write mode" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-007"
+title = "Read-only duration checks"
+manual = false
+design = "design/duration.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "compare durations without changing the baseline in no-write mode" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-008"
+title = "Explain duration failures"
+manual = false
+design = "design/duration.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "retain numbered duration findings with identity, available location, timing comparison and ordered remediation" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-009"
+title = "Reuse slow exceptions"
+manual = false
+design = "design/duration.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "honour reasoned slow attributes, tags and file exceptions for individual timed tests" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-010"
+title = "Limit crate exceptions"
+manual = false
+design = "design/duration.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "report slow exception counts and caps per crate in check health and fail above the cap" }

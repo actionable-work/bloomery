@@ -101,25 +101,13 @@ impl KeySpec {
 }
 
 /// Increment when the catalog changes.
-pub const CATALOG_VERSION: u32 = 19;
+pub const CATALOG_VERSION: u32 = 20;
 
 fn is_check_control(path: &[&str]) -> bool {
     matches!(
         path,
         ["checks", "enable"]
-            | ["checks", "crates", "enable"]
-            | ["checks", "packages", "enable"]
-            | ["checks", "lockFreshness", "enable"]
-            | ["checks", "workspaceDependencies", "enable"]
-            | ["checks", "noDefaultFeatures", "enable"]
-            | ["checks", "vulnerabilities", "enable"]
-            | ["checks", "bans", "enable"]
-            | ["checks", "licenses", "enable"]
-            | ["checks", "specifications", "enable"]
-            | ["checks", "codeHealth", "enable"]
-            | ["checks", "slowTests", "enable"]
-            | ["checks", "clippySuppressions", "enable"]
-            | ["checks", "unusedDependencies", "enable"]
+            | ["checks", _, "enable"]
             | ["checks", "unusedDependencies", "compiler"]
     )
 }
@@ -164,6 +152,17 @@ pub const BUILTIN_FORMATTERS: &[&str] = &[
     "toml-sort",
     "yamlfmt",
 ];
+
+macro_rules! recommended_check {
+    ($name:literal, $doc:literal) => {
+        CatalogEntry {
+            path: &["checks", $name, "enable"],
+            value_type: ValueType::Bool,
+            recommended: Some(DefaultValue::Bool(true)),
+            documentation: $doc,
+        }
+    };
+}
 
 macro_rules! profile_field {
     ($flavor:literal, $field:literal, $ty:expr, $doc:literal) => {
@@ -544,36 +543,20 @@ pub const CATALOG: &[CatalogEntry] = &[
         recommended: Some(DefaultValue::String("dev")),
         documentation: "Check graph mode: test-profile workspace crates (dev), every crate (cargo), or the release graph (release).",
     },
-    CatalogEntry {
-        path: &["checks", "packages", "enable"],
-        value_type: ValueType::Bool,
-        recommended: Some(DefaultValue::Bool(true)),
-        documentation: "Include binary and library build checks.",
-    },
-    CatalogEntry {
-        path: &["checks", "crates", "enable"],
-        value_type: ValueType::Bool,
-        recommended: Some(DefaultValue::Bool(true)),
-        documentation: "Generate per-crate type-check entries.",
-    },
-    CatalogEntry {
-        path: &["checks", "lockFreshness", "enable"],
-        value_type: ValueType::Bool,
-        recommended: Some(DefaultValue::Bool(true)),
-        documentation: "Fail evaluation when bloomery.lock is out of date.",
-    },
-    CatalogEntry {
-        path: &["checks", "workspaceDependencies", "enable"],
-        value_type: ValueType::Bool,
-        recommended: Some(DefaultValue::Bool(true)),
-        documentation: "Validate workspace dependency declarations.",
-    },
-    CatalogEntry {
-        path: &["checks", "noDefaultFeatures", "enable"],
-        value_type: ValueType::Bool,
-        recommended: Some(DefaultValue::Bool(true)),
-        documentation: "Require default features to be disabled on workspace dependencies.",
-    },
+    recommended_check!("packages", "Include binary and library build checks."),
+    recommended_check!("crates", "Generate per-crate type-check entries."),
+    recommended_check!(
+        "lockFreshness",
+        "Fail evaluation when bloomery.lock is out of date."
+    ),
+    recommended_check!(
+        "workspaceDependencies",
+        "Validate workspace dependency declarations."
+    ),
+    recommended_check!(
+        "noDefaultFeatures",
+        "Require default features to be disabled on workspace dependencies."
+    ),
     CatalogEntry {
         path: &["checks", "vulnerabilities", "enable"],
         value_type: ValueType::Bool,
@@ -610,12 +593,10 @@ pub const CATALOG: &[CatalogEntry] = &[
         recommended: Some(DefaultValue::String("warn")),
         documentation: "Outcome for unrecognized advisory categories.",
     },
-    CatalogEntry {
-        path: &["checks", "bans", "enable"],
-        value_type: ValueType::Bool,
-        recommended: Some(DefaultValue::Bool(true)),
-        documentation: "Check package allowlists, denylists, and exceptions.",
-    },
+    recommended_check!(
+        "bans",
+        "Check package allowlists, denylists, and exceptions."
+    ),
     CatalogEntry {
         path: &["checks", "bans", "allow"],
         value_type: ValueType::StringList,
@@ -634,12 +615,10 @@ pub const CATALOG: &[CatalogEntry] = &[
         recommended: Some(DefaultValue::StringList(&[])),
         documentation: "Package selectors exempt from package ban rules.",
     },
-    CatalogEntry {
-        path: &["checks", "licenses", "enable"],
-        value_type: ValueType::Bool,
-        recommended: Some(DefaultValue::Bool(true)),
-        documentation: "Check dependency license expressions against compatibility policy.",
-    },
+    recommended_check!(
+        "licenses",
+        "Check dependency license expressions against compatibility policy."
+    ),
     CatalogEntry {
         path: &["checks", "licenses", "allow"],
         value_type: ValueType::StringList,
@@ -658,18 +637,11 @@ pub const CATALOG: &[CatalogEntry] = &[
         recommended: Some(DefaultValue::StringList(&[])),
         documentation: "Package selectors exempt from global license allow and deny rules.",
     },
-    CatalogEntry {
-        path: &["checks", "codeHealth", "enable"],
-        value_type: ValueType::Bool,
-        recommended: Some(DefaultValue::Bool(true)),
-        documentation: "Enable the source-based code health check.",
-    },
-    CatalogEntry {
-        path: &["checks", "specifications", "enable"],
-        value_type: ValueType::Bool,
-        recommended: Some(DefaultValue::Bool(true)),
-        documentation: "Enable static specification validation checks.",
-    },
+    recommended_check!("codeHealth", "Enable the source-based code health check."),
+    recommended_check!(
+        "specifications",
+        "Enable static specification validation checks."
+    ),
     CatalogEntry {
         path: &["checks", "specifications", "maxTestsPerRequirement"],
         value_type: ValueType::PositiveInteger,
@@ -700,12 +672,56 @@ pub const CATALOG: &[CatalogEntry] = &[
         recommended: Some(DefaultValue::Bool(false)),
         documentation: "Require an ownership mapping or exclusion for every selected workspace crate.",
     },
+    recommended_check!("testDuration", "Enforce duration budgets on fresh builds."),
     CatalogEntry {
-        path: &["checks", "slowTests", "enable"],
-        value_type: ValueType::Bool,
-        recommended: Some(DefaultValue::Bool(true)),
-        documentation: "Fail on long literal waits in tests.",
+        path: &["checks", "testDuration", "baseline"],
+        value_type: ValueType::Path,
+        recommended: Some(DefaultValue::String(".bloomery/test-duration-summary.json")),
+        documentation: "Repository-relative accepted duration summary.",
     },
+    CatalogEntry {
+        path: &["checks", "testDuration", "rustTestMs"],
+        value_type: ValueType::PositiveInteger,
+        recommended: Some(DefaultValue::Integer(5000)),
+        documentation: "Rust test budget in ms.",
+    },
+    CatalogEntry {
+        path: &["checks", "testDuration", "binaryMs"],
+        value_type: ValueType::PositiveInteger,
+        recommended: Some(DefaultValue::Integer(15000)),
+        documentation: "Rust binary budget in ms.",
+    },
+    CatalogEntry {
+        path: &["checks", "testDuration", "playwrightTestMs"],
+        value_type: ValueType::PositiveInteger,
+        recommended: Some(DefaultValue::Integer(10000)),
+        documentation: "Playwright test budget in ms.",
+    },
+    CatalogEntry {
+        path: &["checks", "testDuration", "checkMs"],
+        value_type: ValueType::PositiveInteger,
+        recommended: Some(DefaultValue::Integer(180000)),
+        documentation: "Check derivation budget in ms.",
+    },
+    CatalogEntry {
+        path: &["checks", "testDuration", "regressionPercent"],
+        value_type: ValueType::UnsignedUpTo(u32::MAX as u64),
+        recommended: Some(DefaultValue::Integer(50)),
+        documentation: "Relative scheduling margin in percent.",
+    },
+    CatalogEntry {
+        path: &["checks", "testDuration", "regressionMs"],
+        value_type: ValueType::UnsignedUpTo(u32::MAX as u64),
+        recommended: Some(DefaultValue::Integer(2000)),
+        documentation: "Minimum scheduling margin in ms.",
+    },
+    CatalogEntry {
+        path: &["checks", "testDuration", "maxExceptionsPerCrate"],
+        value_type: ValueType::UnsignedUpTo(u32::MAX as u64),
+        recommended: Some(DefaultValue::Integer(5)),
+        documentation: "Maximum slow test exceptions per crate.",
+    },
+    recommended_check!("slowTests", "Fail on long literal waits in tests."),
     CatalogEntry {
         path: &["checks", "slowTests", "thresholdMs"],
         value_type: ValueType::PositiveInteger,
@@ -718,24 +734,20 @@ pub const CATALOG: &[CatalogEntry] = &[
         recommended: Some(DefaultValue::StringList(&["packages/playwright"])),
         documentation: "Repository-relative Playwright suite directories including helpers.",
     },
-    CatalogEntry {
-        path: &["checks", "clippySuppressions", "enable"],
-        value_type: ValueType::Bool,
-        recommended: Some(DefaultValue::Bool(true)),
-        documentation: "Enable the inline Clippy suppression policy check.",
-    },
+    recommended_check!(
+        "clippySuppressions",
+        "Enable the inline Clippy suppression policy check."
+    ),
     CatalogEntry {
         path: &["checks", "clippySuppressions", "allow"],
         value_type: ValueType::StringList,
         recommended: Some(DefaultValue::StringList(&[])),
         documentation: "Exact Clippy lint names permitted in inline allow attributes.",
     },
-    CatalogEntry {
-        path: &["checks", "unusedDependencies", "enable"],
-        value_type: ValueType::Bool,
-        recommended: Some(DefaultValue::Bool(true)),
-        documentation: "Enable the unused Cargo dependency check.",
-    },
+    recommended_check!(
+        "unusedDependencies",
+        "Enable the unused Cargo dependency check."
+    ),
     CatalogEntry {
         path: &["checks", "unusedDependencies", "compiler"],
         value_type: ValueType::Bool,
@@ -1460,6 +1472,21 @@ fn validate_slow_tests(raw: &Value) -> Result<(), Diagnostic> {
         path.split('/')
             .all(|part| !part.trim().is_empty() && !matches!(part, "." | ".."))
     };
+    if let Some(path) = effective_value(Some(raw), &["checks", "testDuration", "baseline"])
+        .as_ref()
+        .and_then(Value::as_str)
+        && (!valid(path)
+            || !path.ends_with(".json")
+            || Some(path)
+                == effective_value(Some(raw), &["checks", "codeHealth", "baseline"])
+                    .as_ref()
+                    .and_then(Value::as_str))
+    {
+        return Err(Diagnostic::new(
+            "ConfigurationError",
+            "checks.testDuration.baseline must be a distinct repository-relative .json file",
+        ));
+    }
     if let Some(roots) =
         raw_at(raw, &["checks", "slowTests", "playwrightRoots"]).and_then(Value::as_array)
         && !roots.iter().all(|root| root.as_str().is_some_and(valid))
