@@ -32,8 +32,9 @@ jobs:
           token: ${{ steps.app.outputs.token }}
           persist-credentials: true
       - name: Update
-        # Bloomery syncs itself with its own development build.
-        run: nix run .#bloomery:dev -- sync --update
+        # Bloomery syncs itself with its own development build, inside the dev
+        # shell, which provides the Rust toolchain sync needs.
+        run: nix develop . --command nix run .#bloomery:dev -- sync --update
       - name: Open or update pull request
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
