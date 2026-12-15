@@ -1,0 +1,65 @@
+schema_version = 1
+group = "EXPORT"
+
+[[requirements]]
+id = "CLI-SKILL-EXPORT-001"
+title = "Preview skills anywhere"
+manual = false
+design = "design/export.md"
+ears = { type = "event", trigger = "skill export runs without --out", system = "bloomery", action = "print every embedded skill to stdout without requiring a workspace or writing files" }
+
+[[requirements]]
+id = "CLI-SKILL-EXPORT-002"
+title = "Export portable skill directories"
+manual = false
+design = "design/export.md"
+ears = { type = "event", trigger = "skill export receives --out DIR", system = "bloomery", action = "write each document to DIR/<skill-name>/SKILL.md" }
+
+[[requirements]]
+id = "CLI-SKILL-EXPORT-003"
+title = "Protect existing documents"
+manual = false
+design = "design/export.md"
+ears = { type = "unwanted_behavior", trigger = "a target exists without --force", system = "bloomery", action = "reject the export before writing any documents" }
+
+[[requirements]]
+id = "CLI-SKILL-EXPORT-004"
+title = "Refresh skill files"
+manual = false
+design = "design/export.md"
+ears = { type = "event", trigger = "skill export receives --force with --out", system = "bloomery", action = "replace existing skill documents while preserving unrelated files" }
+
+[[requirements]]
+id = "CLI-SKILL-EXPORT-005"
+title = "Validate skill examples"
+manual = false
+design = "design/export.md"
+ears = { type = "event", trigger = "the skill suite is tested", system = "bloomery", action = "validate each documented invocation with the CLI parser" }
+
+[[requirements]]
+id = "CLI-SKILL-EXPORT-006"
+title = "Identify workflows to agents"
+manual = false
+design = "design/export.md"
+ears = { type = "event", trigger = "skills are exported", system = "bloomery", action = "provide checks, specifications and workspace maintenance documents with YAML name and use-case description fields" }
+
+[[requirements]]
+id = "CLI-SKILL-EXPORT-007"
+title = "Respect read-only mode"
+manual = false
+design = "design/export.md"
+ears = { type = "unwanted_behavior", trigger = "skill export combines --no-write with --out", system = "bloomery", action = "reject file export" }
+
+[[requirements]]
+id = "CLI-SKILL-EXPORT-008"
+title = "Protect linked destinations"
+manual = false
+design = "design/export.md"
+ears = { type = "unwanted_behavior", trigger = "a skill directory or document is a symbolic link", system = "bloomery", action = "reject the export even with --force" }
+
+[[requirements]]
+id = "CLI-SKILL-EXPORT-009"
+title = "Machine-readable export"
+manual = false
+design = "design/export.md"
+ears = { type = "event", trigger = "skill export receives --json", system = "bloomery", action = "report preview documents or written paths in the shared success envelope" }

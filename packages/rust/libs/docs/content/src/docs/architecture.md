@@ -77,6 +77,7 @@ The Bloomery repository is itself a Rust workspace, a reusable Nix library, and 
 | `CLI/CHECK` | `packages/rust/libs/cli/check-command`, `check-*`, `nix`, `packages/rust/libs/shared/check`, `glob` |
 | `CLI/DISK` | `packages/rust/libs/cli/disk`, `nix` |
 | `CLI/REVIEW` | `packages/rust/libs/cli/review` |
+| `CLI/SKILL` | `packages/rust/libs/cli/cli-app/src/commands/skill.rs` |
 | `CLI/SPEC` | `packages/rust/libs/cli/spec` |
 | `CLI/CONFIG` | `packages/rust/libs/cli/config` |
 | `CLI/SYNC` | `packages/rust/libs/cli/sync` |
@@ -94,3 +95,19 @@ The Bloomery repository is itself a Rust workspace, a reusable Nix library, and 
 | `DOCS/CONSISTENCY` | `packages/rust/libs/docs/consistency` and `nix/checks/validate-docs-consistency.nix` |
 | `REPOSITORY/LAYOUT` | `.bloomery/specs/`, `.bloomery/docs.manifest.toml`, and `lib/repository-layout.test.nix` |
 | `REPOSITORY/BENCHMARKS` | `benchmarks/` |
+
+## Exporting agent skills
+
+Run `bloomery skill export` anywhere to preview the embedded Markdown. Each
+workflow has its own skill so an agent can load just the instructions it needs.
+
+- `bloomery-checks` covers verification, failure logs and code health.
+- `bloomery-specs` covers requirements and test traceability.
+- `bloomery-workspace` covers dependencies, locks and configuration upgrades.
+
+Choose your agent's skills directory explicitly, for example
+`bloomery skill export --out .agents/skills`. This writes one
+`<skill-name>/SKILL.md` per workflow. Review local edits before refreshing
+with `bloomery skill export --out .agents/skills --force`. Existing documents
+block the entire export by default. Use `--json` for preview content or
+written paths.

@@ -34,6 +34,7 @@ pub enum ColorChoice {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CliCommand {
+    SkillExport { out: Option<PathBuf>, force: bool },
     Init(InitArgs),
     Check(CheckArgs),
     Build(BuildArgs),
@@ -216,6 +217,7 @@ impl CliCommand {
     /// Top-level command name as typed after `bloomery`.
     pub fn name(&self) -> &'static str {
         match self {
+            Self::SkillExport { .. } => "skill",
             Self::Init(_) => "init",
             Self::Check(_) => "check",
             Self::Build(_) => "build",

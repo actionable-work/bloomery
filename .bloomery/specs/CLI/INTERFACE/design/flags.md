@@ -8,6 +8,9 @@ commands:
 | Command | Option | Accepted values | Default |
 | --- | --- | --- | --- |
 | `check` and nested commands | `--json` | flag | human-readable text |
+| `skill export` | `--json` | flag | Markdown preview or silent file export |
+| `skill export` | `--out` | directory path | stdout |
+| `skill export` | `--force` | flag | protect existing documents |
 | `init` | `--json` | flag | human-readable text |
 | `init` | `--template` | `basic`, `axum`, or `topcoat` | `basic` workspace template |
 | `init` | `--force` | flag | refuse a non-empty target |
@@ -72,13 +75,12 @@ Bloomery does not expose a command-specific repository-root flag. Check and
 review use the current working directory, as does sync. Init instead accepts an
 optional positional target directory that defaults to the current working
 directory, and its `--template` value names a bundled template. Init refuses a
-non-empty target unless `--force` is supplied. Every recognized
-application command request, including nested check retrieval, requires the
-shared root `flake.nix` preflight; the workspace-bootstrap `init` command is
-exempt, and parser help and version output is served without a preflight.
-Check, build, disk, review, sync, and spec additionally require `.bloomery/config.toml`;
-parser help
-and `init` are exempt from the configuration requirement. The CLI parser also
+non-empty target unless `--force` is supplied.
+
+Skill export uses the explicit output directory or stdout. It requires no
+workspace. Check, build, disk, review, sync and spec require both a root
+`flake.nix` and `.bloomery/config.toml`. Init, config, parser help and version
+output are exempt. The CLI parser also
 supplies the `help` subcommand for displaying command help.
 
 Check selectors form a union and must each match. `*` and `?` are the supported

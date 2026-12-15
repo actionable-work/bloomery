@@ -1,6 +1,6 @@
 # Human and machine-readable output
 
-Every application command (`init`, `check`, `build`, `disk`, `review`, `sync`,
+Every application command (`skill`, `init`, `check`, `build`, `disk`, `review`, `sync`,
 `spec`, and `config`) accepts the same global `--json` flag, before or after the
 subcommand. No command has a separate JSON flag or format selector. Human output
 is the default; `--json` selects the machine contract. Usage and operational
@@ -12,6 +12,7 @@ normal exit codes.
 Human output follows the shared [presentation grammar](presentation.md): one root
 heading, the shared tree grammar for hierarchy, the shared status vocabulary and
 semantic color palette, notices on stderr, and one closing summary line.
+Skill previews emit raw Markdown so redirects preserve the documents.
 Command-specific designs describe only their content, not a separate visual
 style.
 

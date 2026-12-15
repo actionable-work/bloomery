@@ -15,7 +15,7 @@ builds. A build therefore remains available with `--no-write`; its nested
 
 Reject a write-required operation with a usage error (exit code 2) before
 preflights or command work can create or modify a file. This includes
-`init`, `sync`, `spec add`, `spec set`, `spec remove`, `config set`,
+`skill export --out DIR`, `init`, `sync`, `spec add`, `spec set`, `spec remove`, `config set`,
 `config unset`, a writing `config upgrade`, `config document`, and
 `check health update`. Reject these operations even when they would otherwise
 be idempotent. In particular, a rejected config mutation must not create a
@@ -26,7 +26,7 @@ existing mutual exclusion still applies.
 ## Operations allowed under no-write
 
 Read operations accept `--no-write` and proceed normally. These include check
-retrieval, `review`, `disk`, config reads, and spec reads and projections.
+retrieval, skill previews, `review`, `disk`, config reads, and spec reads and projections.
 Build planning and realization are also allowed; realization writes only to the
 Nix store.
 

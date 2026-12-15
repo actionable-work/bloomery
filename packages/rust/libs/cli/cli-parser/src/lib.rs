@@ -97,6 +97,7 @@ fn command_from_arguments(arguments: &[OsString]) -> Option<&'static str> {
     arguments
         .iter()
         .find_map(|argument| match argument.to_str()? {
+            "skill" => Some("skill"),
             "check" => Some("check"),
             "build" => Some("build"),
             "disk" => Some("disk"),
@@ -148,6 +149,9 @@ fn parse_color_choice(value: &str) -> Result<ColorChoice, String> {
 
 #[derive(Debug, Subcommand)]
 enum RawCommand {
+    /// Share Bloomery workflows with coding agents.
+    #[command(subcommand)]
+    Skill(RawSkillOperation),
     /// Scaffold a new Bloomery flake and Rust workspace from a template.
     Init(RawInitArgs),
     /// Run static validation and selected Nix checks, or retrieve retained results.
@@ -176,9 +180,25 @@ enum RawCommand {
     Spec(RawSpecArgs),
 }
 
+#[derive(Debug, Subcommand)]
+enum RawSkillOperation {
+    /// Print embedded skills or write each to DIR/<skill-name>/SKILL.md.
+    Export {
+        /// Write skill directories under DIR instead of printing Markdown.
+        #[arg(long, value_name = "DIR")]
+        out: Option<PathBuf>,
+        /// Replace existing skill documents.
+        #[arg(long)]
+        force: bool,
+    },
+}
+
 impl From<RawCommand> for CliCommand {
     fn from(command: RawCommand) -> Self {
         match command {
+            RawCommand::Skill(RawSkillOperation::Export { out, force }) => {
+                Self::SkillExport { out, force }
+            }
             RawCommand::Init(args) => Self::Init(args.into()),
             RawCommand::Check(args) => Self::Check(args.into()),
             RawCommand::Build(args) => Self::Build(args.into()),
