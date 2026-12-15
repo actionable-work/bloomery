@@ -93,13 +93,14 @@ separate from rejecting an invalid configuration file.
 ## Bloomery lock format and publication
 
 Sync records each Git package’s `git-subdir` from Cargo’s manifest path relative
-to the checkout root. The root is `.`. Nested paths use `/` separators.
+to Cargo’s git/checkouts repository and revision directory. Diagnose unsupported
+submodules and vendored Git sources explicitly. The root is `.`. Nested paths use `/` separators.
 
 Emit the version-5 TOML contract consumed by the Nix builders. The file stores
 each resolution once; the Nix reader expands it to full records.
 
 - Generated-file header and `version = 5`.
-- `manifest-hashes` maps member names to SHA-256 digests of compact,
+- `manifest-hashes` maps local package names including excluded and external path dependencies to SHA-256 digests of compact,
   key-sorted JSON. Include package identity, edition, license fields, links,
   build script, target discovery flags, library and binary declarations,
   features, normal, build, dev and target-specific dependencies, and the

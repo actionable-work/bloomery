@@ -76,6 +76,24 @@ fn wait(child: &mut Child, start: Instant, limit: Duration) -> io::Result<Option
             child.wait()?;
             return Ok(None);
         }
-        thread::sleep(remaining.min(Duration::from_millis(1)));
+        thread::sleep(poll_interval(remaining));
     }
+}
+
+fn poll_interval(remaining: Duration) -> Duration {
+    remaining.min(Duration::from_millis(50))
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("NIXLIB-GRAPH-DERIVATIONS-069"))]
+fn polling_respects_the_deadline() {
+    assert_eq!(
+        poll_interval(Duration::from_secs(1)),
+        Duration::from_millis(50)
+    );
+    assert_eq!(
+        poll_interval(Duration::from_millis(3)),
+        Duration::from_millis(3)
+    );
+    assert_eq!(poll_interval(Duration::ZERO), Duration::ZERO);
 }

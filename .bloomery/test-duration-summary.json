@@ -418,6 +418,7 @@
     "nix:x86_64-linux:isolation:locks",
     "nix:x86_64-linux:isolation:manifests",
     "nix:x86_64-linux:isolation:members",
+    "nix:x86_64-linux:isolation:path-dependencies",
     "nix:x86_64-linux:isolation:profiles",
     "nix:x86_64-linux:isolation:registry",
     "nix:x86_64-linux:isolation:targets",

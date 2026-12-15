@@ -38,10 +38,10 @@ def sync():
     subprocess.run([cli, "sync"], cwd=root, check=True)
 
 
-def evaluate(error=None):
+def evaluate(error=None, attr="identities"):
     result = subprocess.run(
         ["nix-instantiate", graph, "--arg", "source", source, "--arg", "fixture", root,
-         "--eval", "--strict", "--json", "--read-write-mode", "-A", "identities"],
+         "--eval", "--strict", "--json", "--read-write-mode", "-A", attr],
         capture_output=True, text=True,
     )
     if error:
@@ -49,6 +49,8 @@ def evaluate(error=None):
         return
     assert result.returncode == 0, result.stderr
     data = json.loads(result.stdout)
+    if attr == "recovery":
+        return data
     paths = data["checks"]
     for section, prefix in [("compilers", "compile/"), ("scripts", "script/"), ("packages", "pkg/")]:
         paths.update({prefix + k: v for k, v in data[section].items()})
@@ -73,14 +75,23 @@ def freshness():
         reset()
         app.write_text(edit(app.read_text()))
         evaluate(error)
+        state = evaluate(attr="recovery")
+        assert state["shell"].endswith(".drv") and state["guarded"], state
+        failed = subprocess.run(["bash", "-ec", state["command"]], text=True, capture_output=True)
+        assert failed.returncode and error in failed.stderr, failed
         sync()
+        assert not evaluate(attr="recovery")["guarded"]
         evaluate()
     reset()
     text = lock.read_text()
     missing = text[:text.index("[manifest-hashes]")] + text[text.index("[packages."):]
     for version in (4, 5):
         lock.write_text(missing.replace("version = 5", f"version = {version}"))
-        evaluate(error)
+        if version == 4:
+            evaluate("Unsupported bloomery.lock version")
+            evaluate("expected version 5. Run 'bloomery sync'")
+        else:
+            evaluate(error)
     reset()
     link = app.parent / "src/link.rs"
     link.symlink_to("/outside/source.rs")
@@ -88,6 +99,22 @@ def freshness():
     append(app, '\n[lib]\npath = "src/lib.rs"\n')
     sync()
     evaluate("unsupported symlink")
+
+
+def path_dependencies():
+    append(manifest, 'exclude = ["excluded"]\n[workspace.dependencies]\n'
+                     'unused = { path = "../unused" }\n'
+                     'shared = { path = "../shared" }\nexcluded = { path = "excluded" }\n')
+    for name, directory in [("shared", root.parent / "shared"), ("excluded", root / "excluded")]:
+        (directory / "src").mkdir(parents=True)
+        (directory / "src/lib.rs").touch()
+        (directory / "Cargo.toml").write_text(f'[package]\nname = "{name}"\nversion = "0.1.0"\nedition = "2021"\n')
+        app.write_text(app.read_text().replace("[dependencies]", f"[dependencies]\n{name}.workspace = true"))
+    sync()
+    hashes = tomllib.loads(lock.read_text())["manifest-hashes"]
+    assert {"shared", "excluded"} <= hashes.keys(), hashes
+    state = evaluate(attr="recovery")
+    assert not state["errors"] and not state["guarded"], state
 
 
 def config_scope():
@@ -250,5 +277,5 @@ def registry():
 
 source = Path(sys.argv[0]).resolve().parents[2]
 reset()
-suites = {fn.__name__: fn for fn in (freshness, profiles, config_scope, locks, members, targets, manifests, binaries, registry)}
+suites = {fn.__name__: fn for fn in (freshness, path_dependencies, profiles, config_scope, locks, members, targets, manifests, binaries, registry)}
 suites[suite]()

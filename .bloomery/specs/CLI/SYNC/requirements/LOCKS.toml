@@ -575,3 +575,24 @@ title = "Git checkout paths"
 manual = false
 design = "design/sync.md#bloomery-lock-format-and-publication"
 ears = { type = "ubiquitous", system = "Bloomery", action = "record git-subdir from each Git manifest relative to its checkout, using . for the root" }
+
+[[requirements]]
+id = "CLI-SYNC-LOCKS-056"
+title = "Local package fingerprints"
+manual = false
+design = "design/sync.md#bloomery-lock-format-and-publication"
+ears = { type = "ubiquitous", system = "Bloomery", action = "hash excluded and external path dependencies resolved by Cargo" }
+
+[[requirements]]
+id = "CLI-SYNC-LOCKS-057"
+title = "Submodule diagnostics"
+manual = false
+design = "design/sync.md#bloomery-lock-format-and-publication"
+ears = { type = "ubiquitous", system = "Bloomery", action = "explain that Git fetch omits submodules for packages inside them" }
+
+[[requirements]]
+id = "CLI-SYNC-LOCKS-058"
+title = "Vendoring diagnostics"
+manual = false
+design = "design/sync.md#bloomery-lock-format-and-publication"
+ears = { type = "ubiquitous", system = "Bloomery", action = "identify vendoring when Git sources lie outside Cargo checkouts" }

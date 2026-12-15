@@ -3,13 +3,18 @@
   discoverWorkspaceCrates = {
     root,
     cargoTomlPath ? root + "/Cargo.toml",
+    lockedByName ? null,
   }: let
     toml = builtins.fromTOML (builtins.readFile cargoTomlPath);
     explicitPathCrates =
       if toml ? workspace && toml.workspace ? dependencies
       then
-        lib.mapAttrs (_name: spec: root + "/${spec.path}")
-        (lib.filterAttrs (_: spec: spec ? path) toml.workspace.dependencies)
+        # Unused workspace dependency declarations have no Cargo metadata.
+        lib.mapAttrs' (name: spec: lib.nameValuePair (spec.package or name) (root + "/${spec.path}"))
+        (lib.filterAttrs (name: spec:
+            spec ? path
+            && (lockedByName == null || builtins.any (pkg: pkg.isWorkspace) (lockedByName.${spec.package or name} or [])))
+          toml.workspace.dependencies)
       else {};
 
     # Root package member (if present)

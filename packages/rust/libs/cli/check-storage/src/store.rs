@@ -1252,6 +1252,26 @@ fi
     }
 
     #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-FLAKE-014"))]
+    fn flake_history_discards_oldest_evidence() {
+        let (root, cache) = paths();
+        let store = RunStore::open(&root, Some(&cache)).unwrap();
+        let rows: Vec<_> = (0..1024)
+            .map(|seed| serde_json::json!({"seed":seed}))
+            .collect();
+        store.retain_hunt(&rows).unwrap();
+        store
+            .retain_hunt(&[serde_json::json!({"seed":1024})])
+            .unwrap();
+        let history = store.flakes().unwrap();
+        assert_eq!(history.len(), 1024);
+        assert_eq!(history[0]["seed"], 1);
+        assert_eq!(history[1023]["seed"], 1024);
+        fs::remove_dir_all(root).unwrap();
+        fs::remove_dir_all(cache).unwrap();
+    }
+
+    #[test]
     #[cfg_attr(any(), bloomery("CLI-CHECK-FLAKE-011"))]
     fn retains_seeds_across_hunts() {
         let (root, cache) = paths();

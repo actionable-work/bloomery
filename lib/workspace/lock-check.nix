@@ -58,8 +58,7 @@
     then bloomeryLockData."cargo-lock-hash" or bloomeryLockData.cargo_lock_hash or null
     else null;
 
-  # mkWorkspace validates raw manifests before passing a decoded lock. When
-  # used standalone, compare the discovered manifests here as well.
+  # Compare raw manifests even when the caller supplies a decoded lock.
   manifestHash = import ./manifest-hash.nix (rootToml.workspace or {});
 
   # 2. Check each discovered workspace member against Cargo.lock
@@ -134,9 +133,7 @@
         inherit cname pkgName pkgVersion;
         manifestExists = hasManifest;
         staleManifest =
-          lockManifest
-          == null
-          && bloomeryLockExists
+          bloomeryLockExists
           && hasManifest
           && (bloomeryLockData.manifest-hashes.${pkgName} or null) != manifestHash toml;
         inCargoLock = anyLockedPkg != null;

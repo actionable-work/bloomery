@@ -189,19 +189,25 @@ built from the `[formatters]` table, which enables and orders Bloomery's
 built-in formatters (including `toml-sort`) and any formatters supplied through
 `extraFormatters`.
 
-Bloomery lock version 5 records member manifest hashes and the exact directory
-of each Git dependency (`git-subdir`, with `.` for the checkout root). Bloomery
-checks the package name there and applies the default source selection, excluding
-nested members. After upgrading, even from an earlier v5 lock with Git dependencies,
-run `bloomery sync` with the updated CLI and commit the regenerated locks.
-If evaluation reports `<member> manifest changed since bloomery.lock was generated`,
-rerun sync even if Cargo left `Cargo.lock` unchanged. Edition, target, feature
-and dependency settings can all affect locked metadata.
+Bloomery lock version 5 records local package manifest hashes and the exact
+directory of each Git dependency (`git-subdir`, with `.` for the checkout root).
+After upgrading, run `bloomery sync` and commit the regenerated locks, even
+for earlier v5 locks. Git builds use the entire pinned package subtree,
+including README files, symlinks and build inputs such as `proto/`, except
+nested members, `target/` and `.git`. Keep links within that subtree.
+Use `overrides.<name>.src` or `fileset` to replace the selection.
 
-For `#![doc = include_str!("../README.md")]`, set `readme = "README.md"`
-under `[package]`. Default sources include an explicitly named crate-local
-README. Other crate-root prose requires an explicit fileset. Use regular
-files under `src/` or supply an explicit `src` override for symlinked trees.
+Edition, target, feature and dependency edits can invalidate metadata even
+when `Cargo.lock` stays unchanged. A stale manifest fails `bloomery check`
+through the `workspace:lock` check and blocks member builds. By default,
+run `nix develop . --command bloomery sync` to recover. Only strict mode
+(`checks.throwOnOutOfDate` in Nix, `checks.lockFreshness.enable` in TOML)
+rejects stale manifests at evaluation. In strict mode use a standalone CLI.
+
+For workspace members using `#![doc = include_str!("../README.md")]`, set
+`readme = "README.md"` under `[package]`. Other crate-root prose requires
+an explicit fileset. Use regular files under a member’s `src/` or supply
+an explicit `src` override for symlinked trees.
 
 Default member builds regenerate `Cargo.toml` without dev dependencies,
 tests, examples or benches. Tests and unused dependency checks keep the
@@ -211,9 +217,16 @@ Bloomery compiles build scripts with their sibling Rust modules, then runs
 them against the selected crate tree. Even a binary edit can rerun a script
 and invalidate its library. Bloomery ignores `rerun-if-changed` hints.
 
-If a library includes binary sources, a script needs other compile-time
-files, or code reads the original manifest bytes, supply an explicit
-`fileset` or `src` override that includes those inputs.
+For `include!("src/cli.rs")`, `#[path]` modules or embedded data in
+`build.rs`, add crate-relative compile inputs in the Nix overrides.
+
+```nix
+overrides.my-crate.buildScript.extraSources = [ "src/cli.rs" "schema.json" ];
+```
+
+This keeps the projected manifest and library selection intact. If a library
+includes binary sources or code reads the original manifest bytes, supply
+an explicit `fileset` or `src` override that includes those inputs.
 
 Synchronize locks from a workspace with the Bloomery CLI package, for example
 `nix run github:actionable-work/bloomery#bloomery-wrapped -- sync`. `bloomery sync`

@@ -3,8 +3,8 @@
 ## Default member sources
 
 Resolve pinned Git packages only at the locked checkout-relative `git-subdir`.
-Validate the manifest name before default source selection and exclude nested
-members. Reject unsafe or absent paths and missing or mismatched manifests
+Validate the manifest name. Select the entire pinned subtree including links,
+excluding nested members, `target` and `.git`. Honor explicit source overrides. Reject unsafe or absent paths and missing or mismatched manifests
 with package, URL, revision and `bloomery sync` guidance. Library builds verify
 the unpacked package name and require the real library entrypoint.
 
@@ -28,7 +28,7 @@ Library-only selections omit conventional binary paths and distinct explicit
 binary entrypoints outside the library module tree. Normal builds install a
 deterministic projection of the member manifest. Tests and whole-target
 analysis retain its original bytes. Script compilation selects the script and
-its sibling Rust modules. Execution sees the complete selected crate tree.
+its sibling Rust modules plus crate-relative `buildScript.extraSources` inputs. Execution sees the complete selected crate tree.
 
 Custom asset directories are combined from default, colocated, and explicit
 overrides, keeping the first occurrence of each directory.

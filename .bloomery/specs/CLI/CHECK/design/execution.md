@@ -254,6 +254,9 @@ outside the run directories. List evidence with `bloomery check flakes`
 in text or JSON, including check, optional test, derivation and the
 failed and passed run IDs. History errors leave run status unchanged.
 
+Compare against the 64 most recently published run manifests. Keep the
+newest 1024 flake evidence rows across hunts and ordinary runs.
+
 ## Seeded test runs
 
 Run `bloomery check flakes --repeat N --check GLOB` to schedule distinct

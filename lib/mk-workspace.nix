@@ -112,7 +112,10 @@ in
     # generate outputs; unselected members remain available as dependency
     # sources for selected members. Unknown member names are evaluation errors
     # so a partial build cannot silently drop a requested member.
-    discoveredWorkspaceMembers = workspace.discoverWorkspaceCrates {inherit root cargoTomlPath;};
+    discoveredWorkspaceMembers = workspace.discoverWorkspaceCrates {
+      inherit root cargoTomlPath;
+      lockedByName = parsed.byName;
+    };
     selectedWorkspaceMembers =
       if workspaceMembers != null
       then let
@@ -194,6 +197,7 @@ in
           nativeBuildInputs = (a.nativeBuildInputs or []) ++ (b.nativeBuildInputs or []);
           buildInputs = (a.buildInputs or []) ++ (b.buildInputs or []);
           runtimeDependencies = (a.runtimeDependencies or []) ++ (b.runtimeDependencies or []);
+          buildScript.extraSources = lib.unique ((a.buildScript.extraSources or []) ++ (b.buildScript.extraSources or []));
           assetDirs = lib.unique ((a.assetDirs or []) ++ (b.assetDirs or []));
           rustcFlags = (a.rustcFlags or []) ++ (b.rustcFlags or []);
           rustdocFlags = (a.rustdocFlags or []) ++ (b.rustdocFlags or []);
@@ -295,9 +299,16 @@ in
     discoveredMembers = lib.mapAttrs (_: info: info.evalSrc) memberSourceInfo;
     # `src` is the build source; it may materialize symlinked entrypoint
     # targets, so evaluation keeps using `discovered*` (the `evalSrc` trees).
-    buildMembers = lib.mapAttrs (_: info: info.production) memberSourceInfo;
-    libraryMembers = lib.mapAttrs (_: info: info.library) memberSourceInfo;
-    buildTestMembers = lib.mapAttrs (_: info: info.src) testMemberSourceInfo;
+    # Feature unification can affect any member. Keep discovery and the shell
+    # evaluable, but require the failing lock check before compiling any member.
+    staleManifests = lockManifest != null && lockManifest.hasStaleManifest;
+    checkedSource = src:
+      if staleManifests
+      then workspaceLockCheck."workspace:lock"
+      else src;
+    buildMembers = lib.mapAttrs (_: info: checkedSource info.production) memberSourceInfo;
+    libraryMembers = lib.mapAttrs (_: info: checkedSource info.library) memberSourceInfo;
+    buildTestMembers = lib.mapAttrs (_: info: checkedSource info.src) testMemberSourceInfo;
     memberHasLib = name: (memberSourceInfo.${name} or {}).hasLibrary or false;
     testMemberHasLib = name: (testMemberSourceInfo.${name} or {}).hasLibrary or false;
     memberHasBuildScript = name: (memberMetadata.${name}.buildPath or null) != null;
@@ -343,7 +354,7 @@ in
           local = memberMetadata.${pkg.name};
         in
           local
-          // memberSourceInfo.${pkg.name}.buildMetadata
+          // lib.optionalAttrs (!staleManifests) memberSourceInfo.${pkg.name}.buildMetadata
           // {
             edition = locked.edition or local.edition;
             procMacro = locked.proc-macro or locked.procMacro or local.procMacro;
@@ -395,15 +406,15 @@ in
           null (map workspace.sources.readManifest (builtins.attrValues discoveredWorkspaceMembers));
         actualHash = lockData."cargo-lock-hash" or lockData.cargo_lock_hash or null;
       in
-        if stale != null
-        then throw "bloomery: ${stale.package.name} manifest changed since bloomery.lock was generated; run bloomery sync"
-        else if !(builtins.elem (lockData.version or null) lockFormat.supportedVersions)
+        if !(builtins.elem (lockData.version or null) lockFormat.supportedVersions)
         then throw "bloomery: Unsupported bloomery.lock version in '${lockName}'; expected version 5. Run 'bloomery sync' to regenerate it."
+        else if throwOnOutOfDate && stale != null
+        then throw "bloomery: ${stale.package.name} manifest changed since bloomery.lock was generated; run bloomery sync"
         else if dependencyPolicyChecksEnabled && actualHash != expectedHash
         then throw "bloomery: Dependency policy checks require bloomery.lock to match Cargo.lock. Run 'bloomery sync' to update it."
         else if throwOnOutOfDate && actualHash != null && actualHash != expectedHash
         then throw "bloomery: Lock manifest '${lockName}' is out of date with '${toString cargoLock}'. Run 'bloomery sync' to update it."
-        else naming.validate (lockFormat.decode lockData)
+        else (naming.validate (lockFormat.decode lockData)) // {hasStaleManifest = stale != null;}
       else null;
 
     # Resolve the global feature view; member contexts use separate seeds below.
@@ -506,6 +517,8 @@ in
       else
         (workspace.sources.resolve {
           inherit crateDir;
+          override = getCrateOverride pkg.id pkg.name;
+          pinned = true;
           sourceRoot = repo;
           excludeDirs = workspace.sources.nestedMemberPaths crateDir (membersAt crateDir);
         }).src;
@@ -1298,7 +1311,7 @@ in
           name = mkCheckName wpkg.name "unused-dependencies";
           value = builderUnusedDependencies {
             pkg = wpkg;
-            src = (resolveAllTargetMemberSource wpkg.name crateDir).src;
+            src = checkedSource (resolveAllTargetMemberSource wpkg.name crateDir).src;
             inherit crateDrv externs declarations features dependencyBindings buildScriptBindings;
             targets = cargoTargets.discover {inherit crateDir features;};
             dependencies = bindingInputs dependencyBindings;
@@ -1448,12 +1461,12 @@ in
 
     workspaceLockCheck = {
       "workspace:lock" = builderLockCheck {
+        discoveredMembers = discoveredWorkspaceMembers;
         inherit
           root
           cargoLock
           cargoToml
           bloomeryLock
-          discoveredMembers
           parsed
           lockManifest
           ;

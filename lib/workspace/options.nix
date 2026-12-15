@@ -134,6 +134,11 @@
         default = [];
         description = "Additional asset file or directory paths to bundle alongside binaries.";
       };
+      buildScript.extraSources = lib.mkOption {
+        type = types.listOf types.str;
+        default = [];
+        description = "Additional crate-relative files or directories for build script compilation.";
+      };
       assetDirs = lib.mkOption {
         type = types.listOf types.str;
         default = [];

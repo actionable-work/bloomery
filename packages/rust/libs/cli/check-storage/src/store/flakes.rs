@@ -114,6 +114,9 @@ fn observations(record: &RunRecord, directory: &Path) -> Observations {
     results
 }
 
+const MAX_EVIDENCE: usize = 1024;
+const MAX_COMPARISONS: usize = 64;
+
 impl RunStore {
     pub fn flakes(&self) -> io::Result<Vec<Value>> {
         match fs::read(self.namespace.join("flakes.json")) {
@@ -131,11 +134,24 @@ impl RunStore {
         let mut current = observations(record, &allocation.directory);
         let paths: BTreeSet<_> = builds(record).map(|(_, drv, _)| drv).collect();
         let mut findings = Vec::new();
+        // Bound manifest and timing reads even in a long-lived cache.
+        let mut runs = Vec::new();
         for entry in fs::read_dir(self.namespace.join("runs"))? {
+            let entry = entry?;
+            if let Ok(modified) = entry
+                .path()
+                .join("manifest.json")
+                .metadata()
+                .and_then(|m| m.modified())
+            {
+                runs.push((modified, entry.file_name()));
+            }
+        }
+        runs.sort_unstable();
+        for (_, id) in runs.into_iter().rev().take(MAX_COMPARISONS) {
             if current.is_empty() {
                 break;
             }
-            let id = entry?.file_name();
             let Some(id) = id.to_str() else { continue };
             if id == record.id {
                 continue;
@@ -188,6 +204,7 @@ impl RunStore {
     }
 
     fn write_history(&self, history: &[Value]) -> io::Result<()> {
+        let history = &history[history.len().saturating_sub(MAX_EVIDENCE)..];
         let temp = self.namespace.join("flakes.json.tmp");
         write_private_file(&temp, &serde_json::to_vec(&history)?)?;
         fs::rename(temp, self.namespace.join("flakes.json"))?;

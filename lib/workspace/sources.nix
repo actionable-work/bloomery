@@ -325,6 +325,7 @@
   resolve = {
     crateDir,
     sourceRoot ? crateDir,
+    pinned ? false,
     override ? {},
     includeTests ? false,
     # Also select examples and benchmarks; implies `includeTests`.
@@ -338,15 +339,23 @@
     assetDirs = override.assetDirs or [];
 
     manifest = readManifest crateDir;
-    defaultSelection = defaultFileset {
-      inherit manifest;
-      inherit crateDir includeAllTargets assetDirs excludeDirs;
-      includeTests = withTests;
-      extraFileset =
-        if withTests
-        then testFileset
-        else null;
-    };
+    # Pinned trees have stable identities. Preserve symlinks verbatim since
+    # evaluation has no readlink primitive to inspect their destinations.
+    defaultSelection =
+      if pinned
+      then
+        lib.fileset.difference crateDir (lib.fileset.unions (map lib.fileset.maybeMissing
+            (excludeDirs ++ [(crateDir + "/target") (crateDir + "/.git")])))
+      else
+        defaultFileset {
+          inherit manifest;
+          inherit crateDir includeAllTargets assetDirs excludeDirs;
+          includeTests = withTests;
+          extraFileset =
+            if withTests
+            then testFileset
+            else null;
+        };
 
     effectiveFileset =
       if withTests && testFileset != null
@@ -390,7 +399,7 @@
         };
     custom = hasExplicitSrc || hasExplicitFileset;
     src =
-      if custom
+      if custom || pinned
       then selectionSrc
       else materialize selectionSrc defaultSymlinks;
 
@@ -416,8 +425,13 @@
     script = path: let
       dir = builtins.dirOf (crateDir + "/${path}");
       modules = map (name: lib.fileset.maybeMissing (dir + "/${name}")) (rootRustFiles dir ++ rootModuleDirs dir);
+      extra = map (name:
+        if name == "" || lib.hasPrefix "/" name || builtins.elem ".." (lib.splitString "/" name)
+        then throw "bloomery: buildScript.extraSources requires crate-relative paths: ${name}"
+        else crateDir + "/${name}") (override.buildScript.extraSources or []);
+      siblings = lib.fileset.intersection normal (lib.fileset.unions ([(crateDir + "/${path}")] ++ modules));
     in
-      tree (lib.fileset.intersection normal (lib.fileset.unions ([(crateDir + "/${path}")] ++ modules)));
+      tree (lib.fileset.unions ([siblings] ++ extra));
 
     libraryAvailable =
       if hasExplicitSrc

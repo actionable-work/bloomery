@@ -641,3 +641,10 @@ title = "Library names identify the package"
 manual = false
 design = "design/derivations.md#feature-compilation"
 ears = { type = "ubiquitous", system = "the crate builder", action = "name library derivations by package name and version with an optional PGO stage and no resolving member suffix" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-069"
+title = "Child wait interval"
+manual = false
+design = "design/derivations.md#checks"
+ears = { type = "ubiquitous", system = "Bloomery", action = "space child status polls by 50 ms capped by the remaining deadline" }

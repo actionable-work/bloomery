@@ -139,6 +139,7 @@ and the combined output of each binary in file order, then lists all failures.
 Each unit or integration binary has 900 seconds to finish, configurable with
 `test.timeoutSeconds` (positive integer). On expiry the builder kills the
 binary and reports its kind, name and time limit. Any failure fails the check.
+Poll active children at intervals of 50 ms capped by the remaining deadline.
 Timeout diagnostics name tests with a libtest long-running warning and
 no subsequent result. Short deadlines can expire before any warning.
 

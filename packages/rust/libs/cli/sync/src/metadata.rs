@@ -107,13 +107,10 @@ impl CargoPackage {
     }
 
     fn git_subdir(&self) -> Result<Option<String>, String> {
-        if !self
-            .source
-            .as_deref()
-            .is_some_and(|s| s.starts_with("git+"))
-        {
+        let Some(source) = self.source.as_deref().filter(|s| s.starts_with("git+")) else {
             return Ok(None);
-        }
+        };
+        let revision = source.rsplit_once('#').map_or("", |(_, rev)| rev);
         // Cargo may resolve a package below a virtual workspace or without a
         // workspace at all. Only the checkout boundary defines the fetch root.
         let dir = self
@@ -123,8 +120,21 @@ impl CargoPackage {
             .ok_or_else(|| format!("missing Git manifest path for {}", self.id))?;
         let root = dir
             .ancestors()
-            .find(|path| path.join(".git").exists())
-            .ok_or_else(|| format!("cannot locate Git checkout for {}", self.id))?;
+            .find(|path| {
+                path.parent().and_then(|p| p.parent()).is_some_and(|p| p.ends_with("git/checkouts"))
+                && path.file_name().and_then(|name| name.to_str()).is_some_and(|short| revision.starts_with(short))
+            })
+            .ok_or_else(|| format!("{} is outside Cargo's Git checkouts; vendored or source-replaced Git dependencies are unsupported", self.id))?;
+        if dir
+            .ancestors()
+            .take_while(|p| *p != root)
+            .any(|p| p.join(".git").is_file())
+        {
+            return Err(format!(
+                "{} is in a Git submodule; Bloomery's Git fetch does not include submodules",
+                self.id
+            ));
+        }
         let relative = dir
             .strip_prefix(root)
             .unwrap()
@@ -473,11 +483,11 @@ pub(crate) fn create_lock(metadata_json: &[u8], cargo_lock: &[u8]) -> Result<Blo
     let mut manifest_hashes = BTreeMap::new();
     if let Some(root) = metadata.workspace_root {
         let workspace = crate::manifest::read(&root.join("Cargo.toml"))?;
-        for id in &resolver.workspace_members {
-            let member = resolver
-                .packages_by_id
-                .get(id)
-                .ok_or_else(|| format!("missing metadata for workspace member {id}"))?;
+        // Cargo also resolves excluded and out-of-tree path dependencies.
+        for (id, member) in &resolver.packages_by_id {
+            if member.source.is_some() {
+                continue;
+            }
             let path = member
                 .manifest_path
                 .as_deref()

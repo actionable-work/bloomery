@@ -186,7 +186,7 @@ id = "NIX-SOURCES-FILESETS-019"
 title = "Git source isolation"
 manual = false
 design = "design/filesets.md#default-member-sources"
-ears = { type = "ubiquitous", system = "Bloomery", action = "apply default source selection to Git packages and exclude nested members" }
+ears = { type = "ubiquitous", system = "Bloomery", action = "preserve the pinned Git package tree including symlinks except nested members, target and .git" }
 
 [[requirements]]
 id = "NIX-SOURCES-FILESETS-020"
@@ -201,3 +201,10 @@ title = "Required library entrypoints"
 manual = false
 design = "design/filesets.md#default-member-sources"
 ears = { type = "ubiquitous", system = "Bloomery", action = "fail builds for missing library entrypoints without generating stubs" }
+
+[[requirements]]
+id = "NIX-SOURCES-FILESETS-022"
+title = "Script compile additions"
+manual = false
+design = "design/filesets.md#default-member-sources"
+ears = { type = "ubiquitous", system = "Bloomery", action = "add declared buildScript.extraSources to script compilation independently of library selection" }

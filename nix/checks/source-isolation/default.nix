@@ -5,11 +5,26 @@
   treefmtNix,
 }: let
   graph = pkgs.writeText "isolation-graph.nix" ''
-    {source, fixture}: import ${../../../benchmarks/quick/graph.nix} {
+    {source, fixture}: let
+      pkgs = import ${pkgs.path} {system = "${pkgs.stdenv.hostPlatform.system}";};
+      ws = (import (source + "/lib/mk-workspace.nix") {inherit pkgs;}) {
+        root = fixture;
+        checks.enable = true;
+      };
+      lock = ws.checks."workspace:lock";
+    in (import ${../../../benchmarks/quick/graph.nix} {
       inherit source fixture;
       nixpkgs = ${pkgs.path};
       treefmt = ${treefmtNix};
       system = "${pkgs.stdenv.hostPlatform.system}";
+    }) // {
+      recovery = {
+        shell = ws.devShell.drvPath;
+        command = lock.buildCommand;
+        errors = lock.bloomeryLockErrors;
+        crate = ws.crates."app-0.1.0".drvPath;
+        guarded = toString ws.crates."app-0.1.0".src == toString lock;
+      };
     }
   '';
   check = suite: {passthru}:
@@ -28,6 +43,7 @@
     '';
 in
   (import ./inputs.nix {inherit check;})
+  // (import ./freshness.nix {inherit check;})
   // (import ./policy.nix {inherit check;})
   // (import ./members.nix {inherit check;})
   // (import ./targets.nix {inherit check;})

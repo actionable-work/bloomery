@@ -136,7 +136,10 @@
           CARGO_CRATE_NAME=build_script_build "$BUILD_RUSTC" "$BUILD_SCRIPT" "$EDITION_FLAG" \
             -L dependency=_deps_bs "''${BUILD_SCRIPT_EXTERN_FLAGS[@]}" "''${BUILD_SCRIPT_DEP_LINK_FLAGS[@]}" \
             ${lib.escapeShellArgs (compiler.buildScript ++ linker.flags ++ featureFlags)} \
-            --crate-name build_script_build --crate-type bin -o "$out/build_script_build"
+            --crate-name build_script_build --crate-type bin -o "$out/build_script_build"${lib.optionalString (inputs ? scriptCompileSrc) '' || {
+              echo "For additional compile-time files, set overrides.${pkg.name}.buildScript.extraSources." >&2
+              exit 1
+            }''}
         '';
     });
   # This guard also breaks the bootstrap cycle for the std-only runner.

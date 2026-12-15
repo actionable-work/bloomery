@@ -9,7 +9,7 @@ design = "design/resolution.md#workspace-discovery"
 [requirements.ears]
 type = "ubiquitous"
 system = "Bloomery workspace discovery"
-action = "collect the root package, explicit path dependencies, and glob-expanded workspace members minus excluded paths"
+action = "collect the root package, resolved explicit path dependencies and non-excluded glob-expanded members"
 
 [[requirements]]
 id = "NIXLIB-GRAPH-RESOLUTION-002"
@@ -313,7 +313,7 @@ id = "NIXLIB-GRAPH-RESOLUTION-031"
 title = "Older locks require regeneration"
 manual = false
 design = "design/resolution.md#bloomery-lock"
-ears = { type = "event", trigger = "given a lock older than version 5", system = "the lock decoder", action = "reject the lock with guidance to run bloomery sync" }
+ears = { type = "event", trigger = "given a lock older than version 5", system = "the lock decoder", action = "reject the lock before manifest validation with guidance to run bloomery sync" }
 
 [[requirements]]
 id = "NIXLIB-GRAPH-RESOLUTION-032"
@@ -327,7 +327,7 @@ id = "NIXLIB-GRAPH-RESOLUTION-033"
 title = "Stale member metadata"
 manual = false
 design = "design/resolution.md#bloomery-lock"
-ears = { type = "ubiquitous", system = "Bloomery", action = "reject a changed member manifest at evaluation with the member name and bloomery sync guidance" }
+ears = { type = "ubiquitous", system = "Bloomery", action = "report changed manifests through workspace:lock and reject them at evaluation only in strict mode with the member name and bloomery sync guidance" }
 
 [[requirements]]
 id = "NIXLIB-GRAPH-RESOLUTION-034"
@@ -335,3 +335,17 @@ title = "Missing manifest fingerprints"
 manual = false
 design = "design/resolution.md#bloomery-lock"
 ears = { type = "ubiquitous", system = "Bloomery", action = "reject locks missing member hashes with bloomery sync guidance" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-RESOLUTION-035"
+title = "Stale lock recovery"
+manual = false
+design = "design/resolution.md#bloomery-lock"
+ears = { type = "ubiquitous", system = "Bloomery", action = "allow dev shell evaluation with stale member metadata by default" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-RESOLUTION-036"
+title = "Stale build protection"
+manual = false
+design = "design/resolution.md#bloomery-lock"
+ears = { type = "ubiquitous", system = "Bloomery", action = "prevent crate builds from consuming stale member metadata" }

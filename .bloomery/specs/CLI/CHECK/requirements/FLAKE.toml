@@ -91,3 +91,10 @@ title = "Preserve ordinary checks"
 manual = false
 design = "design/execution.md#seeded-test-runs"
 ears = { type = "ubiquitous", system = "Bloomery", action = "preserve ordinary test derivations when hunting and soak are disabled" }
+
+[[requirements]]
+id = "CLI-CHECK-FLAKE-014"
+title = "Bound flake history"
+manual = false
+design = "design/execution.md#flake-evidence"
+ears = { type = "ubiquitous", system = "Bloomery", action = "retain only the newest 1024 flake evidence rows" }

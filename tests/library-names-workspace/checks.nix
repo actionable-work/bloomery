@@ -22,7 +22,7 @@
       checks.crateCheck = true;
       checks.includePackageChecks = true;
     };
-    fetched = kind: source: bloomeryLock: let
+    fetched = overrides: kind: source: bloomeryLock: let
       fixturePkgs = pkgs // {fetchurl = _: source;};
     in
       (import ../../lib/mk-workspace.nix {
@@ -35,6 +35,7 @@
           };
         };
       }) {
+        inherit overrides;
         root = ./fixtures/fetched;
         source.bloomeryLock = bloomeryLock;
         source.cargoLock = builtins.toFile "fetched-${kind}-Cargo.lock" ''
@@ -67,6 +68,7 @@
         };
         packages."different-name-0.1.0" =
           lib.optionalAttrs (subdir != null) {git-subdir = subdir;}
+          // lib.optionalAttrs (subdir == "crates/x") {build-script = "build.rs";}
           // {
             lib-name = "actual_library";
             lib-path = "src/lib.rs";
@@ -75,7 +77,7 @@
           };
       };
     fetchedChecks = lib.concatMap (kind: let
-      fetch = fetched kind ./crates/different-name;
+      fetch = fetched {} kind ./crates/different-name;
       unlocked = fetch null;
       fixture = fetch (fetchedLock (
         if kind == "git"

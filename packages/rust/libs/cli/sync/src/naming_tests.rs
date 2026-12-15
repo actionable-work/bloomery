@@ -265,21 +265,49 @@ fn invalid_names_references_projections_and_conflicting_aliases_are_not_publishe
     );
 }
 
+fn git_directory(dir: &std::path::Path) -> Result<String, String> {
+    let metadata = serde_json::json!({
+        "packages": [{"id":"x", "name":"x", "version":"1.0.0",
+            "source":"git+file:///fixture#abcdef0123456789",
+            "manifest_path":dir.join("Cargo.toml"),
+            "targets":[{"name":"x","kind":["lib"],"src_path":dir.join("src/lib.rs")}]}],
+        "resolve":{"nodes":[{"id":"x"}]}
+    });
+    let lock = create_lock(&serde_json::to_vec(&metadata).unwrap(), b"")?;
+    Ok(lock.packages["x-1.0.0"].git_subdir.clone().unwrap())
+}
+
 #[test]
 #[cfg_attr(any(), bloomery("CLI-SYNC-LOCKS-055"))]
 fn git_directories_are_relative_to_the_checkout() {
     let fixture = Fixture::new();
-    fixture.write(".git/HEAD", "");
+    let root = fixture.0.join("git/checkouts/fixture-id/abcdef0");
     for path in [".", "crates/x", "packages/rust/libs/x"] {
-        let dir = fixture.0.join(path);
-        let metadata = serde_json::json!({
-            "packages": [{"id":"x", "name":"x", "version":"1.0.0",
-                "source":"git+file:///fixture#revision",
-                "manifest_path":dir.join("Cargo.toml"),
-                "targets":[{"name":"x","kind":["lib"],"src_path":dir.join("src/lib.rs")}]}],
-            "resolve":{"nodes":[{"id":"x"}]}
-        });
-        let lock = create_lock(&serde_json::to_vec(&metadata).unwrap(), b"").unwrap();
-        assert_eq!(lock.packages["x-1.0.0"].git_subdir.as_deref(), Some(path));
+        assert_eq!(git_directory(&root.join(path)).unwrap(), path);
     }
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-SYNC-LOCKS-057"))]
+fn git_submodule_is_diagnosed() {
+    let fixture = Fixture::new();
+    let sub = "git/checkouts/fixture-id/abcdef0/sub";
+    fixture.write(&format!("{sub}/.git"), "gitdir: ../.git/modules/sub");
+    assert!(
+        git_directory(&fixture.0.join(sub).join("x"))
+            .unwrap_err()
+            .contains("does not include submodules")
+    );
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-SYNC-LOCKS-058"))]
+fn vendored_git_source_is_diagnosed() {
+    let fixture = Fixture::new();
+    fixture.write(".git/HEAD", "");
+    assert!(
+        git_directory(&fixture.0.join("vendor/x"))
+            .unwrap_err()
+            .contains("vendored")
+    );
 }

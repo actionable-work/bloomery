@@ -9,6 +9,7 @@
       pkgs.runCommand "validate-multi-crate-overrides" {
         passthru.bloomery = [
           "NIXLIB-FLAKE-OPTIONS-013"
+          "NIX-SOURCES-FILESETS-022"
         ];
       } ''
         echo "Validating overrides in the multi-crate workspace..."
