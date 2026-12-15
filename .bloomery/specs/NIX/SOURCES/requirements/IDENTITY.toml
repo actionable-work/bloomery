@@ -210,7 +210,7 @@ id = "NIX-SOURCES-IDENTITY-022"
 title = "Manifest whitespace"
 manual = false
 design = "design/identity.md#invalidation-boundaries"
-ears = { type = "ubiquitous", system = "Bloomery", action = "limit manifest whitespace invalidation to the owning member and dependents" }
+ears = { type = "ubiquitous", system = "Bloomery", action = "confine member manifest whitespace edits to consumers of the original manifest" }
 
 [[requirements]]
 id = "NIX-SOURCES-IDENTITY-023"
@@ -231,4 +231,67 @@ id = "NIX-SOURCES-IDENTITY-025"
 title = "Build script inputs"
 manual = false
 design = "design/identity.md#invalidation-boundaries"
-ears = { type = "ubiquitous", system = "Bloomery", action = "invalidate build script derivations on selected script or source edits" }
+ears = { type = "ubiquitous", system = "Bloomery", action = "invalidate build script execution on selected script or source edits" }
+
+[[requirements]]
+id = "NIX-SOURCES-IDENTITY-026"
+title = "Development dependencies"
+manual = false
+design = "design/identity.md#invalidation-boundaries"
+ears = { type = "ubiquitous", system = "Bloomery", action = "exclude development dependency declarations from normal member manifests" }
+
+[[requirements]]
+id = "NIX-SOURCES-IDENTITY-027"
+title = "Test targets"
+manual = false
+design = "design/identity.md#invalidation-boundaries"
+ears = { type = "ubiquitous", system = "Bloomery", action = "exclude test, example and benchmark declarations from normal member manifests" }
+
+[[requirements]]
+id = "NIX-SOURCES-IDENTITY-028"
+title = "Package metadata"
+manual = false
+design = "design/identity.md#invalidation-boundaries"
+ears = { type = "ubiquitous", system = "Bloomery", action = "invalidate library builds on package description edits" }
+
+[[requirements]]
+id = "NIX-SOURCES-IDENTITY-029"
+title = "Production features"
+manual = false
+design = "design/identity.md#invalidation-boundaries"
+ears = { type = "ubiquitous", system = "Bloomery", action = "invalidate affected builds on normal feature edits" }
+
+[[requirements]]
+id = "NIX-SOURCES-IDENTITY-030"
+title = "Binary entrypoints"
+manual = false
+design = "design/identity.md#invalidation-boundaries"
+ears = { type = "ubiquitous", system = "Bloomery", action = "isolate binary-only entrypoint edits from library-only source trees" }
+
+[[requirements]]
+id = "NIX-SOURCES-IDENTITY-031"
+title = "Shared entrypoints"
+manual = false
+design = "design/identity.md#invalidation-boundaries"
+ears = { type = "ubiquitous", system = "Bloomery", action = "retain binary paths shared with library modules" }
+
+[[requirements]]
+id = "NIX-SOURCES-IDENTITY-032"
+title = "Script compilation reuse"
+manual = false
+design = "design/identity.md#invalidation-boundaries"
+ears = { type = "ubiquitous", system = "Bloomery", action = "reuse compiled build scripts across unrelated crate source edits" }
+
+[[requirements]]
+id = "NIX-SOURCES-IDENTITY-033"
+title = "Script compilation inputs"
+manual = false
+design = "design/identity.md#invalidation-boundaries"
+ears = { type = "ubiquitous", system = "Bloomery", action = "recompile build scripts on script edits" }
+
+[[requirements]]
+id = "NIX-SOURCES-IDENTITY-034"
+title = "Script host dependencies"
+manual = false
+design = "design/identity.md#invalidation-boundaries"
+ears = { type = "ubiquitous", system = "Bloomery", action = "recompile build scripts on build dependency changes" }

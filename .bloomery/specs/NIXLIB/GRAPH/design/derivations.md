@@ -41,7 +41,8 @@ It publishes sys-crate `DEP_<LINKS>_<KEY>` values in `nix-support/build-script.j
 
 ## Build scripts
 
-One build-platform Rust runner compiles and executes the host script. Builders
+A host compiler derivation builds the script from its local modules and build dependencies.
+A separate Rust runner executes it against the selected crate source. Builders
 share its derivation and immutable OUT_DIR for identical source, features,
 profile, toolchain, overrides and dependency inputs. Unused-dependency analysis
 also compiles the script for diagnostics. Prebuilt installation skips compilation.

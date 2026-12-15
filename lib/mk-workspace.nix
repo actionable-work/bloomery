@@ -295,7 +295,8 @@ in
     discoveredMembers = lib.mapAttrs (_: info: info.evalSrc) memberSourceInfo;
     # `src` is the build source; it may materialize symlinked entrypoint
     # targets, so evaluation keeps using `discovered*` (the `evalSrc` trees).
-    buildMembers = lib.mapAttrs (_: info: info.src) memberSourceInfo;
+    buildMembers = lib.mapAttrs (_: info: info.production) memberSourceInfo;
+    libraryMembers = lib.mapAttrs (_: info: info.library) memberSourceInfo;
     buildTestMembers = lib.mapAttrs (_: info: info.src) testMemberSourceInfo;
     memberHasLib = name: (memberSourceInfo.${name} or {}).hasLibrary or false;
     testMemberHasLib = name: (testMemberSourceInfo.${name} or {}).hasLibrary or false;
@@ -341,6 +342,7 @@ in
           local = memberMetadata.${pkg.name};
         in
           local
+          // memberSourceInfo.${pkg.name}.buildMetadata
           // {
             edition = locked.edition or local.edition;
             procMacro = locked.proc-macro or locked.procMacro or local.procMacro;
@@ -514,7 +516,7 @@ in
     # Select the source for a locked package.
     resolveCrateSrc = pkg:
       if pkg.isWorkspace
-      then buildMembers.${pkg.name} or (throw "Workspace crate '${pkg.name}' path not found in workspace")
+      then libraryMembers.${pkg.name} or (throw "Workspace crate '${pkg.name}' path not found in workspace")
       else if pkg.isRegistry
       then
         pkgs.fetchurl {
@@ -1192,7 +1194,7 @@ in
       map (
         wpkg: let
           crates = checkCratesFor wpkg.id;
-          cratePath = buildMembers.${wpkg.name};
+          cratePath = libraryMembers.${wpkg.name};
           dependencyBindings = unitBindings wpkg.id wpkg.id crates ["normal"];
           buildScriptBindings = scriptBindings wpkg.id wpkg.id;
           depDrvs = bindingInputs dependencyBindings;
@@ -1221,7 +1223,7 @@ in
       map (
         wpkg: let
           crates = checkCratesFor wpkg.id;
-          cratePath = buildMembers.${wpkg.name};
+          cratePath = libraryMembers.${wpkg.name};
           dependencyBindings = unitBindings wpkg.id wpkg.id crates ["normal"];
           buildScriptBindings = scriptBindings wpkg.id wpkg.id;
           depDrvs = bindingInputs dependencyBindings;
@@ -1319,7 +1321,7 @@ in
       map (
         wpkg: let
           crates = checkCratesFor wpkg.id;
-          cratePath = buildMembers.${wpkg.name};
+          cratePath = libraryMembers.${wpkg.name};
           dependencyBindings = unitBindings wpkg.id wpkg.id crates ["normal"];
           buildScriptBindings = scriptBindings wpkg.id wpkg.id;
           depDrvs = bindingInputs dependencyBindings;
@@ -1350,7 +1352,7 @@ in
         map (
           wpkg: let
             crates = checkCratesFor wpkg.id;
-            cratePath = buildMembers.${wpkg.name};
+            cratePath = libraryMembers.${wpkg.name};
             hasLib = memberHasLib wpkg.name;
             dependencyBindings = unitBindings wpkg.id wpkg.id crates ["normal" "dev"];
             buildScriptBindings = scriptBindings wpkg.id wpkg.id;

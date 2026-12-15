@@ -27,12 +27,14 @@
 in {
   identities = let
     pathsByName = builtins.mapAttrs (_: drv: drv.drvPath);
+    scripts =
+      pkgs.lib.mapAttrs' (name: drv: pkgs.lib.nameValuePair (pkgs.lib.removeSuffix ":lib" name) drv.buildScript)
+      (pkgs.lib.filterAttrs (name: drv: pkgs.lib.hasSuffix ":lib" name && drv.buildScript or null != null) flake.checks.${system});
   in {
     packages = pathsByName flake.packages.${system};
     checks = pathsByName flake.checks.${system};
-    scripts =
-      pkgs.lib.mapAttrs' (name: drv: pkgs.lib.nameValuePair (pkgs.lib.removeSuffix ":lib" name) drv.buildScript.drvPath)
-      (pkgs.lib.filterAttrs (name: drv: pkgs.lib.hasSuffix ":lib" name && drv.buildScript or null != null) flake.checks.${system});
+    scripts = pathsByName scripts;
+    compilers = builtins.mapAttrs (_: script: script.compiled.drvPath) scripts;
   };
   app = flake.packages.${system}.app;
   graphs = {

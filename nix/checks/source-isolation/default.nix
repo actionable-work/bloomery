@@ -30,3 +30,5 @@ in
   (import ./inputs.nix {inherit check;})
   // (import ./policy.nix {inherit check;})
   // (import ./members.nix {inherit check;})
+  // (import ./targets.nix {inherit check;})
+  // (import ./manifests.nix {inherit check;})

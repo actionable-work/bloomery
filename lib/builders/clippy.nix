@@ -99,7 +99,7 @@ in
           cd src
           chmod -R u+w .
         fi
-        runHook postUnpack
+        ${pkg.metadata.installManifest or ""}runHook postUnpack
       '';
 
       configurePhase = ''

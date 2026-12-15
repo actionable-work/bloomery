@@ -286,6 +286,34 @@
       }
     '';
 
+  normalManifest = manifest: let
+    strip = table: removeAttrs table ["dev-dependencies" "dev_dependencies"];
+    targets = lib.filterAttrs (_: table: table != {}) (builtins.mapAttrs (_: strip) (manifest.target or {}));
+    data =
+      removeAttrs (strip manifest) ["target" "test" "example" "bench"]
+      // lib.optionalAttrs (targets != {}) {target = targets;};
+  in
+    builtins.toFile "Cargo.toml" (import ../toml.nix {inherit lib;} data);
+
+  # Preserve explicit paths in the library's module tree. Cargo reserves
+  # src/bin and src/main.rs for binaries unless the library itself lives there.
+  binaryPaths = crateDir: manifest: let
+    library = builtins.head (libraryEntrypoints manifest);
+    parent = builtins.dirOf library;
+    shared = path: path == library || lib.hasPrefix "${path}/" library;
+    conventional = builtins.filter (path: !(shared path)) ["src/main.rs" "src/bin"];
+    separate = path:
+      !(shared path)
+      && !(lib.hasPrefix "${parent}/" path)
+      && !(parent
+        == "."
+        && (builtins.dirOf path
+          == "."
+          || builtins.elem (builtins.head (lib.splitString "/" path)) (rootModuleDirs crateDir)));
+    explicit = map (bin: normalizeRelPath bin.path) (builtins.filter (bin: bin ? path) (manifest.bin or []));
+  in
+    conventional ++ builtins.filter separate explicit;
+
   # Resolve the source trees for a member. Precedence is explicit src, then
   # explicit fileset, then the default member fileset. Test sources are the
   # common compilation selection plus integration-test/fixture inputs; an
@@ -308,7 +336,9 @@
     hasExplicitFileset = override ? fileset && override.fileset != null;
     assetDirs = override.assetDirs or [];
 
+    manifest = readManifest crateDir;
     defaultSelection = defaultFileset {
+      inherit manifest;
       inherit crateDir includeAllTargets assetDirs excludeDirs;
       includeTests = withTests;
       extraFileset =
@@ -323,6 +353,7 @@
       else override.fileset;
 
     defaultSymlinks = symlinkEntrypoints {
+      inherit manifest;
       inherit crateDir includeAllTargets;
       includeTests = withTests;
     };
@@ -342,17 +373,47 @@
           fileset = defaultSelection;
         };
 
-    src =
-      if hasExplicitSrc || hasExplicitFileset || defaultSymlinks == []
-      then selectionSrc
+    materialize = tree: links:
+      if links == []
+      then tree
       else if pkgs == null
-      then throw "bloomery: materializing symlinked entrypoints for '${toString crateDir}' requires pkgs"
+      then throw "bloomery: materializing symlinked entrypoints requires pkgs"
       else
         materializeSymlinkEntrypoints {
           inherit crateDir;
-          src = selectionSrc;
-          symlinks = defaultSymlinks;
+          src = tree;
+          symlinks = links;
         };
+    custom = hasExplicitSrc || hasExplicitFileset;
+    src =
+      if custom
+      then selectionSrc
+      else materialize selectionSrc defaultSymlinks;
+
+    # Keep discovery on the complete tree. Builders install the projected
+    # manifest separately so the original bytes never enter their inputs.
+    paths = names: lib.fileset.unions (map (name: lib.fileset.maybeMissing (crateDir + "/${name}")) names);
+    normal = lib.fileset.difference defaultSelection (paths ["Cargo.toml"]);
+    tree = fileset:
+      materialize (lib.fileset.toSource {
+        root = crateDir;
+        inherit fileset;
+      })
+      (builtins.filter (name: filesetContains fileset (crateDir + "/${name}")) defaultSymlinks);
+    production =
+      if custom
+      then src
+      else tree normal;
+    bins = builtins.filter (name: builtins.pathExists (crateDir + "/${name}")) (binaryPaths crateDir manifest);
+    library =
+      if custom || !libraryAvailable || bins == []
+      then production
+      else tree (lib.fileset.difference normal (paths bins));
+    script = path: let
+      dir = builtins.dirOf (crateDir + "/${path}");
+      modules = map (name: lib.fileset.maybeMissing (dir + "/${name}")) (rootRustFiles dir ++ rootModuleDirs dir);
+    in
+      tree (lib.fileset.intersection normal (lib.fileset.unions ([(crateDir + "/${path}")] ++ modules)));
 
     libraryAvailable =
       if hasExplicitSrc
@@ -374,7 +435,15 @@
           fileset = defaultSelection;
         };
   in {
-    inherit src;
+    inherit src production library;
+    buildMetadata = lib.optionalAttrs (!custom) (let
+      manifestFile = normalManifest manifest;
+    in {
+      inherit manifestFile;
+      installManifest = "cp ${manifestFile} Cargo.toml\n";
+      scriptSrc = production;
+      scriptCompileSrc = script;
+    });
     evalSrc = selectionSrc;
     hasLibrary = libraryAvailable;
   };

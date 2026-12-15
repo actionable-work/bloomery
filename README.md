@@ -147,6 +147,18 @@ under `[package]`. Default sources include an explicitly named crate-local
 README. Other crate-root prose requires an explicit fileset. Use regular
 files under `src/` or supply an explicit `src` override for symlinked trees.
 
+Default member builds regenerate `Cargo.toml` without dev dependencies,
+tests, examples or benches. Tests and unused dependency checks keep the
+original file. Doctests still link their resolved dev dependencies.
+Library builds omit `src/main.rs`, `src/bin/` and separate binary entrypoints.
+Bloomery compiles build scripts with their sibling Rust modules, then runs
+them against the selected crate tree. Even a binary edit can rerun a script
+and invalidate its library. Bloomery ignores `rerun-if-changed` hints.
+
+If a library includes binary sources, a script needs other compile-time
+files, or code reads the original manifest bytes, supply an explicit
+`fileset` or `src` override that includes those inputs.
+
 Synchronize locks from a workspace with the Bloomery CLI package, for example
 `nix run github:actionable-work/bloomery#bloomery-wrapped -- sync`. `bloomery sync`
 reconciles `Cargo.lock` and writes `bloomery.lock` in the root and each Cargo

@@ -178,7 +178,7 @@ in
               cd ${sourceDir}
               chmod -R u+w .
             fi
-            runHook postUnpack
+            ${pkg.metadata.installManifest or ""}runHook postUnpack
           '';
 
         configurePhase =

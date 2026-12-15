@@ -101,10 +101,14 @@ in {
           } ''
             echo "Validating source-isolation fileset membership..."
             # NIX-SOURCES-FILESETS-001: manifest and Rust entrypoints
-            test -f "${appSource}/Cargo.toml"
+            test ! -e "${appSource}/Cargo.toml"
+            test -f "${base.crates."app-0.1.0".pkg.metadata.manifestFile}"
+            test -f "${appTestSource}/Cargo.toml"
             test -f "${appSource}/build.rs"
             test -f "${appSource}/src/lib.rs"
-            test -f "${appSource}/src/main.rs"
+            test ! -e "${appSource}/src/main.rs"
+            test -f "${base.packages.app.src}/src/main.rs"
+            test -f "${appTestSource}/src/main.rs"
             # NIX-SOURCES-FILESETS-001: root-level entrypoints retain sibling module trees
             test -f "${harnessSource}/build.rs"
             test -f "${harnessSource}/helpers/mod.rs"
@@ -117,7 +121,7 @@ in {
             test ! -e "${appSource}/docs/notes.md"
             test ! -e "${appSource}/target"
             # NIX-SOURCES-FILESETS-004: a root package does not absorb nested trees
-            test -f "${harnessSource}/Cargo.toml"
+            test -f "${workspace.crates."isolation-harness-0.1.0".pkg.metadata.manifestFile}"
             test -f "${harnessSource}/src/lib.rs"
             test ! -e "${harnessSource}/fixtures"
             # NIX-SOURCES-FILESETS-005: test derivations retain fixtures

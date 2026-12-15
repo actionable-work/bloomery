@@ -48,6 +48,7 @@
   isProcMacro ? null,
 }: let
   script = import ./build-script.nix {
+    fullManifest = true;
     inherit
       pkgs
       lib
@@ -162,7 +163,9 @@ in
         runHook preConfigure
 
         export CARGO_MANIFEST_DIR="$PWD"
-        ${import ./library-metadata.nix {inherit lib;} {inherit pkg src edition isProcMacro;}}
+        ${import ./library-metadata.nix {inherit lib;} {
+          inherit pkg src edition isProcMacro;
+        }}
 
         ENTRY=""
         CRATE_TYPE="rlib"

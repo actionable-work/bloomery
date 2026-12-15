@@ -11,25 +11,6 @@ fn normalized(name: &str) -> String {
     name.to_ascii_uppercase().replace('-', "_")
 }
 
-fn compile() -> Result<()> {
-    let status = Command::new(var("BUILD_RUSTC")?)
-        .env("CARGO_CRATE_NAME", "build_script_build")
-        .args(args().skip(1))
-        .args([
-            "--crate-name",
-            "build_script_build",
-            "--crate-type",
-            "bin",
-            "-o",
-            "build_script_build",
-        ])
-        .status()?;
-    if !status.success() {
-        return Err(format!("build script compilation failed ({status})").into());
-    }
-    Ok(())
-}
-
 fn configure(script: &mut Command) -> Result<()> {
     let mut cfg = BTreeMap::<String, Vec<String>>::new();
     let flags = var("CARGO_ENCODED_RUSTFLAGS")?;
@@ -216,8 +197,7 @@ impl Directives {
 }
 
 fn main() -> Result<()> {
-    compile()?;
-    let mut script = Command::new("./build_script_build");
+    let mut script = Command::new(args().nth(1).ok_or("missing compiled build script")?);
     configure(&mut script)?;
     let output = script
         .stdin(Stdio::null())

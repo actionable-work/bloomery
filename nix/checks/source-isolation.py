@@ -49,7 +49,10 @@ def evaluate(error=None):
         return
     assert result.returncode == 0, result.stderr
     data = json.loads(result.stdout)
-    return data["checks"] | {"script/" + k: v for k, v in data["scripts"].items()} | {"pkg/" + k: v for k, v in data["packages"].items()}
+    paths = data["checks"]
+    for section, prefix in [("compilers", "compile/"), ("scripts", "script/"), ("packages", "pkg/")]:
+        paths.update({prefix + k: v for k, v in data[section].items()})
+    return paths
 
 
 def changed(before, expected):
@@ -123,8 +126,60 @@ def locks():
     lock.write_text(lock.read_text().replace(digest, hashlib.sha256(cargo.read_bytes()).hexdigest()))
     changed(before, set())
     append(root / "crates/dep/Cargo.toml", "\n")
-    changed(before, {k for k in before if k.startswith(("app:", "dep:", "pkg/app", "pkg/dep"))}
-            | {"pkg/default"})
+    changed(before, {"dep:test", "dep:unused-dependencies"})
+
+
+def manifests():
+    dep = root / "crates/dep/Cargo.toml"
+    before = evaluate()
+    for edit in [
+        '\n[dev-dependencies]\n',
+        '\n[target.unknown.dev-dependencies]\nother = { path = "../other" }\n',
+        '\n[[test]]\nname="extra"\npath="src/lib.rs"\n',
+        '\n[[bench]]\nname="speed"\npath="src/lib.rs"\n',
+        '\n[[example]]\nname="demo"\npath="src/lib.rs"\n',
+    ]:
+        reset()
+        append(dep, edit)
+        sync()
+        policy = {"workspace:dependencies", "workspace:default-features"} if "target.unknown" in edit else set()
+        changed(before, {"dep:test", "dep:unused-dependencies"} | policy)
+    # Active dev edges also feed rustdoc examples and workspace policy checks.
+    reset()
+    append(root / "crates/other/Cargo.toml", '\n[dev-dependencies]\ndep = { path = "../dep" }\n')
+    sync()
+    changed(before, {"other:test", "other:unused-dependencies", "other:doctest",
+                     "workspace:dependencies", "workspace:default-features"})
+    for edit in ['description = "new"\n', '[features]\ndefault = ["fast"]\nfast = []\n']:
+        reset()
+        append(dep, "\n" + edit)
+        sync()
+        changed(before, {k for k in before if k.startswith(("app:", "dep:", "pkg/app", "pkg/dep"))}
+                | {"pkg/default"})
+
+
+def binaries():
+    # A script can read any selected file, including main.rs.
+    (app.parent / "build.rs").unlink()
+    sync()
+    before = evaluate()
+    append(app.parent / "src/main.rs", "// edit\n")
+    before = changed(before, {"app:bin", "app:test", "app:unused-dependencies", "pkg/app", "pkg/default"})
+    append(app.parent / "src/lib.rs", "// edit\n")
+    changed(before, {k for k in before if k.startswith(("app:", "pkg/app"))} | {"pkg/default"})
+    dep = root / "crates/dep"
+    for path in ["src/bin/helper.rs", "tools/main.rs", "src/shared.rs"]:
+        entry = dep / path
+        entry.parent.mkdir(exist_ok=True)
+        entry.write_text("fn main() {}\n")
+        append(dep / "Cargo.toml", f'\n[[bin]]\nname="{entry.parent.name}"\npath="{path}"\n')
+        sync()
+        before = evaluate()
+        append(entry, "// edit\n")
+        after = evaluate()
+        for key in ["dep:lib", "dep:doc", "dep:doctest", "app:lib", "pkg/app"]:
+            assert (after[key] != before[key]) == (path == "src/shared.rs"), (path, key)
+        assert after["pkg/" + entry.parent.name] != before["pkg/" + entry.parent.name]
 
 
 def members():
@@ -162,7 +217,13 @@ def targets():
     for path in ["build.rs", "src/lib.rs"]:
         append(app.parent / path, "// edited\n")
         before = changed(before, {k for k in before if k.startswith(("app:", "pkg/app"))}
-                         | {"pkg/default", "script/app"})
+                         | {"pkg/default", "script/app"} | ({"compile/app"} if path == "build.rs" else set()))
+    append(app, '\n[build-dependencies]\nother = { path = "../other" }\n')
+    sync()
+    before = evaluate()
+    append(root / "crates/other/src/lib.rs", "// edited\n")
+    changed(before, {k for k in before if k.startswith(("app:", "pkg/app", "other:", "pkg/other"))}
+            | {"pkg/default", "script/app", "compile/app"})
 
 
 def registry():
@@ -189,5 +250,5 @@ def registry():
 
 source = Path(sys.argv[0]).resolve().parents[2]
 reset()
-suites = {fn.__name__: fn for fn in (freshness, profiles, config_scope, locks, members, targets, registry)}
+suites = {fn.__name__: fn for fn in (freshness, profiles, config_scope, locks, members, targets, manifests, binaries, registry)}
 suites[suite]()

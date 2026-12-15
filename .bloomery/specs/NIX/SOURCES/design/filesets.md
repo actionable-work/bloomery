@@ -18,6 +18,12 @@ The common compilation fileset includes:
 - Crate-local `assets`, `static`, `public`, and configured `assetDirs` consumed
   by the builders.
 
+Library-only selections omit conventional binary paths and distinct explicit
+binary entrypoints outside the library module tree. Normal builds install a
+deterministic projection of the member manifest. Tests and whole-target
+analysis retain its original bytes. Script compilation selects the script and
+its sibling Rust modules. Execution sees the complete selected crate tree.
+
 Custom asset directories are combined from default, colocated, and explicit
 overrides, keeping the first occurrence of each directory.
 

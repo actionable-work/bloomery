@@ -39,6 +39,7 @@
 }: let
   analyzer = tools.bloomery-unused-analyzer;
   script = import ./build-script.nix {
+    fullManifest = true;
     inherit
       pkgs
       lib
@@ -126,7 +127,9 @@ in
         runHook preConfigure
 
         export CARGO_MANIFEST_DIR="$PWD"
-        ${import ./library-metadata.nix {inherit lib;} {inherit pkg src edition;}}
+        ${import ./library-metadata.nix {inherit lib;} {
+          inherit pkg src edition;
+        }}
 
         ${import ./dependencies.nix {inherit lib tools;} {inherit dependencyBindings buildScriptBindings;}}
         STAGED_EXTERN_FLAGS=()

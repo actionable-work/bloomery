@@ -4,14 +4,14 @@
     {
       "manifest_path": "packages/rust/bins/build-script/Cargo.toml",
       "name": "bloomery-build-script",
-      "overall_score": 96.96,
-      "sloc": 228,
+      "overall_score": 96.75,
+      "sloc": 209,
       "subscores": {
-        "complexity": 1.88,
+        "complexity": 2.0,
         "crateSize": 0.0,
         "duplication": 0.0,
         "nesting": 0.0,
-        "size": 1.17
+        "size": 1.25
       }
     },
     {
@@ -574,7 +574,7 @@
       }
     }
   ],
-  "input_digest": "c4f5d13c86d43c801d9043d4d9a3f96d18f87d0ea2508c41055a01a622e6896e",
+  "input_digest": "15544adf7db5d3428d86f710a09c017bd5ba0563b09122f564c41f8e2b9ed6c6",
   "policy": {
     "scoring": {
       "crateSlocLimit": 1500,
@@ -600,7 +600,7 @@
   "workspace": {
     "crate_count": 44,
     "overall_score": 94.46,
-    "sloc": 34573,
+    "sloc": 34554,
     "subscores": {
       "complexity": 0.51,
       "crateSize": 4.33,
