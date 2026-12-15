@@ -1,6 +1,6 @@
 import { test } from '@playwright/test';
 import { rendezvous } from './rendezvous';
 
-test('second file meets its sibling', async () => {
+test('second file checks its worker', async () => {
   await rendezvous('second');
 });

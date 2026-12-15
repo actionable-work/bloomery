@@ -238,16 +238,24 @@ extraOutputs = { eachSystem, perSystemWorkspace }: {
       # env = { APP_MODE = "test"; };
       # serverTimeout = 30000;
       # testTimeout = 30000;
-      # workers = 1;           # concurrent Playwright workers
+      # workers = 1;           # keep serial execution
       # fullyParallel = false; # also split one file's tests across workers
     };
   });
 };
 ```
 
-Tests run one at a time by default. Raise `workers` to run test files
-concurrently, and set `fullyParallel` to also split one file's tests across
-workers; tests that run concurrently must not share mutable server state.
+**Upgrading from the serial default** — Files now run concurrently by default.
+If tests share mutable server state or depend on file order, set `workers = 1;`
+inside `playwrightTest` to keep the previous behavior. Tests within each file
+still run serially unless you set `fullyParallel = true;`.
+
+At build time, Bloomery uses one worker per core in `NIX_BUILD_CORES`, up to
+four. If the value is zero or unset, Bloomery uses Node's estimate of available
+parallelism with the same cap. Each worker can launch Chromium, and all workers
+share one server. The cap limits memory use and server load. An explicit
+positive integer overrides both the core count and the cap. The
+`playwright-suite` build log record reports the resolved worker limit.
 
 Tests import `test` and `expect` from `@playwright/test`. No project npm manifest
 is required. Node, Playwright and Chromium use the pinned nixpkgs input and are
@@ -263,7 +271,7 @@ timestamps and execution metadata, so unchanged test declarations and outcomes
 produce byte-identical Nix outputs. Native Playwright reports, traces and
 screenshots stay under `artifacts/` in the build directory. Use Nix's
 `--keep-failed` to preserve a failed build's artifacts. Chromium runs headless
-with one worker and no retries, using the outer Nix sandbox for isolation.
+without retries, using the outer Nix sandbox for isolation.
 
 `bloomery config document` annotates configured keys with their schema
 catalog documentation, writing a trailing comment when the value has none and

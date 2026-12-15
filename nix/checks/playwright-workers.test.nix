@@ -2,32 +2,40 @@
   pkgs,
   workspace,
 }: let
-  # Rendezvous suites pass only when their two tests run at the same time.
   suite = name: options:
     workspace.playwrightTest ({
         inherit name;
         serverCommand = "${pkgs.nodejs}/bin/node ${../../tests/playwright-runner/server.cjs}";
       }
       // options);
+  # Control the build budget independently of the machine running the check.
+  files = name: cores: expected: options:
+    (suite name ({src = ../../tests/playwright-runner/rendezvous-files;} // options)).overrideAttrs (old: {
+      buildCommand = ''
+        export NIX_BUILD_CORES=${toString cores}
+        export EXPECTED_WORKERS=${toString expected}
+        ${old.buildCommand}
+      '';
+    });
 in {
-  "playwright:serial-default" =
-    (pkgs.testers.testBuildFailure' {
-      name = "playwright-serial-default";
-      drv = suite "playwright-serial-default-fixture" {
-        src = ../../tests/playwright-runner/rendezvous-files;
-      };
-      expectedBuilderLogEntries = ["tests did not run concurrently"];
-    }).overrideAttrs (_: {
-      passthru.bloomery = ["NIXLIB-PLAYWRIGHT-RUNNER-011"];
-    });
+  "playwright:parallel-default" = (files "playwright-parallel-default" 8 4 {}).overrideAttrs (_: {
+    passthru.bloomery = [
+      "NIXLIB-PLAYWRIGHT-RUNNER-011"
+      "NIXLIB-PLAYWRIGHT-RUNNER-017"
+    ];
+  });
 
-  "playwright:parallel-files" =
-    (suite "playwright-parallel-files" {
-      src = ../../tests/playwright-runner/rendezvous-files;
-      workers = 2;
-    }).overrideAttrs (_: {
-      passthru.bloomery = ["NIXLIB-PLAYWRIGHT-RUNNER-012"];
-    });
+  "playwright:two-cores" = (files "playwright-two-cores" 2 2 {}).overrideAttrs (_: {
+    passthru.bloomery = ["NIXLIB-PLAYWRIGHT-RUNNER-011"];
+  });
+
+  "playwright:serial-pinned" = (files "playwright-serial-pinned" 8 1 {workers = 1;}).overrideAttrs (_: {
+    passthru.bloomery = ["NIXLIB-PLAYWRIGHT-RUNNER-016"];
+  });
+
+  "playwright:parallel-files" = (files "playwright-parallel-files" 1 5 {workers = 5;}).overrideAttrs (_: {
+    passthru.bloomery = ["NIXLIB-PLAYWRIGHT-RUNNER-012"];
+  });
 
   "playwright:fully-parallel" =
     (suite "playwright-fully-parallel" {

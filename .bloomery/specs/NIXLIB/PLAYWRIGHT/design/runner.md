@@ -13,7 +13,7 @@ Each evaluated workspace exposes `playwrightTest`, a function accepting:
 | `env` | Server environment overrides; defaults to an empty set. |
 | `serverTimeout` | Positive server readiness timeout in milliseconds; defaults to 30000. |
 | `testTimeout` | Positive per-test timeout in milliseconds; defaults to 30000. |
-| `workers` | Positive number of Playwright workers; defaults to 1. |
+| `workers` | Positive integer overriding the build-time worker limit. |
 | `fullyParallel` | Whether tests within one file may run on different workers; defaults to `false`. |
 
 `extraOutputs` registers returned derivations under `checks.<system>`. These
@@ -29,12 +29,17 @@ constructing browser-test derivations; they are absent from the CLI, server and
 default development-shell dependencies. Test builds do not run npm installation
 or browser downloads.
 
-The runner uses `workers` Playwright workers against the single application
-server, headless Chromium, no retries and a private HOME and cache. With the
-default single worker, tests run one at a time in file order. More workers run
-test files concurrently, and `fullyParallel` also spreads the tests of one file
-across workers; suites that enable either must not share mutable server state
-between concurrently running tests. Chromium's internal sandbox is disabled; isolation comes from the
+At build time, the runner uses one worker per `NIX_BUILD_CORES` core, up to
+four. For zero or unset cores it caps Node's available parallelism at four.
+Each worker can launch Chromium against the same server, so the cap limits
+memory use and server contention. Explicit `workers` overrides both limits.
+
+Files may run concurrently. Tests within a file run serially unless
+`fullyParallel` is enabled. Suites sharing mutable server state can set
+`workers = 1;` to serialize all files.
+
+The runner uses headless Chromium, no retries and a private HOME and cache.
+Chromium's internal sandbox is disabled; isolation comes from the
 Nix build sandbox. Supported native systems are x86_64-linux, aarch64-linux and
 aarch64-darwin. The runner inherits the host's Nix sandbox policy.
 
@@ -67,7 +72,7 @@ JSON object per line after the literal prefix `@bloomery-test `.
   beyond the first attempt. Expected outcomes map to `passed`, unexpected
   outcomes to `failed`. The other outcomes are `skipped` and `flaky`.
 - One final `playwright-suite` record contains `kind`, elapsed `duration_ms`
-  rounded to the nearest millisecond, configured `workers` and the number of
+  rounded to the nearest millisecond, resolved `workers` and the number of
   test records (`tests`).
 
 ## Reproducibility

@@ -9,7 +9,7 @@
   env ? {},
   serverTimeout ? 30000,
   testTimeout ? 30000,
-  workers ? 1,
+  workers ? null,
   fullyParallel ? false,
 }: let
   # Keep tool and browser evaluation inside the test constructor. Neither is a
@@ -32,7 +32,7 @@
   });
 in
   assert lib.assertMsg (serverTimeout > 0 && testTimeout > 0) "playwrightTest: timeouts must be positive milliseconds";
-  assert lib.assertMsg (builtins.isInt workers && workers > 0) "playwrightTest: workers must be a positive integer";
+  assert lib.assertMsg (workers == null || (builtins.isInt workers && workers > 0)) "playwrightTest: workers must be a positive integer";
   assert lib.assertMsg (builtins.isBool fullyParallel) "playwrightTest: fullyParallel must be a boolean";
     pkgs.runCommand name {
       nativeBuildInputs = [pkgs.nodejs];
