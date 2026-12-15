@@ -192,7 +192,7 @@
               ${itoa.id} = builtins.removeAttrs base.packages.${itoa.id} ["license" "license-file"];
             };
         });
-    rustsecAdvisoryDb = ./workspace/fixtures/rustsec-db;
+    rustsecAdvisoryDb = ../packages/rust/bins/dependency-policy/src/rustsec-db;
     checks.bans.enable = true;
     checks.licenses.enable = true;
     checks.vulnerabilities.enable = true;
@@ -305,20 +305,29 @@ in {
     };
   };
 
-  testLicensePolicyFindingsIncludeTheOwningMember = let
-    command = allPolicyWorkspace.checks."bin-calc:licenses".passthru.policyBuildCommand;
+  testPolicyToolsReceiveMemberInputs = let
+    inputs = family: builtins.fromJSON (builtins.unsafeDiscardStringContext allPolicyWorkspace.checks."bin-calc:${family}".policyJSON);
+    license = inputs "licenses";
+    vulnerability = inputs "vulnerabilities";
+    dependency = input: lib.findFirst (entry: entry.name == "itoa") null input.entries;
   in {
     expr = {
-      identifiesMemberAndPackage = lib.hasInfix "bin-calc-0.1.0 policy finding: ${itoa.id}" command;
-      reportsMissingLicense = lib.hasInfix "has no SPDX license expression" command;
-      reportsDependencyPath = lib.hasInfix "path: bin-calc (0.1.0) -> lib-core (0.1.0) -> itoa (${itoa.version})" command;
-      failsTheCheck = lib.hasInfix "exit 1" command;
+      inherit (license) member;
+      inherit (dependency license) name version license pathText isWorkspace;
+      inherit (dependency vulnerability) source;
+      families = [license.policy.family vulnerability.policy.family];
+      hasDatabase = lib.hasSuffix "rustsec-db" vulnerability.policy.config.database;
     };
     expected = {
-      identifiesMemberAndPackage = true;
-      reportsMissingLicense = true;
-      reportsDependencyPath = true;
-      failsTheCheck = true;
+      member = "bin-calc-0.1.0";
+      name = "itoa";
+      version = itoa.version;
+      license = null;
+      isWorkspace = false;
+      pathText = "bin-calc (0.1.0) -> lib-core (0.1.0) -> itoa (${itoa.version})";
+      source = "registry+https://github.com/rust-lang/crates.io-index";
+      families = ["licenses" "vulnerabilities"];
+      hasDatabase = true;
     };
   };
 

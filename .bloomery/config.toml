@@ -127,6 +127,9 @@ untiedTests = "report"       # Untied-test policy: off, advisory reporting, or a
 [checks.specifications.crates."packages/rust/bins/cli/Cargo.toml"]
 features = ["CLI/INTERFACE"] # Feature identifiers owned by this crate.
 
+[checks.specifications.crates."packages/rust/bins/dependency-policy/Cargo.toml"]
+features = ["NIXLIB/GRAPH"]
+
 [checks.specifications.crates."packages/rust/bins/docs-check/Cargo.toml"]
 features = ["DOCS/CONSISTENCY"] # Feature identifiers owned by this crate.
 

@@ -20,6 +20,24 @@
 // {
   "core:check-command-catalog" = import ./check-command-catalog.test.nix {inherit pkgs lib system;};
   "core:library-name-reader" = import ./library-name-reader.nix {inherit pkgs lib;};
+  # A generated database exercises the full check without evaluation-time reads.
+  "core:vulnerability-policy" =
+    (bloomery.mkWorkspace {
+      root = ../../tests/basic-workspace;
+      source.members = ["bin-calc"];
+      checks.enable = true;
+      checks.vulnerabilities.enable = true;
+      rustsecAdvisoryDb = pkgs.writeTextDir "crates/itoa/RUSTSEC-2024-9999.md" ''
+        ---
+        id = "RUSTSEC-2024-9999"
+        package = "itoa"
+        informational = "notice"
+        [versions]
+        patched = []
+        ---
+        # Fixture notice
+      '';
+    }).checks."bin-calc:vulnerabilities";
   "core:unit-tests" = import ./unit-tests.nix {inherit bloomery;};
   "core:proc-macro-crate-type" = import ./proc-macro-crate-type.nix {inherit pkgs workspace;};
   "core:static-scanning-parity" = import ./static-scanning-parity.nix {inherit pkgs workspace;};

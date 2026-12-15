@@ -4,7 +4,7 @@
 }: let
   inherit (builtins) attrNames elem filter isAttrs isInt isList isString;
   currentConfigVersion = 3;
-  licenses = import ./workspace/licenses.nix {inherit lib;};
+  licenses = import ./workspace/license-config.nix {inherit lib;};
   packageSelectorPattern = "[A-Za-z0-9][A-Za-z0-9_-]*(@[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?)?";
   advisoryIdPattern = "RUSTSEC-[0-9]{4}-[0-9]{4}";
 
@@ -325,7 +325,7 @@
     deny = checkStringList "checks.licenses.deny" (config.deny or []);
     exceptions = checkPackageSelectors "checks.licenses.exceptions" (config.exceptions or []);
     overrides = config.overrides or {};
-    invalidEntries = filter (entry: licenses.compatibilityEntry entry == null) (allow ++ deny);
+    invalidEntries = filter (entry: !(licenses.validEntry entry)) (allow ++ deny);
     overrideNames = attrNames overrides;
     invalidOverrides = filter (selector: builtins.match packageSelectorPattern selector == null || !(isString overrides.${selector}) || !(licenses.validExpression overrides.${selector})) overrideNames;
   in

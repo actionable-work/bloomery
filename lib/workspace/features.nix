@@ -171,7 +171,7 @@
     seedPackageIds ? null,
     readToml ? null, # Deprecated / kept for interface compatibility
   }: let
-    semver = import ./vulnerabilities.nix {inherit lib;};
+    semver = import ./cargo-semver.nix {inherit lib;};
     # Index lockfile packages by ID ("name-version") and group by name
     byId = lib.listToAttrs (map (
         p: let

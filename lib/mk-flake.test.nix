@@ -377,7 +377,7 @@ in
 
     testMkFlakePassesPinnedRustSecDatabaseToWorkspace = {
       expr = let
-        database = ../lib/workspace/fixtures/rustsec-db;
+        database = ../packages/rust/bins/dependency-policy/src/rustsec-db;
         outputs = mkFlake {
           nixpkgs = mockNixpkgs;
           systems = [pkgs.system];
@@ -391,7 +391,7 @@ in
           };
         };
       in
-        outputs.probe.${pkgs.system} == ../lib/workspace/fixtures/rustsec-db;
+        outputs.probe.${pkgs.system} == ../packages/rust/bins/dependency-policy/src/rustsec-db;
       expected = true;
     };
 

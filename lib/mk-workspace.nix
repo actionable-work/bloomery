@@ -321,12 +321,8 @@ in
     cargoTargets = import ./workspace/cargo-targets.nix {inherit lib;};
     builderLockCheck = import ./workspace/lock-check.nix {inherit pkgs lib;};
     builderManifestCheck = import ./workspace/manifest-check.nix {inherit pkgs lib;};
-    builderDependencyPolicyCheck = builders.dependencyPolicyCheck;
-    dependencyPolicy = import ./workspace/dependency-policy.nix {
-      inherit lib;
-      licenses = import ./workspace/licenses.nix {inherit lib;};
-    };
-    vulnerabilityPolicy = import ./workspace/vulnerabilities.nix {inherit lib;};
+    policyTool = import ./builders/policy-tool.nix {inherit pkgs;};
+    dependencyPolicy = import ./workspace/dependency-policy.nix {inherit lib;};
 
     mkCheckName = crateName: checkType: "${crateName}:${checkType}";
 
@@ -1492,63 +1488,39 @@ in
     # Shared by every policy family so each member's dependency walk runs once.
     policyEntries = lib.listToAttrs (map (member: lib.nameValuePair member.id (policyEntriesFor member)) selectedWorkspacePackages);
 
-    memberPolicyChecks = family: enabled: evaluate:
-      if !enabled
-      then {}
-      else
-        lib.listToAttrs (lib.concatMap (member: let
-            findings = map (finding: finding // {member = member.id;}) (evaluate member policyEntries.${member.id});
-            warnings = builtins.filter (finding: (finding.outcome or "deny") == "warn") findings;
-            violations = builtins.filter (finding: (finding.outcome or "deny") != "warn") findings;
-          in [
-            (lib.nameValuePair (mkCheckName member.name family) (builderDependencyPolicyCheck {
-              name = "${member.name}-${family}";
-              inherit warnings violations;
-            }))
-          ])
-          selectedWorkspacePackages);
-
-    banPolicyChecks =
-      memberPolicyChecks "bans" cfg.checks.bans.enable
-      (_member: entries:
-        dependencyPolicy.bansFromEntries {
-          inherit entries;
-          config = cfg.checks.bans;
-        });
-
-    licensePolicyChecks = let
-      config = cfg.checks.licenses;
-      # Every member shares one verdict per distinct license expression.
-      classify = dependencyPolicy.licenseClassifier {
-        inherit config;
-        expressions =
-          lib.mapAttrsToList (_: package: package.license or null) (lockManifest.packages or {})
-          ++ builtins.attrValues config.overrides;
-      };
-    in
-      memberPolicyChecks "licenses" config.enable
-      (_member: entries:
-        dependencyPolicy.licensesCheckFromEntries {
-          inherit entries config classify;
-        });
-
-    vulnerabilityPolicyChecks =
-      if !vulnerabilityChecksEnabled
-      then {}
-      else if cfg.rustsecAdvisoryDb == null
-      then throw "bloomery: checks.vulnerabilities.enable requires the rustsecAdvisoryDb input."
-      else let
-        advisories = vulnerabilityPolicy.loadDatabase cfg.rustsecAdvisoryDb;
+    memberPolicyChecks = family: let
+      config = cfg.checks.${family};
+      forMember = member: let
+        entries = policyEntries.${member.id};
+        name = "${member.name}-${family}";
+        check =
+          if family == "bans"
+          then
+            builders.dependencyPolicyCheck {
+              inherit name;
+              violations =
+                map (entry: entry // {member = member.id;})
+                (dependencyPolicy.bansFromEntries {inherit entries config;});
+            }
+          else
+            policyTool {
+              inherit name family entries;
+              member = member.id;
+              config =
+                config
+                // lib.optionalAttrs (family == "vulnerabilities") {
+                  database = cfg.rustsecAdvisoryDb;
+                };
+            };
       in
-        memberPolicyChecks "vulnerabilities" true
-        (_member: entries:
-          vulnerabilityPolicy.scan {
-            memberId = _member.id;
-            inherit entries advisories;
-            config = cfg.checks.vulnerabilities;
-          });
+        lib.nameValuePair (mkCheckName member.name family) check;
+    in
+      lib.optionalAttrs config.enable (lib.listToAttrs (map forMember selectedWorkspacePackages));
 
-    dependencyPolicyChecks = banPolicyChecks // licensePolicyChecks // vulnerabilityPolicyChecks;
+    dependencyPolicyChecks =
+      if vulnerabilityChecksEnabled && cfg.rustsecAdvisoryDb == null
+      then throw "bloomery: checks.vulnerabilities.enable requires the rustsecAdvisoryDb input."
+      else memberPolicyChecks "bans" // memberPolicyChecks "licenses" // memberPolicyChecks "vulnerabilities";
 
     checks =
       treefmtCheck

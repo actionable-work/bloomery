@@ -15,6 +15,19 @@
       }
     },
     {
+      "manifest_path": "packages/rust/bins/dependency-policy/Cargo.toml",
+      "name": "bloomery-dependency-policy",
+      "overall_score": 99.56,
+      "sloc": 573,
+      "subscores": {
+        "complexity": 0.33,
+        "crateSize": 0.0,
+        "duplication": 0.0,
+        "nesting": 0.0,
+        "size": 0.11
+      }
+    },
+    {
       "manifest_path": "packages/rust/bins/docs-check/Cargo.toml",
       "name": "bloomery-docs-check",
       "overall_score": 100.0,
@@ -548,7 +561,7 @@
       }
     }
   ],
-  "input_digest": "51afbe8b898f522ddf33db48e644eb7e23d84b1f1579014a4e2e36c214fbdf74",
+  "input_digest": "0c73a20b1880a63979d5878a9bd1eec367ffeb449013cc1ac905b0908119b371",
   "policy": {
     "scoring": {
       "crateSlocLimit": 1500,
@@ -572,15 +585,15 @@
   },
   "schema_version": 4,
   "workspace": {
-    "crate_count": 42,
-    "overall_score": 94.28,
-    "sloc": 33490,
+    "crate_count": 43,
+    "overall_score": 94.37,
+    "sloc": 34063,
     "subscores": {
       "complexity": 0.5,
-      "crateSize": 4.49,
+      "crateSize": 4.42,
       "duplication": 0.03,
       "nesting": 0.0,
-      "size": 0.69
+      "size": 0.68
     }
   }
 }

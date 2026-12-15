@@ -270,6 +270,7 @@ in {
       {checks.vulnerabilities.ignoreAdvisories = ["CVE-2024-0001"];}
       {checks.bans.allow = ["bad selector@latest"];}
       {checks.licenses.allow = ["MIT OR Apache-2.0"];}
+      {checks.licenses.deny = ["MIT WITH OR"];}
       {checks.licenses.overrides."bad selector" = "MIT";}
       {checks.licenses.overrides.legacy = "MIT OR";}
     ];

@@ -1,3 +1,4 @@
+# Feature resolution needs version matching while constructing the crate graph.
 {lib}: let
   isDigits = value: builtins.match "^[0-9]+$" value != null;
   toNumber = value: builtins.fromJSON value;
@@ -80,24 +81,6 @@
           else walk (builtins.tail a) (builtins.tail b);
     in
       walk leftParts rightParts;
-
-  compareVersion = left: right:
-    if left.major != right.major
-    then
-      if left.major < right.major
-      then -1
-      else 1
-    else if left.minor != right.minor
-    then
-      if left.minor < right.minor
-      then -1
-      else 1
-    else if left.patch != right.patch
-    then
-      if left.patch < right.patch
-      then -1
-      else 1
-    else comparePrerelease left.pre right.pre;
 
   parsePartial = raw: let
     parts = lib.splitString "." raw;
@@ -277,160 +260,8 @@
     if version == null
     then throw "bloomery: unsupported Cargo version '${versionText}' in dependency lock graph"
     else if range == "" || comparators == [] || builtins.any (value: value == null) comparators
-    then throw "bloomery: unsupported RustSec version selector '${range}'"
+    then throw "bloomery: unsupported Cargo version selector '${range}'"
     else if builtins.any (comparator: comparator.op == "any") comparators && !isStandaloneWildcard
-    then throw "bloomery: unsupported RustSec version selector '${range}'"
+    then throw "bloomery: unsupported Cargo version selector '${range}'"
     else matchesAll && (version.pre == "" || allowsPrerelease);
-
-  extractFrontMatter = {
-    path,
-    contents,
-  }: let
-    lines = lib.splitString "\n" contents;
-    collect = remaining: acc:
-      if remaining == []
-      then null
-      else if builtins.head remaining == "---"
-      then {
-        front = lib.concatStringsSep "\n" acc;
-        body = lib.concatStringsSep "\n" (builtins.tail remaining);
-      }
-      else collect (builtins.tail remaining) (acc ++ [(builtins.head remaining)]);
-  in
-    if lines == [] || builtins.head lines != "---"
-    then throw "bloomery: RustSec advisory '${toString path}' has no TOML front matter"
-    else let
-      result = collect (builtins.tail lines) [];
-      parsed =
-        if result == null
-        then throw "bloomery: RustSec advisory '${toString path}' has unterminated TOML front matter"
-        else let
-          attempted = builtins.tryEval (builtins.deepSeq (builtins.fromTOML result.front) true);
-        in
-          if !attempted.success
-          then throw "bloomery: RustSec advisory '${toString path}' has invalid TOML front matter"
-          else builtins.fromTOML result.front;
-      advisory = parsed.advisory or parsed;
-      titleLines = lib.filter (line: lib.hasPrefix "# " line) (lib.splitString "\n" result.body);
-      title =
-        if titleLines == []
-        then (advisory.title or "")
-        else lib.removePrefix "# " (builtins.head titleLines);
-      versions = parsed.versions or {};
-      patched = versions.patched or [];
-      unaffected = versions.unaffected or [];
-      invalidSelectors = builtins.filter (selector: let
-        comparators = map parseComparator (lib.splitString "," selector);
-      in
-        selector == "" || comparators == [] || builtins.any (comparator: comparator == null) comparators) (patched ++ unaffected);
-      informationalRaw = advisory.informational or null;
-      informational =
-        if informationalRaw == null
-        then []
-        else if builtins.isString informationalRaw
-        then [informationalRaw]
-        else if builtins.isList informationalRaw && builtins.all builtins.isString informationalRaw
-        then informationalRaw
-        else throw "bloomery: RustSec advisory '${toString path}' has an unsupported informational category";
-      withdrawnValue = advisory.withdrawn or null;
-      id = advisory.id or null;
-      package = advisory.package or null;
-    in
-      if id == null || package == null || !(builtins.isString id) || !(builtins.isString package)
-      then throw "bloomery: RustSec advisory '${toString path}' is missing its ID or package"
-      else if !(parsed ? versions) || !(builtins.isAttrs versions)
-      then throw "bloomery: RustSec advisory '${toString path}' has no supported versions table"
-      else if !(builtins.isList patched) || !(builtins.all builtins.isString patched) || !(builtins.isList unaffected) || !(builtins.all builtins.isString unaffected)
-      then throw "bloomery: RustSec advisory '${toString path}' has unsupported patched or unaffected selectors"
-      else if invalidSelectors != []
-      then throw "bloomery: RustSec advisory '${toString path}' has unsupported version selector(s): ${lib.concatStringsSep ", " invalidSelectors}"
-      else {
-        inherit id package title patched unaffected informational path;
-        withdrawn = withdrawnValue != null;
-      };
-
-  listAdvisoryFiles = root: let
-    walk = directory: let
-      entries = builtins.readDir directory;
-    in
-      lib.concatMap (name: let
-        kind = entries.${name};
-        path = directory + "/${name}";
-      in
-        if kind == "directory"
-        then walk path
-        else if kind == "regular" && builtins.match "RUSTSEC-[0-9]{4}-[0-9]+\\.md" name != null
-        then [path]
-        else []) (builtins.attrNames entries);
-  in
-    if !(builtins.pathExists root)
-    then throw "bloomery: rustsecAdvisoryDb must be a directory containing RustSec advisory records"
-    else walk root;
-
-  loadDatabase = root:
-    map (path:
-      extractFrontMatter {
-        inherit path;
-        contents = builtins.readFile path;
-      }) (listAdvisoryFiles root);
-
-  isCratesIoPackage = package:
-    package.source
-    != null
-    && (lib.hasPrefix "registry+https://github.com/rust-lang/crates.io-index" package.source
-      || lib.hasPrefix "registry+https://index.crates.io/" package.source
-      || lib.hasPrefix "sparse+https://index.crates.io/" package.source);
-
-  selectorMatches = version: selectors:
-    builtins.any (selector: matchesRange version selector) selectors;
-
-  informationalOutcome = categories: config: let
-    outcomes = map (category: (config.informational.${category} or config.informational.unknown or "warn")) categories;
-  in
-    if builtins.elem "deny" outcomes
-    then "deny"
-    else if builtins.elem "warn" outcomes
-    then "warn"
-    else "ignore";
-
-  scan = {
-    memberId,
-    entries,
-    advisories,
-    config,
-  }:
-    builtins.deepSeq advisories (builtins.concatMap (entry:
-      if !(isCratesIoPackage entry.package)
-      then []
-      else
-        builtins.concatMap (advisory:
-          if advisory.withdrawn || advisory.package != entry.name
-          then []
-          else let
-            affectedByRanges =
-              if advisory.patched == [] && advisory.unaffected == []
-              then true
-              else !(selectorMatches entry.version advisory.patched) && !(selectorMatches entry.version advisory.unaffected);
-            ignored = builtins.elem advisory.id config.ignoreAdvisories;
-            outcome =
-              if advisory.informational == []
-              then "deny"
-              else informationalOutcome advisory.informational config;
-          in
-            if !affectedByRanges || ignored || outcome == "ignore"
-            then []
-            else [
-              (entry
-                // {
-                  kind = "vulnerability";
-                  advisoryId = advisory.id;
-                  advisoryTitle = advisory.title;
-                  outcome = outcome;
-                  member = memberId;
-                })
-            ])
-        advisories)
-    entries);
-in {
-  inherit parseVersion compareVersion matchesRange extractFrontMatter listAdvisoryFiles loadDatabase isCratesIoPackage scan;
-}
+in {inherit matchesRange;}

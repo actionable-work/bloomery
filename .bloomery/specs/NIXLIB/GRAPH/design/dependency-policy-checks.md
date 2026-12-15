@@ -3,7 +3,7 @@
 Dependency policy checks evaluate each selected workspace member's resolved
 dependency context. They join package identities, versions, and sources from
 `Cargo.lock` with active edges and Cargo license metadata from `bloomery.lock`.
-They do not compile crates or invoke Cargo, `cargo-audit`, or `cargo-deny`.
+They do not compile the inspected crates or invoke Cargo, `cargo-audit`, or `cargo-deny`.
 
 ## Check selection
 
@@ -25,8 +25,10 @@ Each member's dependency context is walked once, breadth first, and shared by
 its vulnerability, license, and ban checks. The first path that reaches a
 package is the example path reported for it.
 
-Each policy check is a small Nix derivation over the evaluated graph and policy
-result. Warnings are printed in the successful check log. Denied findings fail
+Nix passes member IDs, dependency paths, package metadata and policy settings
+to a Bloomery Rust executable built for the build platform with checks disabled.
+License and vulnerability derivations run the executable to determine verdicts.
+Warnings appear in the successful check log. Denied findings fail
 the check derivation and print the member, offending package and version, and
 an example dependency path from the member to that package.
 
@@ -36,16 +38,16 @@ The optional `rustsecAdvisoryDb` argument to `mkFlake` is a path to a pinned
 RustSec advisory database source tree supplied by the consuming flake. The
 argument is required when both `checks.enable` and
 `checks.vulnerabilities.enable` are true and is not a config.toml value.
-Bloomery reads the locked database during evaluation; it does not fetch
-advisory data or invoke an audit executable.
+Bloomery reads the locked database when the check runs. The check uses
+only the supplied database.
 
 Bloomery reads RustSec advisory records and compares their package names and
 Cargo SemVer version ranges with registry packages in each member's resolved
 context. It enumerates advisory Markdown files and parses their TOML front
-matter in Nix, including supported RustSec v3 and v4 record shapes. A pure Nix
-Cargo SemVer matcher evaluates the version selectors. RustSec records apply to
-crates.io packages, so packages from workspace, Git, and other registry
-sources do not match solely by name and version.
+matter in Rust, including supported RustSec v3 and v4 record shapes.
+The matcher evaluates version selectors with Cargo SemVer rules. RustSec
+records apply to crates.io packages. The check identifies the registry by
+its exact index URL, ignoring a trailing slash.
 RustSec `patched` and `unaffected` ranges determine which versions are affected;
 when neither range is present, every version is affected. Withdrawn advisories
 are ignored. Matching is conservative and does not narrow findings by operating
@@ -58,14 +60,14 @@ categories use
 `unmaintained`, `unsound`, `notice`, and unknown categories default to `warn`.
 If an advisory has more than one informational category, the most severe
 configured outcome applies: `deny`, then `warn`, then `ignore`. An unsupported
-advisory schema or version selector fails evaluation rather than silently
-omitting an advisory.
+advisory schema or version selector fails the check even if the package
+is absent from the graph.
 
 ## License compatibility
 
 `bloomery.lock` records each package's optional Cargo `license` expression and
 `license-file` path from the metadata snapshot used to generate its graph. The
-license check parses SPDX expressions in Nix from that metadata or an explicit
+license check parses SPDX expressions in Rust from that metadata or an explicit
 `checks.licenses.overrides` entry keyed by package selector. A license file by
 itself is not an SPDX expression. An external dependency without a declared
 expression or override fails the check. A malformed external package expression
@@ -76,8 +78,7 @@ license texts as `LICENSE-MIT` and `LICENSE-APACHE`, with 2026 Actionable Work,
 LLC copyright notices in both files.
 
 Each distinct license expression is parsed and classified against the allow
-and deny lists once per workspace; members that share a dependency share its
-verdict. Exceptions apply per package after classification.
+and deny lists once per member check. Exceptions apply per package after classification.
 
 Workspace packages are first-party dependencies. The license check accepts them
 without requiring or evaluating their license metadata, overrides, or global
@@ -90,7 +91,8 @@ legacy metadata remains subject to the same configured policy as an equivalent
 SPDX expression.
 
 `checks.licenses.allow` and `checks.licenses.deny` contain SPDX license IDs or
-license-with-exception pairs. An empty `allow` list means there is no allowlist;
+license-with-exception pairs. Entries and metadata use the same canonical
+spacing for matching. An empty `allow` list means there is no allowlist;
 a non-empty list restricts accepted licenses. In an SPDX expression, `AND`
 requires every branch to pass, `OR` passes when at least one branch passes, and
 `WITH` is evaluated as a single license-and-exception pair. Deny rules exclude

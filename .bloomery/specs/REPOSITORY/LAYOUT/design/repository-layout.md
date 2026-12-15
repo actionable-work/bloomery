@@ -27,6 +27,7 @@ The Rust workspace contains these binaries and libraries:
 | Package path | Package | Spec ownership |
 | --- | --- | --- |
 | `packages/rust/bins/cli` | `bloomery-cli` | `CLI/INTERFACE` |
+| `packages/rust/bins/dependency-policy` | `bloomery-dependency-policy` | `NIXLIB/GRAPH` |
 | `packages/rust/libs/cli/cli-app` | `bloomery-cli-app` | `CLI/INTERFACE` |
 | `packages/rust/libs/cli/cli-parser` | `bloomery-cli-parser` | `CLI/INTERFACE` |
 | `packages/rust/libs/cli/cli-types` | `bloomery-cli-types` | `CLI/INTERFACE` |
