@@ -67,11 +67,11 @@ Only resolved features become `--cfg feature="..."` flags and build script
 feature variables. Evaluation closes local implications transitively.
 `dep:` activates a dependency and `?/` forwards a feature only to an active
 dependency. Neither directive becomes a local feature. With non-unified
-resolution a package reachable from more than one context produces one crate
-derivation per context. Each context variant carries a distinct deterministic
-identifier derived from the context and the package ID; that identifier
-qualifies its graph node key and derivation name. A package resolved by a single
-context keeps its package-based identifier.
+resolution each member selects its own features and dependency bindings.
+Context and package ID identify a graph node. Nix shares library and build-script
+derivations across nodes with identical build inputs, including bound dependency
+paths. Library names contain the package name and version and may identify a
+PGO stage. The resolving member contributes no name suffix.
 
 ## Binary derivations
 

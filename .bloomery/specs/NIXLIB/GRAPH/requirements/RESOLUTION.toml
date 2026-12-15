@@ -235,7 +235,7 @@ design = "design/resolution.md#feature-unification-modes"
 type = "event"
 trigger = "build.unify is disabled"
 system = "the workspace builder"
-action = "build every artifact of a workspace member from that member's unified context so a package reachable from several members has a distinct derivation per context"
+action = "build every artifact of a workspace member from that member's unified context"
 
 [[requirements]]
 id = "NIXLIB-GRAPH-RESOLUTION-023"

@@ -6,7 +6,7 @@ id = "REPOSITORY-BENCHMARKS-QUICK-001"
 title = "Offline evaluation and graph budgets"
 manual = false
 design = "design/quick.md"
-ears = { type = "ubiquitous", system = "the quick benchmark", action = "bound evaluator thunks and package and check derivation counts for both fixtures offline" }
+ears = { type = "ubiquitous", system = "the quick benchmark", action = "bound evaluator thunks and package and check derivation counts for both fixtures offline, including the standard fixture with build.unify disabled" }
 
 [[requirements]]
 id = "REPOSITORY-BENCHMARKS-QUICK-002"

@@ -54,8 +54,8 @@ view: one cargo-like node per package, unified across the whole workspace.
 With `build.unify = false`, each workspace member resolves against its own
 context. Every binary, library, test, and documentation artifact of that member
 is built from that member's context, so an artifact never mixes crate instances
-from two contexts. A package shared by several members can therefore compile
-once per member closure.
+from two contexts. Members share a package derivation when all resolved build
+inputs agree.
 
 ## Index fallback
 

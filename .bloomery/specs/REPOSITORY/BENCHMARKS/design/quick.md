@@ -2,6 +2,8 @@
 
 A private Nix store isolates offline Bloomery evaluations. Both fixtures
 contribute evaluator thunk counts and package and check derivation counts.
+The standard fixture also runs with separate member contexts to bound the
+cost of building shared dependencies when feature unification is disabled.
 The simple fixture also measures new package derivations after each catalog
 mutation against the same unmodified workspace. Only the package graph is
 evaluated for mutations. Committed upper bounds include

@@ -76,7 +76,15 @@ fn graph_selection(mutation: bool) -> (&'static str, &'static str) {
 }
 
 fn measure(name: &str, scenario: Option<&Scenario>, metrics: &mut Metrics) -> Graph {
-    let root = fixture(name);
+    let root = if name == "standard-members" {
+        let root = fixture("standard");
+        let config = root.join(".bloomery/config.toml");
+        let original = fs::read_to_string(&config).unwrap();
+        fs::write(config, format!("{original}\n[build]\nunify = false\n")).unwrap();
+        root
+    } else {
+        fixture(name)
+    };
     if let Some(s) = scenario {
         match s.mutation {
             "source-nonce" => edit(&root, s, "fixed"),
@@ -151,6 +159,7 @@ fn check(scenarios: &[Scenario]) {
     let mut metrics = Metrics::new();
     let base = measure("simple", None, &mut metrics);
     measure("standard", None, &mut metrics);
+    measure("standard-members", None, &mut metrics);
     for s in scenarios.iter().filter(|s| s.mutation != "none") {
         let graph = measure("simple", Some(s), &mut metrics);
         let changed = graph.difference(&base).count();

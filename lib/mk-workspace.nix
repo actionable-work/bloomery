@@ -652,6 +652,8 @@ in
             dependency-edges = resolution.__activeEdges.${pkgKey} or [];
           }) (lib.filterAttrs (pkgKey: _: resolution.__activeDeps ? ${pkgKey}) parsed.byId));
 
+    # Roots select edges and features. Keep them out of derivation names so
+    # Nix shares builds whenever the resulting inputs match.
     contextCrates = lib.mapAttrs (root: context:
       lib.mapAttrs (pkgKey: entry:
         mkCrateNode {
@@ -662,7 +664,6 @@ in
           resolveHostDep = dep: contextHostCrates.${root}.${dep};
           rustFlags = releaseCrateRustcFlags;
           resolveDep = dep: contextCrates.${root}.${dep};
-          variantName = root;
         })
       context)
     lockContexts;
@@ -696,7 +697,6 @@ in
               hostUnit = true;
               resolveDep = dep: contextHostCrates.${root}.${dep};
               resolveHostDep = dep: contextHostCrates.${root}.${dep};
-              variantName = root;
             })
           context)
         lockContexts;
@@ -732,7 +732,7 @@ in
       scriptProfile ? "debug",
       scope,
       root,
-      variantName ? root,
+      variantName ? null,
     }: let
       graph = lib.mapAttrs (pkgKey: entry:
         if rebuildsIn scope pkgKey
@@ -811,9 +811,8 @@ in
         }
       else
         mkContextVariantCrates {
-          inherit rustFlags root scope;
+          inherit rustFlags root scope variantName;
           scriptProfile = "release";
-          variantName = "${root}-${variantName}";
         };
 
     # Public crates expose the global unified view. cratesDev is gated on

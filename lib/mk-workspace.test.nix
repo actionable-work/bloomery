@@ -68,7 +68,10 @@
     root = ../tests/basic-workspace;
     checks.noDefaultFeatures = false;
   };
-  crossPkgs = pkgs.pkgsCross.aarch64-multiplatform;
+  crossPkgs =
+    if pkgs.stdenv.hostPlatform.system == "aarch64-linux"
+    then pkgs.pkgsCross.gnu64
+    else pkgs.pkgsCross.aarch64-multiplatform;
   crossLibrary = import ./default.nix {
     pkgs = crossPkgs;
     inherit lib;
@@ -522,6 +525,13 @@ in {
       hasWorkspaceDependencyRepair = true;
       hasDefaultFeaturesRepair = true;
     };
+  };
+
+  testCrossContextCrateDiffersFromNative = {
+    expr =
+      crossWorkspace.contextCrates."lib-calc-0.1.0"."lib-core-0.1.0".drvPath
+      != metadataWorkspace.contextCrates."lib-calc-0.1.0"."lib-core-0.1.0".drvPath;
+    expected = true;
   };
 
   testMkWorkspaceOmitsRecursiveCheckOnCrossSystems = {

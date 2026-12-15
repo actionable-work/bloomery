@@ -657,14 +657,28 @@ in {
     };
   };
 
-  testContextVariantsQualifyDerivations = {
-    expr = {
-      libName = nonUnifiedWorkspace.contextCrates."lib-calc-0.1.0"."lib-calc-0.1.0".name;
-      binName = nonUnifiedWorkspace.contextCrates."bin-calc-0.1.0"."lib-calc-0.1.0".name;
+  testIdenticalContextInputsShareDerivation = {
+    expr = let
+      contexts = nonUnifiedWorkspace.contextCrates;
+    in
+      contexts."lib-calc-0.1.0"."lib-core-0.1.0".drvPath
+      == contexts."bin-calc-0.1.0"."lib-core-0.1.0".drvPath;
+    expected = true;
+  };
+
+  testDifferentContextFeaturesStayDistinct = {
+    expr = let
+      alpha = nonUnifiedWorkspace.contextCrates."lib-calc-0.1.0"."lib-calc-0.1.0";
+      beta = nonUnifiedWorkspace.contextCrates."bin-calc-0.1.0"."lib-calc-0.1.0";
+    in {
+      inherit (alpha) name;
+      sameName = alpha.name == beta.name;
+      distinct = alpha.drvPath != beta.drvPath;
     };
     expected = {
-      libName = "rust-crate-lib-calc-0.1.0-lib-calc-0.1.0";
-      binName = "rust-crate-lib-calc-0.1.0-bin-calc-0.1.0";
+      name = "rust-crate-lib-calc-0.1.0";
+      sameName = true;
+      distinct = true;
     };
   };
 

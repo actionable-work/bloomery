@@ -240,19 +240,19 @@ action = "compile a proc-macro fixture crate and assert its derived crate type"
 
 [[requirements]]
 id = "NIXLIB-GRAPH-DERIVATIONS-023"
-title = "Context variants compile independently"
+title = "Distinct features compile independently"
 manual = false
 design = "design/derivations.md#feature-compilation"
 
 [requirements.ears]
 type = "event"
-trigger = "a package is reachable from more than one resolution context"
+trigger = "contexts select different features for the same package"
 system = "the crate builder"
-action = "emit a separate crate derivation for each context"
+action = "emit a separate crate derivation for each feature set"
 
 [[requirements]]
 id = "NIXLIB-GRAPH-DERIVATIONS-024"
-title = "Context variants have distinct identifiers"
+title = "Context nodes have distinct keys"
 manual = false
 design = "design/derivations.md#feature-compilation"
 
@@ -260,7 +260,7 @@ design = "design/derivations.md#feature-compilation"
 type = "event"
 trigger = "a package is reachable from more than one resolution context"
 system = "the crate builder"
-action = "give each context variant a distinct deterministic identifier derived from the context and the package ID"
+action = "key each graph node by context and package ID"
 
 [[requirements]]
 id = "NIXLIB-GRAPH-DERIVATIONS-025"
@@ -627,3 +627,17 @@ title = "Independent artifacts tool lookup"
 manual = false
 design = "design/derivations.md#manifest-inputs"
 ears = { type = "event", trigger = "a builder selects the artifacts tool", system = "Bloomery", action = "provide the bootstrap binary without evaluating the tool workspace" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-067"
+title = "Members share identical library builds"
+manual = false
+design = "design/derivations.md#feature-compilation"
+ears = { type = "event", trigger = "two member contexts resolve identical build inputs for a library", system = "the crate builder", action = "produce the same derivation path for both nodes" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-068"
+title = "Library names identify the package"
+manual = false
+design = "design/derivations.md#feature-compilation"
+ears = { type = "ubiquitous", system = "the crate builder", action = "name library derivations by package name and version with an optional PGO stage and no resolving member suffix" }

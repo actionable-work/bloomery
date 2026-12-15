@@ -25,7 +25,7 @@
 
   mk = extra: mkWorkspace (baseArgs // extra);
 
-  base = mkWorkspace baseArgs;
+  base = mk {build = baseArgs.build // {unify = false;};};
 
   disabled = mk {
     optimize =
@@ -423,6 +423,7 @@ in {
     in {
       instrumentedDiffersFromRelease = instrumentedDep.drvPath != releaseDep.drvPath;
       profileUseDiffersFromRelease = profileUseDep.drvPath != releaseDep.drvPath;
+      stagesDiffer = instrumentedDep.drvPath != profileUseDep.drvPath;
       instrumentedGetsProfileGenerate =
         lib.hasInfix "-Cprofile-generate" instrumentedDep.buildPhase;
       profileUseGetsProfileUse = lib.hasInfix "-Cprofile-use=" profileUseDep.buildPhase;
@@ -433,6 +434,7 @@ in {
     expected = {
       instrumentedDiffersFromRelease = true;
       profileUseDiffersFromRelease = true;
+      stagesDiffer = true;
       instrumentedGetsProfileGenerate = true;
       profileUseGetsProfileUse = true;
       releaseStaysProfiledOff = true;
