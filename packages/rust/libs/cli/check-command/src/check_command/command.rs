@@ -3,7 +3,7 @@ use super::execution::run_checks;
 use super::health::{run_retrieve as run_health, run_update as run_health_update};
 use super::interrupt::InterruptFlag;
 use super::model::{Outcome, RunStatus};
-use super::retrieval::{run_details, run_failures, run_list};
+use super::retrieval::{run_details, run_failures, run_list, run_timings};
 use super::store;
 use bloomery_cli_output::TerminalFacts;
 pub use bloomery_cli_types::{CheckArgs, CheckOperation};
@@ -243,6 +243,9 @@ pub(super) fn run_at_with(
         ),
         Some(CheckOperation::Details(details)) => {
             run_details(details, &health_context(&context), stdout, stderr)
+        }
+        Some(CheckOperation::Timings(args)) => {
+            run_timings(args, &health_context(&context), stdout, stderr)
         }
         Some(CheckOperation::Health(health)) => {
             run_health(&health_context(&context), health, stdout, stderr)

@@ -88,6 +88,48 @@ fn finish_page(
     }
 }
 
+pub fn timings(record: &RunRecord, limit: usize, json_mode: bool) -> Vec<u8> {
+    let mut builds = record
+        .outcomes
+        .iter()
+        .filter_map(|check| check.timing.as_ref().map(|timing| (&check.id, timing)))
+        .collect::<Vec<_>>();
+    builds.sort_by_key(|(id, timing)| (std::cmp::Reverse(timing.duration_ms), *id));
+    let (value, count) = largest_fitting_page(
+        "timings",
+        Status::Succeeded,
+        limit.min(builds.len()),
+        |count| {
+            let rows = builds[..count]
+                .iter()
+                .map(|(id, timing)| {
+                    json!({
+                        "check": id,
+                        "started_ms": timing.started_ms,
+                        "duration_ms": timing.duration_ms
+                    })
+                })
+                .collect::<Vec<_>>();
+            json!({"run": record.id, "total_ms": record.total_ms, "timings": rows})
+        },
+    );
+    if json_mode {
+        return envelope_bytes("timings", Status::Succeeded, &value);
+    }
+    let mut text = format!("Run {}  total {} ms\n", record.id, record.total_ms);
+    for (id, timing) in &builds[..count] {
+        text.push_str(&format!(
+            "{:>8} ms  {}\n",
+            timing.duration_ms,
+            safe_field(id, 2048)
+        ));
+    }
+    if builds.is_empty() {
+        text.push_str("No measured check builds.\n");
+    }
+    text.into_bytes()
+}
+
 pub fn failure_page(record: &RunRecord, requested_offset: usize, limit: usize) -> BoundedPage {
     let window = page_window(record.failures.len(), requested_offset, limit);
     let (value, count) = largest_fitting_page(
@@ -954,6 +996,34 @@ mod tests {
         RunRecord, RunSelection, RunStatus,
     };
 
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-TIMING-003"))]
+    fn timings_rank_only_measured_builds_and_limit_both_formats() {
+        let mut run = record(0);
+        for (id, duration_ms) in [("fast", 1), ("b", 8), ("a", 8)] {
+            run.outcomes.push(CheckRecord {
+                id: id.to_owned(),
+                timing: Some(bloomery_check_support::model::BuildTiming {
+                    started_ms: 2,
+                    duration_ms,
+                }),
+                ..run.outcomes[0].clone()
+            });
+        }
+        let doc: serde_json::Value =
+            serde_json::from_slice(&super::timings(&run, 2, true)).unwrap();
+        assert_eq!(doc["operation"], "timings");
+        assert_eq!(
+            doc["result"],
+            serde_json::json!({"run":"r123","total_ms":10,"timings":[
+                {"check":"a","started_ms":2,"duration_ms":8},
+                {"check":"b","started_ms":2,"duration_ms":8}
+            ]})
+        );
+        let human = String::from_utf8(super::timings(&run, 1, false)).unwrap();
+        assert_eq!(human, "Run r123  total 10 ms\n       8 ms  a\n");
+    }
+
     fn record(failure_count: usize) -> RunRecord {
         let failures = (0..failure_count)
             .map(|index| FailureRecord {
@@ -977,6 +1047,7 @@ mod tests {
             id: "r123".to_owned(),
             root: "/tmp/workspace".to_owned(),
             started_at: 10,
+            total_ms: 10,
             completed_at: 20,
             source_revision: None,
             source_dirty: None,
@@ -995,6 +1066,7 @@ mod tests {
                 partial: false,
             },
             outcomes: vec![CheckRecord {
+                timing: None,
                 id: "static:structure".to_owned(),
                 outcome: if failure_count == 0 {
                     Outcome::Passed
@@ -1293,6 +1365,7 @@ mod tests {
     fn blocked_outcomes_count_without_duplicating_the_causal_failure() {
         let mut run = record(1);
         run.outcomes.push(CheckRecord {
+            timing: None,
             id: "static:traceability".to_owned(),
             outcome: Outcome::Blocked,
             blocked_by: Some("f1".to_owned()),
@@ -1310,6 +1383,7 @@ mod tests {
     fn summary_counts_include_the_implicit_formatter_outcome() {
         let mut passed = record(0);
         passed.outcomes.push(CheckRecord {
+            timing: None,
             id: "format:workspace".to_owned(),
             outcome: Outcome::Passed,
             blocked_by: None,
@@ -1322,6 +1396,7 @@ mod tests {
         let mut failed = record(0);
         failed.status = RunStatus::Failed;
         failed.outcomes = vec![CheckRecord {
+            timing: None,
             id: "format:workspace".to_owned(),
             outcome: Outcome::Failed,
             blocked_by: None,

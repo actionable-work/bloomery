@@ -132,7 +132,14 @@ pub struct FailureDraft {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BuildTiming {
+    pub started_ms: u64,
+    pub duration_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CheckRecord {
+    pub timing: Option<BuildTiming>,
     pub id: String,
     pub outcome: Outcome,
     pub blocked_by: Option<String>,
@@ -181,6 +188,7 @@ pub struct RunRecord {
     pub id: String,
     pub root: String,
     pub started_at: u64,
+    pub total_ms: u64,
     pub completed_at: u64,
     pub source_revision: Option<String>,
     pub source_dirty: Option<bool>,

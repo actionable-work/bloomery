@@ -89,7 +89,7 @@ partial selector does not match it. A missing attribute is a catalog setup
 error. Realize the check in the normal batched Nix invocation; do not run the
 formatter. This native derivation checks the files in its own source set, so
 untracked files excluded by that source set are not validated. `check list`,
-`check failures`, `check details`, and `check health` require the shared flake
+`check failures`, `check details`, `check timings`, and `check health` require the shared flake
 preflight but do not run formatting.
 
 Record the write-mode formatter as `format:workspace`. In no-write mode, retain
@@ -206,3 +206,18 @@ not claim that the default workspace suite passed. A write-mode run succeeds
 only when its formatter preflight and every selected check pass. A no-write run
 succeeds only when every selected check, including any implicitly selected
 native formatter check, passes.
+
+## Build timings
+
+Measure elapsed milliseconds from run allocation with a monotonic clock.
+Pair Nix build starts with activity stops or build results even when live
+progress is hidden. Retain total_ms and each selected derivation's built flag
+in the run manifest only. A measured build contributes started_ms and
+duration_ms to every check sharing its derivation, including failed builds.
+Store reuse and substitutions have no duration.
+
+`check timings` reads the latest completed run or the specified --run.
+Show total wall time and up to --limit built checks (default 20, positive)
+by decreasing duration then ascending check ID. JSON contains run, total_ms
+and timings entries with check, started_ms and duration_ms. Older manifests
+use the recorded timestamp difference and omit unmeasured builds.

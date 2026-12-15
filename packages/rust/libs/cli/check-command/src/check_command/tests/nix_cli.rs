@@ -143,6 +143,7 @@ fn build(script: &mut NixFixture, drvs: &[&str], fail_fast: bool) -> PathBuf {
         args.push("--keep-going".into());
     }
     args.extend(drvs.iter().map(|drv| format!("{drv}^*")));
+    args.extend(strings(&["--log-format", "internal-json"]));
     script.expect(&args, "")
 }
 
@@ -234,7 +235,16 @@ fn production_adapter_preserves_names_and_builds_shared_derivations_once() {
         &names.map(|name| (name, SHARED)),
         metadata(&[(SHARED, OUTPUT, &[])]),
     );
-    build(&mut script, &[SHARED], false);
+    let batch = build(&mut script, &[SHARED], false);
+    fs::write(
+        batch.join("stderr"),
+        format!(
+            "@nix {}\n@nix {}\n",
+            json!({"action":"start","type":105,"id":1,"fields":[SHARED]}),
+            json!({"action":"stop","id":1}),
+        ),
+    )
+    .unwrap();
     // Output validation queries every selected alias in one request.
     validity(&mut script, &vec![(OUTPUT, true); names.len()]);
     let (status, stdout, stderr) = invoke(selected(), &root, &cache, &backend, true);
@@ -246,12 +256,18 @@ fn production_adapter_preserves_names_and_builds_shared_derivations_once() {
         String::from_utf8_lossy(&stderr)
     );
     let record = latest(&root, &cache);
+    let timing = record
+        .outcomes
+        .iter()
+        .find_map(|check| check.timing.as_ref())
+        .unwrap();
     for name in names {
         assert!(
             record
                 .outcomes
                 .iter()
                 .any(|outcome| outcome.id == format!("nix:x86_64-linux:{name}")
+                    && outcome.timing.as_ref() == Some(timing)
                     && outcome.outcome == Outcome::Passed)
         );
     }
@@ -751,7 +767,7 @@ fn fail_fast_batch_omits_keep_going_and_cancels_its_owned_process() {
     let backend = script.backend();
     let cancellation = CancellationToken::new(InterruptFlag::new());
     let (sender, _receiver) = std::sync::mpsc::channel();
-    let progress = ProgressSink::new(sender, false);
+    let progress = ProgressSink::new(sender, false).with_run_start(Instant::now());
     let plans = [CheckPlan {
         attribute: "one".into(),
         derivation: Some(SHARED.into()),

@@ -695,7 +695,7 @@ impl NixBackend for NixCli {
         }
         let collector = NixProgressCollector::new(progress.clone());
         let active = collector.is_active();
-        if active {
+        if progress.is_enabled() {
             let mut metadata = progress.output_metadata();
             for plan in plans {
                 for output in &plan.outputs {

@@ -85,6 +85,20 @@ pub fn run_failures(
     write_page(json_mode, color, bytes, stdout, stderr)
 }
 
+pub fn run_timings(
+    args: bloomery_cli_types::TimingsArgs,
+    context: &HealthContext<'_, dyn NixBackend + '_>,
+    stdout: &mut impl Write,
+    stderr: &mut impl Write,
+) -> ExitCode {
+    let (record, _) = match store::load_run(context.root, context.cache_base, args.run.as_deref()) {
+        Ok(record) => record,
+        Err(error) => return report_error(context.json_mode, &error, None, stdout, stderr),
+    };
+    let bytes = output::timings(&record, args.limit, context.json_mode);
+    write_page(context.json_mode, context.color, bytes, stdout, stderr)
+}
+
 pub fn run_details(
     args: DetailsArgs,
     context: &HealthContext<'_, dyn NixBackend + '_>,

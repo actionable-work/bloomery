@@ -10,6 +10,7 @@ bloomery check [--check ID_OR_GLOB]... [--system SYSTEM]... [--jobs N] [--fail-f
 bloomery check list [--check ID_OR_GLOB]... [--system SYSTEM]... [--offset N] [--limit N] [--json]
 bloomery check failures [--run RUN] [--offset N] [--limit N] [--json]
 bloomery check details FAILURE [--run RUN] [--offset N] [--limit N] [--json]
+bloomery check timings [--run RUN] [--limit N] [--json]
 bloomery check health [--run RUN] [--offset N] [--limit N] [--json]
 bloomery check health update [--run RUN] [--json]
 bloomery build [--package ID_OR_GLOB]... [--system SYSTEM]... [--check] [--json]

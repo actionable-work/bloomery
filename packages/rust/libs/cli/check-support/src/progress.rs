@@ -1,9 +1,10 @@
-use crate::model::Outcome;
+use crate::model::{BuildTiming, Outcome};
 use bloomery_cli_output::TransientLine;
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 /// A normalized progress event. Check finalization and derivation work share
 /// one channel so a single consumer owns ordering and rendering.
@@ -42,10 +43,11 @@ pub enum DerivationEvent {
 }
 
 /// Cloneable, thread-safe event sink used by the Nix backend and the scheduler.
-/// A disabled sink drops events, which lets callers skip expensive progress
-/// collection when live rendering is suppressed.
+/// Retained runs collect build timings independently of live event delivery.
 #[derive(Clone)]
 pub struct ProgressSink {
+    run_start: Option<Instant>,
+    timings: Arc<Mutex<BTreeMap<String, BuildTiming>>>,
     sender: Arc<Mutex<mpsc::Sender<ProgressEvent>>>,
     enabled: bool,
     checks: Arc<BTreeMap<String, Vec<String>>>,
@@ -56,10 +58,39 @@ impl ProgressSink {
     pub fn new(sender: mpsc::Sender<ProgressEvent>, enabled: bool) -> Self {
         Self {
             sender: Arc::new(Mutex::new(sender)),
+            run_start: None,
+            timings: Arc::default(),
             enabled,
             checks: Arc::new(BTreeMap::new()),
             outputs: Arc::new(BTreeMap::new()),
         }
+    }
+
+    pub fn with_run_start(mut self, start: Instant) -> Self {
+        self.run_start = Some(start);
+        self
+    }
+
+    pub fn collects_activity(&self) -> bool {
+        self.enabled || self.run_start.is_some()
+    }
+
+    pub fn record_build(&self, drv: String, start: Instant) {
+        if let Some(origin) = self.run_start
+            && let Ok(mut timings) = self.timings.lock()
+        {
+            timings.insert(
+                drv,
+                BuildTiming {
+                    started_ms: start.duration_since(origin).as_millis() as u64,
+                    duration_ms: start.elapsed().as_millis() as u64,
+                },
+            );
+        }
+    }
+
+    pub fn timing(&self, drv: &str) -> Option<BuildTiming> {
+        self.timings.lock().ok()?.get(drv).cloned()
     }
 
     pub fn with_metadata(

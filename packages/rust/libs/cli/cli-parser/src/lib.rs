@@ -574,6 +574,15 @@ enum RawCheckOperation {
     Failures(RawFailureArgs),
     /// Retrieve the retained details for one failure ID.
     Details(RawDetailsArgs),
+    /// Show the slowest builds in a retained check run.
+    Timings {
+        /// Retained run ID (defaults to the latest completed run).
+        #[arg(long)]
+        run: Option<String>,
+        /// Maximum number of built checks to show.
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
+    },
     /// Retrieve retained per-crate code-health scores.
     Health(RawHealthArgs),
 }
@@ -584,6 +593,9 @@ impl From<RawCheckOperation> for CheckOperation {
             RawCheckOperation::List(args) => Self::List(args.into()),
             RawCheckOperation::Failures(args) => Self::Failures(args.into()),
             RawCheckOperation::Details(args) => Self::Details(args.into()),
+            RawCheckOperation::Timings { run, limit } => {
+                Self::Timings(bloomery_cli_types::TimingsArgs { run, limit })
+            }
             RawCheckOperation::Health(args) => match args.operation {
                 Some(RawHealthSubcommand::Update(update)) => Self::HealthUpdate(update.into()),
                 None => Self::Health(args.into()),
@@ -708,6 +720,32 @@ impl From<RawDetailsArgs> for DetailsArgs {
             run: args.run,
             offset: args.offset,
             limit: args.limit,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CheckOperation, CliCommand, parse_from};
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-TIMING-003"))]
+    fn timings_defaults_and_overrides() {
+        for (flags, run, limit) in [
+            (vec![], None, 20),
+            (vec!["--run", "r1", "--limit", "3", "--json"], Some("r1"), 3),
+        ] {
+            let args = ["bloomery", "check", "timings"].into_iter().chain(flags);
+            let invocation = parse_from(args).unwrap();
+            assert_eq!(invocation.json_mode, run.is_some());
+            let CliCommand::Check(check) = invocation.command else {
+                panic!("expected check")
+            };
+            let Some(CheckOperation::Timings(args)) = check.operation else {
+                panic!("expected timings")
+            };
+            assert_eq!(args.run.as_deref(), run);
+            assert_eq!(args.limit, limit);
         }
     }
 }

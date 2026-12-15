@@ -143,8 +143,15 @@ pub enum CheckOperation {
     List(ListArgs),
     Failures(FailureArgs),
     Details(DetailsArgs),
+    Timings(TimingsArgs),
     Health(HealthArgs),
     HealthUpdate(HealthUpdateArgs),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TimingsArgs {
+    pub run: Option<String>,
+    pub limit: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -237,6 +244,7 @@ impl CheckOperation {
             Self::List(_) => "check list",
             Self::Failures(_) => "check failures",
             Self::Details(_) => "check details",
+            Self::Timings(_) => "check timings",
             Self::Health(_) => "check health",
             Self::HealthUpdate(_) => "check health update",
         }

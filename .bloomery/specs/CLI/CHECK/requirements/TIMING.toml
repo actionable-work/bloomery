@@ -1,0 +1,23 @@
+schema_version = 1
+group = "TIMING"
+
+[[requirements]]
+id = "CLI-CHECK-TIMING-001"
+title = "Measure build activities"
+manual = false
+design = "design/execution.md#build-timings"
+ears = { type = "ubiquitous", system = "Bloomery", action = "measure overlapping Nix builds independently from monotonic run start even without visible progress" }
+
+[[requirements]]
+id = "CLI-CHECK-TIMING-002"
+title = "Retain check timings"
+manual = false
+design = "design/execution.md#build-timings"
+ears = { type = "ubiquitous", system = "Bloomery", action = "retain build offsets and durations only for built checks alongside total run wall time in the manifest" }
+
+[[requirements]]
+id = "CLI-CHECK-TIMING-003"
+title = "Retrieve slowest checks"
+manual = false
+design = "design/execution.md#build-timings"
+ears = { type = "ubiquitous", system = "Bloomery", action = "report the slowest measured checks and total wall time for the latest or requested run in human and JSON output with a positive limit defaulting to 20" }

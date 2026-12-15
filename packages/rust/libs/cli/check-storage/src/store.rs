@@ -26,6 +26,7 @@ pub struct RunStore {
 
 #[derive(Debug, Clone)]
 pub struct RunAllocation {
+    pub start: std::time::Instant,
     pub id: String,
     pub directory: PathBuf,
     logs: PathBuf,
@@ -89,6 +90,7 @@ impl RunStore {
                         )
                     })?;
                     return Ok(RunAllocation {
+                        start: std::time::Instant::now(),
                         id,
                         directory,
                         logs,
@@ -437,6 +439,11 @@ fn record_to_json(record: &RunRecord) -> Value {
                 "outcome": outcome.outcome.as_str(),
                 "logs": outcome.logs,
             });
+            value["built"] = Value::Bool(outcome.timing.is_some());
+            if let Some(timing) = &outcome.timing {
+                value["started_ms"] = json!(timing.started_ms);
+                value["duration_ms"] = json!(timing.duration_ms);
+            }
             if let Some(cause) = &outcome.blocked_by {
                 value["blocked_by"] = Value::String(cause.clone());
             }
@@ -485,6 +492,7 @@ fn record_to_json(record: &RunRecord) -> Value {
         "id": record.id,
         "root": record.root,
         "started_at": record.started_at,
+        "total_ms": record.total_ms,
         "completed_at": record.completed_at,
         "source": {
             "revision": record.source_revision,
@@ -557,6 +565,14 @@ fn record_from_json(value: &Value) -> Result<RunRecord, String> {
             let outcome = Outcome::parse(required_string(entry, "outcome")?.as_str())
                 .ok_or_else(|| "retained check manifest has an invalid outcome".to_owned())?;
             Ok(CheckRecord {
+                timing: match entry.get("built") {
+                    Some(Value::Bool(true)) => Some(bloomery_check_support::model::BuildTiming {
+                        started_ms: number(entry, "started_ms")?,
+                        duration_ms: number(entry, "duration_ms")?,
+                    }),
+                    None | Some(Value::Bool(false)) => None,
+                    _ => return Err("invalid retained build flag".to_owned()),
+                },
                 id: required_string(entry, "check")?,
                 outcome,
                 blocked_by: optional_string(entry, "blocked_by")?,
@@ -613,6 +629,11 @@ fn record_from_json(value: &Value) -> Result<RunRecord, String> {
         id: required_string(value, "id")?,
         root: required_string(value, "root")?,
         started_at: number(value, "started_at")?,
+        total_ms: if value.get("total_ms").is_some() {
+            number(value, "total_ms")?
+        } else {
+            number(value, "completed_at")?.saturating_sub(number(value, "started_at")?)
+        },
         completed_at: number(value, "completed_at")?,
         source_revision: source
             .map(|source| optional_string_object(source, "revision"))
@@ -758,11 +779,39 @@ mod tests {
         (root, cache)
     }
 
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-TIMING-002"))]
+    fn manifest_round_trips_builds_and_accepts_legacy_runs() {
+        let (root, cache) = paths();
+        let store = RunStore::open(&root, Some(&cache)).unwrap();
+        let mut run = sample_record(&store, "r1".to_owned());
+        run.completed_at = run.started_at + 120;
+        run.outcomes.push(CheckRecord {
+            id: "nix:built".to_owned(),
+            timing: Some(bloomery_check_support::model::BuildTiming {
+                started_ms: 3,
+                duration_ms: 42,
+            }),
+            ..run.outcomes[0].clone()
+        });
+        let mut doc = super::record_to_json(&run);
+        assert_eq!(doc["outcomes"][0]["built"], false);
+        assert!(doc["outcomes"][0].get("duration_ms").is_none());
+        assert_eq!(doc["outcomes"][1]["built"], true);
+        assert_eq!(super::record_from_json(&doc).unwrap(), run);
+        doc.as_object_mut().unwrap().remove("total_ms");
+        doc["outcomes"][0].as_object_mut().unwrap().remove("built");
+        assert_eq!(super::record_from_json(&doc).unwrap().total_ms, 120);
+        fs::remove_dir_all(root).unwrap();
+        fs::remove_dir_all(cache).unwrap();
+    }
+
     fn sample_record(store: &RunStore, id: String) -> RunRecord {
         RunRecord {
             id,
             root: store.root().to_string_lossy().into_owned(),
             started_at: timestamp_millis(),
+            total_ms: 100,
             completed_at: timestamp_millis(),
             source_revision: None,
             source_dirty: None,
@@ -777,6 +826,7 @@ mod tests {
                 partial: false,
             },
             outcomes: vec![CheckRecord {
+                timing: None,
                 id: "static:structure".to_owned(),
                 outcome: Outcome::Failed,
                 blocked_by: None,

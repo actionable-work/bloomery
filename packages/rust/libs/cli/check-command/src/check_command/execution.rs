@@ -370,6 +370,7 @@ fn not_run_results(selected: &BTreeSet<String>, format: &FormatGate) -> Executio
                 (
                     id.clone(),
                     CheckRecord {
+                        timing: None,
                         id: id.clone(),
                         outcome: Outcome::NotRun,
                         blocked_by: None,
@@ -446,6 +447,7 @@ fn assemble_run_record(
                 id: prepared.allocation.id.clone(),
                 root: prepared.store.root().to_string_lossy().into_owned(),
                 started_at: prepared.started_at,
+                total_ms: prepared.allocation.start.elapsed().as_millis() as u64,
                 completed_at,
                 source_revision: source.revision,
                 source_dirty: source.dirty,
@@ -479,6 +481,7 @@ fn assemble_completed_record(
         results.outcomes.insert(
             FORMAT_WORKSPACE_ID.to_owned(),
             CheckRecord {
+                timing: None,
                 id: FORMAT_WORKSPACE_ID.to_owned(),
                 outcome: format.outcome,
                 blocked_by: None,
@@ -541,6 +544,7 @@ fn assemble_completed_record(
         id: prepared.allocation.id.clone(),
         root: prepared.store.root().to_string_lossy().into_owned(),
         started_at: prepared.started_at,
+        total_ms: prepared.allocation.start.elapsed().as_millis() as u64,
         completed_at,
         source_revision: source.revision,
         source_dirty: source.dirty,
@@ -563,6 +567,7 @@ fn operational_outcomes(
     let mut outcomes = selected
         .iter()
         .map(|id| CheckRecord {
+            timing: None,
             id: id.clone(),
             outcome: Outcome::NotRun,
             blocked_by: None,
@@ -571,6 +576,7 @@ fn operational_outcomes(
         .collect::<Vec<_>>();
     if let Some(format) = format {
         outcomes.push(CheckRecord {
+            timing: None,
             id: FORMAT_WORKSPACE_ID.to_owned(),
             outcome: format.outcome,
             blocked_by: None,
@@ -837,6 +843,7 @@ fn initial_outcomes(selected: &BTreeSet<String>) -> BTreeMap<String, CheckRecord
             (
                 id.clone(),
                 CheckRecord {
+                    timing: None,
                     id: id.clone(),
                     outcome: Outcome::NotRun,
                     blocked_by: None,
@@ -1223,7 +1230,8 @@ fn execute_selected<W: Write>(
         .flat_map(|(drv, paths)| paths.iter().map(move |path| (path.clone(), drv.clone())))
         .collect();
     let sink = ProgressSink::new(event_sender, progress.is_enabled())
-        .with_metadata(checks, output_metadata);
+        .with_metadata(checks, output_metadata)
+        .with_run_start(allocation.start);
     let initial_tasks = build_initial_tasks(InitialTaskInputs {
         root,
         selected,
@@ -1279,6 +1287,11 @@ fn execute_selected<W: Write>(
         valid: &valid,
     };
     apply_nix_outcomes(&nix_checks, &nix_inputs, &mut outcomes, &mut failures);
+    for id in &nix_checks {
+        if let Some(drv) = plans.get(id).and_then(|plan| plan.derivation.as_deref()) {
+            outcomes.get_mut(id).expect("selected Nix check").timing = sink.timing(drv);
+        }
+    }
 
     finalize_selected_outcomes(selected, &mut outcomes, &sink, &event_receiver, progress);
 
@@ -1329,6 +1342,7 @@ fn ensure_selected_outcomes(
         outcomes
             .entry(check.clone())
             .or_insert_with(|| CheckRecord {
+                timing: None,
                 id: check.clone(),
                 outcome: Outcome::NotRun,
                 blocked_by: None,
