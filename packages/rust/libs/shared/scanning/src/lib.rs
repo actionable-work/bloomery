@@ -22,8 +22,9 @@ mod health;
 mod module_tree;
 mod modules;
 mod nix;
-mod positions;
+use bloomery_test_syntax::positions;
 mod rust;
+pub mod slow_tests;
 mod tree_scan;
 mod typescript;
 

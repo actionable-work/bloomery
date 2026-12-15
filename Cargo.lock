@@ -489,6 +489,7 @@ name = "bloomery-scanning"
 version = "0.1.0"
 dependencies = [
  "bloomery-model",
+ "bloomery-test-syntax",
  "bloomery-workspace",
  "oxc_allocator",
  "oxc_ast",
@@ -541,6 +542,19 @@ name = "bloomery-test-runner"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+]
+
+[[package]]
+name = "bloomery-test-syntax"
+version = "0.1.0"
+dependencies = [
+ "bloomery-model",
+ "oxc_allocator",
+ "oxc_ast",
+ "oxc_parser",
+ "oxc_span",
+ "proc-macro2",
+ "syn 2.0.119",
 ]
 
 [[package]]

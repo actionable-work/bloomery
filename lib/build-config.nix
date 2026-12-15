@@ -51,7 +51,7 @@
     ];
     flags = ["rustc" "test" "clippy" "doc" "doctest"];
     devShell = ["enable" "packages" "shellHook"];
-    checks = ["enable" "profile" "crates" "packages" "lockFreshness" "workspaceDependencies" "noDefaultFeatures" "vulnerabilities" "licenses" "bans" "codeHealth" "specifications" "clippySuppressions" "unusedDependencies"];
+    checks = ["enable" "profile" "crates" "packages" "lockFreshness" "workspaceDependencies" "noDefaultFeatures" "vulnerabilities" "licenses" "bans" "codeHealth" "specifications" "clippySuppressions" "slowTests" "unusedDependencies"];
     features = ["cratesIoIndex"];
   };
 
@@ -208,6 +208,23 @@
     else config;
 
   checkSpecifications = import ./specification-policy.nix {inherit lib;};
+
+  checkSlowTests = value: let
+    config = checkTable "checks.slowTests" ["enable" "thresholdMs" "playwrightRoots" "exceptions"] value;
+    roots = config.playwrightRoots or [];
+    exceptions = config.exceptions or {};
+    nonblank = s: isString s && builtins.match "[[:space:]]*" s == null;
+    validPath = s: isString s && builtins.all (part: nonblank part && !(elem part ["." ".."])) (lib.splitString "/" s);
+  in
+    if !(builtins.isBool (config.enable or false))
+    then throw "bloomery: checks.slowTests.enable must be a boolean"
+    else if !(isInt (config.thresholdMs or 1000)) || (config.thresholdMs or 1000) <= 0
+    then throw "bloomery: checks.slowTests.thresholdMs must be a positive integer"
+    else if !(isList roots && builtins.all validPath roots)
+    then throw "bloomery: checks.slowTests.playwrightRoots must contain repository-relative directories"
+    else if !(isAttrs exceptions && builtins.all (file: validPath file && nonblank exceptions.${file}) (attrNames exceptions))
+    then throw "bloomery: checks.slowTests.exceptions must map repository-relative files to nonblank reasons"
+    else config;
 
   checkClippySuppressions = value: let
     config = checkTable "checks.clippySuppressions" ["enable" "allow"] value;
@@ -512,9 +529,10 @@
     checkedLicenses = checkLicenses (rawChecks.licenses or {});
     checkedHealth = lib.optionalAttrs (rawChecks ? codeHealth) {codeHealth = checkCodeHealth rawChecks.codeHealth;};
     checkedSpecifications = lib.optionalAttrs (rawChecks ? specifications) {specifications = checkSpecifications rawChecks.specifications;};
+    checkedSlowTests = checkSlowTests (rawChecks.slowTests or {});
     checkedClippySuppressions = lib.optionalAttrs (rawChecks ? clippySuppressions) {clippySuppressions = checkClippySuppressions rawChecks.clippySuppressions;};
     checkedUnusedDependencies = lib.optionalAttrs (rawChecks ? unusedDependencies) {unusedDependencies = checkUnusedDependencies rawChecks.unusedDependencies;};
-    checks = builtins.deepSeq [checkedCrates checkedPackages checkedLockFreshness checkedWorkspaceDependencies checkedNoDefaultFeatures checkedVulnerabilities checkedBans checkedLicenses checkedHealth checkedSpecifications checkedClippySuppressions checkedUnusedDependencies] (
+    checks = builtins.deepSeq [checkedCrates checkedPackages checkedLockFreshness checkedWorkspaceDependencies checkedNoDefaultFeatures checkedVulnerabilities checkedBans checkedLicenses checkedHealth checkedSpecifications checkedSlowTests checkedClippySuppressions checkedUnusedDependencies] (
       builtins.removeAttrs rawChecks [
         "crates"
         "packages"
@@ -526,6 +544,7 @@
         "licenses"
         "codeHealth"
         "specifications"
+        "slowTests"
         "clippySuppressions"
         "unusedDependencies"
       ]

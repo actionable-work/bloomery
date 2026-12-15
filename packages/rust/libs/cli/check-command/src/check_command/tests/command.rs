@@ -494,3 +494,69 @@ fn disabled_spec_management_rejects_static_selectors() {
     let _ = fs::remove_dir_all(root);
     let _ = fs::remove_dir_all(cache);
 }
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-SLOW-001"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-SLOW-002"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-SLOW-003"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-SLOW-006"))]
+fn slow_tests_policy_checks_targets_and_suite_helpers() {
+    let (root, cache) = fixture_without_specs(
+        true,
+        r#"
+[specs]
+enable = false
+[checks.slowTests]
+enable = true
+thresholdMs = 500
+playwrightRoots = ["browser"]
+[checks.slowTests.exceptions]
+"browser/exempt.ts" = "Checks real time"
+"#,
+    );
+    fs::write(
+        root.join("Cargo.toml"),
+        "[package]\nname='wait-fixture'\nversion='0.1.0'\nedition='2024'\n",
+    )
+    .unwrap();
+    for dir in ["tests", "browser", "src"] {
+        fs::create_dir_all(root.join(dir)).unwrap();
+    }
+    fs::write(
+        root.join("src/lib.rs"),
+        "#[cfg(test)] mod unit; fn run(){std::thread::sleep(Duration::from_secs(3));}",
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/unit.rs"),
+        "fn helper(){thread::sleep(Duration::from_secs(1));}",
+    )
+    .unwrap();
+    fs::write(
+        root.join("tests/api.rs"),
+        "fn check(){tokio::time::sleep(Duration::from_millis(500));}",
+    )
+    .unwrap();
+    for name in ["helper.ts", "exempt.ts", "api.spec.ts"] {
+        fs::write(root.join("browser").join(name), "page.waitForTimeout(500);").unwrap();
+    }
+    let mut args = request();
+    args.selectors = vec!["static:slow-tests".into()];
+    let (status, stdout, _) = invoke(args, &root, &cache, &FakeNix::default(), true);
+    let output = String::from_utf8_lossy(&stdout);
+    assert_eq!(status, std::process::ExitCode::FAILURE);
+    for file in [
+        "tests/api.rs",
+        "src/unit.rs",
+        "browser/helper.ts",
+        "browser/api.spec.ts",
+    ] {
+        assert!(output.contains(file), "{output}");
+    }
+    assert!(
+        !output.contains("exempt.ts") && !output.contains("src/lib.rs"),
+        "{output}"
+    );
+    let _ = fs::remove_dir_all(root);
+    let _ = fs::remove_dir_all(cache);
+}

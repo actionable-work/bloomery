@@ -6,6 +6,7 @@ pub mod clippy;
 pub mod health;
 pub mod quality;
 pub mod report;
+pub mod slow_tests;
 
 pub use bloomery_scanning::AnalysisSession;
 pub use bloomery_scanning::find_clippy_suppressions;

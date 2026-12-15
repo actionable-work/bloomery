@@ -2,13 +2,11 @@ use crate::ScanOutput;
 use crate::SourceTree;
 use crate::positions::SourceMap;
 use bloomery_model::{Diagnostic, Evidence, TestSite};
+use bloomery_test_syntax::playwright::{slow_tag, tags};
 use oxc_allocator::Allocator;
 use oxc_ast::{
     Visit,
-    ast::{
-        Argument, ArrayExpressionElement, CallExpression, Expression, ObjectPropertyKind,
-        PropertyKey, PropertyKind,
-    },
+    ast::{Argument, CallExpression, Expression},
 };
 use oxc_parser::Parser;
 use oxc_span::SourceType;
@@ -106,44 +104,23 @@ impl<'ast> Visit<'ast> for PlaywrightVisitor<'_> {
     fn visit_call_expression(&mut self, expression: &CallExpression<'ast>) {
         if is_test_call(&expression.callee) {
             let mut references = Vec::new();
-            for argument in &expression.arguments {
-                let Some(options) = object_expression(argument) else {
+            for literal in tags(expression) {
+                let value = literal.value.as_ref();
+                if slow_tag(value) {
+                    continue;
+                }
+                let Some(id) = value.strip_prefix(self.tag_prefix) else {
                     continue;
                 };
-                for property in &options.properties {
-                    let ObjectPropertyKind::ObjectProperty(property) = property else {
-                        continue;
-                    };
-                    if property.kind != PropertyKind::Init
-                        || !matches!(
-                            &property.key,
-                            PropertyKey::StaticIdentifier(key) if key.name == "tag"
-                        )
-                    {
-                        continue;
-                    }
-                    let Expression::ArrayExpression(array) = &property.value else {
-                        continue;
-                    };
-                    for element in &array.elements {
-                        let ArrayExpressionElement::StringLiteral(literal) = element else {
-                            continue;
-                        };
-                        let value = literal.value.as_ref();
-                        let Some(id) = value.strip_prefix(self.tag_prefix) else {
-                            continue;
-                        };
-                        self.output.evidence.push(Evidence {
-                            id: id.to_owned(),
-                            location: self.positions.location(
-                                self.path,
-                                literal.span.start as usize..literal.span.end as usize,
-                            ),
-                            scanner: "playwright",
-                        });
-                        references.push(id.to_owned());
-                    }
-                }
+                self.output.evidence.push(Evidence {
+                    id: id.to_owned(),
+                    location: self.positions.location(
+                        self.path,
+                        literal.span.start as usize..literal.span.end as usize,
+                    ),
+                    scanner: "playwright",
+                });
+                references.push(id.to_owned());
             }
             let name = first_string_argument(&expression.arguments);
             self.output.tests.push(TestSite {
@@ -180,14 +157,5 @@ fn is_test_call(callee: &Expression<'_>) -> bool {
                 )
         }
         _ => false,
-    }
-}
-
-fn object_expression<'ast>(
-    argument: &'ast Argument<'ast>,
-) -> Option<&'ast oxc_ast::ast::ObjectExpression<'ast>> {
-    match argument {
-        Argument::ObjectExpression(object) => Some(object),
-        _ => None,
     }
 }

@@ -101,7 +101,7 @@ impl KeySpec {
 }
 
 /// Increment when the catalog changes.
-pub const CATALOG_VERSION: u32 = 18;
+pub const CATALOG_VERSION: u32 = 19;
 
 fn is_check_control(path: &[&str]) -> bool {
     matches!(
@@ -117,6 +117,7 @@ fn is_check_control(path: &[&str]) -> bool {
             | ["checks", "licenses", "enable"]
             | ["checks", "specifications", "enable"]
             | ["checks", "codeHealth", "enable"]
+            | ["checks", "slowTests", "enable"]
             | ["checks", "clippySuppressions", "enable"]
             | ["checks", "unusedDependencies", "enable"]
             | ["checks", "unusedDependencies", "compiler"]
@@ -700,6 +701,24 @@ pub const CATALOG: &[CatalogEntry] = &[
         documentation: "Require an ownership mapping or exclusion for every selected workspace crate.",
     },
     CatalogEntry {
+        path: &["checks", "slowTests", "enable"],
+        value_type: ValueType::Bool,
+        recommended: Some(DefaultValue::Bool(true)),
+        documentation: "Fail on long literal waits in tests.",
+    },
+    CatalogEntry {
+        path: &["checks", "slowTests", "thresholdMs"],
+        value_type: ValueType::PositiveInteger,
+        recommended: Some(DefaultValue::Integer(1000)),
+        documentation: "Minimum wait in milliseconds to flag, inclusive.",
+    },
+    CatalogEntry {
+        path: &["checks", "slowTests", "playwrightRoots"],
+        value_type: ValueType::StringList,
+        recommended: Some(DefaultValue::StringList(&["packages/playwright"])),
+        documentation: "Repository-relative Playwright suite directories including helpers.",
+    },
+    CatalogEntry {
         path: &["checks", "clippySuppressions", "enable"],
         value_type: ValueType::Bool,
         recommended: Some(DefaultValue::Bool(true)),
@@ -1043,6 +1062,14 @@ pub fn resolve(path: &[&str]) -> Option<KeySpec> {
     if let Some(entry) = lookup(path) {
         return Some(KeySpec::from_entry(entry));
     }
+    if let ["checks", "slowTests", "exceptions", _] = path {
+        return Some(KeySpec {
+            path: path.iter().map(|segment| (*segment).to_owned()).collect(),
+            value_type: ValueType::String,
+            recommended: None,
+            documentation: "Reason to permit long waits in this repository-relative file.",
+        });
+    }
     license_override_key(path)
         .or_else(|| specification_key(path))
         .or_else(|| formatter_key(path))
@@ -1317,7 +1344,8 @@ fn is_known_table(path: &[&str]) -> bool {
     if path == ["flakes"] || (path.len() == 2 && path[0] == "flakes") {
         return true;
     }
-    if path == ["checks", "licenses", "overrides"] {
+    if path == ["checks", "slowTests", "exceptions"] || path == ["checks", "licenses", "overrides"]
+    {
         return true;
     }
     if path == ["optimize"] || (path.len() == 2 && path[0] == "optimize") {
@@ -1427,6 +1455,34 @@ fn collect_leaves<'a>(
     }
 }
 
+fn validate_slow_tests(raw: &Value) -> Result<(), Diagnostic> {
+    let valid = |path: &str| {
+        path.split('/')
+            .all(|part| !part.trim().is_empty() && !matches!(part, "." | ".."))
+    };
+    if let Some(roots) =
+        raw_at(raw, &["checks", "slowTests", "playwrightRoots"]).and_then(Value::as_array)
+        && !roots.iter().all(|root| root.as_str().is_some_and(valid))
+    {
+        return Err(Diagnostic::new(
+            "ConfigurationError",
+            "checks.slowTests.playwrightRoots must contain repository-relative directories",
+        ));
+    }
+    if let Some(entries) =
+        raw_at(raw, &["checks", "slowTests", "exceptions"]).and_then(Value::as_table)
+        && !entries.iter().all(|(file, reason)| {
+            valid(file) && reason.as_str().is_some_and(|s| !s.trim().is_empty())
+        })
+    {
+        return Err(Diagnostic::new(
+            "ConfigurationError",
+            "checks.slowTests.exceptions must map repository-relative files to nonblank reasons",
+        ));
+    }
+    Ok(())
+}
+
 /// Validate a raw configuration tree against the schema catalog.
 pub fn validate_raw(raw: &Value) -> Result<(), Diagnostic> {
     let mut diagnostics = Vec::new();
@@ -1441,6 +1497,7 @@ pub fn validate_raw(raw: &Value) -> Result<(), Diagnostic> {
             path.pop();
         }
     }
+    validate_slow_tests(raw)?;
     if let Some(allow) =
         raw_at(raw, &["checks", "clippySuppressions", "allow"]).and_then(Value::as_array)
     {

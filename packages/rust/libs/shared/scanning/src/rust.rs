@@ -138,6 +138,9 @@ impl Visitor<'_> {
                 _ => None,
             });
         for list in tags {
+            if bloomery_test_syntax::slow_reason(&list) {
+                continue;
+            }
             match list.parse_args::<syn::LitStr>() {
                 Ok(value) => {
                     let id = value.value();

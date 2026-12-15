@@ -40,6 +40,7 @@ bloomery-schema = { default-features = false, path = "packages/rust/libs/shared/
 bloomery-spec = { default-features = false, path = "packages/rust/libs/cli/spec" }
 bloomery-sync = { default-features = false, path = "packages/rust/libs/cli/sync" }
 bloomery-test-macros = { default-features = false, path = "packages/rust/libs/shared/test-macros" }
+bloomery-test-syntax = { default-features = false, path = "packages/rust/libs/shared/test-syntax" }
 bloomery-ui = { default-features = false, path = "packages/rust/libs/docs/ui" }
 bloomery-unused-deps = { default-features = false, path = "packages/rust/libs/shared/unused-deps" }
 bloomery-workspace = { default-features = false, path = "packages/rust/libs/shared/workspace" }

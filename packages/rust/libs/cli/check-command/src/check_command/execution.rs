@@ -901,6 +901,7 @@ struct InitialTaskInputs<'a> {
     sink: &'a ProgressSink,
 }
 
+const SLOW_TESTS_ID: &str = "static:slow-tests";
 const CLIPPY_SUPPRESSIONS_ID: &str = "static:clippy-suppressions";
 const UNUSED_DEPENDENCIES_ID: &str = "static:unused-dependencies";
 
@@ -908,6 +909,7 @@ const UNUSED_DEPENDENCIES_ID: &str = "static:unused-dependencies";
 /// policy is present exactly when its check is selected.
 #[derive(Clone, Default)]
 struct StaticPolicies {
+    slow: Option<(bloomery_model::slow_tests::SlowTests, Vec<String>)>,
     clippy: Option<bloomery_model::clippy::ClippySuppressionConfig>,
     unused_dependencies: Option<bloomery_model::unused_dependencies::UnusedDependencyConfig>,
 }
@@ -916,13 +918,20 @@ impl StaticPolicies {
     fn load(root: &Path, selected: &BTreeSet<String>) -> Result<Self, CheckError> {
         let clippy_selected = selected.contains(CLIPPY_SUPPRESSIONS_ID);
         let unused_selected = selected.contains(UNUSED_DEPENDENCIES_ID);
-        if !clippy_selected && !unused_selected {
+        let slow_selected = selected.contains(SLOW_TESTS_ID);
+        if !slow_selected && !clippy_selected && !unused_selected {
             return Ok(Self::default());
         }
         let operational = |diagnostic: Diagnostic| CheckError::operational(diagnostic.message);
         let loaded = bloomery_model::config::load_with_raw(root).map_err(operational)?;
         let raw = loaded.raw.as_ref();
         Ok(Self {
+            slow: slow_selected.then(|| {
+                (
+                    bloomery_model::slow_tests::SlowTests::from_raw(raw),
+                    loaded.config.scanners.playwright.paths,
+                )
+            }),
             clippy: clippy_selected
                 .then(|| bloomery_model::clippy::ClippySuppressionConfig::from_raw(raw))
                 .transpose()
@@ -967,6 +976,12 @@ fn build_initial_tasks<'a>(inputs: InitialTaskInputs<'a>) -> Vec<InitialWork<'a>
         sink,
     } = inputs;
     let mut tasks = Vec::new();
+    if let Some((policy, paths)) = policies.slow {
+        let root = root.to_path_buf();
+        tasks.push(policy_task(SLOW_TESTS_ID, move || {
+            bloomery_check::slow_tests::check(&root, &policy, &paths)
+        }));
+    }
     if let Some(policy) = policies.clippy {
         let root = root.to_path_buf();
         tasks.push(policy_task(CLIPPY_SUPPRESSIONS_ID, move || {

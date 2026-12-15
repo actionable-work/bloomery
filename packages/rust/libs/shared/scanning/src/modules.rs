@@ -106,12 +106,4 @@ pub(crate) fn module_child_dir(path: &Path) -> PathBuf {
     }
 }
 
-/// Whether the attributes mark a test function (`#[test]` or `#[*::test]`).
-pub(crate) fn is_test_fn(attrs: &[syn::Attribute]) -> bool {
-    attrs.iter().any(|attr| {
-        attr.path()
-            .segments
-            .last()
-            .is_some_and(|segment| segment.ident == "test")
-    })
-}
+pub(crate) use bloomery_test_syntax::is_test_fn;

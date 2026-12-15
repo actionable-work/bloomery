@@ -3,7 +3,7 @@ use std::ops::Range;
 use std::path::Path;
 
 /// Maps parser byte offsets to one-based Unicode scalar positions.
-pub(crate) struct SourceMap<'a> {
+pub struct SourceMap<'a> {
     source: &'a str,
     lines: Vec<usize>,
 }
@@ -41,7 +41,7 @@ mod tests {
 }
 
 impl<'a> SourceMap<'a> {
-    pub(crate) fn new(source: &'a str) -> Self {
+    pub fn new(source: &'a str) -> Self {
         Self {
             source,
             lines: std::iter::once(0)
@@ -50,7 +50,7 @@ impl<'a> SourceMap<'a> {
         }
     }
 
-    pub(crate) fn location(&self, path: &Path, range: Range<usize>) -> SourceLocation {
+    pub fn location(&self, path: &Path, range: Range<usize>) -> SourceLocation {
         let mut location = SourceLocation::new(path, None);
         if self.source.get(range.clone()).is_some() {
             let (line, column) = self.position(range.start);

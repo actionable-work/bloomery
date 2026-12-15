@@ -93,6 +93,11 @@ enable = true # Require default features to be disabled on workspace dependencie
 [checks.packages]
 enable = false # Include binary and library build checks.
 
+[checks.slowTests]
+enable = true
+playwrightRoots = ["packages/playwright"]
+thresholdMs = 1000
+
 # Authored-link policies run in static:traceability.
 # A validating site is a Rust test function, Playwright call, or Nix evidence file.
 # Limit both tests per requirement and requirement IDs per test to five.
@@ -246,6 +251,9 @@ features = [
 [checks.specifications.crates."packages/rust/libs/shared/test-macros/Cargo.toml"]
 exclude = true                                                                 # Exclude this crate from ownership gates with a reason.
 reason = "Test attribute support; this crate provides no production behavior." # Reason for this specification policy exception or ownership.
+
+[checks.specifications.crates."packages/rust/libs/shared/test-syntax/Cargo.toml"]
+features = ["CLI/CHECK", "PARSER/SCANNING"]
 
 [checks.specifications.crates."packages/rust/libs/shared/unused-deps/Cargo.toml"]
 features = ["CLI/CHECK"] # Feature identifiers owned by this crate.

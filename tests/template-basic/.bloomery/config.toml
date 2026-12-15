@@ -79,6 +79,11 @@ enable = true
 [checks.packages]
 enable = true
 
+[checks.slowTests]
+enable = true
+playwrightRoots = ["packages/playwright"]
+thresholdMs = 1000
+
 [checks.specifications]
 enable = true
 maxRequirementsPerTest = 5
