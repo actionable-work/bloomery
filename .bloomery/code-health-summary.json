@@ -121,14 +121,14 @@
     {
       "manifest_path": "packages/rust/libs/cli/check-catalog/Cargo.toml",
       "name": "bloomery-check-catalog",
-      "overall_score": 97.2,
-      "sloc": 1595,
+      "overall_score": 96.77,
+      "sloc": 1615,
       "subscores": {
-        "complexity": 0.39,
-        "crateSize": 1.9,
+        "complexity": 0.41,
+        "crateSize": 2.3,
         "duplication": 0.0,
         "nesting": 0.0,
-        "size": 0.51
+        "size": 0.52
       }
     },
     {
@@ -147,11 +147,11 @@
     {
       "manifest_path": "packages/rust/libs/cli/check-health/Cargo.toml",
       "name": "bloomery-check-health",
-      "overall_score": 95.35,
-      "sloc": 1681,
+      "overall_score": 95.33,
+      "sloc": 1682,
       "subscores": {
         "complexity": 0.52,
-        "crateSize": 3.62,
+        "crateSize": 3.64,
         "duplication": 0.0,
         "nesting": 0.0,
         "size": 0.51
@@ -600,7 +600,7 @@
       }
     }
   ],
-  "input_digest": "ce115b4571fc68127487ebf85eafd8c453a38c659eebc54f7f20ce81c5c7d7c4",
+  "input_digest": "b9bdcca235d07a6611cdccaaf56aba45245aa7e5fba07426d1451c2794b10a11",
   "policy": {
     "scoring": {
       "crateSlocLimit": 1500,
@@ -625,11 +625,11 @@
   "schema_version": 4,
   "workspace": {
     "crate_count": 46,
-    "overall_score": 94.46,
-    "sloc": 35340,
+    "overall_score": 94.44,
+    "sloc": 35361,
     "subscores": {
       "complexity": 0.49,
-      "crateSize": 4.36,
+      "crateSize": 4.38,
       "duplication": 0.02,
       "nesting": 0.0,
       "size": 0.67

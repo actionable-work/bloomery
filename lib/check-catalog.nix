@@ -40,6 +40,7 @@ in {
     formatter,
     healthSources,
     projectChecks,
+    baseline,
   }:
     record {
       name = "bloomery-catalog";
@@ -60,7 +61,12 @@ in {
             program = builtins.unsafeDiscardStringContext (lib.getExe formatter);
           };
         inherit healthSources projectChecks;
+        evaluationBaseline = true;
       };
+    }
+    // {
+      # Keep these lazy and out of the serialized catalog.
+      evaluation = {inherit baseline checks;};
     };
 
   plan = {

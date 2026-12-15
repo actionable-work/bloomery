@@ -87,9 +87,18 @@ pub struct RecordedFormatter {
     pub program: String,
 }
 
+/// Shared work forced by an evaluation projection.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum EvalBaseline {
+    #[default]
+    Discovery,
+    Workspace,
+}
+
 /// Catalog facts available only from a flake's `bloomeryCatalog.<system>`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RecordedCatalog {
+    pub evaluation_baseline: EvalBaseline,
     /// Absent on older Bloomery flakes.
     pub project_checks: Option<BTreeSet<String>>,
     /// The evaluated native formatter check, when the catalog has one.
@@ -108,14 +117,14 @@ pub struct SystemCatalog {
 }
 
 impl SystemCatalog {
-    /// Split the selected plan into project measurements and a shared generated
-    /// derivation. Profiling must never force a deselected check.
+    /// Profiling must never force a deselected check. The baseline depends
+    /// only on catalog capabilities, even for a project-only selection.
     pub fn evaluation_targets<'a>(
         &self,
         names: &'a [String],
-    ) -> Result<(Vec<&'a String>, Vec<String>), String> {
+    ) -> Result<(Vec<&'a String>, EvalBaseline), String> {
         let Some(record) = &self.recorded else {
-            return Ok((names.iter().collect(), Vec::new()));
+            return Ok((names.iter().collect(), EvalBaseline::Discovery));
         };
         let project = record.project_checks.as_ref().ok_or(
             "Update the Bloomery flake input to expose projectChecks before enabling checks.evalCost",
@@ -124,13 +133,7 @@ impl SystemCatalog {
             .iter()
             .filter(|name| project.contains(*name))
             .collect();
-        let anchor = names
-            .iter()
-            .find(|name| !project.contains(*name))
-            .cloned()
-            .into_iter()
-            .collect();
-        Ok((checks, anchor))
+        Ok((checks, record.evaluation_baseline))
     }
 }
 
@@ -203,6 +206,7 @@ pub trait NixBackend: Send + Sync {
         _root: &Path,
         _system: &str,
         _names: &[String],
+        _baseline: EvalBaseline,
         _stats: &Path,
     ) -> Result<EvalCost, String> {
         Err("this backend cannot measure Nix evaluation".into())
@@ -600,11 +604,12 @@ impl NixBackend for NixCli {
         root: &Path,
         system: &str,
         names: &[String],
+        baseline: EvalBaseline,
         stats: &Path,
     ) -> Result<EvalCost, String> {
         let output = Command::new(&self.executable)
             .current_dir(root)
-            .args(plan_args(system, names))
+            .args(projection_args(system, names, baseline))
             .arg("--no-eval-cache")
             .env("NIX_SHOW_STATS", "1")
             .env("NIX_SHOW_STATS_PATH", stats)
@@ -1219,6 +1224,11 @@ fn parse_recorded_catalog(value: &Value) -> Result<SystemCatalog, String> {
     Ok(SystemCatalog {
         attributes,
         recorded: Some(RecordedCatalog {
+            evaluation_baseline: if value["evaluationBaseline"] == true {
+                EvalBaseline::Workspace
+            } else {
+                EvalBaseline::Discovery
+            },
             project_checks: value
                 .get("projectChecks")
                 .map(|v| string_list(v, "project checks").map(|names| names.into_iter().collect()))
@@ -1478,12 +1488,24 @@ fn health_sources_args(system: &str) -> Vec<OsString> {
 }
 
 fn plan_args(system: &str, attributes: &[String]) -> Vec<OsString> {
+    projection_args(system, attributes, EvalBaseline::Discovery)
+}
+
+fn projection_args(system: &str, attributes: &[String], baseline: EvalBaseline) -> Vec<OsString> {
+    let plan = plan_expression(attributes);
+    let (target, expression) = match baseline {
+        EvalBaseline::Discovery => (format!(".#checks.{system}"), plan),
+        EvalBaseline::Workspace => (
+            format!(".#bloomeryCatalog.{system}.evaluation"),
+            format!("x: builtins.deepSeq x.baseline (({plan}) x.checks)"),
+        ),
+    };
     let mut args = eval_base_args();
     args.extend([
         OsString::from("--json"),
-        OsString::from(format!(".#checks.{system}")),
+        target.into(),
         OsString::from("--apply"),
-        OsString::from(plan_expression(attributes)),
+        expression.into(),
     ]);
     args
 }
@@ -1882,14 +1904,7 @@ mod tests {
         let selected = vec!["generated".to_owned(), "unit-tests".to_owned()];
         let (checks, anchor) = catalog.evaluation_targets(&selected).unwrap();
         assert_eq!(checks, [&selected[1]]);
-        assert_eq!(anchor, ["generated"]);
-        assert!(
-            catalog
-                .evaluation_targets(&selected[1..])
-                .unwrap()
-                .1
-                .is_empty()
-        );
+        assert_eq!(anchor, super::EvalBaseline::Discovery);
         let recorded = catalog.recorded.expect("recorded facts");
         assert_eq!(
             recorded.project_checks,
@@ -2013,6 +2028,26 @@ mod tests {
                 ("drv-b".to_owned(), vec!["/nix/store/b-out".to_owned()]),
             ])
         );
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-010"))]
+    fn evaluation_projections_force_only_the_requested_baseline() {
+        use super::{EvalBaseline, NIX_PLAN_EXPRESSION, projection_args};
+
+        let names = ["project".to_owned()];
+        let plan = format!(r#"checks: ({NIX_PLAN_EXPRESSION}) ["project"] checks"#);
+        for (baseline, target, expression) in [
+            (
+                EvalBaseline::Workspace,
+                ".#bloomeryCatalog.x86_64-linux.evaluation",
+                format!("x: builtins.deepSeq x.baseline (({plan}) x.checks)"),
+            ),
+            (EvalBaseline::Discovery, ".#checks.x86_64-linux", plan),
+        ] {
+            let args = strings(&projection_args("x86_64-linux", &names, baseline));
+            assert!(args.ends_with(&[target.into(), "--apply".into(), expression]));
+        }
     }
 
     #[test]

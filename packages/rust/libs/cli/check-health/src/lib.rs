@@ -167,7 +167,7 @@ fn check_cap(
 pub mod evaluation {
     use super::*;
     use bloomery_check_catalog::catalog::{
-        EvalCost, NixBackend, SystemCatalog, TREEFMT_CHECK_ATTRIBUTE, nix_check_id,
+        EvalBaseline, EvalCost, NixBackend, SystemCatalog, TREEFMT_CHECK_ATTRIBUTE, nix_check_id,
     };
     use bloomery_check_support::interrupt::InterruptFlag;
     use bloomery_check_support::model::{BudgetDecision, budget_decision};
@@ -243,6 +243,8 @@ pub mod evaluation {
             }
             let mut next = previous.clone();
             let mut hash = Sha256::new();
+            // Invalidate samples taken with selection-dependent anchors.
+            hash.update(b"fixed-evaluation-baseline-v1\0");
             hash_sources(self.root, self.root, &mut hash).map_err(|e| e.to_string())?;
             let inputs = format!("{:x}", hash.finalize());
             let mut failures = Vec::new();
@@ -259,8 +261,8 @@ pub mod evaluation {
                 if names.is_empty() {
                     continue;
                 }
-                let (project, anchor) = catalog.evaluation_targets(&names)?;
-                let measure = |attrs: &[String]| {
+                let (project, baseline) = catalog.evaluation_targets(&names)?;
+                let measure = |attrs: &[String], baseline| {
                     if self.interrupt.is_set() {
                         return Err("evaluation profiling interrupted".into());
                     }
@@ -268,6 +270,7 @@ pub mod evaluation {
                         self.root,
                         system,
                         attrs,
+                        baseline,
                         &self.directory.join("eval-stats.json"),
                     )
                 };
@@ -280,14 +283,13 @@ pub mod evaluation {
                         let base = match common {
                             Some(cost) => cost,
                             None => {
-                                let cost = measure(&anchor)?;
+                                let cost = measure(&[], baseline)?;
                                 common = Some(cost);
                                 cost
                             }
                         };
-                        let mut attrs = anchor.clone();
-                        attrs.push(name.clone());
-                        *row = sample(measure(&attrs)?.marginal(base), &inputs);
+                        let cost = measure(std::slice::from_ref(name), baseline)?;
+                        *row = sample(cost.marginal(base), &inputs);
                         row["accepted"] = old.get("accepted").cloned().unwrap_or_else(|| json!({}));
                     }
                     if let Some(failure) = self.compare(&id, row, old.is_null(), notices)? {
@@ -307,7 +309,7 @@ pub mod evaluation {
                     .ok_or("invalid evaluation plan cache")?
                     .retain(|_, v| v["inputs"] == inputs);
                 if self.force || plans[&key].is_null() {
-                    plans[&key] = sample(measure(&names)?, &inputs);
+                    plans[&key] = sample(measure(&names, EvalBaseline::Discovery)?, &inputs);
                 }
                 totals.push(json!({"system":system,"cost":metrics(&plans[&key])}));
             }

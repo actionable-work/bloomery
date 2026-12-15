@@ -73,6 +73,11 @@ an unchanged locked workspace. They are computed from the final
 `checks.<system>`, including `extraOutputs` checks, elevated sub-flake checks,
 and generated Billet checks, and exist for every evaluated system.
 
+The catalog advertises `evaluationBaseline` and exposes a lazy `evaluation`
+attribute with the final checks and the derivation paths of the workspace's
+resolved Rust compiler and optional formatter. Evaluating these
+paths requires no check values.
+
 The `catalog` attribute of `bloomeryCatalog.<system>` records every check
 attribute name except an exact legacy `bloomery:check`, whether that legacy
 attribute exists, the evaluated `core:treefmt-check` derivation path, the

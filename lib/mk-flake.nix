@@ -267,6 +267,14 @@ in
             ["bloomery:check"]);
           formatter = composedOutputs.formatter.${system} or null;
           healthSources = composedOutputs.healthSources.${system} or null;
+          # Force shared tools independently of every check, including
+          # overrides and elevated sub-flake aggregates.
+          baseline = let
+            workspace = perSystemWorkspace.${system};
+            inherit (workspace) formatter;
+          in
+            [workspace.config.toolchain.rustc.drvPath]
+            ++ lib.optional (formatter != null) formatter.drvPath;
         });
       bloomeryPlan = eachSystem (system:
         checkCatalog.plan {

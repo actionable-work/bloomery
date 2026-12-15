@@ -1,6 +1,7 @@
 use super::catalog::{
-    BatchRealization, CheckPlan, FailureBlock, NixBackend, NixTaskResult, PlanError, PlanRequest,
-    PlannedSystem, RecordedCatalog, RecordedFormatter, SystemCatalog, nix_log_store_path,
+    BatchRealization, CheckPlan, EvalBaseline, EvalCost, FailureBlock, NixBackend, NixTaskResult,
+    PlanError, PlanRequest, PlannedSystem, RecordedCatalog, RecordedFormatter, SystemCatalog,
+    nix_log_store_path,
 };
 use super::command::{CheckArgs, CheckContext, run_at_with};
 use super::interrupt::{CancellationToken, InterruptFlag};
@@ -20,6 +21,7 @@ static FIXTURE: AtomicU64 = AtomicU64::new(0);
 #[derive(Default)]
 pub(super) struct FakeNix {
     pub(super) systems: Mutex<Vec<String>>,
+    pub(super) profiles: Mutex<Vec<(EvalBaseline, Vec<String>)>>,
     pub(super) evaluations: AtomicUsize,
     pub(super) realizations: AtomicUsize,
     pub(super) build_commands: AtomicUsize,
@@ -90,6 +92,30 @@ pub(super) struct FakeNix {
 }
 
 impl NixBackend for FakeNix {
+    fn eval_cost(
+        &self,
+        _root: &Path,
+        _system: &str,
+        names: &[String],
+        baseline: EvalBaseline,
+        _stats: &Path,
+    ) -> Result<EvalCost, String> {
+        self.profiles
+            .lock()
+            .unwrap()
+            .push((baseline, names.to_vec()));
+        let shared = if baseline == EvalBaseline::Workspace {
+            100
+        } else {
+            0
+        };
+        Ok(EvalCost {
+            thunks: shared + 7 * names.len() as u64,
+            bytes: shared + 11 * names.len() as u64,
+            cpu_ms: 1,
+        })
+    }
+
     fn host_system(&self, _root: &Path) -> Result<String, String> {
         Ok("x86_64-linux".to_owned())
     }

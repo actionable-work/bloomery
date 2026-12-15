@@ -351,7 +351,7 @@ id = "NIXLIB-FLAKE-OUTPUTS-031"
 title = "Check catalog output records catalog facts"
 manual = false
 design = "design/output-contract.md#check-catalog"
-ears = { type = "ubiquitous", system = "mkFlake", action = "expose bloomeryCatalog.<system> whose catalog attribute records non-legacy check attribute names, legacy bloomery:check presence, the core:treefmt-check derivation path, the formatter derivation path and executable, and the healthSources projection" }
+ears = { type = "ubiquitous", system = "mkFlake", action = "expose bloomeryCatalog.<system> with a lazy evaluation baseline using the resolved workspace Rust compiler and optional formatter independently of check values and a catalog attribute recording non-legacy check attribute names, legacy bloomery:check presence, the core:treefmt-check derivation path, the formatter derivation path and executable, and the healthSources projection" }
 
 [[requirements]]
 id = "NIXLIB-FLAKE-OUTPUTS-032"
