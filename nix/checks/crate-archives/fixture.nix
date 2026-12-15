@@ -17,7 +17,11 @@
           crateName = name;
           isWorkspace = true;
         };
-        src = pkgs.writeTextDir "src/lib.rs" text;
+        src = pkgs.runCommand "${name}-source" {} ''
+          mkdir -p "$out/src"
+          printf '[package]\nname = "${name}"\nversion = "0.1.0"\n' > "$out/Cargo.toml"
+          cp ${pkgs.writeText "lib.rs" text} "$out/src/lib.rs"
+        '';
         edition = "2021";
       }
       // args);

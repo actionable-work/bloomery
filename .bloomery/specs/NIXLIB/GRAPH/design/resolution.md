@@ -20,6 +20,7 @@ evaluation errors that name the offending dependency.
 A `bloomery.lock` supplies the resolved global package graph and one
 resolution context per workspace member. The builder reads the version 5
 [sync format](../../../CLI/SYNC/design/sync.md#bloomery-lock-format-and-publication).
+Reject earlier versions with `bloomery sync` guidance.
 Before consuming locked metadata, compare each raw member manifest with
 its recorded digest. A missing or different digest fails evaluation with
 the member name and instructions to run `bloomery sync`. Reading a version-5

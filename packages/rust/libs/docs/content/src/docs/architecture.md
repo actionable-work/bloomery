@@ -16,7 +16,10 @@ In traditional Nix-Rust tools, determining which optional features and dependenc
 
 ---
 
-Bloomery lock version 5 records member manifest hashes. After upgrading,
+Bloomery lock version 5 records member manifest hashes and the exact directory
+of each Git dependency (`git-subdir`, with `.` for the checkout root). Bloomery
+checks the package name there and applies the default source selection, excluding
+nested members. After upgrading, even from an earlier v5 lock with Git dependencies,
 run `bloomery sync` with the updated CLI and commit the regenerated locks.
 If evaluation reports `<member> manifest changed since bloomery.lock was generated`,
 rerun sync even if Cargo left `Cargo.lock` unchanged. Edition, target, feature

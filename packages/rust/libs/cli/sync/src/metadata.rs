@@ -106,6 +106,37 @@ impl CargoPackage {
         self.library().map(|target| target.name.as_str())
     }
 
+    fn git_subdir(&self) -> Result<Option<String>, String> {
+        if !self
+            .source
+            .as_deref()
+            .is_some_and(|s| s.starts_with("git+"))
+        {
+            return Ok(None);
+        }
+        // Cargo may resolve a package below a virtual workspace or without a
+        // workspace at all. Only the checkout boundary defines the fetch root.
+        let dir = self
+            .manifest_path
+            .as_deref()
+            .and_then(|p| p.parent())
+            .ok_or_else(|| format!("missing Git manifest path for {}", self.id))?;
+        let root = dir
+            .ancestors()
+            .find(|path| path.join(".git").exists())
+            .ok_or_else(|| format!("cannot locate Git checkout for {}", self.id))?;
+        let relative = dir
+            .strip_prefix(root)
+            .unwrap()
+            .to_str()
+            .ok_or_else(|| format!("non-UTF-8 Git directory for {}", self.id))?;
+        Ok(Some(if relative.is_empty() {
+            ".".to_owned()
+        } else {
+            relative.replace(std::path::MAIN_SEPARATOR, "/")
+        }))
+    }
+
     fn target_path(&self, target: Option<&CargoTarget>) -> Result<Option<String>, String> {
         let Some(target) = target.filter(|_| self.source.is_some()) else {
             return Ok(None);
@@ -502,6 +533,7 @@ pub(crate) fn create_lock(metadata_json: &[u8], cargo_lock: &[u8]) -> Result<Blo
                 features: sorted(active.clone()),
                 dependencies,
                 dependency_edges: resolver.dependency_edges(package, &active),
+                git_subdir: package.git_subdir()?,
                 lib_path,
                 crate_types,
                 build_script: package.target_path(build)?,

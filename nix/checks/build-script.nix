@@ -9,9 +9,10 @@
     version = "1.2.3";
     isWorkspace = true;
   };
-  source = name: script: body:
+  sourceFor = package: name: script: body:
     pkgs.runCommand name {} ''
       mkdir -p "$out/src"
+      printf '[package]\nname = "${package}"\nversion = "1.2.3"\n' > "$out/Cargo.toml"
       cat > "$out/build.rs" <<'RS'
       fn main() {
         ${script}
@@ -23,6 +24,7 @@
       cp "$out/src/lib.rs" "$out/src/main.rs"
       echo 'fn main() {}' >> "$out/src/main.rs"
     '';
+  source = sourceFor pkg.name;
   provider = (builders.buildCrateWith {}) {
     pkg =
       pkg
@@ -33,7 +35,7 @@
           manifest.package.links = "native-lib";
         };
       };
-    src = source "links-provider" ''
+    src = sourceFor "provider" "links-provider" ''
       println!(r#"cargo::metadata=some-key=literal "$HOME" $(false)=ok"#);
       println!("cargo:old-key=legacy");
     '' "";

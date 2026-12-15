@@ -324,6 +324,7 @@
   # manifest and lock inspection, and equals `src` otherwise.
   resolve = {
     crateDir,
+    sourceRoot ? crateDir,
     override ? {},
     includeTests ? false,
     # Also select examples and benchmarks; implies `includeTests`.
@@ -367,11 +368,14 @@
           root = crateDir;
           fileset = effectiveFileset;
         }
-      else
-        lib.fileset.toSource {
-          root = crateDir;
+      else let
+        selected = lib.fileset.toSource {
+          root = sourceRoot;
           fileset = defaultSelection;
         };
+        suffix = lib.removePrefix (toString sourceRoot) (toString crateDir);
+      in
+        selected + suffix;
 
     materialize = tree: links:
       if links == []

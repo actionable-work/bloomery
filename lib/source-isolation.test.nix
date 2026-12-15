@@ -23,7 +23,7 @@
   fixtures = ../tests/source-isolation-workspace/fixtures;
 
   # Deterministic stand-in for a pinned Git fetch. Production still parses the
-  # lock source, scans the fetched tree, and builds the crate from the selected
+  # lock source, checks the locked directory, and builds the crate from the selected
   # nested crate directory.
   gitRepoFixture = builtins.path {
     name = "git-repo";
@@ -47,13 +47,7 @@
       createLibPackages = true;
       createDevPackages = true;
       source.cargoLock = fixtures + "/git.Cargo.lock";
-      source.bloomeryLock =
-        (import ./test-lock.nix {inherit lib;})
-        (lib.recursiveUpdate (builtins.fromTOML (builtins.readFile (fixtures + "/git.bloomery.lock"))) {
-          packages."gitdep-1.0.0".lib-path = "src/lib.rs";
-          # The source-fetch seam substitutes a fixed remote package identity.
-          cargo-lock-hash = builtins.hashString "sha256" (builtins.readFile (fixtures + "/git.Cargo.lock"));
-        });
+      source.bloomeryLock = fixtures + "/git.bloomery.lock";
     };
   gitBase = mkGitWorkspace (fixtures + "/base");
   gitUnselected = mkGitWorkspace (fixtures + "/unselected");

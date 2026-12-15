@@ -472,46 +472,41 @@ in
     devCrateRustcFlags = profileMod.profileToCrateRustcFlags effectiveDevBinaryProfile ++ extraRustcFlags;
     testCrateRustcFlags = profileMod.profileToCrateRustcFlags effectiveTestProfile ++ extraRustcFlags;
 
-    # Active dependencies for the global unified package view.
-
-    fetchGitCrate = {
-      url,
-      rev,
-      name,
-    }: let
-      repo = gitFetch {inherit url rev;};
-      rootToml = repo + "/Cargo.toml";
-      isRoot =
-        builtins.pathExists rootToml
-        && ((builtins.fromTOML (builtins.readFile rootToml)).package.name or null) == name;
-
-      # Search up to 2 levels deep for nested crates (e.g. crates/<name>/Cargo.toml or packages/<name>/Cargo.toml)
-      scanDir = dir: depth:
-        if depth > 2
+    # Only descend through actual directories within the pinned checkout.
+    fetchGitCrate = pkg: let
+      inherit (workspace.sources.parseGitSource pkg.source) url rev;
+      subdir = lockManifest.packages.${pkg.id}.git-subdir or null;
+      fail = reason: throw "bloomery: Git package ${pkg.name} from ${url} at ${rev}: ${reason}; run bloomery sync";
+      # fetchGit returns an attrset, while filesets require a path.
+      repo = /. + builtins.unsafeDiscardStringContext (toString (gitFetch {inherit url rev;}));
+      parts =
+        if subdir == "."
         then []
-        else let
-          entries = builtins.readDir dir;
-          hasToml = entries ? "Cargo.toml" && entries."Cargo.toml" == "regular";
-          tomlMatches =
-            hasToml
-            && ((builtins.fromTOML (builtins.readFile (dir + "/Cargo.toml"))).package.name or null) == name;
-        in
-          if tomlMatches
-          then [dir]
-          else let
-            subdirs =
-              builtins.filter (d: !lib.hasPrefix "." d && d != "target" && d != "result")
-              (builtins.attrNames (lib.filterAttrs (_: t: t == "directory") entries));
-          in
-            lib.concatMap (sub: scanDir (dir + "/${sub}") (depth + 1)) subdirs;
-
-      matches = scanDir repo 1;
+        else lib.splitString "/" subdir;
+      descend = dir: part:
+        if (builtins.readDir dir).${part} or null == "directory"
+        then dir + "/${part}"
+        else fail "missing directory '${subdir}'";
+      crateDir = lib.foldl' descend repo parts;
+      manifest = workspace.sources.readManifest crateDir;
+      # A Git checkout can contain a workspace below the repository root.
+      membersAt = dir:
+        if (workspace.sources.readManifest dir) ? workspace
+        then workspace.discoverWorkspaceCrates {root = dir;}
+        else if dir == repo
+        then {}
+        else membersAt (builtins.dirOf dir);
     in
-      if isRoot
-      then repo
-      else if matches != []
-      then builtins.head matches
-      else repo;
+      if !builtins.isString subdir || builtins.any (part: builtins.elem part ["" "." ".."]) parts
+      then fail "missing or invalid git-subdir in bloomery.lock"
+      else if (manifest.package.name or null) != pkg.name
+      then fail "missing or mismatched ${subdir}/Cargo.toml"
+      else
+        (workspace.sources.resolve {
+          inherit crateDir;
+          sourceRoot = repo;
+          excludeDirs = workspace.sources.nestedMemberPaths crateDir (membersAt crateDir);
+        }).src;
 
     # Select the source for a locked package.
     resolveCrateSrc = pkg:
@@ -525,13 +520,7 @@ in
           sha256 = pkg.checksum;
         }
       else if pkg.isGit
-      then let
-        gitInfo = workspace.sources.parseGitSource pkg.source;
-      in
-        fetchGitCrate {
-          inherit (gitInfo) url rev;
-          name = pkg.name;
-        }
+      then fetchGitCrate pkg
       else throw "Unsupported source for package ${pkg.name}: ${builtins.toString pkg.source}";
 
     edgesFor = rootId: package:

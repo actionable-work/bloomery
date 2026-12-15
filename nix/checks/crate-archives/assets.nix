@@ -8,6 +8,7 @@
       override.assetDirs = ["templates"];
       src = pkgs.runCommand "${name}-src" {} ''
         mkdir -p "$out"/{src,assets/nested,static,public,templates}
+        printf '[package]\nname = "${name}"\nversion = "0.1.0"\n' > "$out/Cargo.toml"
         touch "$out/src/lib.rs"
         echo ${content} > "$out/assets/nested/common.txt"
         echo ${name} > "$out/static/${name}.txt"

@@ -2,6 +2,12 @@
 
 ## Default member sources
 
+Resolve pinned Git packages only at the locked checkout-relative `git-subdir`.
+Validate the manifest name before default source selection and exclude nested
+members. Reject unsafe or absent paths and missing or mismatched manifests
+with package, URL, revision and `bloomery sync` guidance. Library builds verify
+the unpacked package name and require the real library entrypoint.
+
 Each member has a fileset rooted at its crate directory and materialized with
 `lib.fileset.toSource`. Selection is based on the member's build inputs rather
 than subtraction of a few generated directories from the entire crate tree.

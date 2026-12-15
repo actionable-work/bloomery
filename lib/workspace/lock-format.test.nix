@@ -75,25 +75,9 @@ in {
     };
   };
 
-  testLockVersionThreeIsReadUnchanged = {
-    expr = let
-      v3 = {
-        version = 3;
-        packages."dep-1.0.0" = {
-          features = [];
-          dependencies = [];
-          dependency-edges = [];
-        };
-        contexts = {};
-      };
-    in {
-      unchanged = lockFormat.decode v3 == v3;
-      supported = lockFormat.supportedVersions;
-    };
-    expected = {
-      unchanged = true;
-      supported = [3 4 5];
-    };
+  testLockOlderVersionsFail = {
+    expr = builtins.all (version: fails (lockFormat.decode (lock // {inherit version;}))) [3 4];
+    expected = true;
   };
 
   testLockMissingVariantSelectionFails = {

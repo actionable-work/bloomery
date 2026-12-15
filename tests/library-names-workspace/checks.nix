@@ -22,14 +22,18 @@
       checks.crateCheck = true;
       checks.includePackageChecks = true;
     };
-    fetched = kind: bloomeryLock: let
-      source = ./crates/different-name;
+    fetched = kind: source: bloomeryLock: let
       fixturePkgs = pkgs // {fetchurl = _: source;};
     in
       (import ../../lib/mk-workspace.nix {
         pkgs = fixturePkgs;
         inherit lib;
-        gitFetch = _: source;
+        gitFetch = _: {
+          outPath = builtins.path {
+            path = source;
+            name = "checkout";
+          };
+        };
       }) {
         root = ./fixtures/fetched;
         source.bloomeryLock = bloomeryLock;
@@ -53,22 +57,31 @@
         checks.enable = true;
         checks.crateCheck = true;
       };
-    fetchedChecks = lib.concatMap (kind: let
-      unlocked = fetched kind null;
-      fixture = fetched kind ((import ../../lib/test-lock.nix {inherit lib;}) {
+    fetchedLock = subdir:
+      (import ../../lib/test-lock.nix {inherit lib;}) {
         version = 5;
         manifest-hashes.fetched-consumer = import ../../lib/workspace/manifest-hash.nix {} (builtins.fromTOML (builtins.readFile ./fixtures/fetched/Cargo.toml));
         packages."fetched-consumer-0.1.0" = {
           lib-name = "fetched_consumer";
           dependency-edges = [{package = "different-name-0.1.0";}];
         };
-        packages."different-name-0.1.0" = {
-          lib-name = "actual_library";
-          lib-path = "src/lib.rs";
-          edition = "2021";
-          proc-macro = false;
-        };
-      });
+        packages."different-name-0.1.0" =
+          lib.optionalAttrs (subdir != null) {git-subdir = subdir;}
+          // {
+            lib-name = "actual_library";
+            lib-path = "src/lib.rs";
+            edition = "2021";
+            proc-macro = false;
+          };
+      };
+    fetchedChecks = lib.concatMap (kind: let
+      fetch = fetched kind ./crates/different-name;
+      unlocked = fetch null;
+      fixture = fetch (fetchedLock (
+        if kind == "git"
+        then "."
+        else null
+      ));
     in
       assert !(builtins.tryEval unlocked.crates."different-name-0.1.0".drvPath).success; [
         fixture.crates."fetched-consumer-0.1.0"
@@ -100,7 +113,7 @@
           path = builtins.toFile "lib.rs" code;
         }
       ];
-    version = number:
+    version = isWorkspace: number:
       (builders.buildCrateWith {defaultLinker = null;}) {
         pkg = {
           name = "different-name";
@@ -108,12 +121,12 @@
           id = "different-name-${number}";
           crateName = "actual_library";
           libName = "actual_library";
-          isWorkspace = false;
+          inherit isWorkspace;
         };
         src = source "different-name" number ''pub fn version() -> &'static str { env!("CARGO_PKG_VERSION") }'';
       };
-    first = version "1.0.0";
-    second = version "2.0.0";
+    first = version false "1.0.0";
+    second = version false "2.0.0";
     uncompressed = pkgs.runCommand "naming-uncompressed-library" {nativeBuildInputs = [pkgs.zstd];} ''
       mkdir -p "$out/lib"
       tar --zstd -xf ${first}/meta.tar.zst -C "$out/lib"
@@ -188,6 +201,8 @@
         tar --zstd -tf ${dep}/meta.tar.zst | grep -E 'libactual_library.*\.rmeta$'
         mkdir "$out"
       '';
+    validate-git-sources = import ./git-sources.nix {inherit pkgs lib fetched fetchedLock;};
+    validate-library-inputs = import ./library-inputs.nix {inherit pkgs first source version;};
     validate-index-fallback =
       pkgs.runCommand "validate-index-fallback" {
         passthru.bloomery = ["NIXLIB-GRAPH-NAMING-024"];

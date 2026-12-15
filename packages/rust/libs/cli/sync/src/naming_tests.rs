@@ -264,3 +264,22 @@ fn invalid_names_references_projections_and_conflicting_aliases_are_not_publishe
             .contains("conflicting extern")
     );
 }
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-SYNC-LOCKS-055"))]
+fn git_directories_are_relative_to_the_checkout() {
+    let fixture = Fixture::new();
+    fixture.write(".git/HEAD", "");
+    for path in [".", "crates/x", "packages/rust/libs/x"] {
+        let dir = fixture.0.join(path);
+        let metadata = serde_json::json!({
+            "packages": [{"id":"x", "name":"x", "version":"1.0.0",
+                "source":"git+file:///fixture#revision",
+                "manifest_path":dir.join("Cargo.toml"),
+                "targets":[{"name":"x","kind":["lib"],"src_path":dir.join("src/lib.rs")}]}],
+            "resolve":{"nodes":[{"id":"x"}]}
+        });
+        let lock = create_lock(&serde_json::to_vec(&metadata).unwrap(), b"").unwrap();
+        assert_eq!(lock.packages["x-1.0.0"].git_subdir.as_deref(), Some(path));
+    }
+}

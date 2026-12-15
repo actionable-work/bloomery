@@ -165,6 +165,14 @@ in
           chmod -R u+w .
         fi
         ${pkg.metadata.installManifest or ""}runHook postUnpack
+        ${pkgs.buildPackages.python3}/bin/python3 - <<'PYTHON'
+        import os, tomllib
+        with open("Cargo.toml", "rb") as manifest:
+            actual = tomllib.load(manifest).get("package", {}).get("name")
+        expected = os.environ["PKG_NAME"]
+        if actual != expected:
+            raise SystemExit(f"Expected package {expected}, found {actual} in Cargo.toml. Run bloomery sync.")
+        PYTHON
       '';
 
       configurePhase = ''
@@ -190,14 +198,8 @@ in
 
         ENTRY="$LIB_PATH"
         if [ ! -f "$ENTRY" ]; then
-          ${lib.optionalString (!(pkg.isWorkspace or false)) ''
           echo "Missing library $ENTRY for $PKG_NAME. Run 'bloomery sync' to refresh target metadata." >&2
           exit 1
-        ''}
-          echo "Warning: No library entrypoint found for ${pname}, creating stub"
-          mkdir -p src
-          echo "pub fn __bloomery_stub() {}" > src/lib.rs
-          ENTRY="src/lib.rs"
         fi
 
         ${import ./dependencies.nix {inherit lib tools;} {inherit dependencyBindings;}}

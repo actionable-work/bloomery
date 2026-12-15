@@ -26,6 +26,7 @@ pub struct BloomeryLock {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BloomeryPackage {
+    pub git_subdir: Option<String>,
     pub lib_path: Option<String>,
     pub crate_types: Vec<String>,
     pub build_script: Option<String>,
@@ -389,6 +390,7 @@ mod tests {
                 (
                     "crate-a-1.0.0".to_owned(),
                     BloomeryPackage {
+                        git_subdir: None,
                         lib_path: None,
                         crate_types: Vec::new(),
                         build_script: None,
@@ -411,6 +413,7 @@ mod tests {
                 (
                     "crate-b-2.0.0".to_owned(),
                     BloomeryPackage {
+                        git_subdir: None,
                         lib_path: None,
                         crate_types: Vec::new(),
                         build_script: None,
@@ -629,6 +632,7 @@ mod tests {
         lock.packages.insert(
             unusual_key.clone(),
             BloomeryPackage {
+                git_subdir: None,
                 lib_path: None,
                 crate_types: Vec::new(),
                 build_script: None,

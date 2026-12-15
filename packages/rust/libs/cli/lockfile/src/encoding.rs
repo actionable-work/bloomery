@@ -35,6 +35,8 @@ struct FileLock {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FilePackage {
+    #[serde(rename = "git-subdir")]
+    git_subdir: Option<String>,
     #[serde(rename = "lib-path")]
     lib_path: Option<String>,
     #[serde(default, rename = "crate-types")]
@@ -111,6 +113,7 @@ pub(crate) fn encode(lock: &BloomeryLock) -> String {
             table.insert("lib-name", Item::Value(Value::from(lib_name.as_str())));
         }
         for (field, value) in [
+            ("git-subdir", &package.git_subdir),
             ("lib-path", &package.lib_path),
             ("build-script", &package.build_script),
             ("links", &package.links),
@@ -220,6 +223,7 @@ pub fn decode(text: &str) -> Result<BloomeryLock, String> {
         packages.insert(
             key.clone(),
             BloomeryPackage {
+                git_subdir: package.git_subdir.clone(),
                 lib_path: package.lib_path.clone(),
                 crate_types: package.crate_types.clone(),
                 build_script: package.build_script.clone(),

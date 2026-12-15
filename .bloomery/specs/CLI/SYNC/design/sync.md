@@ -92,6 +92,9 @@ separate from rejecting an invalid configuration file.
 
 ## Bloomery lock format and publication
 
+Sync records each Git package’s `git-subdir` from Cargo’s manifest path relative
+to the checkout root. The root is `.`. Nested paths use `/` separators.
+
 Emit the version-5 TOML contract consumed by the Nix builders. The file stores
 each resolution once; the Nix reader expands it to full records.
 

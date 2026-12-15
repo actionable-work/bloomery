@@ -568,3 +568,10 @@ title = "Member manifest fingerprints"
 manual = false
 design = "design/sync.md#bloomery-lock-format-and-publication"
 ears = { type = "ubiquitous", system = "Bloomery", action = "record normalized member manifest hashes during sync" }
+
+[[requirements]]
+id = "CLI-SYNC-LOCKS-055"
+title = "Git checkout paths"
+manual = false
+design = "design/sync.md#bloomery-lock-format-and-publication"
+ears = { type = "ubiquitous", system = "Bloomery", action = "record git-subdir from each Git manifest relative to its checkout, using . for the root" }

@@ -18,10 +18,8 @@
           }
           // (args.checks or {});
       });
-  # Overrides use the expanded version-3 shape, so expand the fixture first.
   fixtureLock = content: let
-    lockFormat = import ./workspace/lock-format.nix {inherit lib;};
-    base = builtins.removeAttrs (lockFormat.decode (builtins.fromTOML (builtins.readFile ../tests/basic-workspace/bloomery.lock))) ["cargo-lock-hash"];
+    base = builtins.removeAttrs (builtins.fromTOML (builtins.readFile ../tests/basic-workspace/bloomery.lock)) ["cargo-lock-hash"];
   in
     (import ./test-lock.nix {inherit lib;}) (lib.recursiveUpdate base (builtins.fromTOML content));
   library = import ./default.nix {inherit pkgs lib;};
@@ -160,7 +158,7 @@
     devShell.enable = false;
   };
   staleLock = fixtureLock ''
-    version = 3
+    version = 5
     cargo-lock-hash = "0000000000000000000000000000000000000000000000000000000000000000"
 
     [packages."bin-calc-0.1.0"]

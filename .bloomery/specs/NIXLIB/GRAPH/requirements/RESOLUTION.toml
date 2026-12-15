@@ -310,10 +310,10 @@ ears = { type = "event", trigger = "a version-5 bloomery.lock is read", system =
 
 [[requirements]]
 id = "NIXLIB-GRAPH-RESOLUTION-031"
-title = "Expanded records remain decodable"
+title = "Older locks require regeneration"
 manual = false
 design = "design/resolution.md#bloomery-lock"
-ears = { type = "event", trigger = "given version-3 data", system = "the lock decoder", action = "read its full package and context records unchanged" }
+ears = { type = "event", trigger = "given a lock older than version 5", system = "the lock decoder", action = "reject the lock with guidance to run bloomery sync" }
 
 [[requirements]]
 id = "NIXLIB-GRAPH-RESOLUTION-032"

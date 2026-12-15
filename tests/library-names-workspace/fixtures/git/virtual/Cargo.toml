@@ -1,0 +1,2 @@
+[workspace]
+members = ["packages/rust/libs/x", "packages/rust/libs/x/src/child"]

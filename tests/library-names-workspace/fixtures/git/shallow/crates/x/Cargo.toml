@@ -1,0 +1,7 @@
+[lib]
+name = "actual_library"
+
+[package]
+edition = "2021"
+name = "different-name"
+version = "0.1.0"
