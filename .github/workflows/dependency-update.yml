@@ -35,6 +35,9 @@ jobs:
         # Bloomery syncs itself with its own development build, inside the dev
         # shell, which provides the Rust toolchain sync needs.
         run: nix develop . --command nix run .#bloomery:dev -- sync --update
+      - name: Provide gh
+        # The self-hosted runner has git but not the GitHub CLI.
+        run: echo "$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#gh)/bin" >> "$GITHUB_PATH"
       - name: Open or update pull request
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
