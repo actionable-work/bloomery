@@ -101,7 +101,7 @@ impl KeySpec {
 }
 
 /// Increment when the catalog changes.
-pub const CATALOG_VERSION: u32 = 21;
+pub const CATALOG_VERSION: u32 = 22;
 
 fn is_check_control(path: &[&str]) -> bool {
     matches!(
@@ -741,6 +741,12 @@ pub const CATALOG: &[CatalogEntry] = &[
         documentation: "Maximum slow test exceptions per crate.",
     },
     recommended_check!("slowTests", "Fail on long literal waits in tests."),
+    CatalogEntry {
+        path: &["checks", "soak"],
+        value_type: ValueType::UnsignedUpTo(i64::MAX as u64),
+        recommended: None,
+        documentation: "Extra shuffled passes of every Rust test binary per build (default 0). Try 2 to 5 in CI. A failure stops that binary and reports the seed.",
+    },
     CatalogEntry {
         path: &["checks", "slowTests", "thresholdMs"],
         value_type: ValueType::PositiveInteger,

@@ -195,6 +195,8 @@ impl EvalCost {
     }
 }
 
+pub use bloomery_check_support::model::HuntVariant;
+
 pub trait NixBackend: Send + Sync {
     fn eval_cost(
         &self,
@@ -206,6 +208,16 @@ pub trait NixBackend: Send + Sync {
         Err("this backend cannot measure Nix evaluation".into())
     }
     fn host_system(&self, root: &Path) -> Result<String, String>;
+    fn hunt(
+        &self,
+        _root: &Path,
+        _system: &str,
+        _attributes: &[&str],
+        _first: u64,
+        _repeat: u32,
+    ) -> Result<Vec<HuntVariant>, String> {
+        Err("Nix backend does not support seeded builds".into())
+    }
     /// Read one system's check catalog.
     fn catalog(&self, root: &Path, system: &str) -> Result<SystemCatalog, String>;
     /// Resolve derivation paths and output metadata for the requested
@@ -566,6 +578,22 @@ impl NixCli {
     }
 }
 
+pub fn hunt_expression(attributes: &[&str], first: u64, repeat: u32) -> String {
+    let names = attributes
+        .iter()
+        .map(|name| nix_string_literal(name))
+        .collect::<Vec<_>>()
+        .join(" ");
+    format!(
+        r#"checks: builtins.concatMap (name:
+            let check = builtins.getAttr name checks; in
+            if check ? hunt then builtins.genList (i:
+                let seed = {first} + i; variant = check.hunt seed; in
+                [name seed variant.drvPath variant.outPath]) {repeat}
+            else []) [{names}]"#
+    )
+}
+
 impl NixBackend for NixCli {
     fn eval_cost(
         &self,
@@ -606,6 +634,52 @@ impl NixBackend for NixCli {
                 * 1000.0)
                 .round() as u64,
         })
+    }
+
+    fn hunt(
+        &self,
+        root: &Path,
+        system: &str,
+        attributes: &[&str],
+        first: u64,
+        repeat: u32,
+    ) -> Result<Vec<HuntVariant>, String> {
+        let projection = hunt_expression(attributes, first, repeat);
+        let mut args = eval_base_args();
+        args.extend([
+            "--json".into(),
+            format!(".#checks.{system}").into(),
+            "--apply".into(),
+            projection.into(),
+        ]);
+        let bytes = self.run_catalog_command(root, &args, "hunt planning")?;
+        let plans: Vec<(String, u64, String, String)> =
+            serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+        let mut variants = Vec::new();
+        // Bound argv size while letting Nix schedule the variants concurrently.
+        for batch in plans.chunks(512) {
+            let paths: Vec<_> = batch.iter().map(|p| p.2.clone()).collect();
+            if !paths.iter().all(|path| valid_derivation_path(path)) {
+                return Err("invalid hunting derivation".into());
+            }
+            let output =
+                self.run_catalog_output(root, &batch_build_args(&paths, false), "hunt builds")?;
+            let valid = if output.status.success() {
+                None
+            } else {
+                let outputs: Vec<_> = batch.iter().map(|p| p.3.clone()).collect();
+                Some(self.validate_outputs(root, &outputs)?)
+            };
+            for (name, seed, drv, out) in batch {
+                variants.push(HuntVariant {
+                    check: nix_check_id(system, name),
+                    seed: *seed,
+                    derivation: drv.clone(),
+                    passed: valid.as_ref().is_none_or(|paths| paths.contains(out)),
+                });
+            }
+        }
+        Ok(variants)
     }
 
     fn host_system(&self, _root: &Path) -> Result<String, String> {

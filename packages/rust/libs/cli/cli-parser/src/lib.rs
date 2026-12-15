@@ -583,8 +583,17 @@ enum RawCheckOperation {
     Failures(RawFailureArgs),
     /// Retrieve the retained details for one failure ID.
     Details(RawDetailsArgs),
-    /// List flake evidence from this workspace's locally retained runs.
+    /// List local flake evidence or hunt Rust tests with --repeat N --check GLOB.
     Flakes {
+        /// Build N shuffled variants per selected test check.
+        #[arg(long, requires = "check", conflicts_with_all = ["limit", "offset"])]
+        repeat: Option<u32>,
+        /// Select Rust test checks by ID or glob.
+        #[arg(long, requires = "repeat")]
+        check: Option<String>,
+        /// Start with this seed (use --repeat 1 to replay).
+        #[arg(long, requires = "repeat")]
+        seed: Option<u64>,
         #[arg(long, default_value_t = 0)]
         offset: usize,
         #[arg(long, default_value_t = DEFAULT_PAGE_LIMIT)]
@@ -615,7 +624,17 @@ impl From<RawCheckOperation> for CheckOperation {
             RawCheckOperation::List(args) => Self::List(args.into()),
             RawCheckOperation::Failures(args) => Self::Failures(args.into()),
             RawCheckOperation::Details(args) => Self::Details(args.into()),
-            RawCheckOperation::Flakes { offset, limit } => Self::Flakes { offset, limit },
+            RawCheckOperation::Flakes {
+                repeat: Some(repeat),
+                check: Some(check),
+                seed,
+                ..
+            } => Self::Hunt {
+                check,
+                repeat,
+                seed,
+            },
+            RawCheckOperation::Flakes { offset, limit, .. } => Self::Flakes { offset, limit },
             RawCheckOperation::Timings {
                 run,
                 limit,

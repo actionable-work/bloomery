@@ -40,6 +40,7 @@
     else map (binding: binding.dependency) buildScriptBindings
   ),
   override ? {},
+  soak ? 0,
   defaultRustcFlags ? [],
   edition ? null,
   isProcMacro ? null,
@@ -88,8 +89,14 @@
     then timeout
     else throw "bloomery: ${pname} test.timeoutSeconds must be a positive integer";
 in
-  stdenv.mkDerivation (_finalAttrs:
+  stdenv.mkDerivation (finalAttrs: let
+    runner =
+      if finalAttrs ? BLOOMERY_SCHEDULE
+      then tools.seededRunner
+      else tools.bloomery-test-runner;
+  in
     {
+      passthru.hunt = seed: finalAttrs.finalPackage.overrideAttrs {BLOOMERY_SCHEDULE = "hunt:${toString seed}";};
       name = "${pname}-${version}-test";
       inherit pname version src crateDrv;
 
@@ -286,7 +293,7 @@ in
         for file in tests/*.rs tests/*/main.rs; do
           if [ -f "$file" ]; then tests+=("$file"); fi
         done
-        ${tools.bloomery-test-runner}/bin/bloomery-test-runner \
+        ${runner}/bin/bloomery-test-runner \
           ${toString timeoutSeconds} ${mode} \
           "''${tests[@]}" -- "$EDITION_FLAG" -L dependency=_deps \
           "''${EXTERN_FLAGS[@]}" "''${BUILD_SCRIPT_FLAGS[@]}" "''${EXTRA_LINK_FLAGS[@]}" \
@@ -302,4 +309,5 @@ in
         runHook postInstall
       '';
     }
-    // userEnv)
+    // userEnv
+    // lib.optionalAttrs (soak > 0) {BLOOMERY_SCHEDULE = "soak:${toString soak}";})

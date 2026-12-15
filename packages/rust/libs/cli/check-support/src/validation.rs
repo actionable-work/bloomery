@@ -53,6 +53,20 @@ pub fn validate_args(args: &CheckArgs) -> Result<(), CheckError> {
                 return Err(CheckError::usage("failure ID must not be empty"));
             }
         }
+        Some(CheckOperation::Hunt {
+            check,
+            repeat,
+            seed,
+        }) => {
+            if check.is_empty()
+                || *repeat == 0
+                || seed.unwrap_or(0).saturating_add(u64::from(*repeat) - 1) > i64::MAX as u64
+            {
+                return Err(CheckError::usage(
+                    "hunting requires --check, positive --repeat and seeds within 0..=9223372036854775807",
+                ));
+            }
+        }
         Some(CheckOperation::Flakes { offset, limit }) => validate_page_values(*offset, *limit)?,
         Some(CheckOperation::Timings(args)) => validate_page_values(0, args.limit)?,
         Some(CheckOperation::Health(health)) => {

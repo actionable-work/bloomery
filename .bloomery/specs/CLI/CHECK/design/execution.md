@@ -253,3 +253,15 @@ per derivation and per alternating test in private workspace history
 outside the run directories. List evidence with `bloomery check flakes`
 in text or JSON, including check, optional test, derivation and the
 failed and passed run IDs. History errors leave run status unchanged.
+
+## Seeded test runs
+
+Run `bloomery check flakes --repeat N --check GLOB` to schedule distinct
+Rust test derivations together. Each seed selects a shuffle order and
+thread count. Report passes, failures and failed seeds per test, retain
+hunt evidence separately from identical-input findings in flake history,
+and print a single-seed replay command for each failed variant.
+
+Set `checks.soak` to repeat whole test binaries after their ordinary pass
+inside the same build. Stop on failure and identify the seed. Zero extra
+runs is the default. Unused controls preserve ordinary derivation paths.

@@ -479,3 +479,10 @@ mod tests {
         assert!(value.is_char_boundary(value.len()));
     }
 }
+
+pub struct HuntVariant {
+    pub check: String,
+    pub seed: u64,
+    pub derivation: String,
+    pub passed: bool,
+}

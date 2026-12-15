@@ -117,3 +117,16 @@ Or drop into an isolated shell with preconfigured `rustc`, `cargo`, and dev tool
 ```bash
 nix develop
 ```
+
+### Reproducing intermittent Rust test failures
+
+Run `bloomery check flakes --repeat 8 --check '*:my-crate:test'` to build
+eight variants together. Nix schedules them within its job limits. Each seed
+chooses a shuffle order and a libtest thread count (1, 2, 4 or 8). Copy the
+printed replay command to run a failed seed against the same source. Thread
+scheduling can still vary. Use `bloomery check flakes` to review local evidence.
+
+For CI, try `soak = 2` under `[checks]` in `.bloomery/config.toml`, or 5 for
+a longer run. Each newly built Rust test binary runs normally and then repeats
+in full with seeds starting at 1. A failure stops that binary and reports the
+seed. Cached builds skip the work. The default is 0 extra passes.

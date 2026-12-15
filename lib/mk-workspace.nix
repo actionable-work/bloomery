@@ -1172,6 +1172,7 @@ in
         in {
           name = mkCheckName wpkg.name "test";
           value = builderTest {
+            inherit (cfg.checks) soak;
             pkg = wpkg;
             src = cratePath;
             inherit crateDrv edition;

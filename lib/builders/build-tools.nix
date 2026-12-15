@@ -2,10 +2,20 @@
 # ordinary packages, so running their own tests never recurses into checks.
 {pkgs}: let
   workspace = import ../mk-workspace.nix {pkgs = pkgs.buildPackages;};
+  tools =
+    (workspace {
+      root = ../..;
+      source.members = ["bloomery-test-runner" "bloomery-topcoat-bundler"];
+      checks.enable = false;
+      devShell.enable = false;
+    }).packages;
 in
-  (workspace {
-    root = ../..;
-    source.members = ["bloomery-test-runner" "bloomery-topcoat-bundler"];
-    checks.enable = false;
-    devShell.enable = false;
-  }).packages
+  tools
+  // {
+    seededRunner = tools.bloomery-test-runner.overrideAttrs {
+      postUnpack = ''
+        mv src/process.rs src/ordinary.rs
+        cp ${../../packages/rust/bins/test-runner/seeded/process.rs} src/process.rs
+      '';
+    };
+  }

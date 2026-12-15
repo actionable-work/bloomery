@@ -1594,3 +1594,65 @@ fn failed_test_then_success_produces_advisory_local_evidence() {
     fs::remove_dir_all(root).unwrap();
     fs::remove_dir_all(cache).unwrap();
 }
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-FLAKE-008"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-FLAKE-010"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-FLAKE-011"))]
+fn hunt_builds_a_batch_and_retains_failed_seeds() {
+    let (root, cache) = fixture(true);
+    let mut script = NixFixture::new(&root);
+    let system = host();
+    discover_calls(&mut script, &system, &["example:test", "example:doc"]);
+    let expression = crate::check_command::catalog::hunt_expression(&["example:test"], 1, 2);
+    let plans = json!([
+        ["example:test", 1, "/nix/store/a.drv", "/nix/store/a"],
+        ["example:test", 2, "/nix/store/b.drv", "/nix/store/b"]
+    ]);
+    script.expect(&eval_args(&system, expression), &plans.to_string());
+    let batch = script.expect(
+        &strings(&[
+            "build",
+            "--no-link",
+            "--no-write-lock-file",
+            "--no-update-lock-file",
+            "--keep-going",
+            "/nix/store/a.drv^*",
+            "/nix/store/b.drv^*",
+        ]),
+        "",
+    );
+    fs::write(batch.join("status"), "1").unwrap();
+    validity(
+        &mut script,
+        &[("/nix/store/a", false), ("/nix/store/b", true)],
+    );
+    for (drv, status) in [("/nix/store/a.drv", "failed"), ("/nix/store/b.drv", "ok")] {
+        let row = json!({"kind":"unit","binary":"example","test":"race","status":status});
+        script.expect(&strings(&["log", drv]), &format!("@bloomery-test {row}\n"));
+    }
+    let mut args = request();
+    args.operation = Some(CheckOperation::Hunt {
+        check: "*example:*".into(),
+        repeat: 2,
+        seed: Some(1),
+    });
+    let (exit, stdout, _) = invoke(args, &root, &cache, &script.backend(), true);
+    script.verify().unwrap();
+    assert_eq!(
+        exit,
+        ExitCode::FAILURE,
+        "{}",
+        String::from_utf8_lossy(&stdout)
+    );
+    let doc: Value = serde_json::from_slice(&stdout).unwrap();
+    let rows = RunStore::open(&root, Some(&cache))
+        .unwrap()
+        .flakes()
+        .unwrap();
+    assert_eq!(doc["result"]["tests"], json!(rows));
+    assert_eq!(rows[0]["passes"], 1);
+    assert_eq!(rows[0]["failed_seeds"], json!([1]));
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(cache).unwrap();
+}

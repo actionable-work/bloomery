@@ -177,10 +177,34 @@ impl RunStore {
         if history.len() == before {
             return Ok(());
         }
+        self.write_history(&history)
+    }
+
+    pub fn retain_hunt(&self, rows: &[Value]) -> io::Result<()> {
+        let _lock = self.lock_history()?;
+        let mut history = self.flakes()?;
+        history.extend_from_slice(rows);
+        self.write_history(&history)
+    }
+
+    fn write_history(&self, history: &[Value]) -> io::Result<()> {
         let temp = self.namespace.join("flakes.json.tmp");
         write_private_file(&temp, &serde_json::to_vec(&history)?)?;
         fs::rename(temp, self.namespace.join("flakes.json"))?;
         File::open(&self.namespace)?.sync_all()
+    }
+
+    fn lock_history(&self) -> io::Result<File> {
+        private_open_options()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(self.namespace.join("flakes.lock"))
+            .and_then(|file| {
+                file.lock()?;
+                Ok(file)
+            })
     }
 
     pub fn finalize_with_flakes(
@@ -192,16 +216,7 @@ impl RunStore {
             return self.finalize(allocation, record);
         }
         // Serialize comparisons through publication so concurrent runs see one another.
-        let lock = private_open_options()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(self.namespace.join("flakes.lock"))
-            .and_then(|file| {
-                file.lock()?;
-                Ok(file)
-            });
+        let lock = self.lock_history();
         let findings = match &lock {
             Ok(_) => self.compare_runs(allocation, record),
             Err(error) => Err(io::Error::other(error.to_string())),

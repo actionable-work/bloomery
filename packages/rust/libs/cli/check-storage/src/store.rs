@@ -1252,6 +1252,23 @@ fi
     }
 
     #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-FLAKE-011"))]
+    fn retains_seeds_across_hunts() {
+        let (root, cache) = paths();
+        let store = RunStore::open(&root, Some(&cache)).unwrap();
+        for seed in [1, 2] {
+            store
+                .retain_hunt(&[serde_json::json!({"test":"race","failed_seeds":[seed]})])
+                .unwrap();
+        }
+        let rows = store.flakes().unwrap();
+        assert_eq!(rows[0]["failed_seeds"][0], 1);
+        assert_eq!(rows[1]["failed_seeds"][0], 2);
+        fs::remove_dir_all(root).unwrap();
+        fs::remove_dir_all(cache).unwrap();
+    }
+
+    #[test]
     #[cfg_attr(any(), bloomery("CLI-CHECK-FLAKE-004"))]
     #[cfg_attr(any(), bloomery("CLI-CHECK-FLAKE-005"))]
     fn alternating_tests_in_failed_builds_survive_pruning() {

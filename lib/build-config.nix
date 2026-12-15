@@ -51,7 +51,7 @@
     ];
     flags = ["rustc" "test" "clippy" "doc" "doctest"];
     devShell = ["enable" "packages" "shellHook"];
-    checks = ["enable" "profile" "crates" "packages" "lockFreshness" "workspaceDependencies" "noDefaultFeatures" "vulnerabilities" "licenses" "bans" "codeHealth" "specifications" "clippySuppressions" "slowTests" "testDuration" "evalCost" "unusedDependencies"];
+    checks = ["soak" "enable" "profile" "crates" "packages" "lockFreshness" "workspaceDependencies" "noDefaultFeatures" "vulnerabilities" "licenses" "bans" "codeHealth" "specifications" "clippySuppressions" "slowTests" "testDuration" "evalCost" "unusedDependencies"];
     features = ["cratesIoIndex"];
   };
 
@@ -73,7 +73,9 @@
     else config;
 
   checkCheckProfile = checks:
-    if checks ? profile && !(elem checks.profile ["dev" "cargo" "release"])
+    if checks ? soak && !(isInt checks.soak && checks.soak >= 0)
+    then throw "bloomery: checks.soak must be a nonnegative integer"
+    else if checks ? profile && !(elem checks.profile ["dev" "cargo" "release"])
     then throw "bloomery: checks.profile must be one of \"dev\", \"cargo\", or \"release\""
     else checks;
 

@@ -449,6 +449,11 @@
 
       # ── Checks & CI ──────────────────────────────────────────────────────────
       checks = {
+        soak = lib.mkOption {
+          type = types.ints.unsigned;
+          default = 0;
+          description = "Extra shuffled passes of each Rust test binary. Try 2 to 5 in CI.";
+        };
         enable = lib.mkOption {
           type = types.bool;
           default = false;

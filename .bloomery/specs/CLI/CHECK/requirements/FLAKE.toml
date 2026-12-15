@@ -49,3 +49,45 @@ title = "Separate build outcomes from budget failures"
 manual = false
 design = "design/execution.md#flake-evidence"
 ears = { type = "ubiquitous", system = "Bloomery", action = "retain the build outcome before duration and evaluation cost budgets affect the check result for flake comparisons" }
+
+[[requirements]]
+id = "CLI-CHECK-FLAKE-008"
+title = "Schedule hunt variants"
+manual = false
+design = "design/execution.md#seeded-test-runs"
+ears = { type = "ubiquitous", system = "Bloomery", action = "schedule distinct seeded variants together for each selected Rust test check when hunting" }
+
+[[requirements]]
+id = "CLI-CHECK-FLAKE-009"
+title = "Vary libtest scheduling"
+manual = false
+design = "design/execution.md#seeded-test-runs"
+ears = { type = "ubiquitous", system = "Bloomery", action = "derive shuffle order and thread count reproducibly from each hunting seed" }
+
+[[requirements]]
+id = "CLI-CHECK-FLAKE-010"
+title = "Report hunt results"
+manual = false
+design = "design/execution.md#seeded-test-runs"
+ears = { type = "ubiquitous", system = "Bloomery", action = "report per-test pass and failure counts and failed seeds with replay commands" }
+
+[[requirements]]
+id = "CLI-CHECK-FLAKE-011"
+title = "Retain hunt evidence"
+manual = false
+design = "design/execution.md#seeded-test-runs"
+ears = { type = "ubiquitous", system = "Bloomery", action = "retain seeded hunt results in private workspace flake history" }
+
+[[requirements]]
+id = "CLI-CHECK-FLAKE-012"
+title = "Soak test binaries"
+manual = false
+design = "design/execution.md#seeded-test-runs"
+ears = { type = "ubiquitous", system = "Bloomery", action = "run the configured number of extra shuffled passes per binary in the same build and fail with the seed on error" }
+
+[[requirements]]
+id = "CLI-CHECK-FLAKE-013"
+title = "Preserve ordinary checks"
+manual = false
+design = "design/execution.md#seeded-test-runs"
+ears = { type = "ubiquitous", system = "Bloomery", action = "preserve ordinary test derivations when hunting and soak are disabled" }

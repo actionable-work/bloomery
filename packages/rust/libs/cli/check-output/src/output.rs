@@ -1166,6 +1166,16 @@ pub fn flakes(rows: &[Value], offset: usize, limit: usize, json_mode: bool) -> V
         } else {
             String::new()
         };
+        if let Some(seeds) = row.get("failed_seeds") {
+            text.push_str(&format!(
+                "{}{test} hunt from seed {} passed {} failed {} failed seeds {seeds}\n",
+                field("check"),
+                row["first_seed"],
+                row["passes"],
+                row["failures"]
+            ));
+            continue;
+        }
         text.push_str(&format!(
             "{}{test} {} failed in {}, passed in {}\n",
             field("check"),
