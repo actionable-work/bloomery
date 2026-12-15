@@ -73,7 +73,7 @@ enable = true # Generate per-crate type-check entries.
 
 [checks.evalCost]
 allocatedBytes = 268435456
-enable = false
+enable = true
 regressionPercent = 10
 thunks = 2000000
 
