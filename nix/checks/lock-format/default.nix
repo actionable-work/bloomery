@@ -1,4 +1,4 @@
-# Version-5 bloomery.lock reader cases, one check per requirement.
+# Version-5 and version-6 bloomery.lock reader cases, one check per requirement.
 {
   pkgs,
   lib,

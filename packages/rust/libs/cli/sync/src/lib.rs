@@ -1,4 +1,6 @@
 mod manifest;
+use bloomery_releases as cooldown;
+pub use cooldown::{Hold, Overrides};
 mod metadata;
 #[cfg(test)]
 mod naming_tests;
@@ -106,6 +108,7 @@ pub struct SyncRecommendation {
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct SyncReport {
+    pub held_back: Vec<Hold>,
     pub reconciled_locks: Vec<String>,
     pub updated_ecosystems: Vec<String>,
     pub skipped_updates: Vec<String>,
@@ -147,7 +150,38 @@ pub fn run(
     stdout: &mut impl Write,
     stderr: &mut impl Write,
 ) -> Result<SyncReport, SyncError> {
+    run_with_options(
+        root,
+        selection,
+        Overrides::default(),
+        runner,
+        stdout,
+        stderr,
+    )
+}
+
+pub fn run_with_options(
+    root: &Path,
+    selection: &UpdateSelection,
+    options: Overrides,
+    runner: &mut impl CommandRunner,
+    stdout: &mut impl Write,
+    stderr: &mut impl Write,
+) -> Result<SyncReport, SyncError> {
     let (plan, loaded_config) = preflight(root, selection, runner)?;
+    if !plan.update_rust && (options.cooldown.is_some() || options.cutoff.is_some()) {
+        return Err(SyncError::new(
+            "preflight",
+            "--cooldown and --cutoff require Rust updates",
+        ));
+    }
+    let policy = cooldown::Policy::from_config(loaded_config.raw.as_ref(), &options)
+        .map_err(|e| SyncError::new("preflight", e))?;
+    let mut releases = Releases {
+        policy,
+        registry: cooldown::Registry::new(cooldown::CratesIo::from_env()),
+        held_back: Vec::new(),
+    };
     let flakes = traversal::discover(root, &loaded_config)?;
     let recommendations = collect_recommendations(&loaded_config);
     emit_recommendations(&recommendations, stderr)?;
@@ -164,7 +198,15 @@ pub fn run(
             let path = state.flake.display();
             write_progress(stdout, format_args!("Synchronizing flake {path}"), &state)?;
         }
-        sync_flake(flake, &plan, runner, stdout, stderr, &mut state)?;
+        sync_flake(
+            flake,
+            &plan,
+            runner,
+            stdout,
+            stderr,
+            &mut state,
+            &mut releases,
+        )?;
         if flake.has_cargo {
             reconciled_locks
                 .extend(["Cargo.lock", "bloomery.lock"].map(|lock| flake.lock_path(lock)));
@@ -178,6 +220,7 @@ pub fn run(
     state.flake.clear();
     write_completion(stdout, &plan, reconciled_nix_lock, &state)?;
     Ok(SyncReport {
+        held_back: releases.held_back,
         reconciled_locks,
         updated_ecosystems: plan
             .selected_names()
@@ -192,6 +235,29 @@ pub fn run(
     })
 }
 
+struct Releases {
+    policy: cooldown::Policy,
+    registry: cooldown::Registry<cooldown::CratesIo>,
+    held_back: Vec<Hold>,
+}
+
+fn pin_release(
+    root: &Path,
+    runner: &mut impl CommandRunner,
+    spec: &str,
+    version: &str,
+) -> Result<(), String> {
+    let args = ["update", "-p", spec, "--precise", version].map(OsString::from);
+    let output = runner
+        .run(OsStr::new("cargo"), &args, root)
+        .map_err(|e| e.to_string())?;
+    if output.succeeded() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&output.stderr).into_owned())
+    }
+}
+
 fn sync_flake(
     flake: &traversal::Flake,
     plan: &UpdatePlan,
@@ -199,6 +265,7 @@ fn sync_flake(
     stdout: &mut impl Write,
     stderr: &mut impl Write,
     state: &mut RunState,
+    releases: &mut Releases,
 ) -> Result<(), SyncError> {
     let root = &flake.root;
     if plan.update_nix {
@@ -220,6 +287,16 @@ fn sync_flake(
         return Ok(());
     }
 
+    let path = root.join("Cargo.lock");
+    let original = if plan.update_rust
+        && path
+            .try_exists()
+            .map_err(|e| state.failure("Cargo.lock", e.to_string()))?
+    {
+        Some(std::fs::read(&path).map_err(|e| state.failure("Cargo.lock", e.to_string()))?)
+    } else {
+        None
+    };
     let cargo_manifest = root.join("Cargo.toml");
     let (progress, stage, arguments) = if plan.update_rust {
         (
@@ -251,8 +328,31 @@ fn sync_flake(
     )?;
     if plan.update_rust {
         forward_stream(&output.stdout, stdout, "Cargo update output", state)?;
+        let result = cooldown::enforce(
+            root,
+            original.as_deref(),
+            &releases.policy,
+            &mut releases.registry,
+            |spec, version| pin_release(root, runner, spec, version),
+        );
+        let holds = result.map_err(|error| {
+            let restored = match original {
+                Some(bytes) => std::fs::write(path, bytes),
+                None => std::fs::remove_file(path),
+            };
+            match restored {
+                Ok(()) => state.failure("release cooldown", error),
+                Err(e) => state.failure(
+                    "Cargo.lock recovery",
+                    format!("{error}. Restore failed: {e}"),
+                ),
+            }
+        })?;
+        for hold in holds {
+            write_progress(stdout, &hold, state)?;
+            releases.held_back.push(hold);
+        }
     }
-
     write_progress(stdout, "Reading final locked Cargo metadata", state)?;
     let final_metadata_arguments = cargo_metadata_arguments(&cargo_manifest, true);
     let final_metadata = execute(
@@ -273,8 +373,10 @@ fn sync_flake(
             format!("unable to read '{}': {error}", cargo_lock_path.display()),
         )
     })?;
-    let bloomery_lock = metadata::create_lock(&final_metadata.stdout, &cargo_lock)
+    let mut bloomery_lock = metadata::create_lock(&final_metadata.stdout, &cargo_lock)
         .map_err(|error| state.failure("Bloomery lock generation", error))?;
+    cooldown::snapshot(&mut bloomery_lock, &cargo_lock, &mut releases.registry)
+        .map_err(|e| state.failure("registry snapshot", e))?;
     let candidate = serialize_candidate(&bloomery_lock)
         .map_err(|error| state.failure("Bloomery lock validation", error))?;
     state.completed("Bloomery lock generation");

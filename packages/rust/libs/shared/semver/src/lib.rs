@@ -14,7 +14,7 @@ enum Release {
     Stable,
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Version {
     core: Vec<u64>,
     release: Release,

@@ -16,6 +16,22 @@ Inspired by `oxalica/nocargo`, this flake:
 
 ---
 
+## Rust release policy
+
+`bloomery sync --update rust` accepts releases published by UTC midnight
+seven days ago. Already locked recent versions stay in place. Review the
+current, newest and eligible versions in the output or in JSON
+`result.held_back`. Use `--cooldown 48h`, `--cooldown 0` or an absolute
+`--cutoff 2026-01-01T00:00:00Z` for one run. Configure `sync.cooldownDays`
+and `sync.cooldownExempt` for persistent changes. Git, path and Nix inputs
+are outside the cooldown.
+
+Run `bloomery sync` to refresh crates.io publish times and yank status in
+`bloomery.lock` version 6. Templates enable `checks.yanked.enable`. Existing
+configs can opt in with `bloomery config upgrade`. The check uses the last
+snapshot offline. Document any exception under `[checks.yanked.exceptions]`
+with an exact key and reason such as `"example@1.2.3" = "Waiting for upstream fix"`.
+
 ## Check progress
 
 In CI, with redirected stderr or with `TERM=dumb`, `bloomery check` prints

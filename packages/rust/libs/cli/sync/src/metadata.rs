@@ -553,6 +553,8 @@ pub(crate) fn create_lock(metadata_json: &[u8], cargo_lock: &[u8]) -> Result<Blo
                 edition,
                 license: package.license.clone(),
                 license_file: package.license_file.clone(),
+                yanked: None,
+                published: None,
             },
         );
     }

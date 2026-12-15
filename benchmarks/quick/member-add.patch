@@ -32,9 +32,9 @@
 +
 +[packages."extra-0.1.0"]
 +lib-name = "extra"
-@@ -30,0 +40 @@
+@@ -32,0 +42 @@
 +    "extra-0.1.0",
-@@ -33,0 +44,3 @@
+@@ -35,0 +46,3 @@
 +
 +[contexts."extra-0.1.0"]
 +packages = ["extra-0.1.0"]

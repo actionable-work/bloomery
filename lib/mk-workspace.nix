@@ -78,7 +78,7 @@ in
     dependencyPolicyChecksEnabled =
       cfg.checks.enable
       && (
-        cfg.checks.vulnerabilities.enable || cfg.checks.licenses.enable || cfg.checks.bans.enable
+        cfg.checks.yanked.enable || cfg.checks.vulnerabilities.enable || cfg.checks.licenses.enable || cfg.checks.bans.enable
       );
     vulnerabilityChecksEnabled = cfg.checks.enable && cfg.checks.vulnerabilities.enable;
 
@@ -407,7 +407,7 @@ in
         actualHash = lockData."cargo-lock-hash" or lockData.cargo_lock_hash or null;
       in
         if !(builtins.elem (lockData.version or null) lockFormat.supportedVersions)
-        then throw "bloomery: Unsupported bloomery.lock version in '${lockName}'; expected version 5. Run 'bloomery sync' to regenerate it."
+        then throw "bloomery: Unsupported bloomery.lock version in '${lockName}'; expected version 5 or 6. Run 'bloomery sync' to regenerate it."
         else if throwOnOutOfDate && stale != null
         then throw "bloomery: ${stale.package.name} manifest changed since bloomery.lock was generated; run bloomery sync"
         else if dependencyPolicyChecksEnabled && actualHash != expectedHash
@@ -1546,10 +1546,31 @@ in
     in
       lib.optionalAttrs config.enable (lib.listToAttrs (map forMember selectedWorkspacePackages));
 
+    # The yank policy covers every registry pin, including inactive targets.
+    yankCheck = lib.optionalAttrs cfg.checks.yanked.enable {
+      "workspace:yanked" = builders.policyTool {
+        name = "workspace-yanked";
+        family = "yanked";
+        member = "workspace";
+        config = cfg.checks.yanked;
+        entries =
+          map (package: {
+            inherit package;
+            inherit (package) name version;
+            metadata =
+              if (lockManifest.version or null) == 6
+              then lockManifest.packages.${package.id} or {}
+              else {};
+            pathText = "Cargo.lock";
+          })
+          parsed.externalPackages;
+      };
+    };
+
     dependencyPolicyChecks =
       if vulnerabilityChecksEnabled && cfg.rustsecAdvisoryDb == null
       then throw "bloomery: checks.vulnerabilities.enable requires the rustsecAdvisoryDb input."
-      else memberPolicyChecks "bans" // memberPolicyChecks "licenses" // memberPolicyChecks "vulnerabilities";
+      else yankCheck // memberPolicyChecks "bans" // memberPolicyChecks "licenses" // memberPolicyChecks "vulnerabilities";
 
     checks =
       treefmtCheck

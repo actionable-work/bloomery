@@ -1,6 +1,6 @@
 mod licenses;
-mod semver;
 mod vulnerabilities;
+mod yanked;
 
 use serde::Deserialize;
 use std::{env, fs, process::ExitCode};
@@ -9,6 +9,7 @@ use std::{env, fs, process::ExitCode};
 #[serde(tag = "family", content = "config", rename_all = "lowercase")]
 enum Policy {
     Licenses(licenses::Config),
+    Yanked(yanked::Config),
     Vulnerabilities(vulnerabilities::Config),
 }
 
@@ -26,6 +27,8 @@ struct Entry {
     version: String,
     path_text: String,
     license: Option<String>,
+    yanked: Option<bool>,
+    published: Option<String>,
     source: Option<String>,
     #[serde(default)]
     is_workspace: bool,
@@ -50,6 +53,7 @@ fn check(input: Input) -> Result<Findings, String> {
     let mut findings = Findings::default();
     match input.policy {
         Policy::Licenses(config) => config.scan(&input.member, &input.entries, &mut findings),
+        Policy::Yanked(config) => config.scan(&input.member, &input.entries, &mut findings)?,
         Policy::Vulnerabilities(config) => {
             config.scan(&input.member, &input.entries, &mut findings)?
         }

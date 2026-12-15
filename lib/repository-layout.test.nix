@@ -62,7 +62,7 @@ in {
 
   testApprovedDependencyLicenseAllowlistIsConfigured = {
     expr = projectConfig.checks.licenses.allow;
-    expected = ["Apache-2.0" "BSD-3-Clause" "MIT" "Unicode-3.0"];
+    expected = ["Apache-2.0" "BSD-3-Clause" "CDLA-Permissive-2.0" "ISC" "MIT" "Unicode-3.0"];
   };
 
   testProjectIncludesBothLicenseTexts = {

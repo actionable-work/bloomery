@@ -34,13 +34,20 @@ pub enum ColorChoice {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CliCommand {
-    SkillExport { out: Option<PathBuf>, force: bool },
+    SkillExport {
+        out: Option<PathBuf>,
+        force: bool,
+    },
     Init(InitArgs),
     Check(CheckArgs),
     Build(BuildArgs),
     Disk(DiskArgs),
     Review,
-    Sync { update: Option<String> },
+    Sync {
+        update: Option<String>,
+        cooldown: Option<String>,
+        cutoff: Option<String>,
+    },
     Config(ConfigArgs),
     Spec(SpecArgs),
 }

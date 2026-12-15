@@ -197,3 +197,10 @@ paths = ["packages/rust/**/*.rs"]
 
 [specs]
 dir = "specs"
+
+[checks.yanked]
+enable = true
+
+[sync]
+cooldownDays = 7
+cooldownExempt = []

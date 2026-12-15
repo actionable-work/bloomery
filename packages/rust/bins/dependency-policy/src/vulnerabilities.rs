@@ -1,7 +1,5 @@
-use crate::{
-    Entry, Findings,
-    semver::{Range, Version},
-};
+use crate::{Entry, Findings};
+use bloomery_semver::{Range, Version};
 use serde::Deserialize;
 use std::{
     collections::HashMap,
@@ -176,7 +174,7 @@ fn load(dir: &Path, records: &mut Vec<Advisory>) -> Result<(), String> {
     Ok(())
 }
 
-fn crates_io(source: Option<&str>) -> bool {
+pub(crate) fn crates_io(source: Option<&str>) -> bool {
     matches!(
         source.map(|s| s.trim_end_matches('/')),
         Some(

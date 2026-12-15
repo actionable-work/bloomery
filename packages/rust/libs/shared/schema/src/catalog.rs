@@ -101,7 +101,7 @@ impl KeySpec {
 }
 
 /// Increment when the catalog changes.
-pub const CATALOG_VERSION: u32 = 22;
+pub const CATALOG_VERSION: u32 = 23;
 
 fn is_check_control(path: &[&str]) -> bool {
     matches!(
@@ -556,6 +556,22 @@ pub const CATALOG: &[CatalogEntry] = &[
     recommended_check!(
         "noDefaultFeatures",
         "Require default features to be disabled on workspace dependencies."
+    ),
+    CatalogEntry {
+        path: &["sync", "cooldownDays"],
+        value_type: ValueType::UnsignedUpTo(365000),
+        recommended: Some(DefaultValue::Integer(7)),
+        documentation: "Minimum crates.io release age in days before UTC midnight. Zero disables filtering.",
+    },
+    CatalogEntry {
+        path: &["sync", "cooldownExempt"],
+        value_type: ValueType::StringList,
+        recommended: Some(DefaultValue::StringList(&[])),
+        documentation: "Crates.io package names exempt from the release cooldown.",
+    },
+    recommended_check!(
+        "yanked",
+        "Reject yanked crates.io versions as of the last sync."
     ),
     CatalogEntry {
         path: &["checks", "vulnerabilities", "enable"],
@@ -1296,6 +1312,14 @@ fn flake_key(path: &[&str]) -> Option<KeySpec> {
 }
 
 fn license_override_key(path: &[&str]) -> Option<KeySpec> {
+    if let ["checks", "yanked", "exceptions", selector] = path {
+        return (selector.contains('@') && valid_package_selector(selector)).then(|| KeySpec {
+            path: path.iter().map(|segment| (*segment).to_owned()).collect(),
+            value_type: ValueType::String,
+            recommended: None,
+            documentation: "Reason for allowing this exact yanked name@version.",
+        });
+    }
     let ["checks", "licenses", "overrides", selector] = path else {
         return None;
     };
@@ -1368,6 +1392,7 @@ pub const DYNAMIC_TABLES: &[&[&str]] = &[
     &["checks", "codeHealth", "crateExceptions", "<manifest>"],
     &["checks", "slowTests", "exceptions"],
     &["checks", "licenses", "overrides"],
+    &["checks", "yanked", "exceptions"],
     &["formatters", "<name>"],
     &["flakes", "<name>"],
     &["optimize", "<bin>", "systems", "<system>"],
@@ -1540,6 +1565,31 @@ fn validate_slow_tests(raw: &Value) -> Result<(), Diagnostic> {
 
 /// Validate a raw configuration tree against the schema catalog.
 pub fn validate_raw(raw: &Value) -> Result<(), Diagnostic> {
+    if let Some(entries) =
+        raw_at(raw, &["checks", "yanked", "exceptions"]).and_then(Value::as_table)
+    {
+        for (key, reason) in entries {
+            if !key.contains('@')
+                || !valid_package_selector(key)
+                || reason.as_str().is_none_or(|v| v.trim().is_empty())
+            {
+                return Err(Diagnostic::new(
+                    "ConfigurationError",
+                    "checks.yanked.exceptions requires exact name@version keys with nonempty reasons",
+                ));
+            }
+        }
+    }
+    if let Some(names) = raw_at(raw, &["sync", "cooldownExempt"]).and_then(Value::as_array)
+        && names
+            .iter()
+            .any(|v| !v.as_str().is_some_and(valid_package_name))
+    {
+        return Err(Diagnostic::new(
+            "ConfigurationError",
+            "sync.cooldownExempt requires crate names",
+        ));
+    }
     let mut diagnostics = Vec::new();
     if let Value::Table(table) = raw {
         let mut path = Vec::new();

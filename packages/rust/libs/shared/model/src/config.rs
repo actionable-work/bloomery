@@ -23,6 +23,8 @@ pub struct Config {
     #[serde(default)]
     pub features: Option<toml::Value>,
     #[serde(default)]
+    pub sync: Option<toml::Value>,
+    #[serde(default)]
     pub formatters: Option<toml::Value>,
     // Per-binary optimized build entries. Owned and evaluated by the flake
     // interface; kept opaque to the CLI apart from schema cataloguing and type
@@ -47,6 +49,7 @@ impl Default for Config {
             dev_shell: None,
             checks: None,
             features: None,
+            sync: None,
             formatters: None,
             optimize: None,
             flakes: None,

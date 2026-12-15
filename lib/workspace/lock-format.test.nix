@@ -75,6 +75,32 @@ in {
     };
   };
 
+  testLockVersionSixPreservesReleaseAndSourceMetadata = {
+    expr = let
+      result = lockFormat.decode (lib.recursiveUpdate lock {
+        version = 6;
+        manifest-hashes.app = "digest";
+        packages."app-0.1.0".git-subdir = "nested/app";
+        packages."dep-1.0.0" = {
+          published = "2025-01-01T00:00:00Z";
+          yanked = false;
+        };
+      });
+    in {
+      inherit (result.packages."dep-1.0.0") published yanked;
+      inherit (result.packages."app-0.1.0") git-subdir;
+      inherit (result) manifest-hashes;
+      contexts = result.contexts == decoded.contexts;
+    };
+    expected = {
+      published = "2025-01-01T00:00:00Z";
+      yanked = false;
+      git-subdir = "nested/app";
+      manifest-hashes.app = "digest";
+      contexts = true;
+    };
+  };
+
   testLockOlderVersionsFail = {
     expr = builtins.all (version: fails (lockFormat.decode (lock // {inherit version;}))) [3 4];
     expected = true;

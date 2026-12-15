@@ -11,7 +11,7 @@ use std::process::ExitCode;
 
 pub(crate) fn run_sync_at(
     root: &Path,
-    update: Option<&str>,
+    (update, options): (Option<&str>, bloomery_sync::Overrides),
     json_mode: bool,
     color: output::ColorMode,
     stdout: &mut impl Write,
@@ -46,9 +46,10 @@ pub(crate) fn run_sync_at(
     if json_mode {
         let mut progress = Vec::new();
         let mut diagnostics = Vec::new();
-        return match bloomery_sync::run(
+        return match bloomery_sync::run_with_options(
             root,
             &selection,
+            options,
             &mut runner,
             &mut progress,
             &mut diagnostics,
@@ -85,9 +86,10 @@ pub(crate) fn run_sync_at(
             &mut *stderr,
             output::color_enabled(output::Stream::Stderr, false, color),
         );
-        let result = bloomery_sync::run(
+        let result = bloomery_sync::run_with_options(
             root,
             &selection,
+            options,
             &mut runner,
             &mut stdout_writer,
             &mut stderr_writer,
@@ -269,6 +271,7 @@ mod tests {
     #[cfg_attr(any(), bloomery("CLI-INTERFACE-OUTPUT-007"))]
     fn sync_json_contains_structured_completion_and_partial_failure_data() {
         let report = SyncReport {
+            held_back: vec![],
             reconciled_locks: vec!["Cargo.lock".to_owned(), "bloomery.lock".to_owned()],
             updated_ecosystems: vec!["rust".to_owned()],
             skipped_updates: vec!["nix".to_owned()],

@@ -62,6 +62,38 @@ This keeps the projected manifest and library selection intact. If a library
 includes binary sources or code reads the original manifest bytes, supply
 an explicit `fileset` or `src` override that includes those inputs.
 
+## Release selection and yank status
+
+The sync command uses Cargo's crates.io sparse index and requests version
+timestamps once per package name from crates.io. With `CARGO_NET_OFFLINE=true`
+it uses the locally cached sparse index, including its publication timestamps.
+Refresh the index before relying on offline data. Missing release data fails sync.
+
+For `bloomery sync --update` and `bloomery sync --update rust`, start with
+Cargo's resolution. Retry precise pins until every new crates.io release is
+eligible. Cargo validates incoming constraints. A release exactly at the
+deadline qualifies. A recent version already in the lock can remain.
+Prereleases require an existing prerelease pin. Git, path and flake inputs
+are unaffected.
+
+Set `sync.cooldownDays` to the number of days before today's UTC midnight
+(default 7, zero disables), and `sync.cooldownExempt` to an array of crate names.
+Override the age with `--cooldown 2d`, `--cooldown 12h` or `--cooldown 0`.
+Use `--cutoff 2026-02-03T00:00:00Z` to supply the final inclusive RFC3339
+instant directly. Human output and JSON `result.held_back` list current,
+newest and eligible releases with publication times.
+
+Version 6 of `bloomery.lock` records `published` and `yanked`. The optional
+`checks.yanked.enable` policy uses the snapshot from the last sync without
+network access. Templates enable it. Omitted checks are disabled and
+`bloomery config upgrade` recommends enabling them. Update a yanked pin or
+record a narrow exception with a reason.
+
+```toml
+[checks.yanked.exceptions]
+"example@1.2.3" = "Waiting for the upstream compatibility fix"
+```
+
 ## Per-Crate Derivation Graph
 
 Every crate in `Cargo.lock` is compiled by `builderCrate` into a dedicated Nix store derivation:

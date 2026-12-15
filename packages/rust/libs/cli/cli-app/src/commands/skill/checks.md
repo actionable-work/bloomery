@@ -99,6 +99,9 @@ for build coverage. Review dependency findings under
 `checks.workspaceDependencies`, `checks.unusedDependencies`, `checks.bans`,
 `checks.licenses` (including `checks.licenses.overrides`) and
 `checks.vulnerabilities` (including `checks.vulnerabilities.informational`).
+Inspect `workspace:yanked` and `checks.yanked` against the last sync snapshot. Update the affected
+crate or document a temporary `name@version` reason in `checks.yanked.exceptions`.
+
 For lint and score changes inspect `checks.clippySuppressions`,
 `checks.codeHealth` and `checks.codeHealth.weights`. Look up existing
 crate allowances in `checks.codeHealth.crateExceptions` by

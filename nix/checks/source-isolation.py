@@ -85,11 +85,11 @@ def freshness():
     reset()
     text = lock.read_text()
     missing = text[:text.index("[manifest-hashes]")] + text[text.index("[packages."):]
-    for version in (4, 5):
-        lock.write_text(missing.replace("version = 5", f"version = {version}"))
+    for version in (4, 5, 6):
+        lock.write_text(missing.replace("version = 6", f"version = {version}", 1))
         if version == 4:
             evaluate("Unsupported bloomery.lock version")
-            evaluate("expected version 5. Run 'bloomery sync'")
+            evaluate("expected version 5 or 6. Run 'bloomery sync'")
         else:
             evaluate(error)
     reset()
@@ -260,7 +260,15 @@ def registry():
     (root / ".cargo/config.toml").write_text(
         '[source.crates-io]\nreplace-with="local"\n[source.local]\ndirectory="vendor"\n')
     append(root / "crates/other/Cargo.toml", '\n[dependencies]\nitoa = "1"\n')
-    for version in ("1.0.9", "1.0.10"):
+    # Directory replacement bypasses Cargo's sparse cache. Supply the release
+    # records sync reads offline alongside the vendored packages.
+    index = Path.home() / ".cargo/registry/index/index.crates.io-1949cf8c6b5b557f/.cache/it/oa/itoa"
+    index.parent.mkdir(parents=True, exist_ok=True)
+    versions = ("1.0.9", "1.0.10")
+    index.write_bytes(b"\0".join(json.dumps({
+        "vers": version, "pubtime": "2023-12-09T01:26:26Z", "yanked": False,
+    }).encode() for version in versions))
+    for version in versions:
         vendor = root / "vendor" / ("itoa-" + version)
         (vendor / "src").mkdir(parents=True)
         (vendor / "src/lib.rs").touch()
