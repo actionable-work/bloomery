@@ -3,7 +3,7 @@ id: SKILL
 name: Agent Skill Export
 tagline: Share Bloomery workflows with coding agents.
 description: |
-  Export embedded skill documents for verification, specification management
+  Export embedded skill documents for verification, Nix check design, specification management
   and workspace maintenance from any directory.
 ---
 

@@ -225,11 +225,11 @@
     {
       "manifest_path": "packages/rust/libs/cli/cli-app/Cargo.toml",
       "name": "bloomery-cli-app",
-      "overall_score": 96.12,
-      "sloc": 1577,
+      "overall_score": 96.1,
+      "sloc": 1578,
       "subscores": {
         "complexity": 1.03,
-        "crateSize": 1.54,
+        "crateSize": 1.56,
         "duplication": 0.0,
         "nesting": 0.0,
         "size": 1.31
@@ -252,9 +252,9 @@
       "manifest_path": "packages/rust/libs/cli/cli-parser/Cargo.toml",
       "name": "bloomery-cli-parser",
       "overall_score": 99.9,
-      "sloc": 726,
+      "sloc": 740,
       "subscores": {
-        "complexity": 0.09,
+        "complexity": 0.08,
         "crateSize": 0.0,
         "duplication": 0.0,
         "nesting": 0.0,
@@ -395,7 +395,7 @@
       "manifest_path": "packages/rust/libs/docs/consistency/Cargo.toml",
       "name": "bloomery-docs-consistency",
       "overall_score": 99.1,
-      "sloc": 605,
+      "sloc": 619,
       "subscores": {
         "complexity": 0.17,
         "crateSize": 0.0,
@@ -511,14 +511,14 @@
     {
       "manifest_path": "packages/rust/libs/shared/schema/Cargo.toml",
       "name": "bloomery-schema",
-      "overall_score": 88.92,
-      "sloc": 1996,
+      "overall_score": 89.48,
+      "sloc": 1984,
       "subscores": {
-        "complexity": 0.77,
-        "crateSize": 9.92,
+        "complexity": 0.52,
+        "crateSize": 9.68,
         "duplication": 0.0,
         "nesting": 0.0,
-        "size": 0.39
+        "size": 0.32
       }
     },
     {
@@ -574,7 +574,7 @@
       }
     }
   ],
-  "input_digest": "ba1eb0994254b41e8f41b147cfee1d5f2944b117323a201fdb3651f5684c57f4",
+  "input_digest": "64974ed5856a0e52c2908b8c0798e61cbc34caf3a2050cf1d74d6759ae1b56be",
   "policy": {
     "scoring": {
       "crateSlocLimit": 1500,
@@ -599,11 +599,11 @@
   "schema_version": 4,
   "workspace": {
     "crate_count": 44,
-    "overall_score": 94.47,
-    "sloc": 34588,
+    "overall_score": 94.5,
+    "sloc": 34605,
     "subscores": {
-      "complexity": 0.51,
-      "crateSize": 4.33,
+      "complexity": 0.49,
+      "crateSize": 4.31,
       "duplication": 0.02,
       "nesting": 0.0,
       "size": 0.67

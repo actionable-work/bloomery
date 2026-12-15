@@ -44,6 +44,19 @@ incremental derivations. Inspect unexpected growth first. For an intentional
 change, replace only the affected middle-column values with the measurements
 from the failure log, review the diff and rerun the check.
 
+### Budget history
+
+These are historical measurements. Use the TSV for the active thresholds.
+
+| Change | Metric | Before | After |
+| --- | --- | ---: | ---: |
+| Rust test runner | standard.thunks | 950,533 | 1,032,620 |
+| Shared build-script runner (C1) | standard.packages | 1,092 | 1,105 |
+| Rust artifact staging (C3) | simple.thunks | 884,169 | 965,770 |
+
+Lazy builder-tool evaluation brought simple to 884,883 thunks, down 8.4% from C3. Mutation samples force only package
+paths, while the unmodified fixture still measures both graphs.
+
 ## Full suite
 
 Use `nix run .#bench -- --help` for the Python harness options and

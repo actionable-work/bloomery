@@ -58,3 +58,37 @@ For older formats, preview migrations and missing recommendations with
 to compare configured values with recommendations. Apply migrations with
 `bloomery config upgrade` instead of bumping the version by hand. Review
 newly enabled checks and other defaults, then run `bloomery check`.
+
+## Start and inspect a project
+
+Use `bloomery help init` for options and `bloomery init my-app` for a new workspace. Preview the four guides
+with `bloomery skill export` anywhere. Install with
+`bloomery skill export --out .agents/skills`. Review local changes before
+`bloomery skill export --out .agents/skills --force` replaces skill files.
+
+Run `bloomery build` for production packages. If evaluation reports missing
+external target metadata, regenerate the lock with `bloomery sync` even if
+Cargo.lock is unchanged. A nonzero build script exit fails the build.
+Read its stderr and fix the script or supply missing sandbox inputs.
+Rename conflicting dependency assets before the binary merge. Inspect
+store costs with `bloomery disk` and drill down with `bloomery disk tree`.
+
+## Find the owning table
+
+Use `bloomery config document` to annotate configured keys and
+`bloomery config unset KEY` to remove an override. Replace angle brackets
+with project names. Check omission behavior before removing a value.
+
+- Start with `build` for members and locks, `build.flags` for compiler
+  arguments and `build.toolchain` for tools. Under `build.profile`, select
+  `build.profile.dev`, `build.profile.test` or `build.profile.release`.
+  Look in `features` for a local index and `devShell` for developer tools.
+- Configure subprojects under `flakes` using `flakes.<name>`. For training
+  scripts use `optimize` and `optimize.<bin>`. Choose stages with
+  `optimize.<bin>.pgo` and `optimize.<bin>.bolt`. Under
+  `optimize.<bin>.systems`, set CPU overrides in `optimize.<bin>.systems.<system>`.
+- Set formatting policy in `formatters`. Check `formatters.alejandra` and
+  `formatters.deadnix` for Nix, `formatters.rustfmt` for Rust,
+  `formatters.shellcheck` and `formatters.shfmt` for shell,
+  `formatters.taplo` and `formatters.toml-sort` for TOML, and
+  `formatters.yamlfmt` for YAML. Extra tools use `formatters.<name>`.

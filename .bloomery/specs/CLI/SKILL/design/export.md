@@ -1,7 +1,10 @@
 # Skill export
 
-Embed three independent workflows so agents load only relevant instructions.
-Checks cover selection, retained diagnostics and baseline review. Specifications
+Embed four independent workflows so agents load only relevant instructions.
+Checks cover selection, timings, flake investigation and baseline review.
+Nix check design covers module isolation, profiling and evaluation budgets.
+Require examples for every parser command path and inline names for every
+catalog table, including parameterized tables and their parents. Specifications
 cover EARS and evidence links. Workspace maintenance pairs configuration
 upgrades with dependency and lock synchronization. Each SKILL.md starts with
 YAML name and use-case description fields. Keep every CLI example in an inline

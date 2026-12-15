@@ -5,7 +5,7 @@ A pure Nix library for building Rust applications and workspaces directly from `
 Inspired by `oxalica/nocargo`, this flake:
 - **Direct `Cargo.lock` parsing**: Reads package versions and dependency trees purely in Nix using `builtins.fromTOML` (no external code generation).
 - **Zero Git index inputs**: Eliminates the multi-gigabyte `crates.io-index` git repository input entirely.
-- **Isolated resolution via `bloomery.lock`**: The `bloomery sync` CLI generates a static, lightweight lock manifest pinning active features and dependencies for instant (<1ms) evaluation.
+- **Isolated resolution via `bloomery.lock`**: The `bloomery sync` CLI generates a static, lightweight lock manifest pinning active features and dependencies and external target metadata for evaluation without Cargo.
 - **Direct source fetching with zero IFD**: Downloads crates.io dependencies via `pkgs.fetchurl` using the SHA-256 checksums already recorded in `Cargo.lock`.
 - **Pure `rustc` compiler driver**:
   - Compiles `.rlib` dependencies and `proc-macro` crates independently.
@@ -23,6 +23,49 @@ plain progress to stderr at each stage, every 30 seconds and at completion.
 Set `BLOOMERY_PROGRESS_INTERVAL` to whole seconds or `0` to silence these lines.
 Interactive terminals keep the live status line. `--json` suppresses both modes.
 
+## Upgrading to the unreleased version
+
+1. Run `bloomery sync` with the updated CLI and commit the regenerated locks.
+   Missing external target metadata now stops evaluation even when Cargo.lock
+   is unchanged. If the workspace cannot evaluate, use a standalone CLI.
+2. Fix scripts that exit unsuccessfully or emit `cargo::error`. Their stderr
+   is in the build log. Declare required tools and inputs in `overrides.nix`.
+   Rename dependency assets that collide at the same relative path with
+   different content or types. Identical files still merge.
+3. Isolate shared test state. Playwright now runs files concurrently using
+   one worker per build core (up to four). Set `workers = 1;` in
+   `playwrightTest` to serialize them. Rust integration binaries also run in
+   parallel. Use `test.parallelIntegrationTests = false;` in the member's
+   `overrides.nix` to serialize execution. Investigate hangs before changing
+   the new 900-second per-binary deadline via `test.timeoutSeconds`.
+4. Preview `bloomery config upgrade --dry-run` before applying recommendations.
+   Templates and upgrades enable slow-wait detection and both budgets below.
+   Omitted switches stay off. With `checks.slowTests.enable`, the
+   `static:slow-tests` check rejects literal Rust sleeps and Playwright
+   timers at or above 1000 ms by default. Prefer a controlled clock or a
+   condition wait. For a timing contract use
+   `#[cfg_attr(any(), bloomery(slow = "Measures timer drift"))]` or
+   `tag: ['@bloomery:slow Measures timer drift']`.
+5. Initialize both budgets before editing tests. Bloomery itself commits
+   both summaries, including Playwright measurements.
+6. Expect one full rebuild. Library derivations are no longer named after the
+   workspace member that resolves them, so members that resolve a dependency
+   identically now share one build, and store path names change.
+
+## Inspecting a run
+
+Use `bloomery check timings` for build and evaluation costs, add `--tests`
+for individual Rust and Playwright cases or `--binaries` for Rust binaries
+and Playwright suites. Select an older run with `--run RUN`. Cached
+derivations produce no new build times.
+
+Review local pass/fail pairs with `bloomery check flakes`. Try
+`bloomery check flakes --repeat 8 --check '*:my-crate:test'` and replay
+a failure with `--repeat 1 --seed 3` and the same selector, substituting
+the reported seed. Set `checks.soak` for extra passes of freshly built
+Rust binaries (default zero). Preview all four agent guides with
+`bloomery skill export` or install with `bloomery skill export --out .agents/skills`.
+
 ## Adopting test duration budgets
 
 Set `checks.testDuration.enable = true` in `.bloomery/config.toml`. Before
@@ -36,6 +79,16 @@ notices in CI. A local write run accepts them, including slow tests added in
 the same edit that first measures a check. Commit baseline updates so CI can
 enforce subsequent regressions and new slow tests. Repeating initialization
 keeps existing limits in force.
+
+Defaults allow 5 s per Rust test, 15 s per Rust binary, 10 s per browser
+test and 180 s per derivation including compilation. After adoption, the
+reference is the larger of the configured limit and accepted time. A finding
+requires exceeding it by more than the larger of `regressionPercent` (50%)
+and `regressionMs` (2000 ms). Meeting the limit retires the allowance.
+Inspect findings with
+`bloomery check details f1 --run RUN`. Reduce fixtures, share setup or
+split independent cases. A justified slow-test exception exempts only
+the individual case. Aggregate budgets still apply.
 
 ## Budgeting Nix evaluation
 

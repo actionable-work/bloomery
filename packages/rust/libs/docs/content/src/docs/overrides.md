@@ -24,6 +24,10 @@ An `overrides.nix` file can be an attribute set or a function taking `{ pkgs, li
   nativeBuildInputs = [ pkgs.pkg-config ];
   buildInputs = [ pkgs.openssl pkgs.zlib ];
 
+  # Integration binaries run concurrently by default. Serialize shared state.
+  test.parallelIntegrationTests = false;
+  test.timeoutSeconds = 900; # positive seconds per unit or integration binary
+
   # Native framework asset aggregation
   assets = [ ./data.json ];
   assetDirs = [ "templates" "styles" ];
@@ -50,10 +54,15 @@ An `overrides.nix` file can be an attribute set or a function taking `{ pkgs, li
 
 Bloomery automatically detects and forwards static assets for Rust web, GUI, and game engines (such as Topcoat, Dioxus, Bevy, and Leptos):
 
-- **Default Directories**: Standard directories named `assets/`, `static/`, and `public/` in library or binary crates are automatically discovered and aggregated into `$out/bin/assets/`.
+- **Default Directories**: Standard directories named `assets/`, `static/`, and `public/` in library or binary crates are automatically discovered and installed under their own names in `$out/bin/` and `$out/share/<bin>/`.
 - **Custom Asset Directories (`assetDirs`)**: Declare custom directory names to collect from the crate source (e.g. `assetDirs = [ "templates" "fonts" ];`).
 - **Explicit Assets (`assets`)**: Provide explicit path expressions or derivations to bundle (e.g. `assets = [ ./config.toml pkgs.my-data ];`).
 - **Downstream Aggregation**: Libraries propagate their assets transitively; the final binary derivation merges upstream library assets with its own crate assets.
+
+Dependencies merge in sorted output-path order. Identical files share a
+destination. Conflicting contents or types fail the build before overrides.
+Rename one source and update its references. Workspace files fill gaps,
+binary-local files override them and explicit assets win in declaration order.
 
 ---
 
@@ -67,4 +76,3 @@ Overrides are merged automatically with the following precedence:
 
 > [!TIP]
 > Both hyphenated (`openssl-sys`) and underscored (`openssl_sys`) override identifiers are recognized and normalized automatically.
-

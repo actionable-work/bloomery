@@ -121,6 +121,30 @@ shellHook = ""                  # bash setup hook
 enable = true                   # generate Nix checks
 profile = "dev"                 # check graph: "dev", "cargo", or "release"
 
+soak = 0                        # extra seeded runs per successful Rust binary
+
+[checks.slowTests]
+enable = true
+thresholdMs = 1000
+playwrightRoots = ["packages/playwright"]
+
+[checks.testDuration]
+enable = true
+baseline = ".bloomery/test-duration-summary.json"
+rustTestMs = 5000
+binaryMs = 15000
+playwrightTestMs = 10000
+checkMs = 180000
+regressionPercent = 50
+regressionMs = 2000
+maxExceptionsPerCrate = 5
+
+[checks.evalCost]
+enable = true
+thunks = 2000000
+allocatedBytes = 268435456
+regressionPercent = 10
+
 [checks.crates]
 enable = true                   # generate per-crate type-check entries
 
@@ -239,7 +263,7 @@ extraOutputs = { eachSystem, perSystemWorkspace }: {
       # serverTimeout = 30000;
       # testTimeout = 30000;
       # workers = 1;           # keep serial execution
-      # fullyParallel = false; # also split one file's tests across workers
+      # fullyParallel = true; # also split one file's tests across workers
     };
   });
 };

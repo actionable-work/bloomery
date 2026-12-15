@@ -41,7 +41,7 @@ id = "CLI-SKILL-EXPORT-006"
 title = "Identify workflows to agents"
 manual = false
 design = "design/export.md"
-ears = { type = "event", trigger = "skills are exported", system = "bloomery", action = "provide checks, specifications and workspace maintenance documents with YAML name and use-case description fields" }
+ears = { type = "event", trigger = "skills are exported", system = "bloomery", action = "provide checks, Nix check design, specifications and workspace maintenance documents with YAML name and use-case description fields" }
 
 [[requirements]]
 id = "CLI-SKILL-EXPORT-007"
@@ -63,3 +63,10 @@ title = "Machine-readable export"
 manual = false
 design = "design/export.md"
 ears = { type = "event", trigger = "skill export receives --json", system = "bloomery", action = "report preview documents or written paths in the shared success envelope" }
+
+[[requirements]]
+id = "CLI-SKILL-EXPORT-010"
+title = "Cover the CLI and configuration in exported skills"
+manual = false
+design = "design/export.md"
+ears = { type = "event", trigger = "the skill suite is tested", system = "bloomery", action = "report every command path and schema table missing from the embedded workflows" }

@@ -7,6 +7,7 @@ use std::process::ExitCode;
 
 const SKILLS: &[(&str, &str)] = &[
     ("bloomery-checks", include_str!("skill/checks.md")),
+    ("bloomery-nix-checks", include_str!("skill/nix-checks.md")),
     ("bloomery-specs", include_str!("skill/specs.md")),
     ("bloomery-workspace", include_str!("skill/workspace.md")),
 ];

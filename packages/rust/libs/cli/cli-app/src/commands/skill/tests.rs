@@ -39,7 +39,12 @@ fn preview_without_workspace_and_reject_read_only_writes() {
 fn documents_identify_their_workflow() {
     assert_eq!(
         SKILLS.iter().map(|(name, _)| *name).collect::<Vec<_>>(),
-        ["bloomery-checks", "bloomery-specs", "bloomery-workspace"]
+        [
+            "bloomery-checks",
+            "bloomery-nix-checks",
+            "bloomery-specs",
+            "bloomery-workspace"
+        ]
     );
     for (name, text) in SKILLS {
         let (description, body) = text
@@ -61,13 +66,22 @@ fn every_example_parses() {
             if index % 2 == 1 && part.starts_with("bloomery ") {
                 // Examples use single-token placeholders and shell-quoted globs.
                 let args = part.split_whitespace().map(|word| word.trim_matches('\''));
-                parse_from(args).unwrap_or_else(|error| panic!("{name}: {part}: {error}"));
+                if let Err(error) = parse_from(args) {
+                    assert!(
+                        part.starts_with("bloomery help ")
+                            && error.kind() == bloomery_cli_parser::ParseErrorKind::DisplayHelp,
+                        "{name}: {part}: {error}"
+                    );
+                }
                 examples += 1;
             } else {
                 assert!(
-                    part.lines().all(|line| line == "---"
-                        || (!line.contains("--")
-                            && !line.split_whitespace().any(|word| word == "bloomery"))),
+                    (index % 2 == 1
+                        && (part.starts_with("nix run ")
+                            || part.starts_with("NIX_SHOW_STATS=1 nix eval ")))
+                        || part.lines().all(|line| line == "---"
+                            || (!line.contains("--")
+                                && !line.split_whitespace().any(|word| word == "bloomery"))),
                     "{name}: put commands and flags in complete inline examples: {part}"
                 );
             }
@@ -142,4 +156,43 @@ fn json_reports_preview_content_or_written_paths() {
         assert_eq!(fs::read_to_string(path).unwrap(), *text);
     }
     fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-SKILL-EXPORT-010"))]
+fn skills_cover_commands_and_config_tables() {
+    use bloomery_model::catalog::{CATALOG, DYNAMIC_TABLES};
+    use std::collections::BTreeSet;
+
+    let spans: BTreeSet<_> = SKILLS
+        .iter()
+        .flat_map(|(_, text)| text.split('`').skip(1).step_by(2))
+        .collect();
+    let mut missing = BTreeSet::new();
+    for path in bloomery_cli_parser::command_paths() {
+        let command = format!("bloomery {path}");
+        if !spans.iter().any(|span| {
+            span.strip_prefix(&command)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
+        }) {
+            missing.insert(command);
+        }
+    }
+
+    let tables = CATALOG
+        .iter()
+        .map(|entry| &entry.path[..entry.path.len() - 1])
+        .chain(DYNAMIC_TABLES.iter().copied());
+    for table in tables {
+        for depth in 1..=table.len() {
+            let name = table[..depth].join(".");
+            if !spans.contains(name.as_str()) {
+                missing.insert(name);
+            }
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "Missing from exported skills: {missing:#?}"
+    );
 }

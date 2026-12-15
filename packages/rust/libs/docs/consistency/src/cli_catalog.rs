@@ -12,6 +12,10 @@ pub fn command_paths() -> BTreeSet<String> {
     let mut paths = BTreeSet::new();
 
     let commands = [
+        CliCommand::SkillExport {
+            out: None,
+            force: false,
+        },
         CliCommand::Init(Default::default()),
         CliCommand::Check(Default::default()),
         CliCommand::Build(Default::default()),
@@ -32,10 +36,20 @@ pub fn command_paths() -> BTreeSet<String> {
     for command in &commands {
         paths.insert(command.name().to_string());
     }
+    paths.insert("skill export".to_string());
     // `disk tree` is a subcommand represented by a boolean flag in the model.
     paths.insert("disk tree".to_string());
 
     let check_operations = [
+        CheckOperation::Flakes {
+            offset: 0,
+            limit: 20,
+        },
+        CheckOperation::Timings(bloomery_cli_types::TimingsArgs {
+            view: bloomery_cli_types::TimingView::Checks,
+            run: None,
+            limit: 20,
+        }),
         CheckOperation::List(Default::default()),
         CheckOperation::Failures(Default::default()),
         CheckOperation::Details(DetailsArgs {

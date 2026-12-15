@@ -24,6 +24,8 @@ rustc = "rustc"
 stdenv = "stdenv"
 
 [checks]
+# Optional extra seeded Rust binary passes after success (default 0).
+# soak = 2
 enable = true
 profile = "dev"
 
@@ -64,6 +66,7 @@ size = 20
 [checks.crates]
 enable = true
 
+# Run bloomery check --init-eval-costs and commit .bloomery/eval-cost-summary.json.
 [checks.evalCost]
 allocatedBytes = 268435456
 enable = true
@@ -85,6 +88,7 @@ enable = true
 [checks.packages]
 enable = true
 
+# static:slow-tests flags literal waits at or above thresholdMs.
 [checks.slowTests]
 enable = true
 playwrightRoots = ["packages/playwright"]
@@ -98,6 +102,8 @@ maxUntiedTests = 0
 requireCrateOwnership = false
 untiedTests = "report"
 
+# Run bloomery check --init-durations before edits, including Playwright.
+# Commit the summary and use bloomery check --no-write in CI.
 [checks.testDuration]
 baseline = ".bloomery/test-duration-summary.json"
 binaryMs = 15000

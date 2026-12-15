@@ -1359,42 +1359,31 @@ fn valid_advisory_id(value: &str) -> bool {
         && issue.bytes().all(|character| character.is_ascii_digit())
 }
 
+/// Table families with user-defined keys. Each prefix is also a table.
+pub const DYNAMIC_TABLES: &[&[&str]] = &[
+    &["checks", "specifications", "requirementExceptions", "<id>"],
+    &["checks", "specifications", "untiedExceptions", "<path>"],
+    &["checks", "specifications", "testExceptions", "<test>"],
+    &["checks", "specifications", "crates", "<manifest>"],
+    &["checks", "codeHealth", "crateExceptions", "<manifest>"],
+    &["checks", "slowTests", "exceptions"],
+    &["checks", "licenses", "overrides"],
+    &["formatters", "<name>"],
+    &["flakes", "<name>"],
+    &["optimize", "<bin>", "systems", "<system>"],
+    &["optimize", "<bin>", "pgo"],
+    &["optimize", "<bin>", "bolt"],
+];
+
 /// Whether a path is a recognized table that may contain catalogued leaves.
 fn is_known_table(path: &[&str]) -> bool {
-    if (path.len() == 3 || path.len() == 4)
-        && path[..2] == ["checks", "specifications"]
-        && matches!(
-            path[2],
-            "requirementExceptions" | "untiedExceptions" | "testExceptions" | "crates"
-        )
-    {
-        return true;
-    }
-    if path == ["checks", "codeHealth", "crateExceptions"]
-        || (path.len() == 4 && path[..3] == ["checks", "codeHealth", "crateExceptions"])
-    {
-        return true;
-    }
-    if path == ["formatters"] || (path.len() == 2 && path[0] == "formatters") {
-        return true;
-    }
-    if path == ["flakes"] || (path.len() == 2 && path[0] == "flakes") {
-        return true;
-    }
-    if path == ["checks", "slowTests", "exceptions"] || path == ["checks", "licenses", "overrides"]
-    {
-        return true;
-    }
-    if path == ["optimize"] || (path.len() == 2 && path[0] == "optimize") {
-        return true;
-    }
-    if path.len() == 3
-        && path[0] == "optimize"
-        && (path[2] == "systems" || path[2] == "pgo" || path[2] == "bolt")
-    {
-        return true;
-    }
-    if path.len() == 4 && path[0] == "optimize" && path[2] == "systems" {
+    if DYNAMIC_TABLES.iter().any(|pattern| {
+        path.len() <= pattern.len()
+            && pattern
+                .iter()
+                .zip(path)
+                .all(|(key, part)| key.starts_with('<') || key == part)
+    }) {
         return true;
     }
     CATALOG

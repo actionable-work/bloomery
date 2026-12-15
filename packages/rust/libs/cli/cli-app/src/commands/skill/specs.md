@@ -36,3 +36,18 @@ Keep each test to at most five requirements and each requirement to at most
 five tests. Split broad stories or tests. Find unlinked tests with
 `bloomery spec candidates`, inspect links with `bloomery spec trace ID` and
 validate with `bloomery check`.
+
+Use `bloomery review` for requirements needing human review. Check `specs`
+for the root directory and `scanners` for discovery settings. Match source
+paths in `scanners.rust`, `scanners.nix` and `scanners.playwright` before
+changing evidence policy under `checks.specifications`.
+
+Map ownership under `checks.specifications.crates` using
+`checks.specifications.crates.<manifest>`. Investigate an existing waiver
+by its scope before changing a test. Look in
+`checks.specifications.requirementExceptions` for
+`checks.specifications.requirementExceptions.<id>`, in
+`checks.specifications.testExceptions` for
+`checks.specifications.testExceptions.<test>` and in
+`checks.specifications.untiedExceptions` for
+`checks.specifications.untiedExceptions.<path>`.

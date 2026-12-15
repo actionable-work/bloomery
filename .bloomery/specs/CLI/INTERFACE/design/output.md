@@ -90,6 +90,9 @@ them.
   and `check details` carry bounded pages with continuation metadata. See the
   [check schema](../../CHECK/design/diagnostics.md) and
   [retrieval contract](../../CHECK/design/details.md).
+- `check timings` ranks retained builds, individual cases or binary and suite
+  durations. `check flakes` lists local witness pairs or reports seeded hunt
+  outcomes with failed seeds. See [execution](../../CHECK/design/execution.md).
 - `build` carries the selected `systems` and a `packages` array whose entries
   carry name, system, status, and realized store path, plus a derivation path
   when the package failed. When `--check` is selected it also carries the gate

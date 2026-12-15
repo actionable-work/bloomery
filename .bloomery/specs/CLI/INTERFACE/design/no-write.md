@@ -17,7 +17,7 @@ Reject a write-required operation with a usage error (exit code 2) before
 preflights or command work can create or modify a file. This includes
 `skill export --out DIR`, `init`, `sync`, `spec add`, `spec set`, `spec remove`, `config set`,
 `config unset`, a writing `config upgrade`, `config document`, and
-`check health update`. Reject these operations even when they would otherwise
+`check health update`. Both `check --init-durations` and `check --init-eval-costs` require write mode. Reject these operations even when they would otherwise
 be idempotent. In particular, a rejected config mutation must not create a
 missing `.bloomery/config.toml`. The existing read-only `config upgrade
 --dry-run` and `--diff` modes remain available with `--no-write`; their
@@ -51,7 +51,8 @@ regular Nix check selection, batching, failure retention, and fail-fast rules.
 It checks the files in its configured source set; untracked files omitted by
 that source set are not validated. All selected checks, including health, run
 against the workspace as found. Health may read and compare the configured
-baseline but never replaces it. The run cache and Nix store can still change.
+baseline but never replaces it. Duration and evaluation budgets report initial excesses as notices and leave
+both summaries intact. The run cache and Nix store can still change.
 
 Check run records and summaries identify whether the run used write mode or
 no-write mode so retrieval describes the behavior that produced the result.

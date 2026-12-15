@@ -783,6 +783,24 @@ impl From<RawDetailsArgs> for DetailsArgs {
     }
 }
 
+/// Command paths declared by the parser, for checking documentation coverage.
+pub fn command_paths() -> Vec<String> {
+    use clap::CommandFactory;
+
+    fn visit(parent: &clap::Command, prefix: &str, paths: &mut Vec<String>) {
+        for command in parent.get_subcommands() {
+            let path = format!("{prefix}{}", command.get_name());
+            visit(command, &format!("{path} "), paths);
+            paths.push(path);
+        }
+    }
+
+    // Clap adds the help command when building the parser.
+    let mut paths = vec!["help".to_owned()];
+    visit(&RawCli::command(), "", &mut paths);
+    paths
+}
+
 #[cfg(test)]
 mod tests {
     use super::{CheckOperation, CliCommand, parse_from};

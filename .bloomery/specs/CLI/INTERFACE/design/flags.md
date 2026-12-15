@@ -22,8 +22,14 @@ commands:
 | `build` | `--system` | repeatable system name | host Nix system |
 | `build` | `--check` | flag | realize without running the check suite |
 | `build` | `--json` | flag | human-readable text |
-| `check failures`, `check details` | `--run` | retained run ID | latest completed workspace run |
-| `check list`, `check failures` | `--offset`, `--limit` | nonnegative offset, positive limit | offset 0, limit 20 |
+| `check` | `--init-durations` | write mode, duration policy and Nix selection required | use fresh builds only |
+| `check` | `--init-eval-costs` | write mode, evaluation policy and Nix selection required | reuse unchanged profiles |
+| `check timings` | `--tests` or `--binaries` | mutually exclusive views | builds and evaluation |
+| `check timings` | `--limit` | positive count | 20 |
+| `check flakes` | `--repeat` and `--check` | positive variant count and Rust test selector, together without pagination | list evidence |
+| `check flakes` | `--seed` | starting seed with `--repeat`, all seeds in 0 through 9223372036854775807 | runner selects seed |
+| `check failures`, `check details`, `check timings`, `check health`, `check health update` | `--run` | retained run ID | latest completed workspace run |
+| `check list`, `check failures`, `check flakes`, `check health` | `--offset`, `--limit` | nonnegative offset, positive limit | offset 0, limit 20 |
 | `check details` | `--offset`, `--limit` | nonnegative offset, positive limit | failure-focused offset, limit 40 |
 | `review` | `--json` | flag | human-readable text |
 | `sync` | `--json` | flag | human-readable text |
@@ -113,8 +119,9 @@ For spec, `--area`, `--feature`, and `--group` are accepted only by `spec list`
 and restrict the listing to records matching every supplied filter; an unmatched
 filter yields an empty listing. `spec add` requires `--title` and `--ears` and
 accepts at most one `--design` value and the `--manual` flag. `spec set` takes a
-positional field and value rather than flags, and `spec remove`, `spec trace`,
-and `spec candidates` take only positional arguments. Filter flags are usage
+positional field and value rather than flags, and `spec remove` takes an ID.
+Use `spec trace` with IDs or `--report` for a complete report. Only report
+mode accepts an explicit `--rust-cfg` JSON analysis context. Filter flags are usage
 errors on every spec subcommand except `spec list`. See the
 [spec editing contract](../../SPEC/design/editing.md) and
 [traceability contract](../../SPEC/design/trace.md).

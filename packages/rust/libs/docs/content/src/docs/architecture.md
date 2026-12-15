@@ -10,11 +10,18 @@ In traditional Nix-Rust tools, determining which optional features and dependenc
 2. `bloomery.lock` captures:
    - Activated features per crate
    - Exact resolved runtime dependencies
-   - Proc-macro flags and Rust editions
+   - External library and build-script targets, proc-macro flags and editions
    - SHA-256 digest of `Cargo.lock`
 3. During evaluation, `mkFlake` reads `bloomery.lock` via pure `builtins.fromTOML` with zero IFD. Lock validation is read-only; repair it by rerunning `bloomery sync`.
 
 ---
+
+Nix resolves manifest inputs and implied features during evaluation. Missing
+external target metadata stops evaluation. Run `bloomery sync` even when
+the Cargo lock digest matches. Rust tools stage dependencies and package
+archives. The unused dependency analyzer interprets compiler evidence, and
+Rust policy checks evaluate vulnerabilities and licenses at build time.
+The builder tools are selected lazily and shared across compatible fixtures.
 
 Bloomery lock version 5 records member manifest hashes and the exact directory
 of each Git dependency (`git-subdir`, with `.` for the checkout root). Bloomery
@@ -65,7 +72,10 @@ crates.io tarball (.crate)
 
 ## Modern Build Script Directives
 
-Bloomery compiles and executes build scripts in isolated sandbox environments, extracting both legacy (`cargo:`) and modern (`cargo::`) compiler directives:
+A shared Rust runner compiles and executes host scripts in the sandbox.
+Consumers with identical inputs reuse the script output. A nonzero exit or
+an error directive fails the build. Check stderr and supply missing tools
+or files through the member override. Both `cargo:` and `cargo::` work.
 
 - `cargo::rustc-cfg=...` (propagated to rustc `--cfg`)
 - `cargo::rustc-link-lib=...` (propagated to rustc `-l`)
@@ -127,7 +137,8 @@ The Bloomery repository is itself a Rust workspace, a reusable Nix library, and 
 Run `bloomery skill export` anywhere to preview the embedded Markdown. Each
 workflow has its own skill so an agent can load just the instructions it needs.
 
-- `bloomery-checks` covers verification, failure logs and code health.
+- `bloomery-checks` covers verification, failure logs, timings, budgets and flakes.
+- `bloomery-nix-checks` covers module isolation, Billet validation and profiling.
 - `bloomery-specs` covers requirements and test traceability.
 - `bloomery-workspace` covers dependencies, locks and configuration upgrades.
 

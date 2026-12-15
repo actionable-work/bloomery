@@ -6,11 +6,13 @@ built-in help command:
 ```text
 bloomery skill export [--out DIR] [--force] [--json]
 bloomery init [DIRECTORY] [--template NAME] [--force] [--json]
-bloomery check [--check ID_OR_GLOB]... [--system SYSTEM]... [--jobs N] [--fail-fast] [--json]
+bloomery check [--check ID_OR_GLOB]... [--system SYSTEM]... [--jobs N] [--fail-fast] [--init-durations] [--init-eval-costs] [--json]
 bloomery check list [--check ID_OR_GLOB]... [--system SYSTEM]... [--offset N] [--limit N] [--json]
 bloomery check failures [--run RUN] [--offset N] [--limit N] [--json]
 bloomery check details FAILURE [--run RUN] [--offset N] [--limit N] [--json]
-bloomery check timings [--run RUN] [--limit N] [--json]
+bloomery check flakes [--offset N] [--limit N] [--json]
+bloomery check flakes --repeat N --check GLOB [--seed SEED] [--json]
+bloomery check timings [--tests | --binaries] [--run RUN] [--limit N] [--json]
 bloomery check health [--run RUN] [--offset N] [--limit N] [--json]
 bloomery check health update [--run RUN] [--json]
 bloomery build [--package ID_OR_GLOB]... [--system SYSTEM]... [--check] [--json]
@@ -24,12 +26,13 @@ bloomery spec add ID --title TITLE --ears TOML [--design PATH] [--manual] [--jso
 bloomery spec set ID FIELD VALUE [--json]
 bloomery spec remove ID [--json]
 bloomery spec trace ID... [--json]
+bloomery spec trace --report [--rust-cfg JSON] [--json]
 bloomery spec candidates [--json]
 bloomery config get KEY [--json]
 bloomery config set KEY VALUE [--json]
 bloomery config unset KEY [--json]
 bloomery config list [--prefix KEY] [--json]
-bloomery config upgrade [--dry-run] [--json]
+bloomery config upgrade [--dry-run | --diff] [--json]
 bloomery config document [--json]
 bloomery help [COMMAND]
 ```
@@ -106,7 +109,7 @@ specifications, or creating result links. Disk evaluates the workspace
 flake and queries realized store closures without building, substituting, or
 writing. Command
 semantics are specified by
-[INIT](../../INIT/README.md), [CHECK](../../CHECK/README.md),
+[SKILL](../../SKILL/README.md), [INIT](../../INIT/README.md), [CHECK](../../CHECK/README.md),
 [BUILD](../../BUILD/README.md),
 [DISK](../../DISK/README.md), [REVIEW](../../REVIEW/README.md),
 [SYNC](../../SYNC/README.md),
@@ -118,7 +121,9 @@ and its nested commands; see the
 [output contract](output.md) and
 [presentation grammar](presentation.md). Check without a nested command executes the
 selected suite; list discovers checks, failures pages retained failures, and
-details seeks within retained failure output. Health retrieves retained crate
+details seeks within retained failure output. Timings ranks builds, tests
+or binaries. Flakes lists local evidence by default. A repeat count and
+selector request new seeded Rust builds. Health retrieves retained crate
 and workspace scores. A normal write-mode check refreshes the configured
 baseline after a complete selected health measurement; health update explicitly
 publishes a retained measurement. See
