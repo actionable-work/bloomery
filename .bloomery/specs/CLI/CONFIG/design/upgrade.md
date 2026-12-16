@@ -143,3 +143,7 @@ Validate and compact complete version 6 and 7 Bloomery locks to canonical versio
 Preserve older, incomplete or undecodable locks and recommend `bloomery sync`
 after upgrading the configuration. Convert custom paths without a JSON suffix
 in place and leave unrelated JSON siblings intact.
+
+Report format transitions, added keys and upgraded file paths even when only
+one category changes. Distinguish previews from writes. Say “configuration
+already current” only when no change or lock regeneration is pending.

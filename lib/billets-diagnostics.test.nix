@@ -12,6 +12,12 @@
     root = ../tests/basic-workspace;
     fileset = ../tests/basic-workspace/.bloomery/config.toml;
   };
+  upgradeFixture = version:
+    pkgs.writeTextFile {
+      name = "bloomery-format-${version}";
+      destination = "/.bloomery/config.toml";
+      text = "version = ${version}";
+    };
   diagnostics = pkgs.writeText "billet-diagnostics.nix" ''
     let
       lib = import ${pkgs.path}/lib;
@@ -26,7 +32,21 @@
           root = ${fixture};
           inherit billets;
         };
+      consumer = root: import ${loader}/mk-flake.nix {
+        bloomeryCli = _: "cli";
+        bloomeryLib = _: {mkWorkspace = args: builtins.seq args {};};
+      } {
+        nixpkgs = {
+          inherit lib;
+          legacyPackages."${system}".mkShell = args: args.packages;
+        };
+        systems = ["${system}"];
+        inherit root;
+      };
+      older = map consumer [${upgradeFixture "1"} ${upgradeFixture "2"} ${upgradeFixture "3"}];
     in {
+      upgrade = builtins.all (outputs: outputs.devShells."${system}".default == ["cli"]) older;
+      legacyPackages = (builtins.elemAt older 2).packages."${system}";
       malformed = (flake (_: [])).billets."${system}";
       missingCheck = (flake (_: {service = {};})).billets."${system}".service;
       badCheck = (flake (_: {service.validationCheck = "check";})).billets."${system}".service;
@@ -39,6 +59,7 @@ in
       "NIXLIB-FLAKE-BILLETS-005"
       "NIXLIB-FLAKE-BILLETS-006"
       "NIXLIB-FLAKE-BILLETS-012"
+      "NIXLIB-FLAKE-CONFIGURATION-032"
     ];
   } ''
     export HOME="$TMPDIR" NIX_STATE_DIR="$TMPDIR/state"
@@ -53,6 +74,8 @@ in
         exit 1
       fi
     }
+    test "$(nix-instantiate --eval --store dummy:// ${diagnostics} -A upgrade)" = true
+    expect_error legacyPackages 'must be migrated with bloomery config upgrade'
     expect_error malformed 'bloomery: billets callback for ${system} must return'
     expect_error missingCheck 'bloomery: billets.${system}.service.validationCheck'
     expect_error badCheck 'bloomery: billets.${system}.service.validationCheck'

@@ -310,3 +310,10 @@ title = "Recover old locks after configuration upgrade"
 manual = false
 design = "design/upgrade.md"
 ears = { type = "event", trigger = "the lock cannot be compacted without losing metadata", system = "Bloomery", action = "finish configuration upgrade with the original lock intact and direct the user to run bloomery sync" }
+
+[[requirements]]
+id = "CLI-CONFIG-UPGRADE-035"
+title = "Upgrade distinguishes migrations from a current workspace"
+manual = false
+design = "design/upgrade.md"
+ears = { type = "ubiquitous", system = "bloomery config upgrade", action = "report format transitions, added keys and migrated files and reserve already current for an unchanged workspace with no pending lock regeneration" }

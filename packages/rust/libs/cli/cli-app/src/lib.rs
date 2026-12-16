@@ -625,22 +625,14 @@ mod tests {
                 old = vec![0xff];
             }
             fs::write(&lock, &old).unwrap();
-            let mut err = vec![];
-            let status = run_args_at(
-                ["bloomery", "config", "upgrade"],
-                &root,
-                &mut vec![],
-                &mut err,
-            );
-            assert_eq!(
-                status,
-                ExitCode::SUCCESS,
-                "{}",
-                String::from_utf8_lossy(&err)
-            );
-            if version != 6 {
+            let (status, output, error) = config_output(&root, &["bloomery", "config", "upgrade"]);
+            assert_eq!(status, ExitCode::SUCCESS, "{error}");
+            assert!(!output.contains("already current"));
+            if version == 6 {
+                assert!(output.contains("upgraded bloomery.lock"), "{output}");
+            } else {
                 assert_eq!(
-                    String::from_utf8_lossy(&err).lines().next(),
+                    error.lines().next(),
                     Some(
                         "Left bloomery.lock unchanged. After upgrading, run bloomery sync to regenerate it."
                     )
@@ -2336,6 +2328,98 @@ mod tests {
         let _ = fs::remove_dir_all(root);
     }
 
+    fn config_output(root: &Path, args: &[&str]) -> (ExitCode, String, String) {
+        let mut stdout = Vec::new();
+        let mut stderr = Vec::new();
+        let status = run_args_at(args.iter().copied(), root, &mut stdout, &mut stderr);
+        (
+            status,
+            String::from_utf8(stdout).unwrap(),
+            String::from_utf8(stderr).unwrap(),
+        )
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("NIXLIB-FLAKE-CONFIGURATION-032"))]
+    #[cfg_attr(any(), bloomery("CLI-CONFIG-UPGRADE-035"))]
+    fn older_formats_allow_upgrade_help_and_version() {
+        let root = fixture_root("upgrade-shell");
+        fs::create_dir_all(root.join(".bloomery")).unwrap();
+        fs::write(root.join("flake.nix"), "{}").unwrap();
+        let config = root.join(".bloomery/config.toml");
+        let upgrade = ["bloomery", "config", "upgrade"];
+        for version in 1..=3 {
+            // Reuse the fully populated config for the format-only transition.
+            let contents = if version == 3 {
+                fs::read_to_string(&config)
+                    .unwrap()
+                    .replacen("version = 4", "version = 3", 1)
+            } else {
+                format!("version = {version}\n")
+            };
+            fs::write(&config, contents).unwrap();
+            for flag in ["--help", "--version"] {
+                assert_eq!(
+                    config_output(&root, &["bloomery", flag]).0,
+                    ExitCode::SUCCESS
+                );
+            }
+            let (status, _, error) = config_output(&root, &["bloomery", "check"]);
+            assert_ne!(status, ExitCode::SUCCESS);
+            assert!(error.contains("bloomery config upgrade"), "{error}");
+            let (status, output, error) = config_output(&root, &upgrade);
+            assert_eq!(status, ExitCode::SUCCESS, "{error}");
+            assert!(
+                output.contains(&format!("format migration: {version} -> 4")),
+                "{output}"
+            );
+            assert!(!output.contains("already current"));
+            if version == 3 {
+                assert!(!output.contains("added "));
+            }
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-CONFIG-UPGRADE-034"))]
+    #[cfg_attr(any(), bloomery("CLI-CONFIG-UPGRADE-035"))]
+    fn upgrade_reports_file_only_changes_and_pending_sync() {
+        let root = fixture_root("upgrade-files");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("flake.nix"), "{}").unwrap();
+        let upgrade = ["bloomery", "config", "upgrade"];
+        assert_eq!(config_output(&root, &upgrade).0, ExitCode::SUCCESS);
+        fs::write(
+            root.join(".bloomery/test-duration-summary.json"),
+            r#"{"schema_version":1,"accepted_ms":{"nix:s:id test":42}}"#,
+        )
+        .unwrap();
+        let (_, preview, _) = config_output(&root, &["bloomery", "config", "upgrade", "--dry-run"]);
+        assert!(
+            preview.contains("would upgrade .bloomery/test-duration-summary.toml"),
+            "{preview}"
+        );
+        assert!(!preview.contains("already current"));
+        let (_, output, _) = config_output(&root, &upgrade);
+        assert!(
+            output.contains("upgraded .bloomery/test-duration-summary.toml"),
+            "{output}"
+        );
+        assert!(!output.contains("already current"));
+        assert!(
+            config_output(&root, &upgrade)
+                .1
+                .contains("configuration already current")
+        );
+        fs::write(root.join("bloomery.lock"), "version = 3").unwrap();
+        let (status, output, error) = config_output(&root, &upgrade);
+        assert_eq!(status, ExitCode::SUCCESS);
+        assert!(error.contains("bloomery sync"));
+        assert!(!output.contains("already current"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     #[cfg_attr(any(), bloomery("CLI-CONFIG-OUTPUT-005"))]
     #[cfg_attr(any(), bloomery("CLI-CONFIG-OUTPUT-010"))]
@@ -2346,6 +2430,8 @@ mod tests {
                 source_version: Some(1),
                 target_version: Some(2),
                 added: vec!["checks.enable".to_owned()],
+                upgraded_files: Vec::new(),
+                needs_sync: false,
                 written: false,
                 differences: Vec::new(),
             },

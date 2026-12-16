@@ -38,9 +38,11 @@ with a warning. When
 the file is missing, `mkFlake` fails evaluation with a `bloomery:`-prefixed
 message naming the missing path.
 
-The top-level integer `version` is required. Format `2` is current. A missing,
-malformed, or unsupported version fails evaluation before the build settings
-are consumed; format `1` must first be migrated with `bloomery config upgrade`.
+The top-level integer `version` is required. Format `4` is current. Missing,
+malformed and unsupported versions fail before build settings are consumed.
+For formats 1 through 3, `mkFlake` supplies a minimal default shell with the
+CLI for `config upgrade`, `--help` and `--version`. Workspace commands direct
+users to `bloomery config upgrade` until migration succeeds.
 The `version` field is format metadata and is not a build option.
 
 ## Value encoding

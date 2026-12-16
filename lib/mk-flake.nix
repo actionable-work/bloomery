@@ -30,6 +30,8 @@ in
       pkgs = {};
       inherit lib;
     };
+    # The upgrade shell must not force sub-flakes or workspace options.
+    upgradeShell = bloomeryCli != null && flakeConfig.canUpgrade (flakeConfig.readRawConfig root);
     configuredFlakes = flakeConfig.loadFlakes root;
 
     mainInputs =
@@ -168,7 +170,11 @@ in
       formatter = eachSystem (system: perSystemWorkspace.${system}.formatter);
       devShells = eachSystem (
         system: let
-          ds = perSystemWorkspace.${system}.devShell;
+          pkgs = nixpkgs.legacyPackages.${system};
+          ds =
+            if upgradeShell
+            then pkgs.mkShell {packages = [(bloomeryCli {inherit pkgs lib;})];}
+            else perSystemWorkspace.${system}.devShell;
         in
           lib.optionalAttrs (ds != null) {
             default = ds;
@@ -241,7 +247,9 @@ in
       else throw "bloomery: Billet check name(s) collide on ${system}: ${lib.concatStringsSep ", " collisions}");
 
     composedOutputs =
-      if billets != null && !lib.isFunction billets
+      if upgradeShell
+      then baseOutputs
+      else if billets != null && !lib.isFunction billets
       then throw "bloomery: billets must be a callback taking { pkgs, packages }"
       else if !billetsEnabled
       then outputs

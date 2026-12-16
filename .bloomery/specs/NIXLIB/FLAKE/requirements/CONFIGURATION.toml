@@ -302,3 +302,10 @@ title = "Unknown check graph modes are rejected"
 manual = false
 design = "design/configuration.md#checks"
 ears = { type = "unwanted_behavior", trigger = "checks.profile names a value other than dev, cargo, or release", system = "the configuration loader", action = "fail evaluation with an error naming the accepted values" }
+
+[[requirements]]
+id = "NIXLIB-FLAKE-CONFIGURATION-032"
+title = "Older formats have an upgrade shell"
+manual = false
+design = "design/configuration.md#configuration-source"
+ears = { type = "event", trigger = "the configuration has a supported older format", system = "mkFlake", action = "provide the Bloomery CLI in the default development shell without loading workspace settings" }
