@@ -142,7 +142,7 @@ design = "design/scenarios.md#mutation-contract"
 type = "event"
 trigger = "a scenario changes dependency data"
 system = "the benchmark harness"
-action = "regenerate Cargo and Bloomery locks and any builder-generated Nix before timing"
+action = "apply synchronized Cargo and Bloomery lock patches and regenerate builder-specific Nix before timing"
 
 [[requirements]]
 id = "REPOSITORY-BENCHMARKS-SCENARIOS-014"

@@ -25,6 +25,7 @@
         pkgs.cargo
         pkgs.git
         pkgs.hyperfine
+        pkgs.patch
         pkgs.python3
         pkgs.rustc
       ];

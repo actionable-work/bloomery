@@ -143,7 +143,7 @@ design = "design/harness.md#preparation"
 type = "event"
 trigger = "a benchmark run is prepared"
 system = "the benchmark harness"
-action = "apply the scenario mutation and regenerate locks and generated Nix before the timed command"
+action = "apply the scenario mutation with synchronized locks and generated Nix before the timed command"
 
 [[requirements]]
 id = "REPOSITORY-BENCHMARKS-HARNESS-015"

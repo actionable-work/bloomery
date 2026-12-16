@@ -110,6 +110,10 @@ def load_results(paths: list[Path]) -> list[dict]:
         if not entries:
             continue
         entry = entries[0]
+        if data.get("schema_version") == 2:
+            entry = entry["summary"]["time_wall_clock"]
+            if entry["unit"] != "second":
+                raise ValueError(f"unexpected wall time unit in {path}")
         mean = entry["mean"]
         stddev = entry.get("stddev")
         results.append(
@@ -118,7 +122,7 @@ def load_results(paths: list[Path]) -> list[dict]:
                 "builder": builder,
                 "scenario": scenario,
                 "variant": variant,
-                "runs": len(entry.get("times", [])) or 1,
+                "runs": entry.get("count") or len(entry.get("times", [])) or 1,
                 "mean": mean,
                 "stddev": 0.0 if stddev is None else stddev,
                 "min": entry.get("min") or mean,
@@ -157,7 +161,10 @@ def _summary_table(results: list[dict]) -> list[str]:
         for builder in others:
             mean = means.get((builder, scenario))
             marker = CHECK_MARKERS.get(builder, "") if check and mean and baseline else ""
-            row.append(f"{mean / baseline:.2f}x{marker}" if mean and baseline else "n/a")
+            if mean and baseline:
+                row.append(f"{mean / baseline:.2f}x{marker}")
+            else:
+                row.append(f"{mean:.3f} s" if mean else "n/a")
         lines.append("|" + "|".join(f" {cell} " for cell in row) + "|")
     return lines
 
@@ -167,7 +174,8 @@ CHECK_COVERAGE = {
     "crane": "tests, clippy, doc",
     "naersk": "tests",
     "rustPlatform": "tests",
-    "cargo2nix": "package build only",
+    "dream2nix": "workspace tests",
+    "nix-cargo-integration": "per-crate tests",
     "crate2nix": "package build only",
 }
 
@@ -176,7 +184,8 @@ CHECK_COVERAGE = {
 CHECK_MARKERS = {
     "naersk": "*",
     "rustPlatform": "*",
-    "cargo2nix": "**",
+    "dream2nix": "*",
+    "nix-cargo-integration": "*",
     "crate2nix": "**",
 }
 
@@ -196,16 +205,24 @@ FEATURE_MATRIX = {
         "test": True,
         "clippy": True,
         "doc": True,
-        "doctest": False,
+        "doctest": True,
         "granularity": "workspace",
     },
-    "cargo2nix": {
+    "dream2nix": {
         "package": True,
-        "test": False,
+        "test": True,
         "clippy": False,
         "doc": False,
-        "doctest": False,
+        "doctest": True,
         "granularity": "workspace",
+    },
+    "nix-cargo-integration": {
+        "package": True,
+        "test": True,
+        "clippy": False,
+        "doc": False,
+        "doctest": True,
+        "granularity": "per-crate",
     },
     "crate2nix": {
         "package": True,
@@ -213,14 +230,14 @@ FEATURE_MATRIX = {
         "clippy": False,
         "doc": False,
         "doctest": False,
-        "granularity": "workspace",
+        "granularity": "per-crate",
     },
     "naersk": {
         "package": True,
         "test": True,
         "clippy": False,
         "doc": False,
-        "doctest": False,
+        "doctest": True,
         "granularity": "workspace",
     },
     "rustPlatform": {
@@ -228,7 +245,7 @@ FEATURE_MATRIX = {
         "test": True,
         "clippy": False,
         "doc": False,
-        "doctest": False,
+        "doctest": True,
         "granularity": "workspace",
     },
 }
@@ -258,8 +275,8 @@ def _feature_matrix(results: list[dict]) -> list[str]:
         )
     lines += [
         "",
-        "`per-crate` tools expose a separate derivation for each workspace crate;",
-        "`workspace` tools build the whole workspace in one derivation.",
+        "`per-crate` tools expose separate derivations by crate.",
+        "`workspace` tools group workspace members in a Cargo invocation.",
         "",
     ]
     return lines
@@ -286,6 +303,11 @@ def render_current(meta: dict, results: list[dict]) -> str:
         "# Bloomery benchmark current state",
         "",
         f"- Run: {meta.get('timestamp', 'unknown')}",
+        f"- Comparable series starts {environment.get('series_start', 'unknown')}",
+        f"- Bloomery: {environment.get('bloomery_revision', 'unknown')}",
+        f"- Nix: {environment.get('nix_version', 'unknown')}",
+        f"- Runner: {environment.get('runner_kind', 'unknown')} ({environment.get('runner_name', 'unknown')})",
+        *(f"- {name}: {rev}" for name, rev in sorted(meta.get("builders", {}).items())),
         f"- Kernel: {machine.get('kernel', 'unknown')}",
         f"- CPU: {machine.get('cpu_model', 'unknown')}",
         (
@@ -298,14 +320,15 @@ def render_current(meta: dict, results: list[dict]) -> str:
         f"- Rust: {environment.get('rust_version', 'unknown')}",
         f"- max-jobs: {environment.get('max_jobs', 'unknown')}",
         f"- cores: {environment.get('cores', 'unknown')}",
+        f"- Samples: {environment.get('runs', 'unknown')} after {environment.get('warmup', 'unknown')} warmups",
         "",
         "## Process",
         "",
         "Each timed run follows the same loop:",
         "",
         "1. Seed: build the baseline package and checks once per fixture/builder (untimed).",
-        "2. Prepare: restore the baseline, apply the scenario mutation, regenerate",
-        "   locks and generated Nix, and delete changed outputs from the store (untimed).",
+        "2. Prepare: restore the baseline, apply edits with synchronized locks,",
+        "   refresh generated Nix and evict changed outputs (untimed).",
         "3. Measure: run the builder's package build or full flake check (timed).",
         "4. Repeat: `--warmup` warmups and `--runs` measured runs per builder/scenario.",
         "",
@@ -349,7 +372,7 @@ def render_current(meta: dict, results: list[dict]) -> str:
         "",
         "Values are the ratio to Bloomery for each scenario (lower is faster).",
         "Bloomery's absolute mean is shown in seconds. Each fixture is reported",
-        "separately.",
+        "separately. Without a Bloomery baseline, cells show seconds.",
         "",
         "`*` the `check` variant runs tests only; `**` it builds the package only.",
         "Bloomery and crane run test, clippy, and doc suites and carry no marker.",
@@ -366,6 +389,10 @@ def render_current(meta: dict, results: list[dict]) -> str:
         lines += _summary_table(subset)
         lines += [""]
 
+    if skipped := environment.get("skipped"):
+        lines += ["## Skipped cases", ""]
+        lines += [f"- `{case}` — {reason}" for case, reason in sorted(skipped.items())]
+        lines += [""]
     lines += ["## Details", ""]
     for fixture in fixture_ids:
         subset = [item for item in results if item["fixture"] == fixture]
@@ -423,6 +450,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--emit-meta", type=Path, default=None)
     parser.add_argument("--current", type=Path, default=None)
     parser.add_argument("--history", type=Path, default=None)
+    parser.add_argument("--explicit-results", action="store_true")
     parser.add_argument("results", nargs="*", type=Path)
     args = parser.parse_args(argv)
 
@@ -431,11 +459,13 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     meta = json.loads(args.meta.read_text()) if args.meta else build_meta()
-    if args.results:
+    if args.results or args.explicit_results:
         paths = args.results
     else:
         paths = sorted((args.results_dir / "raw").glob("*.json"))
     results = load_results(paths)
+    if args.results and len(results) != len(paths):
+        raise SystemExit("missing or incomplete Hyperfine results")
 
     current = args.current or (args.results_dir / "current.md")
     history = args.history or (args.results_dir / "history.json")

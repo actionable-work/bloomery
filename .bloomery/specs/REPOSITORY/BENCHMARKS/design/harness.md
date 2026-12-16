@@ -26,14 +26,13 @@ Preparation is untimed. Before each timed run the harness:
 
 1. restores the fixture group's baseline workspace and generated inputs;
 2. applies the scenario mutation;
-3. reconciles Cargo and Bloomery locks without upgrading unrelated packages and regenerates builder inputs from the resulting lock; and
+3. applies synchronized Cargo and Bloomery locks from the quick patches and regenerates builder inputs from the resulting lock; and
 4. deletes the outputs of the derivations a mutation introduced, so the timed
    build cannot reuse a cached result.
 
 Each fixture group's builder baseline package and checks are seeded into the
 store once before its scenarios run, so unchanged dependencies stay warm.
-Mutations add a unique nonce to affected sources (or a uniquely named member) so
-every mutated derivation is new. Timed runs perform only the build or check
+Source edits add a unique nonce. Timed runs perform only the build or check
 command.
 
 ## Hyperfine protocol
@@ -43,7 +42,7 @@ Each fixture, builder, and scenario runs as one hyperfine benchmark:
 ```text
 hyperfine \
   --prepare 'benchmarks/harness/prepare.sh <fixture> <builder> <scenario>' \
-  --warmup <n> --runs <n> --style basic --shell none \
+  --warmup <n> --runs <n> --shell none \
   --export-json <out>.json \
   'benchmarks/harness/measure.sh <fixture> <builder> <scenario>'
 ```
@@ -54,12 +53,14 @@ path:benchmarks/fixtures/<group>`. The timed command runs only
 variants or `nix flake check benchmarks/flakes/<builder>` for check variants.
 Output links are suppressed with `--no-link`.
 
+CI suppresses routine child output and prints failure diagnostics.
+
 ## Store state
 
 All fixtures and scenarios share one warm Nix store. Each fixture/builder
 baseline package and checks are seeded once before its scenarios start, so
-unchanged dependency artifacts stay cached. Source mutations and added members
-produce new derivations; external dependency scenarios delete the outputs of the
+unchanged dependency artifacts stay cached. Source edits produce new
+derivations. Both dependency scenarios delete the outputs of the
 derivations absent from the seeded baseline derivation closure. The timed build
 therefore recompiles the changed crates and their dependents while reusing
 shared artifacts. Fixed-output source fetches are never deleted. No garbage
@@ -92,8 +93,8 @@ announced on the console. Preparation output is written to the `.prep.log` file.
 
 `benchmarks/harness/derivations.json` records the derivation names each
 fixture/builder/scenario/variant is expected to build. Names are normalised to
-stable form: the store hash is dropped and the random `member-add` name becomes
-`extra_<nonce>`. After each timed run the harness compares the built names
+stable form by dropping the store hash. After each timed run the harness
+compares the built names
 against the recorded expectation and fails on mismatch. `--record-derivations`
 rewrites the expectations from a run.
 

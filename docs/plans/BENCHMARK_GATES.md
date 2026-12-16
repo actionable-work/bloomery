@@ -77,9 +77,9 @@ for weekly competitor comparisons.
 
 ## Follow-up slices
 
-1. **Weekly competitor run.** In a separate PR touching `.github/`, schedule
-   a non-gating weekly comparison and publish results to the `bench-results`
-   branch. Add nix-cargo-integration and dream2nix and drop cargo2nix.
+1. **Weekly competitor run (done).** The [weekly workflow](../../.github/workflows/weekly-benchmarks.yml)
+   publishes the [full comparison](../../benchmarks/README.md#full-suite) to
+   `bench-results`, including nix-cargo-integration and dream2nix.
 2. **Evaluation fork-server spike.** Load the flake and nixpkgs once through
    the Nix C API, fork per check and measure deltas. If successful, make
    full enforcement the default. Narrow evaluation cache keys per check.

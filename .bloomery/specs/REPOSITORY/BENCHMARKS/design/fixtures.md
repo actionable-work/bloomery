@@ -16,7 +16,8 @@ benchmarks/
 └── flakes/
     ├── bloomery/flake.nix
     ├── crane/flake.nix
-    ├── cargo2nix/flake.nix
+    ├── dream2nix/flake.nix
+    ├── nix-cargo-integration/flake.nix
     ├── crate2nix/flake.nix
     ├── naersk/flake.nix
     └── rustPlatform/flake.nix

@@ -20,6 +20,7 @@
       version = "0.1.0";
       inherit src;
       cargoLock = {inherit lockFile;};
+      doCheck = false;
       cargoBuildFlags = ["--bin" "app"];
     };
     test = pkgs.rustPlatform.buildRustPackage {

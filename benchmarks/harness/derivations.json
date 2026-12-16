@@ -111,7 +111,7 @@
       "member-add": {
         "build": [
           "app-0.1.0",
-          "rust-crate-extra_<nonce>-0.1.0"
+          "rust-crate-extra_fixed-0.1.0"
         ]
       },
       "member-dependency-source": {
@@ -276,51 +276,6 @@
         ]
       }
     },
-    "cargo2nix": {
-      "member-add": {
-        "build": [
-          "crate-app-0.1.0",
-          "crate-extra_<nonce>-0.1.0",
-          "crate-util-0.1.0"
-        ]
-      },
-      "member-dependency-source": {
-        "build": [
-          "crate-app-0.1.0",
-          "crate-util-0.1.0"
-        ],
-        "check": [
-          "crate-app-0.1.0",
-          "crate-util-0.1.0"
-        ]
-      },
-      "member-source": {
-        "build": [
-          "crate-app-0.1.0",
-          "crate-util-0.1.0"
-        ],
-        "check": [
-          "crate-app-0.1.0",
-          "crate-util-0.1.0"
-        ]
-      },
-      "no-change": {
-        "build": [],
-        "check": []
-      },
-      "registry-dependency": {
-        "build": [
-          "crate-app-0.1.0",
-          "crate-itoa-1.0.9",
-          "crate-util-0.1.0"
-        ],
-        "check": [
-          "crate-app-0.1.0",
-          "crate-itoa-1.0.9",
-          "crate-util-0.1.0"
-        ]
-      }
-    },
     "crane": {
       "member-add": {
         "build": [
@@ -381,7 +336,7 @@
       "member-add": {
         "build": [
           "rust_app-0.1.0",
-          "rust_extra_<nonce>-0.1.0"
+          "rust_extra_fixed-0.1.0"
         ]
       },
       "member-dependency-source": {
@@ -416,6 +371,49 @@
           "rust_app-0.1.0",
           "rust_itoa-1.0.9",
           "rust_util-0.1.0"
+        ]
+      }
+    },
+    "dream2nix": {
+      "member-add": {
+        "build": [
+          "Cargo.lock",
+          "app-0.1.0",
+          "vendor"
+        ]
+      },
+      "member-dependency-source": {
+        "build": [
+          "app-0.1.0"
+        ],
+        "check": [
+          "app-0.1.0"
+        ]
+      },
+      "member-source": {
+        "build": [
+          "app-0.1.0"
+        ],
+        "check": [
+          "app-0.1.0"
+        ]
+      },
+      "no-change": {
+        "build": [],
+        "check": []
+      },
+      "registry-dependency": {
+        "build": [
+          "Cargo.lock",
+          "app-0.1.0",
+          "unpack-itoa-1.0.9",
+          "vendor"
+        ],
+        "check": [
+          "Cargo.lock",
+          "app-0.1.0",
+          "unpack-itoa-1.0.9",
+          "vendor"
         ]
       }
     },
@@ -472,6 +470,62 @@
         ]
       }
     },
+    "nix-cargo-integration": {
+      "member-add": {
+        "build": [
+          "Cargo.lock",
+          "Cargo.toml",
+          "app-0.1.0",
+          "app-deps-0.1.0",
+          "source",
+          "vendor"
+        ]
+      },
+      "member-dependency-source": {
+        "build": [
+          "app-0.1.0"
+        ],
+        "check": [
+          "app-0.1.0",
+          "util-0.1.0"
+        ]
+      },
+      "member-source": {
+        "build": [
+          "app-0.1.0"
+        ],
+        "check": [
+          "app-0.1.0",
+          "util-0.1.0"
+        ]
+      },
+      "no-change": {
+        "build": [],
+        "check": []
+      },
+      "registry-dependency": {
+        "build": [
+          "Cargo.lock",
+          "Cargo.toml",
+          "app-0.1.0",
+          "app-deps-0.1.0",
+          "source",
+          "unpack-itoa-1.0.9",
+          "vendor"
+        ],
+        "check": [
+          "Cargo.lock",
+          "Cargo.toml",
+          "app-0.1.0",
+          "app-deps-0.1.0",
+          "source",
+          "unpack-itoa-1.0.9",
+          "util-0.1.0",
+          "util-deps-0.1.0",
+          "vendor"
+        ]
+      }
+    },
     "rustPlatform": {
       "member-add": {
         "build": [
@@ -522,7 +576,7 @@
       "member-add": {
         "build": [
           "app-0.1.0",
-          "rust-crate-extra_<nonce>-0.1.0"
+          "rust-crate-extra_fixed-0.1.0"
         ]
       },
       "member-dependency-source": {
@@ -832,102 +886,6 @@
         ]
       }
     },
-    "cargo2nix": {
-      "member-add": {
-        "build": [
-          "crate-app-0.1.0",
-          "crate-axum-0.8.9",
-          "crate-extra_<nonce>-0.1.0",
-          "crate-hyper-1.12.0",
-          "crate-hyper-util-0.1.21",
-          "crate-leaf-0.1.0",
-          "crate-macros-0.1.0",
-          "crate-server-0.1.0",
-          "crate-shared-0.1.0",
-          "crate-util-0.1.0"
-        ]
-      },
-      "member-dependency-source": {
-        "build": [
-          "crate-app-0.1.0",
-          "crate-leaf-0.1.0",
-          "crate-macros-0.1.0",
-          "crate-server-0.1.0",
-          "crate-shared-0.1.0",
-          "crate-util-0.1.0"
-        ],
-        "check": [
-          "crate-app-0.1.0",
-          "crate-leaf-0.1.0",
-          "crate-macros-0.1.0",
-          "crate-server-0.1.0",
-          "crate-shared-0.1.0",
-          "crate-util-0.1.0"
-        ]
-      },
-      "member-source": {
-        "build": [
-          "crate-app-0.1.0",
-          "crate-leaf-0.1.0",
-          "crate-macros-0.1.0",
-          "crate-server-0.1.0",
-          "crate-shared-0.1.0",
-          "crate-util-0.1.0"
-        ],
-        "check": [
-          "crate-app-0.1.0",
-          "crate-leaf-0.1.0",
-          "crate-macros-0.1.0",
-          "crate-server-0.1.0",
-          "crate-shared-0.1.0",
-          "crate-util-0.1.0"
-        ]
-      },
-      "no-change": {
-        "build": [],
-        "check": []
-      },
-      "registry-dependency": {
-        "build": [
-          "crate-app-0.1.0",
-          "crate-axum-0.8.9",
-          "crate-axum-core-0.5.6",
-          "crate-http-1.5.0",
-          "crate-http-body-1.1.0",
-          "crate-http-body-util-0.1.5",
-          "crate-hyper-1.12.0",
-          "crate-hyper-util-0.1.21",
-          "crate-itoa-1.0.9",
-          "crate-leaf-0.1.0",
-          "crate-macros-0.1.0",
-          "crate-serde_json-1.0.151",
-          "crate-serde_path_to_error-0.1.20",
-          "crate-serde_urlencoded-0.7.1",
-          "crate-server-0.1.0",
-          "crate-shared-0.1.0",
-          "crate-util-0.1.0"
-        ],
-        "check": [
-          "crate-app-0.1.0",
-          "crate-axum-0.8.9",
-          "crate-axum-core-0.5.6",
-          "crate-http-1.5.0",
-          "crate-http-body-1.1.0",
-          "crate-http-body-util-0.1.5",
-          "crate-hyper-1.12.0",
-          "crate-hyper-util-0.1.21",
-          "crate-itoa-1.0.9",
-          "crate-leaf-0.1.0",
-          "crate-macros-0.1.0",
-          "crate-serde_json-1.0.151",
-          "crate-serde_path_to_error-0.1.20",
-          "crate-serde_urlencoded-0.7.1",
-          "crate-server-0.1.0",
-          "crate-shared-0.1.0",
-          "crate-util-0.1.0"
-        ]
-      }
-    },
     "crane": {
       "member-add": {
         "build": [
@@ -988,7 +946,7 @@
       "member-add": {
         "build": [
           "rust_app-0.1.0",
-          "rust_extra_<nonce>-0.1.0"
+          "rust_extra_fixed-0.1.0"
         ]
       },
       "member-dependency-source": {
@@ -1058,6 +1016,49 @@
         ]
       }
     },
+    "dream2nix": {
+      "member-add": {
+        "build": [
+          "Cargo.lock",
+          "app-0.1.0",
+          "vendor"
+        ]
+      },
+      "member-dependency-source": {
+        "build": [
+          "app-0.1.0"
+        ],
+        "check": [
+          "app-0.1.0"
+        ]
+      },
+      "member-source": {
+        "build": [
+          "app-0.1.0"
+        ],
+        "check": [
+          "app-0.1.0"
+        ]
+      },
+      "no-change": {
+        "build": [],
+        "check": []
+      },
+      "registry-dependency": {
+        "build": [
+          "Cargo.lock",
+          "app-0.1.0",
+          "unpack-itoa-1.0.9",
+          "vendor"
+        ],
+        "check": [
+          "Cargo.lock",
+          "app-0.1.0",
+          "unpack-itoa-1.0.9",
+          "vendor"
+        ]
+      }
+    },
     "naersk": {
       "member-add": {
         "build": [
@@ -1108,6 +1109,82 @@
           "rust-workspace-deps-unknown",
           "rust-workspace-unknown",
           "unpack-itoa-1.0.9"
+        ]
+      }
+    },
+    "nix-cargo-integration": {
+      "member-add": {
+        "build": [
+          "Cargo.lock",
+          "Cargo.toml",
+          "app-0.1.0",
+          "app-deps-0.1.0",
+          "source",
+          "vendor"
+        ]
+      },
+      "member-dependency-source": {
+        "build": [
+          "app-0.1.0"
+        ],
+        "check": [
+          "app-0.1.0",
+          "build-0.1.0",
+          "leaf-0.1.0",
+          "macros-0.1.0",
+          "server-0.1.0",
+          "shared-0.1.0",
+          "util-0.1.0"
+        ]
+      },
+      "member-source": {
+        "build": [
+          "app-0.1.0"
+        ],
+        "check": [
+          "app-0.1.0",
+          "build-0.1.0",
+          "leaf-0.1.0",
+          "macros-0.1.0",
+          "server-0.1.0",
+          "shared-0.1.0",
+          "util-0.1.0"
+        ]
+      },
+      "no-change": {
+        "build": [],
+        "check": []
+      },
+      "registry-dependency": {
+        "build": [
+          "Cargo.lock",
+          "Cargo.toml",
+          "app-0.1.0",
+          "app-deps-0.1.0",
+          "source",
+          "unpack-itoa-1.0.9",
+          "vendor"
+        ],
+        "check": [
+          "Cargo.lock",
+          "Cargo.toml",
+          "app-0.1.0",
+          "app-deps-0.1.0",
+          "build-0.1.0",
+          "build-deps-0.1.0",
+          "leaf-0.1.0",
+          "leaf-deps-0.1.0",
+          "macros-0.1.0",
+          "macros-deps-0.1.0",
+          "server-0.1.0",
+          "server-deps-0.1.0",
+          "shared-0.1.0",
+          "shared-deps-0.1.0",
+          "source",
+          "unpack-itoa-1.0.9",
+          "util-0.1.0",
+          "util-deps-0.1.0",
+          "vendor"
         ]
       }
     },

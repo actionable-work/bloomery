@@ -9,15 +9,13 @@ Nix Rust build strategies in the ecosystem.
 | --- | --- | --- |
 | Bloomery | pure Nix `rustc` derivations from lock data | one derivation per crate |
 | crane | layered cargo derivations with cached dependency artifacts | dependency layer cached; workspace members rebuilt together |
-| cargo2nix | generated `Cargo.nix` from `Cargo.lock` | one derivation per crate |
+| nix-cargo-integration | dream2nix and crane with a release package for app | per-crate tests over workspace sources |
+| dream2nix | Cargo lock translation, vendoring and buildRustPackage | workspace |
 | crate2nix | generated `Cargo.nix` from `Cargo.lock` | one derivation per crate |
 | naersk | one cargo derivation for the whole workspace | whole workspace per derivation |
 
-`cargo2nix` and `crate2nix` are codegen builders; their generated expressions
-are produced during untimed preparation. `crane`, `naersk`, and `crate2nix`
-drive `cargo`; Bloomery invokes `rustc` directly. Every builder compiles with the
-nixpkgs toolchain version: the cargo-based builders use it directly, and
-`cargo2nix` selects it through `rust-overlay`.
+The harness regenerates crate2nix expressions during untimed dependency
+preparation. All builders use the repository nixpkgs toolchain.
 
 ## Selection criteria
 
@@ -29,6 +27,9 @@ A builder is selected when it:
 - evaluates and builds against the benchmark's nixpkgs revision.
 
 ## Fairness constraints
+
+Before measuring a builder, run its baseline `bin/app` and require the exact
+output specified for that fixture, including a final newline.
 
 All builders share:
 
@@ -56,14 +57,13 @@ builders.
 
 - `rust-flake` wraps crane and adds a development workflow rather than a
   distinct build strategy.
-- `dream2nix`'s Rust builder is cargo-based and overlaps naersk while owning a
-  much broader multi-language scope.
 - `fenix` supplies toolchains rather than workspace builds.
 
 ## Check granularity
 
 Each builder runs its idiomatic `nix flake check` suite. Bloomery exposes
 individual per-crate check, test, clippy, doc, and doctest checks. crane exposes
-workspace-level clippy and test derivations. cargo2nix, crate2nix, and naersk
-expose the checks their integrations support. The benchmark compares
-total check wall time, not per-crate parity.
+workspace-level clippy, documentation and test derivations. dream2nix,
+rustPlatform and naersk run workspace tests. nix-cargo-integration runs
+per-member tests. crate2nix checks only the app build. The report labels
+these differences alongside check timings.

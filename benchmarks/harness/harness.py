@@ -2,8 +2,8 @@
 """Drive the Bloomery benchmark subflakes with hyperfine.
 
 The harness snapshots each fixture workspace. Preparation (untimed) restores the
-baseline, applies one scenario mutation, regenerates the derived locks and
-generated Nix, and evicts changed outputs. The timed command only runs the
+baseline, applies one scenario mutation with synchronized locks, regenerates
+crate2nix inputs and evicts changed outputs. The timed command only runs the
 builder. Reporting is delegated to ``report.py``.
 """
 
@@ -16,6 +16,8 @@ import re
 import shutil
 import subprocess
 import sys
+import time
+import traceback
 import uuid
 from pathlib import Path
 
@@ -54,7 +56,7 @@ def select_fixtures(catalog: dict, requested: list[str]) -> list[dict]:
 
 def select_builders(repo: Path, requested: list[str]) -> list[str]:
     available = sorted(
-        path.name for path in (repo / "benchmarks/flakes").iterdir() if path.is_dir()
+        path.name for path in (repo / "benchmarks/flakes").iterdir() if (path / "flake.nix").is_file()
     )
     if not requested:
         return available
@@ -75,15 +77,42 @@ def select_scenarios(catalog: dict, requested: list[str]) -> list[dict]:
     return [scenario for scenario in scenarios if scenario["id"] in requested]
 
 
+def locked_revision(lock: Path, name: str) -> str:
+    data = json.loads(lock.read_text())
+    nodes = data["nodes"]
+    return nodes[nodes[data["root"]]["inputs"][name]]["locked"]["rev"]
+
+
 def nixpkgs_revision(repo: Path) -> str:
-    metadata = subprocess.run(
-        ["nix", "flake", "metadata", "--json", str(repo)],
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout
-    locks = json.loads(metadata)["locks"]["nodes"]
-    return locks["nixpkgs"]["locked"]["rev"]
+    return locked_revision(repo / "flake.lock", "nixpkgs")
+
+
+def run_revisions(repo: Path, builders: list[str]) -> dict:
+    return {
+        builder: (
+            nixpkgs_revision(repo)
+            if builder == "rustPlatform"
+            else locked_revision(repo / "benchmarks/flakes" / builder / "flake.lock", builder)
+        )
+        for builder in builders
+        if builder != "bloomery"
+    }
+
+
+def series_metadata() -> dict:
+    try:
+        revision = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], text=True, stderr=subprocess.DEVNULL
+        ).strip()
+    except (OSError, subprocess.CalledProcessError):
+        revision = "unknown"
+    return {
+        "series_start": "2026-12-15",
+        "bloomery_revision": revision,
+        "runner_name": os.environ.get("RUNNER_NAME", "unknown"),
+        "nix_version": subprocess.check_output(["nix", "--version"], text=True).strip(),
+        "runner_kind": os.environ.get("RUNNER_ENVIRONMENT", "local"),
+    }
 
 
 def rust_version() -> str:
@@ -105,27 +134,7 @@ def snapshot_baseline(repo: Path, fixture: dict) -> None:
     )
 
 
-def _clean_added_members(repo: Path, fixture: dict) -> None:
-    root = fixture["path"]
-    listed = subprocess.run(
-        ["git", "ls-files", "-z", f"{root}/crates"],
-        cwd=repo,
-        capture_output=True,
-        text=True,
-        check=False,
-    ).stdout
-    added = [path for path in listed.split("\0") if "/extra_" in path]
-    if added:
-        subprocess.run(
-            ["git", "rm", "--cached", "--quiet", "--ignore-unmatch", *added],
-            cwd=repo,
-            check=False,
-            capture_output=True,
-        )
-
-
 def reset_workspace(repo: Path, fixture: dict) -> None:
-    _clean_added_members(repo, fixture)
     target = fixture_path(repo, fixture)
     shutil.rmtree(target)
     shutil.copytree(baseline(repo, fixture), target)
@@ -143,15 +152,11 @@ def restore_baseline(repo: Path, fixture: dict, refresh: bool = False) -> None:
     reset_workspace(repo, fixture)
 
 
-def regenerate_derived(repo: Path, fixture: dict, log_path: Path) -> None:
-    """Regenerate Cargo/Bloomery locks after a dependency mutation."""
+def regenerate_derived(repo: Path, fixture: dict, scenario: dict, log_path: Path) -> None:
+    """Apply the same reviewed manifest, Cargo.lock and bloomery.lock edits as the gate."""
     space = fixture_path(repo, fixture)
-    cargo = shutil.which("cargo")
-    if cargo is not None:
-        run_logged(log_path, [cargo, "metadata", "--format-version", "1"], space, check=True)
-    bloomery = os.environ.get("BLOOMERY_BIN")
-    if bloomery:
-        run_logged(log_path, [bloomery, "sync"], space, check=True)
+    patch = repo / "benchmarks/quick" / f"{fixture['id']}-{scenario['mutation']}.patch"
+    run_logged(log_path, ["patch", "-p1", "--fuzz=0", "-i", str(patch)], space, check=True)
 
 
 def regenerate_codegen(repo: Path, fixture: dict, log_path: Path) -> None:
@@ -159,19 +164,14 @@ def regenerate_codegen(repo: Path, fixture: dict, log_path: Path) -> None:
     space = fixture_path(repo, fixture)
     cargo_nix = space / "Cargo.nix"
     cargo_nix.unlink(missing_ok=True)
-    crate2nix_command = ["nix", "run", "nixpkgs#crate2nix", "--", "generate"]
-    run_logged(log_path, crate2nix_command, space, check=False)
-    if cargo_nix.exists():
-        cargo_nix.rename(space / "crate2nix.Cargo.gen")
-    cargo_nix.unlink(missing_ok=True)
-    cargo2nix_command = ["nix", "run", "github:cargo2nix/cargo2nix", "--"]
-    run_logged(log_path, cargo2nix_command, space, check=False)
-    if cargo_nix.exists():
-        cargo_nix.rename(space / "cargo2nix.Cargo.gen")
+    revision = run_revisions(repo, ["crate2nix"])["crate2nix"]
+    command = ["nix", "run", f"github:nix-community/crate2nix/{revision}", "--", "generate"]
+    run_logged(log_path, command, space, check=True)
+    cargo_nix.replace(space / "crate2nix.Cargo.gen")
 
 
 def _nix_lines(command: list[str]) -> list[str]:
-    result = subprocess.run(command, capture_output=True, text=True, check=False)
+    result = subprocess.run(command, capture_output=True, text=True, check=True)
     return result.stdout.split()
 
 
@@ -232,12 +232,11 @@ def built_derivations(output: str) -> list[str]:
 
 
 def derivation_name(derivation: str) -> str:
-    """Reduce a derivation path to its stable name, normalising random members."""
+    """Reduce a derivation path to its stable name."""
     name = derivation.rsplit("/", 1)[-1]
     if name.endswith(".drv"):
         name = name[: -len(".drv")]
-    name = re.sub(r"^[0-9a-z]{32}-", "", name)
-    return re.sub(r"extra_[0-9a-f]{8}", "extra_<nonce>", name)
+    return re.sub(r"^[0-9a-z]{32}-", "", name)
 
 
 def normalized_derivations(derivations: list[str]) -> list[str]:
@@ -309,81 +308,43 @@ def target_derivations(
     common = _eval_common(repo, fixture)
     if variant == "build":
         return [_eval_raw(repo, flake, f"packages.{args.system}.default.drvPath", common)]
-    names = json.loads(
-        subprocess.run(
-            [
-                "nix",
-                "eval",
-                "--json",
-                f"{flake}#checks.{args.system}",
-                *common,
-                "--apply",
-                "builtins.attrNames",
-            ],
-            cwd=repo,
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout
+    result = subprocess.check_output(
+        [
+            "nix", "eval", "--json", f"{flake}#checks.{args.system}", *common,
+            "--apply", "checks: map (drv: drv.drvPath) (builtins.attrValues checks)",
+        ],
+        cwd=repo, text=True,
     )
-    return [
-        _eval_raw(repo, flake, f'checks.{args.system}."{name}".drvPath', common)
-        for name in names
-    ]
+    return json.loads(result)
 
 
 def _closure_derivations(drv_paths: list[str]) -> set[str]:
     """All derivations in the closure of the given derivations."""
-    derivations: set[str] = set()
-    for drv in drv_paths:
-        derivations.update(
-            path for path in _nix_lines(["nix-store", "-qR", drv]) if path.endswith(".drv")
-        )
-    return derivations
+    return {
+        path for path in _nix_lines(["nix-store", "-qR", *drv_paths])
+        if path.endswith(".drv")
+    }
 
 
 def _changed_derivations(drv_paths: list[str], baseline: set[str]) -> set[str]:
-    """Derivations reachable from drv_paths that are absent from the baseline set.
-
-    Traversal stops at baseline derivations, so only the part of the graph a
-    mutation changed is visited.
-    """
-    seen: set[str] = set()
-    stack = list(drv_paths)
-    while stack:
-        drv = stack.pop()
-        if drv in seen or drv in baseline:
-            continue
-        seen.add(drv)
-        stack.extend(
-            path
-            for path in _nix_lines(["nix-store", "-q", "--references", drv])
-            if path.endswith(".drv")
-        )
-    return seen
+    return _closure_derivations(drv_paths) - baseline
 
 
 def _derivation_outputs(derivations: set[str]) -> set[str]:
-    """Output paths produced by the given derivations, skipping fixed-output fetches."""
-    shown: dict = {}
-    ordered = sorted(derivations)
-    for index in range(0, len(ordered), 200):
-        result = subprocess.run(
-            ["nix", "derivation", "show", *ordered[index : index + 200]],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if result.returncode == 0 and result.stdout.strip():
-            shown.update(json.loads(result.stdout).get("derivations", {}))
-    outputs: set[str] = set()
-    for data in shown.values():
-        for output in data.get("outputs", {}).values():
+    """Warm fixed-output fetches and return only rebuildable output paths."""
+    shown = json.loads(subprocess.check_output(
+        ["nix", "derivation", "show", *sorted(derivations)], text=True
+    ))
+    outputs = set()
+    fetches = []
+    for drv, data in shown.get("derivations", shown).items():
+        for output in data["outputs"].values():
             if output.get("hashAlgo") or output.get("hash"):
-                continue
-            path = output.get("path")
-            if path:
-                outputs.add(path if path.startswith("/nix/store/") else f"/nix/store/{path}")
+                fetches.append(f"{Path('/nix/store') / drv}^*")
+            else:
+                outputs.add(str(Path("/nix/store") / output["path"]))
+    if fetches:
+        subprocess.run(["nix", "build", "--no-link", *fetches], check=True)
     return outputs
 
 
@@ -394,60 +355,65 @@ def derivation_path(repo: Path, fixture: dict, builder: str, variant: str) -> Pa
 def record_baseline_closure(repo: Path, fixture: dict, builder: str, args: argparse.Namespace) -> None:
     """Record the baseline derivation closure so changed derivations can be evicted."""
     for variant in ("build", "check"):
-        try:
-            derivations = _closure_derivations(
-                target_derivations(repo, fixture, builder, variant, args)
-            )
-        except subprocess.CalledProcessError:
-            continue
+        derivations = _closure_derivations(
+            target_derivations(repo, fixture, builder, variant, args)
+        )
         derivation_path(repo, fixture, builder, variant).write_text(
             "\n".join(sorted(derivations)) + "\n"
         )
 
 
-def _delete_evicted(paths: set[str], keep: set[str]) -> None:
-    """Delete evicted outputs, retrying after stale non-baseline referrers are removed."""
-    remaining = {path for path in paths if path not in keep}
-    attempts = 0
-    while remaining and attempts < 64:
-        attempts += 1
-        progress = False
-        for path in list(remaining):
-            result = subprocess.run(
-                ["nix", "store", "delete", path],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            if result.returncode == 0:
-                remaining.discard(path)
-                progress = True
-            else:
-                remaining.update(
-                    referrer
-                    for referrer in _nix_lines(["nix-store", "-q", "--referrers", path])
-                    if referrer not in keep
-                )
-        if not progress:
-            break
+class StoreBusy(RuntimeError):
+    """A live store reference prevents an uncontaminated measurement."""
+
+
+def delete_outputs(paths: set[str]) -> None:
+    for attempt in range(2):
+        # A refused deletion may already have removed some of the outputs.
+        remaining = sorted(path for path in paths if os.path.lexists(path))
+        if not remaining:
+            return
+        result = subprocess.run(["nix", "store", "delete", *remaining], stderr=subprocess.PIPE, text=True)
+        if result.returncode == 0:
+            return
+        if not re.search(r"still (?:alive|in use)|(?:GC|temp(?:orary)?) root|is a root", result.stderr, re.I):
+            result.check_returncode()
+        if attempt:
+            raise StoreBusy("Nix store output still in use after retry")
+        time.sleep(2)
+
+
+def _delete_evicted(repo: Path, fixture: dict, scenario: dict, paths: set[str]) -> None:
+    """Clear changed outputs and their benchmark referrers from prior samples."""
+    realized = {path for path in paths if os.path.lexists(path)}
+    if not realized:
+        return
+    # Builders and variants can share vendor trees. Include only referrers
+    # recorded for this fixture and mutation, leaving unrelated paths alone.
+    expectations = json.loads(derivations_file(repo).read_text())[fixture["id"]]
+    names = {
+        name
+        for builder, cases in expectations.items()
+        if builder != "bloomery-quick"
+        for variant in cases.get(scenario["id"], {}).values()
+        for name in variant
+    }
+    referrers = _nix_lines(["nix-store", "-q", "--referrers-closure", *realized])
+    realized.update(path for path in referrers if derivation_name(path) in names)
+    delete_outputs(realized)
 
 
 def evict_changed_outputs(
-    repo: Path, fixture: dict, builder: str, variant: str, args: argparse.Namespace
+    repo: Path, fixture: dict, builder: str, scenario: dict, variant: str, args: argparse.Namespace
 ) -> None:
     """Delete the outputs of derivations absent from the baseline closure."""
     drvs_file = derivation_path(repo, fixture, builder, variant)
-    if not drvs_file.exists():
-        return
     baseline_drvs = set(drvs_file.read_text().split())
-    try:
-        targets = target_derivations(repo, fixture, builder, variant, args)
-    except subprocess.CalledProcessError:
-        return
+    targets = target_derivations(repo, fixture, builder, variant, args)
     changed = _changed_derivations(targets, baseline_drvs)
     if not changed:
-        return
-    _delete_evicted(_derivation_outputs(changed), set())
+        raise RuntimeError("dependency mutation changed no derivations")
+    _delete_evicted(repo, fixture, scenario, _derivation_outputs(changed))
 
 
 DEPENDENCY_MUTATIONS = {"registry-version", "member-add"}
@@ -464,51 +430,6 @@ def apply_mutation(repo: Path, fixture: dict, scenario: dict) -> None:
         path = space / target
         path.write_text(path.read_text() + f"\n// benchmark-nonce: {uuid.uuid4()}\n")
         return
-    if mutation == "registry-version":
-        manifest = space / "Cargo.toml"
-        manifest.write_text(re.sub(r'itoa = "=[0-9.]+', 'itoa = "=1.0.9', manifest.read_text()))
-        return
-    if mutation == "member-add":
-        name = f"extra_{uuid.uuid4().hex[:8]}"
-        crate = space / "crates" / name
-        (crate / "src").mkdir(parents=True, exist_ok=True)
-        (crate / "Cargo.toml").write_text(
-            "[package]\n"
-            f'name = "{name}"\n'
-            'version = "0.1.0"\n'
-            'edition = "2021"\n'
-        )
-        (crate / "src/lib.rs").write_text(
-            "//! Member added by the benchmark member-add scenario.\n"
-            f"pub fn value() -> i64 {{\n    {len(name)}\n}}\n"
-        )
-        manifest = space / "Cargo.toml"
-        manifest.write_text(
-            manifest.read_text().replace(
-                '"crates/app",',
-                f'"crates/app",\n  "crates/{name}",',
-            )
-        )
-        app_manifest = space / "crates/app/Cargo.toml"
-        app_manifest.write_text(
-            app_manifest.read_text().replace(
-                "[dependencies]\n",
-                f'[dependencies]\n{name} = {{ path = "../{name}" }}\n',
-            )
-        )
-        app_main = space / "crates/app/src/main.rs"
-        app_main.write_text(
-            app_main.read_text().replace(
-                "fn main() {\n",
-                f"fn main() {{\n    let _ = {name}::value();\n",
-            )
-        )
-        subprocess.run(
-            ["git", "add", "-N", f"crates/{name}", "Cargo.toml", "Cargo.lock", "bloomery.lock"],
-            cwd=space,
-            check=False,
-        )
-        return
     raise SystemExit(f"unknown mutation '{mutation}'")
 
 
@@ -521,12 +442,13 @@ def prepare_scenario(
     prep_log.parent.mkdir(parents=True, exist_ok=True)
     prep_log.write_text(f"# {label} preparation\n")
     reset_workspace(repo, fixture)
-    apply_mutation(repo, fixture, scenario)
     if scenario["mutation"] in DEPENDENCY_MUTATIONS:
-        regenerate_derived(repo, fixture, prep_log)
-        if builder in {"cargo2nix", "crate2nix"}:
+        regenerate_derived(repo, fixture, scenario, prep_log)
+        if builder == "crate2nix":
             regenerate_codegen(repo, fixture, prep_log)
-        evict_changed_outputs(repo, fixture, builder, variant, args)
+        evict_changed_outputs(repo, fixture, builder, scenario, variant, args)
+    else:
+        apply_mutation(repo, fixture, scenario)
 
 
 def nix_common(repo: Path, fixture: dict, builder: str, system: str, rev: str, args: argparse.Namespace) -> list[str]:
@@ -542,7 +464,6 @@ def nix_common(repo: Path, fixture: dict, builder: str, system: str, rev: str, a
         str(args.max_jobs),
         "--cores",
         str(args.cores),
-        *nix_no_substituters(),
     ]
 
 
@@ -556,6 +477,7 @@ def run_builder(
     rev = nixpkgs_revision(repo)
     flake = flake_ref(repo, builder)
     common = nix_common(repo, fixture, builder, args.system, rev, args)
+    common.extend(nix_no_substituters())
     if variant == "build":
         command = ["nix", "build", f"{flake}#packages.{args.system}.default", "--no-link", *common]
     elif variant == "check":
@@ -565,8 +487,6 @@ def run_builder(
     label = f"{fixture['id']}.{builder}.{scenario['id']}.{variant}"
     log_path = result_log_dir(repo) / f"{label}.log"
     output = run_logged(log_path, command, repo, check=True, append=False)
-    if not output:
-        return
     leaked = [
         line.strip()
         for line in output.splitlines()
@@ -593,19 +513,27 @@ def run_builder(
     announce(f"{label}: built {len(built_names)} derivation(s): {', '.join(built_names)}")
 
 
+def verify_app(package: Path, fixture: dict, builder: str) -> None:
+    """Reject missing or inequivalent binaries before measuring anything."""
+    actual = subprocess.check_output([package / "bin/app"], text=True, timeout=15)
+    expected = fixture["stdout"] + "\n"
+    if actual != expected:
+        raise RuntimeError(f"{fixture['id']}.{builder}: expected {expected!r}, got {actual!r}")
+
+
 def seed_builder_cache(repo: Path, fixture: dict, builder: str, args: argparse.Namespace) -> None:
     """Build the baseline default package and checks once to warm the store."""
     reset_workspace(repo, fixture)
     rev = nixpkgs_revision(repo)
     flake = flake_ref(repo, builder)
     common = nix_common(repo, fixture, builder, args.system, rev, args)
-    subprocess.run(
-        ["nix", "build", f"{flake}#packages.{args.system}.default", "--no-link", *common],
-        cwd=repo,
-        check=False,
-    )
-    subprocess.run(["nix", "flake", "check", flake, *common], cwd=repo, check=False)
-    record_baseline_closure(repo, fixture, builder, args)
+    package = subprocess.check_output(
+        ["nix", "build", f"{flake}#packages.{args.system}.default",
+         "--no-link", "--print-out-paths", *common],
+        cwd=repo, text=True,
+    ).strip()
+    verify_app(Path(package), fixture, builder)
+    subprocess.run(["nix", "flake", "check", flake, *common], cwd=repo, check=True)
 
 
 def cmd_run(args: argparse.Namespace) -> int:
@@ -621,6 +549,11 @@ def cmd_run(args: argparse.Namespace) -> int:
     raw_dir = results_dir / "raw"
     raw_dir.mkdir(parents=True, exist_ok=True)
     environment = {
+        **series_metadata(),
+        "concurrent_load_1m": {},
+        "skipped": {},
+        "runs": args.runs,
+        "warmup": args.warmup,
         "system": args.system,
         "nixpkgs_revision": nixpkgs_revision(repo),
         "rust_version": rust_version(),
@@ -633,15 +566,19 @@ def cmd_run(args: argparse.Namespace) -> int:
             scenario["id"]: scenario.get("description", "") for scenario in scenarios
         },
     }
-    meta = report.build_meta(environment=environment)
+    meta = report.build_meta(environment=environment, builders=run_revisions(repo, builders))
     meta_path = results_dir / "meta.json"
     meta_path.write_text(json.dumps(meta, indent=2, sort_keys=True) + "\n")
 
-    harness = repo / "benchmarks/harness"
+    # Relative commands keep checkout paths out of published Hyperfine JSON.
+    harness = Path("benchmarks/harness")
+    exports = []
     failures = []
     for fixture in fixtures:
         for builder in builders:
             seed_builder_cache(repo, fixture, builder, args)
+            if any(s["mutation"] in DEPENDENCY_MUTATIONS for s in scenarios):
+                record_baseline_closure(repo, fixture, builder, args)
             for scenario in scenarios:
                 for variant in scenario["variants"]:
                     export = raw_dir / f"{fixture['id']}.{builder}.{scenario['id']}.{variant}.json"
@@ -652,22 +589,29 @@ def cmd_run(args: argparse.Namespace) -> int:
                     )
                     measure = (
                         f"{harness}/measure.sh {fixture['id']} {builder} {scenario['id']} {variant}"
-                        f" --max-jobs {args.max_jobs} --cores {args.cores}"
+                        f" --system {args.system} --max-jobs {args.max_jobs} --cores {args.cores}"
                     )
                     if args.record_derivations:
                         measure += " --record-derivations"
+                    label = export.stem
+                    logs = result_log_dir(repo)
+                    logs.mkdir(parents=True, exist_ok=True)
+                    skip = logs / f"{label}.skip"
+                    error = logs / f"{label}.error"
+                    skip.unlink(missing_ok=True)
+                    error.unlink(missing_ok=True)
+                    load = environment["concurrent_load_1m"][label] = {"start": os.getloadavg()[0]}
                     try:
                         subprocess.run(
                             [
                                 "hyperfine",
+                                *([] if os.getenv("CI") else ["--show-output"]),
                                 "--prepare",
                                 prepare,
                                 "--warmup",
                                 str(args.warmup),
                                 "--runs",
                                 str(args.runs),
-                                "--style",
-                                "basic",
                                 "--shell",
                                 "none",
                                 "--export-json",
@@ -677,23 +621,35 @@ def cmd_run(args: argparse.Namespace) -> int:
                             cwd=repo,
                             check=True,
                         )
+                        exports.append(str(export))
                     except subprocess.CalledProcessError:
-                        label = f"{fixture['id']}.{builder}.{scenario['id']}.{variant}"
+                        export.unlink(missing_ok=True)
+                        if skip.exists():
+                            environment["skipped"][label] = skip.read_text()
+                            print(f"skipped {label}: {skip.read_text()}", file=sys.stderr)
+                            continue
+                        if error.exists():
+                            print(error.read_text(), file=sys.stderr)
                         failures.append(label)
                         print(f"benchmark failed: {label}", file=sys.stderr)
+                    finally:
+                        load["end"] = os.getloadavg()[0]
+    meta_path.write_text(json.dumps(meta, indent=2, sort_keys=True) + "\n")
     for fixture in fixtures:
         reset_workspace(repo, fixture)
+    if failures:
+        print("failed benchmarks: " + ", ".join(failures), file=sys.stderr)
+        return 1
     report.main(
         [
+            "--explicit-results",
             "--results-dir",
             str(results_dir),
             "--meta",
             str(meta_path),
+            *exports,
         ]
     )
-    if failures:
-        print("failed benchmarks: " + ", ".join(failures), file=sys.stderr)
-        return 1
     return 0
 
 
@@ -765,7 +721,20 @@ def main(argv: list[str] | None = None) -> int:
     measure.set_defaults(func=cmd_measure)
 
     args = parser.parse_args(argv)
-    return args.func(args)
+    if args.command == "run":
+        return args.func(args)
+    # Hyperfine hides child diagnostics in CI. Keep skips distinct from failures.
+    label = f"{args.fixture}.{args.builder}.{args.scenario}.{args.variant}"
+    logs = result_log_dir(find_repo())
+    try:
+        return args.func(args)
+    except StoreBusy as exc:
+        (logs / f"{label}.skip").write_text(str(exc))
+        return 1
+    except Exception as exc:
+        stderr = exc.stderr if isinstance(exc, subprocess.CalledProcessError) else ""
+        (logs / f"{label}.error").write_text((stderr or "") + traceback.format_exc())
+        raise
 
 
 if __name__ == "__main__":

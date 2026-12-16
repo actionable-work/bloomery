@@ -83,7 +83,7 @@ pub static BENCHMARKS: DocPage = DocPage {
     slug: "benchmarks",
     title: "Architectural Benchmarks",
     category: "Validation & Benchmarks",
-    description: "Performance comparisons and architectural advantages over Crane and Cargo2nix.",
+    description: "Compare incremental builds and check coverage across Nix Rust builders.",
     order: 8,
     markdown: include_str!("docs/benchmarks.md"),
 };
