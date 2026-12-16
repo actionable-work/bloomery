@@ -10,6 +10,7 @@ use std::time::Instant;
 /// one channel so a single consumer owns ordering and rendering.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProgressEvent {
+    BuildStarted,
     CheckFinalized {
         id: String,
         outcome: Outcome,
@@ -242,6 +243,7 @@ impl ProgressReducer {
 
     pub fn apply(&mut self, event: ProgressEvent) {
         match event {
+            ProgressEvent::BuildStarted => {}
             ProgressEvent::CheckFinalized { id, outcome } => {
                 // A finalized check counts once. Re-finalization reconciles the
                 // recorded outcome (for example a later blocked classification)
@@ -471,6 +473,10 @@ impl<W: Write> ProgressReporter<W> {
     }
 
     pub fn apply(&mut self, event: ProgressEvent) {
+        if event == ProgressEvent::BuildStarted {
+            self.stage("build");
+            return;
+        }
         let check_completed = matches!(event, ProgressEvent::CheckFinalized { .. });
         self.reducer.apply(event);
         self.dirty = true;

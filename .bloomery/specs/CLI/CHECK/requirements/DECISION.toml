@@ -34,7 +34,7 @@ id = "CLI-CHECK-DECISION-005"
 title = "Protect invalid decisions"
 manual = false
 design = "design/decisions.md"
-ears = { type = "ubiquitous", system = "Bloomery", action = "fail without replacing any invalid or unsupported decision file" }
+ears = { type = "ubiquitous", system = "Bloomery", action = "fail without replacing any invalid or unsupported decision file except explicit evaluation repair with --init-eval-costs" }
 
 [[requirements]]
 id = "CLI-CHECK-DECISION-006"

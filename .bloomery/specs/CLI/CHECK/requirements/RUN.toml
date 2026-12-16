@@ -31,7 +31,7 @@ design = "design/execution.md#scheduler"
 [requirements.ears]
 type = "ubiquitous"
 system = "bloomery check"
-action = "limit Bloomery-owned active tasks to the positive --jobs value while leaving derivation concurrency to Nix"
+action = "share the positive --jobs limit among static tasks, one planning and batch task and isolated profiling processes while leaving derivation concurrency to Nix"
 
 [[requirements]]
 id = "CLI-CHECK-RUN-004"

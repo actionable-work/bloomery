@@ -417,11 +417,12 @@ fn interrupted_runs_retain_completed_outcomes_and_return_130() {
         crate::check_command::store::RunStore::open(&root, Some(&cache)).expect("retained store");
     let retained = store.latest().expect("interrupted run").0;
     assert_eq!(retained.status, RunStatus::Interrupted);
+    // Only the formatter is guaranteed to finish before the interrupt.
     assert!(
         retained
             .outcomes
             .iter()
-            .any(|outcome| outcome.id == "static:structure" && outcome.outcome == Outcome::Passed)
+            .any(|outcome| outcome.id == "format:workspace" && outcome.outcome == Outcome::Passed)
     );
     assert!(
         retained
@@ -1243,14 +1244,17 @@ fn project_profiles_use_one_baseline_across_selections_and_refreshes() {
             ..FakeNix::default()
         };
         let mut args = request();
+        args.eval_costs = Some(bloomery_cli_types::EvalCosts::Enforce);
         args.selectors = selectors
             .iter()
             .map(|name| format!("nix:x86_64-linux:{name}"))
             .collect();
+        // Use serial profiling here to verify the precise projection order.
+        args.jobs = Some(1);
         let expected = vec![
+            (Discovery, plan.into_iter().map(str::to_owned).collect()),
             (Workspace, vec![]),
             (Workspace, vec!["project".into()]),
-            (Discovery, plan.into_iter().map(str::to_owned).collect()),
         ];
         for (force, cached) in [(false, false), (false, true), (true, false)] {
             args.init_eval_costs = force;
@@ -1365,6 +1369,7 @@ fn evaluation_refresh_prunes_only_missing_attributes_in_known_systems() {
     };
     let mut args = request();
     args.selectors = vec!["nix:*:web".into()];
+    args.eval_costs = Some(bloomery_cli_types::EvalCosts::Off);
     args.init_eval_costs = true;
     let (status, stdout, _) = invoke(args, &root, &cache, &backend, true);
     assert_eq!(
@@ -1404,6 +1409,7 @@ fn fresh_and_cached_evaluations_enforce_the_same_margin() {
             ..FakeNix::default()
         };
         let mut args = request();
+        args.eval_costs = Some(bloomery_cli_types::EvalCosts::Enforce);
         args.selectors = vec!["nix:*:web".into()];
         for cached in [false, true] {
             let (status, stdout, _) = invoke(args.clone(), &root, &cache, &backend, true);
@@ -1420,4 +1426,492 @@ fn fresh_and_cached_evaluations_enforce_the_same_margin() {
         fs::remove_dir_all(root).unwrap();
         fs::remove_dir_all(cache).unwrap();
     }
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-024"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-017"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-022"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-023"))]
+fn one_plan_starts_one_build_alongside_bounded_profiles() {
+    let (root, cache) = fixture(true);
+    fs::write(
+        root.join(".bloomery/config.toml"),
+        "version = 3\nchecks.evalCost.enable = true\nchecks.evalCost.thunks = 6\n",
+    )
+    .unwrap();
+    let backend = FakeNix {
+        names: vec!["a".into(), "b".into(), "c".into()],
+        overlap: Some(Default::default()),
+        ..Default::default()
+    };
+    let mut args = request();
+    args.eval_costs = Some(bloomery_cli_types::EvalCosts::Enforce);
+    args.jobs = Some(3);
+    args.selectors = vec!["nix:*".into()];
+    let (status, stdout, stderr) = invoke(args, &root, &cache, &backend, false);
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&stdout),
+        String::from_utf8_lossy(&stderr)
+    );
+    assert_eq!(status, std::process::ExitCode::FAILURE, "{text}");
+    assert!(text.contains("EvalCostBudgetExceeded"), "{text}");
+    assert_eq!(backend.evaluations.load(Ordering::SeqCst), 1);
+    assert_eq!(backend.build_commands.load(Ordering::SeqCst), 1);
+    assert_eq!(backend.profiles.lock().unwrap().len(), 5);
+    let gate = backend.overlap.unwrap();
+    assert_eq!(gate.peak.load(Ordering::SeqCst), 2);
+    assert_eq!(gate.paths.lock().unwrap().len(), 5);
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(cache).unwrap();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-018"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-019"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-020"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-027"))]
+fn samples_are_atomic_and_forced_initialization_repairs_corruption() {
+    let (root, cache) = fixture(true);
+    let backend = FakeNix {
+        names: vec!["web".into()],
+        ..Default::default()
+    };
+    let mut args = request();
+    args.eval_costs = Some(bloomery_cli_types::EvalCosts::Enforce);
+    args.selectors = vec!["nix:*".into()];
+    fs::write(
+        root.join(".bloomery/config.toml"),
+        "version = 3\nchecks.evalCost.enable = true\n",
+    )
+    .unwrap();
+    for _ in 0..2 {
+        let (status, stdout, _) = invoke(args.clone(), &root, &cache, &backend, true);
+        assert_eq!(
+            status,
+            std::process::ExitCode::SUCCESS,
+            "{}",
+            String::from_utf8_lossy(&stdout)
+        );
+        assert_eq!(backend.profiles.lock().unwrap().len(), 3);
+    }
+    let shared = RunStore::open(&root, Some(&cache))
+        .unwrap()
+        .evaluation_cache()
+        .unwrap();
+    let entries = fs::read_dir(shared)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect::<Vec<_>>();
+    assert_eq!(entries.len(), 3);
+    for entry in &entries {
+        let row: Value = serde_json::from_slice(&fs::read(entry).unwrap()).unwrap();
+        assert_eq!(row["inputs"], entry.file_stem().unwrap().to_str().unwrap());
+    }
+    // Readers holding the previous file must still see the complete old sample.
+    let entry = &entries[0];
+    let mut old: Value = serde_json::from_slice(&fs::read(entry).unwrap()).unwrap();
+    let expected = old.clone();
+    old["cpu_ms"] = Value::from(9876);
+    fs::write(entry, old.to_string()).unwrap();
+    let reader = fs::File::open(entry).unwrap();
+    args.init_eval_costs = true;
+    let (status, _, _) = invoke(args.clone(), &root, &cache, &backend, true);
+    assert_eq!(status, std::process::ExitCode::SUCCESS);
+    assert_eq!(serde_json::from_reader::<_, Value>(reader).unwrap(), old);
+    let new: Value = serde_json::from_slice(&fs::read(entry).unwrap()).unwrap();
+    assert_eq!(new, expected);
+    args.init_eval_costs = false;
+    fs::write(&entries[0], b"{}").unwrap();
+    let (status, stdout, _) = invoke(args.clone(), &root, &cache, &backend, true);
+    assert_eq!(status, std::process::ExitCode::from(2));
+    assert!(String::from_utf8_lossy(&stdout).contains("invalid evaluation cache entry"));
+    assert_eq!(backend.profiles.lock().unwrap().len(), 6);
+    let summary = root.join(".bloomery/eval-cost-summary.json");
+    fs::write(&summary, "{").unwrap();
+    args.init_eval_costs = true;
+    assert_eq!(
+        invoke(args.clone(), &root, &cache, &backend, true).0,
+        std::process::ExitCode::SUCCESS
+    );
+    assert_eq!(
+        serde_json::from_slice::<Value>(&fs::read(summary).unwrap()).unwrap(),
+        serde_json::json!({"schema_version":2,"checks":{}})
+    );
+    args.init_eval_costs = false;
+    assert_eq!(
+        invoke(args, &root, &cache, &backend, true).0,
+        std::process::ExitCode::SUCCESS
+    );
+    assert_eq!(backend.profiles.lock().unwrap().len(), 9);
+    for dir in [root, cache] {
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-004"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-018"))]
+fn evaluation_samples_follow_workspace_inputs_and_nix_version() {
+    let (root, cache) = fixture(true);
+    let (other, _) = fixture(true);
+    let backend = FakeNix {
+        names: vec!["web".into()],
+        ..Default::default()
+    };
+    let mut args = request();
+    args.eval_costs = Some(bloomery_cli_types::EvalCosts::Enforce);
+    args.selectors = vec!["nix:*".into()];
+    args.jobs = Some(1);
+    let measure = |dir: &Path, count| {
+        let (status, stdout, _) = invoke(args.clone(), dir, &cache, &backend, true);
+        assert_eq!(
+            status,
+            std::process::ExitCode::SUCCESS,
+            "{}",
+            String::from_utf8_lossy(&stdout)
+        );
+        assert_eq!(
+            std::mem::take(&mut *backend.profiles.lock().unwrap()).len(),
+            count
+        );
+    };
+    let inputs = [
+        "flake.nix",
+        "flake.lock",
+        ".bloomery/config.toml",
+        "Cargo.lock",
+        "bloomery.lock",
+        "Cargo.toml",
+        "nested/Cargo.toml",
+    ];
+    for dir in [&root, &other] {
+        fs::create_dir(dir.join("nested")).unwrap();
+        for path in inputs {
+            fs::write(
+                dir.join(path),
+                if path.ends_with("config.toml") {
+                    "version = 3\nchecks.evalCost.enable = true\n"
+                } else {
+                    ""
+                },
+            )
+            .unwrap();
+        }
+        measure(dir, 3);
+        measure(dir, 0);
+    }
+    let store = RunStore::open(&root, Some(&cache)).unwrap();
+    let legacy = store
+        .latest()
+        .unwrap()
+        .1
+        .parent()
+        .unwrap()
+        .join("evaluation-cache.json");
+    fs::write(&legacy, "{}").unwrap();
+    for path in inputs {
+        let file = root.join(path);
+        fs::write(&file, format!("{}\n", fs::read_to_string(&file).unwrap())).unwrap();
+        measure(&root, 3);
+    }
+    assert!(!legacy.exists());
+    assert!(store.evaluation_cache().unwrap().ends_with("evaluation/v1"));
+    backend.version.store(1, Ordering::SeqCst);
+    measure(&root, 3);
+    measure(&root, 0);
+    for dir in [root, other, cache] {
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-025"))]
+fn operational_review_failure_cancels_the_running_batch_without_fail_fast() {
+    let (root, cache) = fixture(true);
+    fs::write(
+        root.join(".bloomery/config.toml"),
+        "version = 3\nchecks.evalCost.enable = true\n",
+    )
+    .unwrap();
+    let backend = FakeNix {
+        names: vec!["web".into()],
+        overlap: Some(Default::default()),
+        fail_profile: true,
+        wait_for_cancellation: true,
+        ..Default::default()
+    };
+    let mut args = request();
+    args.eval_costs = Some(bloomery_cli_types::EvalCosts::Enforce);
+    args.jobs = Some(3);
+    args.selectors = vec!["nix:*".into()];
+    let (status, stdout, _) = invoke(args, &root, &cache, &backend, true);
+    assert_eq!(status, std::process::ExitCode::from(2));
+    assert!(String::from_utf8_lossy(&stdout).contains("profile failed"));
+    assert_eq!(backend.canceled_batches.load(Ordering::SeqCst), 1);
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(cache).unwrap();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-026"))]
+fn batch_failure_stops_active_and_queued_profiles() {
+    let (root, cache) = fixture(true);
+    fs::write(
+        root.join(".bloomery/config.toml"),
+        "version = 3\nchecks.evalCost.enable = true\n",
+    )
+    .unwrap();
+    for mode in [
+        bloomery_cli_types::EvalCosts::Report,
+        bloomery_cli_types::EvalCosts::Enforce,
+    ] {
+        let backend = FakeNix {
+            names: vec!["web".into()],
+            overlap: Some(Default::default()),
+            failing_attributes: vec!["web".into()],
+            block_profiles: true,
+            ..Default::default()
+        };
+        let mut args = request();
+        args.eval_costs = Some(mode);
+        args.jobs = Some(3);
+        args.fail_fast = mode == bloomery_cli_types::EvalCosts::Enforce;
+        args.selectors = vec!["nix:*".into()];
+        let (status, stdout, _) = invoke(args, &root, &cache, &backend, true);
+        assert_eq!(
+            status,
+            std::process::ExitCode::FAILURE,
+            "{}",
+            String::from_utf8_lossy(&stdout)
+        );
+        assert_eq!(backend.canceled_profiles.load(Ordering::SeqCst), 2);
+        assert_eq!(backend.overlap.unwrap().paths.lock().unwrap().len(), 2);
+    }
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(cache).unwrap();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-028"))]
+fn evaluation_mode_precedence_is_explicit() {
+    use bloomery_cli_types::EvalCosts::*;
+    let mut args = request();
+    assert_eq!(args.eval_mode(None), Report);
+    for ci in ["false", "FaLsE", "0", ""] {
+        assert_eq!(args.eval_mode(Some(ci)), Report);
+    }
+    for ci in ["true", "1", "TRUE", "yes"] {
+        assert_eq!(args.eval_mode(Some(ci)), Enforce);
+    }
+    for mode in [Report, Off, Enforce] {
+        args.eval_costs = Some(mode);
+        assert_eq!(args.eval_mode(Some("true")), mode);
+        assert_eq!(args.eval_mode(None), mode);
+        args.init_eval_costs = true;
+        assert_eq!(args.eval_mode(None), Enforce);
+        args.init_eval_costs = false;
+    }
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-029"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-032"))]
+fn interrupted_reports_resume_at_the_first_missing_sample() {
+    let (root, cache) = fixture_without_specs(
+        true,
+        "[specs]\nenable=false\n[checks.evalCost]\nenable=true\nthunks=1",
+    );
+    let mut args = request();
+    args.jobs = Some(2);
+    args.selectors = vec!["nix:*".into()];
+    // One profiler. Release the batch when the last projection starts, before
+    // it returns any stats. The second run can finish just that projection.
+    for interrupted in [true, false] {
+        let backend = FakeNix {
+            names: vec!["a".into(), "b".into()],
+            release_on_profile: Some("b".into()),
+            block_profiles: interrupted,
+            ..Default::default()
+        };
+        let (status, stdout, _) = invoke(args.clone(), &root, &cache, &backend, true);
+        let output = String::from_utf8_lossy(&stdout);
+        assert_eq!(status, std::process::ExitCode::SUCCESS, "{output}");
+        assert_eq!(
+            output.contains("EvalCostIncomplete"),
+            interrupted,
+            "{output}"
+        );
+        assert!(!root.join(".bloomery/eval-cost-summary.json").exists());
+        let profiles = backend.profiles.lock().unwrap();
+        if interrupted {
+            assert_eq!(profiles.len(), 3);
+            assert_eq!(backend.canceled_profiles.load(Ordering::SeqCst), 1);
+        } else {
+            assert_eq!(profiles.len(), 1);
+            assert_eq!(profiles[0].1, ["b"]);
+            assert!(
+                output.contains("EvalCostBudgetExceeded") && output.contains("warning:"),
+                "{output}"
+            );
+        }
+    }
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(cache).unwrap();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-034"))]
+fn enforcement_keeps_findings_for_passed_siblings() {
+    let (root, cache) = fixture_without_specs(
+        true,
+        "[specs]\nenable=false\n[checks.evalCost]\nenable=true\nthunks=1",
+    );
+    let backend = FakeNix {
+        names: vec!["a".into(), "b".into()],
+        unique_derivations: true,
+        failing_attributes: vec!["a".into()],
+        ..Default::default()
+    };
+    let mut args = request();
+    args.jobs = Some(1);
+    args.selectors = vec!["nix:*".into()];
+    args.eval_costs = Some(bloomery_cli_types::EvalCosts::Enforce);
+    let (status, stdout, _) = invoke(args, &root, &cache, &backend, true);
+    assert_eq!(
+        status,
+        std::process::ExitCode::FAILURE,
+        "{}",
+        String::from_utf8_lossy(&stdout)
+    );
+    let (record, _) = RunStore::open(&root, Some(&cache))
+        .unwrap()
+        .latest()
+        .unwrap();
+    let ids = record
+        .failures
+        .iter()
+        .filter(|f| f.code == "EvalCostBudgetExceeded")
+        .map(|f| f.check.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(ids, ["nix:x86_64-linux:b"]);
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(cache).unwrap();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-035"))]
+fn no_derivations_need_no_profile() {
+    let (root, cache) = fixture_without_specs(
+        true,
+        "[specs]\nenable=false\n[checks.evalCost]\nenable=true",
+    );
+    let backend = FakeNix {
+        names: vec!["bad".into()],
+        plan_eval_failures: vec!["bad".into()],
+        ..Default::default()
+    };
+    let mut args = request();
+    args.jobs = Some(1);
+    args.selectors = vec!["nix:*".into()];
+    let (status, stdout, _) = invoke(args, &root, &cache, &backend, true);
+    assert_eq!(status, std::process::ExitCode::FAILURE);
+    assert!(!String::from_utf8_lossy(&stdout).contains("EvalCostIncomplete"));
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(cache).unwrap();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-030"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-031"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-017"))]
+fn report_retires_active_profiles_and_skips_queued_work() {
+    use bloomery_cli_types::EvalCosts::*;
+    let (root, cache) = fixture_without_specs(
+        true,
+        "[specs]\nenable=false\n[checks.evalCost]\nenable=true",
+    );
+    for (mode, jobs, active) in [(Report, 32, 2), (Report, 3, 2), (Report, 1, 0), (Off, 3, 0)] {
+        let backend = FakeNix {
+            names: vec!["web".into()],
+            overlap: (active > 0).then(Default::default),
+            block_profiles: true,
+            ..Default::default()
+        };
+        let mut args = request();
+        args.jobs = Some(jobs);
+        args.selectors = vec!["nix:*".into()];
+        args.eval_costs = Some(mode);
+        let (status, stdout, _) = invoke(args, &root, &cache, &backend, true);
+        let output = String::from_utf8_lossy(&stdout);
+        assert_eq!(status, std::process::ExitCode::SUCCESS, "{output}");
+        assert_eq!(
+            output.contains("EvalCostIncomplete"),
+            mode == Report,
+            "{output}"
+        );
+        assert_eq!(backend.canceled_profiles.load(Ordering::SeqCst), active);
+        let shared = RunStore::open(&root, Some(&cache))
+            .unwrap()
+            .evaluation_cache()
+            .unwrap();
+        assert_eq!(fs::read_dir(shared).unwrap().count(), 0);
+    }
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(cache).unwrap();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-029"))]
+fn reporting_profile_errors_do_not_cancel_the_build() {
+    let (root, cache) = fixture_without_specs(
+        true,
+        "[specs]\nenable=false\n[checks.evalCost]\nenable=true",
+    );
+    let backend = FakeNix {
+        names: vec!["web".into()],
+        overlap: Some(Default::default()),
+        fail_profile: true,
+        ..Default::default()
+    };
+    let mut args = request();
+    args.jobs = Some(3);
+    args.fail_fast = true;
+    args.eval_costs = Some(bloomery_cli_types::EvalCosts::Report);
+    args.selectors = vec!["nix:*".into()];
+    let (status, stdout, _) = invoke(args, &root, &cache, &backend, true);
+    let output = String::from_utf8_lossy(&stdout);
+    assert_eq!(status, std::process::ExitCode::SUCCESS, "{output}");
+    assert!(
+        output.contains("profile failed") && output.contains("warning:"),
+        "{output}"
+    );
+    assert_eq!(backend.canceled_batches.load(Ordering::SeqCst), 0);
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(cache).unwrap();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-032"))]
+fn early_marginal_waits_for_the_anchor() {
+    use crate::check_command::catalog::{EvalCost, EvalSamples, Projection};
+    let mut samples = EvalSamples::default();
+    let cost = |thunks| EvalCost {
+        thunks,
+        ..Default::default()
+    };
+    samples
+        .record("first", &Projection::Check, cost(13), |_, _| {
+            panic!("missing anchor")
+        })
+        .unwrap();
+    let mut writes = Vec::new();
+    samples
+        .record("anchor", &Projection::Anchor, cost(10), |key, value| {
+            writes.push((key.to_owned(), value.thunks));
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(writes, [("anchor".into(), 10), ("first".into(), 3)]);
 }

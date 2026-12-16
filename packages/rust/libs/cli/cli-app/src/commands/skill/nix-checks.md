@@ -63,13 +63,20 @@ with the actual system and check. Compare uncached projections on the same
 Nix version. In the Bloomery repository, `nix run .#bench-quick -- REV`
 interleaves builds against a compatible Git revision.
 
+Local checks warn on completed evaluation findings and cancel unfinished
+profiles at completion. Nonempty `CI` except `0` or `false` (case-insensitive) enforces enabled budgets. Override with
+`bloomery check --eval-costs=enforce` to wait and fail on excesses,
+`bloomery check --eval-costs=report` for warnings or
+`bloomery check --eval-costs=off` to skip profiling.
+Initialization always waits for a full refresh.
+
 Enable `checks.evalCost` and run `bloomery check --init-eval-costs` to
-refresh selected measurements. Refresh after changing imported data
-or Nix versions. Use `bloomery check timings` to rank project checks by
+refresh selected measurements. Refresh after changing imported data. Use `bloomery check timings` to rank project checks by
 allocation and `bloomery check details f1` to inspect a finding. Costs
 subtract a shared projection and can overlap. Compare plan totals for matching selections.
 
-Keep samples in the workspace cache. Only explicit initialization adopts
+Samples depend on the workspace root, Nix version, Nix files, manifests, locks and configuration.
+Only explicit initialization adopts
 unlisted excesses. Run `bloomery config upgrade` to migrate decision files.
 
 Defaults allow 2 million thunks and 256 MiB per project check. CPU is

@@ -16,7 +16,10 @@ const MAX_RECORD_BYTES: usize = 1 << 20;
 /// Structured activity kinds that carry no derivation realization work. A
 /// `start` record whose kind is absent from both this list and the recognized
 /// work kinds makes collection unsupported instead of proving zero work.
-const IGNORED_ACTIVITY_TYPES: &[u64] = &[0, 101, 102, 103, 104, 106, 107, 109, 110, 111, 112];
+// Type 10113 wraps tracing spans (including BuildInstallables and
+// QueryMissing). The corresponding work still has its own activity records.
+const IGNORED_ACTIVITY_TYPES: &[u64] =
+    &[0, 101, 102, 103, 104, 106, 107, 109, 110, 111, 112, 10113];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum AssignedWork {
@@ -777,6 +780,8 @@ mod tests {
     fn already_valid_results_emit_store_reuse_for_each_output() {
         let (sink, receiver) = sink();
         let collector = NixProgressCollector::new(sink);
+        collector.consume(b"@nix {\"action\":\"start\",\"type\":10113,\"name\":\"BuildInstallables\",\"payload\":{}}\n");
+        assert!(collected(&receiver).is_empty());
         collector.consume(frame(105, "/nix/store/a.drv").as_bytes());
         let _ = collected(&receiver);
         collector

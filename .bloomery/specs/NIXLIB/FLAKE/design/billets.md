@@ -19,3 +19,5 @@ elevated Billets exclude an `extraOutputs.billets` definition. Without either,
 
 The application supplies any Billet flake input and picks the targets and
 packages. Bloomery imports no Billet source.
+
+Evaluate callback diagnostics with only the flake loader, configuration reader and fixture configuration.

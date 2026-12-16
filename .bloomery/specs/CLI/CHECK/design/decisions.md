@@ -18,6 +18,8 @@ breakdowns in run storage. Cache loss cannot change policy.
 
 Validate the entire file before use. Reject duplicate keys, invalid identities,
 invalid values, unknown fields and unsupported versions without replacement.
+Explicit --init-eval-costs may repair malformed evaluation decisions after
+successful measurement. Retain individually valid allowances.
 Offer a lossless read projection for supported legacy decisions. Never infer
 permission from an observation. Keep migrations explicit.
 

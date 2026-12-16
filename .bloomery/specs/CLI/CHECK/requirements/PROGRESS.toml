@@ -209,7 +209,7 @@ design = "design/progress.md#derivation-metrics"
 type = "event"
 trigger = "a selected check reuses outputs already present in the store"
 system = "the check progress aggregator"
-action = "count the derivation once as cached work and include it in the known total"
+action = "count the derivation once as cached work and include it in the known total even when Nix emits tracing spans or omits AlreadyValid"
 
 [[requirements]]
 id = "CLI-CHECK-PROGRESS-020"
@@ -429,3 +429,10 @@ title = "Configurable heartbeat"
 manual = false
 design = "design/progress.md#plain-progress"
 ears = { type = "state", state = "BLOOMERY_PROGRESS_INTERVAL is a positive whole number", system = "bloomery check", action = "use that many seconds between plain heartbeats" }
+
+[[requirements]]
+id = "CLI-CHECK-PROGRESS-043"
+title = "Reuse output evidence"
+manual = false
+design = "design/progress.md"
+ears = { type = "ubiquitous", system = "bloomery check", action = "poll unresolved outputs offline with exponential backoff from 250 milliseconds to two seconds and abandon polling when realization returns" }

@@ -10,7 +10,8 @@ On x86_64-linux, `benchmarks:quick` gates thunk and derivation counts for
 simple and standard plus new package derivations after simple fixture edits.
 Timing is advisory. Inspect `benchmarks/quick/budgets.tsv` before updating
 a measured baseline. The separate `checks.evalCost` policy profiles the
-selected workspace plan and individual project checks.
+selected workspace plan and individual project checks. Use `bloomery check --eval-costs=enforce`
+to wait for a complete profile locally.
 
 ---
 

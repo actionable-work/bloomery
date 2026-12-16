@@ -41,6 +41,17 @@ Interactive terminals keep the live status line. `--json` suppresses both modes.
 
 ## Upgrading to the unreleased version
 
+Downstream workspaces with evaluation budgets enabled inherit the new defaults
+automatically. Local checks warn about completed findings and stop unfinished
+profiling when checks finish. Each completed sample carries over to the next run.
+Any nonempty `CI` value except `0` or `false` (case-insensitive) enables enforcement.
+CI systems that leave `CI` unset must pass `bloomery check --eval-costs=enforce`.
+Use `--eval-costs=report` for background warnings or `--eval-costs=off` to skip profiling.
+
+The new cache key requires a one-time remeasurement. On first use Bloomery
+deletes the old workspace cache (`runs/evaluation-cache.json`) and preserves
+reviewed allowances. Samples expire after 30 days without use.
+
 1. Run `bloomery sync` with the updated CLI and commit the regenerated locks.
    Missing external target metadata now stops evaluation even when Cargo.lock
    is unchanged. If the workspace cannot evaluate, use a standalone CLI.
@@ -111,13 +122,15 @@ the individual case. Aggregate budgets still apply.
 Set `checks.evalCost.enable = true`, run `bloomery check --init-eval-costs`
 on each system and commit `.bloomery/eval-cost-summary.json`. This file is
 independent of build durations because evaluation can regress without changing
-a derivation. First measurements grandfather existing excesses per check.
-Use `--no-write` in CI to report first excesses without accepting them.
+a derivation. Only initialization accepts missing excesses.
+Override the environment with `--eval-costs=report` for background warnings,
+`--eval-costs=off` to skip profiling or `--eval-costs=enforce` to wait and fail
+on excesses. Initialization always waits for fresh measurements.
 Repeated initialization refreshes measurements and enforces existing budgets.
 
 The defaults are `thunks = 2000000`, `allocatedBytes = 268435456` (256 MiB)
 and `regressionPercent = 10`. Each accepted excess may grow by that percentage
-until it meets its limit, which retires the allowance. CPU is diagnostic only.
+until explicitly reviewed. CPU is diagnostic only.
 Use `bloomery check timings` to see the uncached plan total and the largest
 project checks by allocation. Use `check details fN` for remediation.
 
@@ -130,16 +143,16 @@ Work shared only among project checks can appear in several estimates.
 Small differences include evaluator and allocator overhead. Negative deltas
 are clamped to zero. Totals are measured separately.
 
-On upgrade, Bloomery automatically re-measures selected checks and updates
-the evaluation cost summary. Expect a one-time shift in recorded marginals.
+A changed projection triggers fresh measurements. Expect a one-time shift in recorded marginals.
 The old anchor absorbed shared work such as evaluating the workspace crate
 graph. That work now counts toward each project check that uses it, typically
 adding tens of thousands of thunks and a few MB per check.
 
-Unchanged selections reuse committed measurements after hashing `*.nix` and
-`flake.lock` files outside VCS, target, node_modules and .direnv directories.
-A new selection needs a fresh plan total. Force a refresh for Nix upgrades,
-imported data or changes behind directory symlinks. Older Bloomery flakes
+Bloomery keys samples by workspace path, Nix version, system and projection.
+It hashes `*.nix`, `flake.lock`, `.bloomery/config.toml`, `Cargo.toml`, `Cargo.lock`
+and `bloomery.lock` outside Git, jj, target, node_modules and .direnv directories.
+A new selection needs a fresh plan total. Force a refresh for changes to other
+imported data or files behind directory symlinks. Older Bloomery flakes
 need an updated catalog with project check names. Plain flakes treat all
 non-formatter checks as project checks.
 

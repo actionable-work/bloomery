@@ -80,8 +80,9 @@ do not erase known unfinished work.
 
 Totals describe known realization work. Label the total `known total`; it grows
 when Nix reports dependency work. Initialize it with distinct selected
-derivations, classifying local-store hits as cached and other selected
-derivations as pending. The full evaluation dependency graph does not establish
+derivations as pending. Count validated outputs with no build activity as
+cached during or after realization. Ignore Nix tracing spans (type 10113)
+when collecting derivation activities. The full evaluation dependency graph does not establish
 that Nix will realize every dependency. On successful completion with complete
 metrics, `built + cached = total`. Display `?`
 only while a metric cannot yet be determined from available structured
@@ -100,8 +101,9 @@ completion evidence as the run continues. Include derivations whose required
 outputs are already valid in the local store and classify them as cached.
 Resolve required output paths for selected checks before checking local
 validity, including paths omitted from recursive derivation metadata. Probe
-selected outputs only; progress collection does not query local validity for
-the full dependency graph. Warm runs load metadata only for selected
+selected outputs offline on a separate thread. Double the interval from 250 ms
+to two seconds and abandon active queries when the batch returns. Reuse observed
+valid paths and issue a final query only for unresolved outputs. Warm runs load metadata only for selected
 derivations. Load recursive dependency metadata only when failure attribution
 or observed dependency substitutions require it, after Nix realization has
 started.

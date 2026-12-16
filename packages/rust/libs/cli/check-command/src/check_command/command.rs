@@ -215,16 +215,7 @@ pub(super) fn run_at_with(
         cache_base,
         terminal,
     };
-    let CheckArgs {
-        operation,
-        selectors,
-        systems,
-        jobs,
-        init_durations,
-        init_eval_costs,
-        fail_fast,
-    } = args;
-    match operation {
+    match args.operation {
         Some(CheckOperation::List(list)) => run_list(
             context.root,
             list,
@@ -270,20 +261,7 @@ pub(super) fn run_at_with(
         Some(CheckOperation::HealthUpdate(update)) => {
             run_health_update(&health_context(&context), update, stdout, stderr)
         }
-        None => run_checks(
-            CheckArgs {
-                operation: None,
-                selectors,
-                systems,
-                jobs,
-                init_durations,
-                init_eval_costs,
-                fail_fast,
-            },
-            &context,
-            stdout,
-            stderr,
-        ),
+        None => run_checks(args, &context, stdout, stderr),
     }
 }
 

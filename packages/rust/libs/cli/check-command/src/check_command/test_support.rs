@@ -21,6 +21,15 @@ static FIXTURE: AtomicU64 = AtomicU64::new(0);
 #[derive(Default)]
 pub(super) struct FakeNix {
     pub(super) systems: Mutex<Vec<String>>,
+    pub(super) planning_progress: Option<std::sync::Arc<Mutex<Vec<u8>>>>,
+    pub(super) fail_profile: bool,
+    pub(super) block_profiles: bool,
+    pub(super) release_on_profile: Option<String>,
+    pub(super) profile_started: std::sync::atomic::AtomicBool,
+    pub(super) canceled_profiles: AtomicUsize,
+    pub(super) canceled_batches: AtomicUsize,
+    pub(super) version: AtomicUsize,
+    pub(super) overlap: Option<ProfileGate>,
     pub(super) profiles: Mutex<Vec<(EvalBaseline, Vec<String>)>>,
     pub(super) evaluations: AtomicUsize,
     pub(super) realizations: AtomicUsize,
@@ -91,7 +100,49 @@ pub(super) struct FakeNix {
     pub(super) complete_after_cancellation: bool,
 }
 
+#[derive(Default)]
+pub(super) struct ProfileGate {
+    arrivals: Mutex<(bool, usize)>,
+    ready: std::sync::Condvar,
+    active: AtomicUsize,
+    pub(super) peak: AtomicUsize,
+    pub(super) paths: Mutex<std::collections::BTreeSet<PathBuf>>,
+}
+
+impl ProfileGate {
+    fn arrive(&self, stats: Option<&Path>) {
+        let mut state = self.arrivals.lock().unwrap();
+        if let Some(stats) = stats {
+            assert!(self.paths.lock().unwrap().insert(stats.to_owned()));
+            self.peak.fetch_max(
+                self.active.fetch_add(1, Ordering::SeqCst) + 1,
+                Ordering::SeqCst,
+            );
+            state.1 += 1;
+        } else {
+            state.0 = true;
+        }
+        self.ready.notify_all();
+        let (state, _) = self
+            .ready
+            .wait_timeout_while(state, Duration::from_secs(3), |(build, count)| {
+                !*build || *count < 2
+            })
+            .unwrap();
+        assert!(
+            state.0 && state.1 >= 2,
+            "expected build alongside two profiles"
+        );
+        if stats.is_some() {
+            self.active.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+}
+
 impl NixBackend for FakeNix {
+    fn nix_version(&self, _: &Path, _: &CancellationToken) -> Result<Vec<u8>, String> {
+        Ok(self.version.load(Ordering::SeqCst).to_le_bytes().to_vec())
+    }
     fn eval_cost(
         &self,
         _root: &Path,
@@ -99,7 +150,33 @@ impl NixBackend for FakeNix {
         names: &[String],
         baseline: EvalBaseline,
         _stats: &Path,
+        cancel: &CancellationToken,
     ) -> Result<EvalCost, String> {
+        if let Some(gate) = &self.overlap {
+            gate.arrive(Some(_stats));
+        }
+        let release = self
+            .release_on_profile
+            .as_ref()
+            .is_some_and(|name| names == std::slice::from_ref(name));
+        if release {
+            self.profile_started.store(true, Ordering::SeqCst);
+        }
+        if self.block_profiles && (self.release_on_profile.is_none() || release) {
+            let deadline = std::time::Instant::now() + Duration::from_secs(3);
+            while !cancel.is_canceled() {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "profile was not canceled"
+                );
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            self.canceled_profiles.fetch_add(1, Ordering::SeqCst);
+            return Err("profile canceled".into());
+        }
+        if self.fail_profile {
+            return Err("profile failed".into());
+        }
         self.profiles
             .lock()
             .unwrap()
@@ -180,6 +257,16 @@ impl NixBackend for FakeNix {
         system: &str,
         request: &PlanRequest<'_>,
     ) -> Result<PlannedSystem, String> {
+        if let Some(progress) = &self.planning_progress {
+            let deadline = std::time::Instant::now() + Duration::from_secs(3);
+            while !String::from_utf8_lossy(&progress.lock().unwrap()).contains("checks 2/3") {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "structure did not complete during planning"
+                );
+                std::thread::yield_now();
+            }
+        }
         self.planned_attributes
             .lock()
             .expect("planned attribute lock")
@@ -281,6 +368,18 @@ impl NixBackend for FakeNix {
         cancellation: CancellationToken,
         progress: &ProgressSink,
     ) -> BatchRealization {
+        if let Some(gate) = &self.overlap {
+            assert_eq!(self.evaluations.load(Ordering::SeqCst), 1);
+            assert_eq!(self.validity_queries.load(Ordering::SeqCst), 0);
+            gate.arrive(None);
+        }
+        if self.release_on_profile.is_some() {
+            let deadline = std::time::Instant::now() + Duration::from_secs(3);
+            while !self.profile_started.load(Ordering::SeqCst) {
+                assert!(std::time::Instant::now() < deadline);
+                std::thread::yield_now();
+            }
+        }
         self.build_commands.fetch_add(1, Ordering::SeqCst);
         self.events
             .lock()
@@ -398,6 +497,7 @@ impl NixBackend for FakeNix {
             .as_ref()
             .is_some_and(|interrupt| interrupt.is_set());
         if cancellation.is_canceled() || interrupted {
+            self.canceled_batches.fetch_add(1, Ordering::SeqCst);
             *self.valid_outputs.lock().expect("valid outputs lock") =
                 std::collections::BTreeSet::new();
             return BatchRealization {

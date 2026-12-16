@@ -326,25 +326,45 @@ pub fn duration(value: &Value) -> Result<Value, String> {
     Ok(json!({"schema_version":1,"accepted_ms":value["accepted_ms"]}))
 }
 
-pub fn valid_sample(row: &Value, inputs: &str) -> bool {
-    row["inputs"] == inputs
-        && ["cpu_ms", "thunks", "allocated_bytes"]
-            .iter()
-            .all(|k| row[*k].is_u64())
+use bloomery_check_support::model::EvalCost;
+
+pub struct EvaluationCache<'a> {
+    pub directory: &'a Path,
+    pub force: bool,
 }
 
-pub fn evaluation_cache(directory: &Path) -> Result<(std::path::PathBuf, Value), String> {
-    let cache = directory
-        .parent()
-        .ok_or("missing run cache")?
-        .join("evaluation-cache.json");
-    let next = read_summary(&cache)
-        .ok()
-        .flatten()
-        .filter(|v| v["checks"].is_object() && v["plans"].is_object())
-        .unwrap_or_else(|| json!({"checks":{},"plans":{}}));
+impl EvaluationCache<'_> {
+    pub fn publish(&self, inputs: &str, cost: EvalCost) -> Result<(), String> {
+        let mut row = cost.metrics();
+        row["inputs"] = json!(inputs);
+        write_summary(&self.directory.join(format!("{inputs}.json")), &row)
+    }
 
-    Ok((cache, next))
+    pub fn read(&self, inputs: &str) -> Result<Option<EvalCost>, String> {
+        if self.force {
+            return Ok(None);
+        }
+        let path = self.directory.join(format!("{inputs}.json"));
+        let invalid = |reason: String| {
+            format!(
+                "invalid evaluation cache entry {}: {reason}. Remove this entry to remeasure.",
+                path.display()
+            )
+        };
+        let Some(row) = read_summary(&path).map_err(invalid)? else {
+            return Ok(None);
+        };
+        let cost = EvalCost::cached(&row, inputs)
+            .ok_or_else(|| invalid("unexpected key or metrics".into()))?;
+        // Refresh recency at most once per day. Eviction racing a read is harmless.
+        if let Ok(file) = std::fs::File::open(&path)
+            && let Ok(modified) = file.metadata().and_then(|m| m.modified())
+            && modified.elapsed().is_ok_and(|age| age.as_secs() >= 86400)
+        {
+            let _ = file.set_modified(std::time::SystemTime::now());
+        }
+        Ok(Some(cost))
+    }
 }
 
 pub fn evaluation(value: &Value) -> Result<Value, String> {

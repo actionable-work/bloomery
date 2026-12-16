@@ -1,5 +1,5 @@
 use bloomery_check_storage::store::{
-    matching_replay, read_summary, replay_rows, validate_destination, write_summary,
+    matching_replay, replay_rows, validate_destination, write_summary,
 };
 pub mod health;
 pub mod health_report;
@@ -405,85 +405,146 @@ fn report_buckets(
 pub mod evaluation {
     use super::*;
     use bloomery_check_catalog::catalog::{
-        EvalBaseline, EvalCost, NixBackend, SystemCatalog, TREEFMT_CHECK_ATTRIBUTE, nix_check_id,
+        EvalBaseline, EvalSamples, NixBackend, Projection, SystemCatalog, TREEFMT_CHECK_ATTRIBUTE,
+        nix_check_id,
     };
-    use bloomery_check_support::interrupt::InterruptFlag;
+    use bloomery_check_support::interrupt::CancellationToken;
     use bloomery_check_support::model::{BudgetDecision, budget_decision};
     use bloomery_model::slow_tests::EvalPolicy;
     use sha2::{Digest, Sha256};
     use std::fs;
 
-    use bloomery_check_support::model::{EVALUATION_SUMMARY as SUMMARY, evaluation_finding};
+    use bloomery_check_support::model::evaluation_finding;
 
     pub struct Review<'a> {
+        pub cache: &'a Path,
+        pub jobs: usize,
+        pub tracker: &'a bloomery_check_support::scheduler::WorkerTracker,
         pub root: &'a Path,
         pub directory: &'a Path,
         pub backend: &'a dyn NixBackend,
         pub policy: &'a EvalPolicy,
-        pub no_write: bool,
         pub force: bool,
-        pub interrupt: &'a InterruptFlag,
+        pub cancellation: &'a CancellationToken,
     }
 
-    fn hash_sources(root: &Path, dir: &Path, hash: &mut Sha256) -> std::io::Result<()> {
-        let mut entries = fs::read_dir(dir)?.collect::<Result<Vec<_>, _>>()?;
-        entries.sort_by_key(|e| e.file_name());
-        for entry in entries {
-            let path = entry.path();
-            let kind = entry.file_type()?;
-            if kind.is_dir() {
-                if !matches!(
-                    entry.file_name().to_str(),
-                    Some(".git" | ".jj" | ".direnv" | "node_modules" | "target")
-                ) {
-                    hash_sources(root, &path, hash)?;
-                }
-            } else if (kind.is_file() || kind.is_symlink())
-                && (path.extension().is_some_and(|ext| ext == "nix")
-                    || entry.file_name() == "flake.lock")
-            {
-                hash.update(
-                    path.strip_prefix(root)
-                        .unwrap()
-                        .as_os_str()
-                        .as_encoded_bytes(),
-                );
-                hash.update([0]);
-                hash.update(Sha256::digest(fs::read(path)?));
-            }
-        }
-        Ok(())
+    struct SystemSamples {
+        total: Value,
+        checks: Vec<(String, Value)>,
     }
 
-    fn metrics(row: &Value) -> Value {
-        json!({"thunks":row["thunks"],"allocated_bytes":row["allocated_bytes"],"cpu_ms":row["cpu_ms"]})
-    }
-
-    fn sample(cost: EvalCost, hash: &str) -> Value {
-        json!({"thunks":cost.thunks,"allocated_bytes":cost.bytes,"cpu_ms":cost.cpu_ms,"inputs":hash})
-    }
+    use bloomery_check_storage::decisions::EvaluationCache;
 
     impl Review<'_> {
+        fn system_samples(
+            &self,
+            system: &str,
+            catalog: &SystemCatalog,
+            names: &[String],
+            inputs: &str,
+        ) -> Result<SystemSamples, String> {
+            let cache = EvaluationCache {
+                directory: self.cache,
+                force: self.force,
+            };
+            let (project, baseline) = catalog.evaluation_targets(names)?;
+            let key = |kind: &str, attrs: &[String]| {
+                let bytes = serde_json::to_vec(&(inputs, system, kind, attrs)).unwrap();
+                format!("{:x}", Sha256::digest(bytes))
+            };
+            let mut requests = Vec::new();
+            let mut samples = EvalSamples::default();
+            let plan_key = key("plan", names);
+            if let Some(row) = cache.read(&plan_key)? {
+                samples.rows.insert(plan_key.clone(), row);
+            } else {
+                requests.push((
+                    plan_key.clone(),
+                    Projection::Plan,
+                    names,
+                    EvalBaseline::Discovery,
+                ));
+            }
+            let anchor = match baseline {
+                EvalBaseline::Workspace => "workspace",
+                EvalBaseline::Discovery => "discovery",
+            };
+            let anchor_key = key(anchor, &[]);
+            let mut checks = Vec::new();
+            let mut misses = Vec::new();
+            for name in project {
+                let attrs = std::slice::from_ref(name);
+                let key = key(anchor, attrs);
+                if let Some(row) = cache.read(&key)? {
+                    samples.rows.insert(key.clone(), row);
+                } else {
+                    misses.push((key.clone(), Projection::Check, attrs, baseline));
+                }
+                checks.push((nix_check_id(system, name), key));
+            }
+            samples.anchor = cache.read(&anchor_key)?;
+            if samples.anchor.is_none() && !misses.is_empty() {
+                requests.push((anchor_key, Projection::Anchor, &[], baseline));
+            }
+            requests.extend(misses);
+            let samples = std::sync::Mutex::new(samples);
+            bloomery_check_support::scheduler::try_map(
+                &requests,
+                self.jobs,
+                self.tracker,
+                self.cancellation,
+                |index, (key, kind, names, baseline), pool| {
+                    if pool.is_canceled() {
+                        return Err("evaluation profiling interrupted".to_string());
+                    }
+                    let stats = self.directory.join(format!("eval-stats-{index}.json"));
+                    let cost = self
+                        .backend
+                        .eval_cost(self.root, system, names, *baseline, &stats, pool)?;
+                    samples
+                        .lock()
+                        .unwrap()
+                        .record(key, kind, cost, |key, cost| cache.publish(key, cost))
+                },
+            )?;
+            let mut rows = samples.into_inner().unwrap().rows;
+            Ok(SystemSamples {
+                total: rows.remove(&plan_key).unwrap().metrics(),
+                checks: checks
+                    .into_iter()
+                    .map(|(id, key)| (id, rows.remove(&key).unwrap().metrics()))
+                    .collect(),
+            })
+        }
+
+        fn input_digest(&self) -> Result<String, String> {
+            let mut hash = Sha256::new();
+            hash.update(self.root.as_os_str().as_encoded_bytes());
+            hash.update([0]);
+            hash.update(self.backend.nix_version(self.root, self.cancellation)?);
+            hash.update([0]);
+            hash.update(b"fixed-evaluation-baseline-v1\0");
+            bloomery_check_support::model::visit_evaluation_inputs(self.root, &mut |path| {
+                if self.cancellation.is_canceled() {
+                    return Err(std::io::Error::other("evaluation profiling canceled"));
+                }
+                let relative = path.strip_prefix(self.root).unwrap();
+                hash.update(relative.as_os_str().as_encoded_bytes());
+                hash.update([0]);
+                hash.update(Sha256::digest(fs::read(path)?));
+                Ok(())
+            })
+            .map_err(|e| e.to_string())?;
+            Ok(format!("{:x}", hash.finalize()))
+        }
+
         pub fn run(
             &self,
             catalogs: &BTreeMap<String, SystemCatalog>,
             selected: &BTreeSet<String>,
-            _notices: &mut Vec<Notice>,
+            decisions: &mut Value,
         ) -> Result<Vec<FailureDraft>, String> {
-            let path = validate_destination(self.root, SUMMARY, &Value::Null, &Value::Null)?;
-            let mut decisions = read_summary(&path)?
-                .as_ref()
-                .map(bloomery_check_storage::decisions::evaluation)
-                .transpose()?
-                .unwrap_or_else(|| json!({"schema_version":2,"checks":{}}));
-            let original = decisions.clone();
-            let (cache, mut next) =
-                bloomery_check_storage::decisions::evaluation_cache(self.directory)?;
-            let mut hash = Sha256::new();
-            // Invalidate samples taken with selection-dependent anchors.
-            hash.update(b"fixed-evaluation-baseline-v1\0");
-            hash_sources(self.root, self.root, &mut hash).map_err(|e| e.to_string())?;
-            let inputs = format!("{:x}", hash.finalize());
+            let inputs = self.input_digest()?;
             let mut failures = Vec::new();
             let mut rows = Vec::new();
             let mut totals = Vec::new();
@@ -498,92 +559,28 @@ pub mod evaluation {
                 if names.is_empty() {
                     continue;
                 }
-                let (project, baseline) = catalog.evaluation_targets(&names)?;
-                let measure = |attrs: &[String], baseline| {
-                    if self.interrupt.is_set() {
-                        return Err("evaluation profiling interrupted".into());
-                    }
-                    self.backend.eval_cost(
-                        self.root,
-                        system,
-                        attrs,
-                        baseline,
-                        &self.directory.join("eval-stats.json"),
-                    )
-                };
-                let mut common = None;
-                for name in project {
-                    let id = nix_check_id(system, name);
-
-                    let row = &mut next["checks"][&id];
-                    if self.force || !bloomery_check_storage::decisions::valid_sample(row, &inputs)
-                    {
-                        let base = match common {
-                            Some(cost) => cost,
-                            None => {
-                                let cost = measure(&[], baseline)?;
-                                common = Some(cost);
-                                cost
-                            }
-                        };
-                        let cost = measure(std::slice::from_ref(name), baseline)?;
-                        *row = sample(cost.marginal(base), &inputs);
-                    }
+                let samples = self.system_samples(system, catalog, &names, &inputs)?;
+                totals.push(json!({"system":system,"cost":samples.total}));
+                for (id, mut row) in samples.checks {
                     row["accepted"] = decisions["checks"][&id]
                         .get("accepted")
                         .cloned()
                         .unwrap_or_else(|| json!({}));
-                    if let Some(failure) = self.compare(&id, row)? {
+                    if let Some(failure) = self.compare(&id, &mut row)? {
                         failures.push(failure);
                     }
                     let accepted = row.as_object_mut().unwrap().remove("accepted").unwrap();
                     if accepted != json!({}) {
                         decisions["checks"][&id] = json!({"accepted":accepted});
                     }
-                    rows.push(json!({"check":id,"cost":metrics(row)}));
+                    rows.push(json!({"check":id,"cost":row}));
                 }
-                // Keep totals separate from marginal samples. A shared dependency
-                // may be counted in several samples but only once in this plan.
-                let key = format!("{:x}", Sha256::digest(serde_json::to_vec(&names).unwrap()));
-                let plans = &mut next["plans"][system];
-                if !plans.is_object() {
-                    *plans = json!({});
-                }
-                plans
-                    .as_object_mut()
-                    .ok_or("invalid evaluation plan cache")?
-                    .retain(|_, v| v["inputs"] == inputs);
-                if self.force
-                    || !bloomery_check_storage::decisions::valid_sample(&plans[&key], &inputs)
-                {
-                    plans[&key] = sample(measure(&names, EvalBaseline::Discovery)?, &inputs);
-                }
-                totals.push(json!({"system":system,"cost":metrics(&plans[&key])}));
             }
             rows.sort_by_key(|row| std::cmp::Reverse(row["cost"]["allocated_bytes"].as_u64()));
             write_summary(
                 &self.directory.join("evaluation.json"),
                 &json!({"plans":totals,"checks":rows}),
             )?;
-            write_summary(&cache, &next)?;
-            if self.force && !self.no_write {
-                decisions["checks"]
-                    .as_object_mut()
-                    .ok_or("missing checks")?
-                    .retain(|id, _| {
-                        let Some((system, attr)) =
-                            id.strip_prefix("nix:").and_then(|s| s.split_once(':'))
-                        else {
-                            return false;
-                        };
-                        catalogs.get(system).is_none_or(|catalog| {
-                            catalog.attributes.iter().any(|name| name == attr)
-                        })
-                    });
-            }
-            if self.force && !self.no_write && decisions != original {
-                write_summary(&path, &decisions)?;
-            }
             Ok(failures)
         }
 
@@ -616,7 +613,7 @@ pub mod evaluation {
                     value,
                     limit,
                     baseline,
-                    self.force && !self.no_write && baseline.is_none(),
+                    self.force && baseline.is_none(),
                     percent,
                     0,
                 ) {
@@ -646,12 +643,14 @@ pub mod evaluation {
     #[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-013"))]
     fn only_initialization_adopts_and_recovery_preserves() {
         let mut review = Review {
+            tracker: &Default::default(),
+            cache: Path::new("."),
+            jobs: 1,
             root: Path::new("."),
             directory: Path::new("."),
             backend: &bloomery_check_catalog::catalog::NixCli::default(),
-            interrupt: &InterruptFlag::new(),
+            cancellation: &CancellationToken::new(Default::default()),
             force: false,
-            no_write: true,
             policy: &EvalPolicy {
                 thunks: 100,
                 bytes: 1000,
@@ -662,7 +661,6 @@ pub mod evaluation {
         let mut row = json!({"thunks":200,"allocated_bytes":900,"cpu_ms":20,"accepted":{}});
         assert!(review.compare("demo", &mut row.clone()).unwrap().is_some());
         review.force = true;
-        review.no_write = false;
         assert!(review.compare("demo", &mut row).unwrap().is_none());
         assert_eq!(row["accepted"], json!({"thunks":200}));
         review.force = false;

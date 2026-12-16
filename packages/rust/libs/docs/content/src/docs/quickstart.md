@@ -145,8 +145,21 @@ bloomery check --init-eval-costs
 The first rebuilds cached checks including Playwright. The second refreshes
 project evaluation costs. Commit `.bloomery/test-duration-summary.json` and
 `.bloomery/eval-cost-summary.json`. Only initialization adds missing allowances.
-Ordinary checks enforce the configured limits on first observation.
 Review increases and removals explicitly.
+
+### Release notes for evaluation budgets
+
+Downstream workspaces with evaluation budgets enabled inherit the new defaults
+automatically. Local checks warn about completed findings and stop unfinished
+profiling when checks finish. Each completed sample carries over to the next run.
+Any nonempty `CI` value except `0` or `false` (case-insensitive) enables enforcement.
+CI systems that leave `CI` unset must pass `bloomery check --eval-costs=enforce`.
+Use `--eval-costs=report` for background warnings or `--eval-costs=off` to skip profiling.
+
+The new cache key requires a one-time remeasurement. On first use Bloomery
+deletes the old workspace cache (`runs/evaluation-cache.json`) and preserves
+reviewed allowances. Samples expire after 30 days without use.
+Explicit modes override CI. Initialization always waits for fresh measurements.
 
 ### Release notes for duration budgets
 

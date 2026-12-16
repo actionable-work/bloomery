@@ -16,11 +16,17 @@ use super::output;
 use super::progress::{
     PlainUpdate, ProgressEvent, ProgressReducer, ProgressReporter, ProgressSink,
 };
-use super::scheduler::{FollowupSchedule, ScheduleReport, ScheduledState, run_with_followups};
+use super::scheduler::{
+    FollowupSchedule, ScheduleReport, ScheduledState, WorkerTracker, run_with_followups,
+};
 use super::store;
 use bloomery_check::AnalysisSession;
 use bloomery_check_health::health_report::{self, HealthOutcome};
-use bloomery_check_selection::selection::select_ids;
+use bloomery_check_selection::selection::{
+    formatted_plan, host_catalog, observe_pending_checks, prepare_selection, publish_valid_checks,
+    validate_selected_outputs,
+};
+use bloomery_cli_types::EvalCosts;
 use bloomery_model::{Diagnostic, sort_diagnostics as sort_model_diagnostics};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -32,14 +38,6 @@ use std::time::Duration;
 
 /// Implicit, non-selectable outcome for the mandatory formatter gate.
 pub(super) const FORMAT_WORKSPACE_ID: &str = "format:workspace";
-
-pub(super) fn validate_execution_selection(selected: &[String]) -> Result<(), CheckError> {
-    if selected.is_empty() {
-        Err(CheckError::usage("execution selection contains no checks"))
-    } else {
-        Ok(())
-    }
-}
 
 pub(super) fn run_checks(
     args: CheckArgs,
@@ -174,6 +172,11 @@ fn prepare_check_run(
         .and_then(|(_, catalog)| catalog.recorded.as_ref())
         .and_then(|recorded| recorded.formatter.clone());
     let mut policies = StaticPolicies::load(context.root, &selected)?;
+    match args.eval_mode(context.terminal.ci.as_deref()) {
+        EvalCosts::Off => policies.eval = None,
+        EvalCosts::Report => policies.report_eval = true,
+        EvalCosts::Enforce => {}
+    }
     if args.init_eval_costs
         && (policies.eval.is_none() || !selected.iter().any(|id| id.starts_with("nix:")))
     {
@@ -211,42 +214,6 @@ fn prepare_check_run(
         started_at: store::timestamp_millis(),
         jobs: args.jobs.unwrap_or_else(default_jobs).max(1),
     })
-}
-
-/// The host system and its catalog, reusing a catalog already read for the
-/// selection.
-fn host_catalog(
-    root: &Path,
-    backend: &dyn NixBackend,
-    catalog: &Catalog,
-) -> Result<(String, SystemCatalog), CheckError> {
-    let system = backend.host_system(root).map_err(CheckError::operational)?;
-    let host = match catalog.catalogs.get(&system) {
-        Some(host) => host.clone(),
-        None => backend
-            .catalog(root, &system)
-            .map_err(CheckError::operational)?,
-    };
-    Ok((system, host))
-}
-
-fn prepare_selection(
-    args: &CheckArgs,
-    catalog: &Catalog,
-) -> Result<(BTreeSet<String>, RunSelection), CheckError> {
-    let direct = select_ids(&catalog.ids, &args.selectors).map_err(CheckError::usage)?;
-    validate_execution_selection(&direct)?;
-    let mut selected = direct.into_iter().collect::<BTreeSet<_>>();
-    if selected.contains("static:traceability") {
-        selected.insert("static:structure".to_owned());
-    }
-    let selection = RunSelection {
-        selectors: args.selectors.clone(),
-        systems: catalog.systems.clone(),
-        selected_checks: selected.iter().cloned().collect(),
-        partial: !args.selectors.is_empty() || !args.systems.is_empty(),
-    };
-    Ok((selected, selection))
 }
 
 type PreparedHealthSources = (
@@ -354,65 +321,10 @@ fn execute_after_formatter(
         }
         return Ok(not_run_results(&prepared.selected, format));
     }
-    let refreshed;
-    let planned = if context.no_write {
-        &prepared.planned
-    } else {
+    if !context.no_write {
         progress.stage("planning");
-        refreshed = plan_selected(
-            context.root,
-            &prepared.catalog,
-            &prepared.selected,
-            context.backend,
-        )
-        .map_err(|error| error.message)?;
-        let missing = prepared
-            .selected
-            .iter()
-            .filter(|id| id.starts_with("nix:") && !refreshed.plans.contains_key(*id))
-            .cloned()
-            .collect::<Vec<_>>();
-        if !missing.is_empty() {
-            return Err(format!(
-                "selected check attributes disappeared after formatting: {}",
-                missing.join(", ")
-            ));
-        }
-        &refreshed
-    };
-    let mut budget_notices = Vec::new();
-    let mut findings = Vec::new();
-    if let Some(policy) = &prepared.policies.eval
-        && !planned.plans.is_empty()
-        && planned.plans.values().all(|plan| plan.derivation.is_some())
-    {
-        let review = bloomery_check_health::evaluation::Review {
-            root: context.root,
-            directory: &prepared.allocation.directory,
-            backend: context.backend,
-            policy,
-            no_write: context.no_write,
-            force: args.init_eval_costs,
-            interrupt: &context.interrupt,
-        };
-        findings = review
-            .run(
-                &prepared.catalog.catalogs,
-                &prepared.selected,
-                &mut budget_notices,
-            )
-            .map_err(|e| format!("Unable to check evaluation costs: {e}"))?;
     }
-    progress.stage("build");
-    execute_selected(
-        context,
-        prepared,
-        planned,
-        args.fail_fast,
-        progress,
-        findings,
-        budget_notices,
-    )
+    execute_selected(context, prepared, args, progress)
 }
 
 fn not_run_results(selected: &BTreeSet<String>, format: &FormatGate) -> ExecutionResults {
@@ -883,6 +795,7 @@ enum InitialTaskResult {
         traceability: Result<(), Vec<Diagnostic>>,
         health: Result<HealthOutcome, Vec<Diagnostic>>,
     },
+    Evaluation(Result<Vec<FailureDraft>, String>),
     NixBatch {
         log: String,
         result: BatchRealization,
@@ -919,21 +832,6 @@ fn initial_outcomes(selected: &BTreeSet<String>) -> BTreeMap<String, CheckRecord
         .collect()
 }
 
-struct InitialTaskInputs<'a> {
-    root: &'a Path,
-    selected: &'a BTreeSet<String>,
-    allocation: &'a store::RunAllocation,
-    backend: &'a dyn NixBackend,
-    batch_plans: Vec<CheckPlan>,
-    batch_derivations: Vec<String>,
-    batch_outputs: BTreeMap<String, Vec<String>>,
-    health_sources: Option<Result<Vec<bloomery_check::HealthSourceCrate>, String>>,
-    policies: StaticPolicies,
-    no_write: bool,
-    fail_fast: bool,
-    sink: &'a ProgressSink,
-}
-
 const SLOW_TESTS_ID: &str = "static:slow-tests";
 const CLIPPY_SUPPRESSIONS_ID: &str = "static:clippy-suppressions";
 const UNUSED_DEPENDENCIES_ID: &str = "static:unused-dependencies";
@@ -942,6 +840,7 @@ const UNUSED_DEPENDENCIES_ID: &str = "static:unused-dependencies";
 /// policy is present exactly when its check is selected.
 #[derive(Clone, Default)]
 struct StaticPolicies {
+    report_eval: bool,
     eval: Option<bloomery_model::slow_tests::EvalPolicy>,
     init_durations: bool,
     duration: Option<bloomery_model::slow_tests::DurationPolicy>,
@@ -959,6 +858,7 @@ impl StaticPolicies {
         let loaded = bloomery_model::config::load_with_raw(root).map_err(operational)?;
         let raw = loaded.raw.as_ref();
         Ok(Self {
+            report_eval: false,
             eval: bloomery_model::slow_tests::EvalPolicy::from_raw(raw),
             init_durations: false,
             duration: bloomery_model::slow_tests::DurationPolicy::from_raw(raw),
@@ -996,21 +896,13 @@ fn policy_task<'a>(
     )
 }
 
-fn build_initial_tasks<'a>(inputs: InitialTaskInputs<'a>) -> Vec<InitialWork<'a>> {
-    let InitialTaskInputs {
-        root,
-        selected,
-        allocation,
-        backend,
-        batch_plans,
-        batch_derivations,
-        batch_outputs,
-        health_sources,
-        policies,
-        no_write,
-        fail_fast,
-        sink,
-    } = inputs;
+fn static_tasks<'a>(
+    root: &'a Path,
+    prepared: &'a PreparedCheckRun,
+    no_write: bool,
+) -> Vec<InitialWork<'a>> {
+    let selected = &prepared.selected;
+    let policies = prepared.policies.clone();
     let mut tasks = Vec::new();
     if let Some((policy, paths)) = policies.slow {
         let root = root.to_path_buf();
@@ -1042,173 +934,314 @@ fn build_initial_tasks<'a>(inputs: InitialTaskInputs<'a>) -> Vec<InitialWork<'a>
         ));
     }
     if selected.contains("static:code-health") && !selected.contains("static:traceability") {
-        let root = root.to_path_buf();
-        let sources = health_sources
-            .clone()
-            .unwrap_or_else(|| Err("health source projection was not prepared".to_owned()));
-        tasks.push((
-            "static:code-health".to_owned(),
-            Box::new(move |cancellation: CancellationToken| InitialTask {
-                result: if cancellation.is_canceled() {
-                    InitialTaskResult::HealthCanceled
-                } else {
-                    let analysis = AnalysisSession::new();
-                    InitialTaskResult::Health(health_report::collect_health_report(
-                        &root, &sources, &analysis, no_write,
-                    ))
-                },
-            }) as _,
-        ));
-    }
-    if !batch_plans.is_empty() {
-        tasks.push(batch_task(BatchTaskInputs {
+        tasks.push(standalone_health_task(
             root,
-            allocation,
-            backend,
-            batch_plans,
-            batch_derivations,
-            batch_outputs,
-            init_durations: policies.init_durations,
-            fail_fast,
-            sink,
-        }));
+            prepared.health_sources.as_ref(),
+            no_write,
+        ));
     }
     tasks
 }
 
-fn selected_derivations(plans: &[CheckPlan]) -> Vec<String> {
-    plans
-        .iter()
-        .filter_map(|plan| plan.derivation.clone())
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect()
-}
-
-struct BatchTaskInputs<'a> {
-    root: &'a Path,
-    allocation: &'a store::RunAllocation,
-    backend: &'a dyn NixBackend,
-    batch_plans: Vec<CheckPlan>,
-    batch_derivations: Vec<String>,
-    batch_outputs: BTreeMap<String, Vec<String>>,
-    init_durations: bool,
-    fail_fast: bool,
+fn add_nix_tasks<'a>(
+    tasks: &mut Vec<InitialWork<'a>>,
+    context: &'a CheckContext<'_>,
+    prepared: &'a PreparedCheckRun,
+    args: &'a CheckArgs,
     sink: &'a ProgressSink,
+    refreshed: &'a mut PlannedCatalog,
+    tracker: WorkerTracker,
+) {
+    if !prepared.selected.iter().any(|id| id.starts_with("nix:")) {
+        return;
+    }
+
+    let (ready, start) = mpsc::channel();
+    if prepared.policies.eval.is_some() {
+        let slot = if prepared.policies.report_eval {
+            tasks.len()
+        } else {
+            usize::from(!tasks.is_empty())
+        };
+        tasks.insert(
+            slot,
+            (
+                "nix:evaluation".into(),
+                Box::new(move |token| {
+                    let result = match wait_for_plan(&start, &token) {
+                        Some(cancel) => review_evaluation(
+                            prepared,
+                            context.backend,
+                            &tracker,
+                            args.init_eval_costs,
+                            &cancel,
+                        ),
+                        None if prepared.policies.report_eval => Err("skipped before start".into()),
+                        None => Ok(Vec::new()),
+                    };
+                    InitialTask {
+                        result: InitialTaskResult::Evaluation(result),
+                    }
+                }),
+            ),
+        );
+    }
+    tasks.insert(
+        0,
+        (
+            "nix:batch".into(),
+            Box::new(move |cancellation| {
+                plan_and_build(
+                    context,
+                    prepared,
+                    args.fail_fast,
+                    sink,
+                    refreshed,
+                    ready,
+                    cancellation,
+                )
+            }),
+        ),
+    );
 }
 
-fn batch_task<'a>(inputs: BatchTaskInputs<'a>) -> InitialWork<'a> {
-    let BatchTaskInputs {
-        root,
-        allocation,
-        backend,
-        batch_plans,
-        batch_derivations,
-        batch_outputs,
-        init_durations,
-        fail_fast,
-        sink,
-    } = inputs;
-    let root = root.to_path_buf();
-    let allocation = allocation.clone();
-    let sink = sink.clone();
-    (
-        "nix:batch".to_owned(),
-        Box::new(move |cancellation: CancellationToken| {
-            sink.emit(ProgressEvent::DerivationMetadataAvailable);
-            for derivation in &batch_derivations {
-                sink.work(super::progress::DerivationEvent::Discovered {
-                    drv: derivation.clone(),
-                });
-            }
-            if sink.is_enabled() {
-                let output_metadata_complete = batch_outputs.len() == batch_derivations.len()
-                    && batch_outputs.values().all(|outputs| !outputs.is_empty());
-                if !output_metadata_complete {
-                    sink.emit(ProgressEvent::DerivationMetricsIncomplete);
-                } else {
-                    let outputs = batch_outputs
-                        .values()
-                        .flatten()
-                        .cloned()
-                        .collect::<BTreeSet<_>>()
-                        .into_iter()
-                        .collect::<Vec<_>>();
-                    match backend.validate_outputs(&root, &outputs) {
-                        Ok(valid) => {
-                            for (derivation, required) in &batch_outputs {
-                                if !required.is_empty()
-                                    && required.iter().all(|output| valid.contains(output))
-                                {
-                                    sink.work(super::progress::DerivationEvent::StoreReused {
-                                        drv: derivation.clone(),
-                                    });
-                                    sink.work(super::progress::DerivationEvent::OutputsValid {
-                                        drv: derivation.clone(),
-                                    });
-                                }
-                            }
-                        }
-                        Err(_) => sink.emit(ProgressEvent::DerivationMetricsIncomplete),
+fn plan_and_build(
+    context: &CheckContext<'_>,
+    prepared: &PreparedCheckRun,
+    fail_fast: bool,
+    sink: &ProgressSink,
+    refreshed: &mut PlannedCatalog,
+    ready: mpsc::Sender<CancellationToken>,
+    cancellation: CancellationToken,
+) -> InitialTask {
+    let planned = if context.no_write {
+        &prepared.planned
+    } else {
+        match formatted_plan(
+            context.root,
+            &prepared.catalog,
+            &prepared.selected,
+            context.backend,
+        ) {
+            Ok(plan) => *refreshed = plan,
+            Err(error) => return batch_error(error),
+        }
+        refreshed
+    };
+    let profiling = cancellation.child();
+    sink.emit(ProgressEvent::BuildStarted);
+    if !planned.plans.is_empty() && planned.plans.values().all(|p| p.derivation.is_some()) {
+        let _ = ready.send(profiling.clone());
+    }
+    drop(ready);
+    let batch = run_batch(context, prepared, planned, fail_fast, sink, cancellation);
+    if let InitialTaskResult::NixBatch { result, .. } = &batch.result
+        && (result.canceled
+            || result.operational_error.is_some()
+            || ((fail_fast || prepared.policies.report_eval) && !result.failures.is_empty()))
+    {
+        profiling.cancel();
+    }
+    batch
+}
+
+fn batch_error(error: String) -> InitialTask {
+    InitialTask {
+        result: InitialTaskResult::NixBatch {
+            log: String::new(),
+            result: BatchRealization {
+                operational_error: Some(error),
+                ..Default::default()
+            },
+        },
+    }
+}
+
+fn read_evaluation_decisions(path: &Path, force: bool) -> Result<(Value, bool), String> {
+    use bloomery_check_storage::decisions::{evaluation, parse};
+    use serde_json::json;
+    use std::fs;
+    let empty = || json!({"schema_version":2,"checks":{}});
+    let bytes = match fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok((empty(), false)),
+        Err(e) => return Err(e.to_string()),
+    };
+    let parsed = parse(&bytes).map_err(|e| e.to_string());
+    match parsed.as_ref().map_err(Clone::clone).and_then(evaluation) {
+        Ok(value) => Ok((value, false)),
+        Err(_) if force => {
+            let mut recovered = empty();
+            if let Ok(value) = parsed
+                && let Some(rows) = value["checks"].as_object()
+            {
+                for (id, row) in rows {
+                    let single = json!({"schema_version":2,"checks":{(id):row}});
+                    if evaluation(&single).is_ok() {
+                        recovered["checks"][id] = row.clone();
                     }
                 }
             }
-            let log_name = "nix-batch.log";
-            let result = match allocation.prepare_log(log_name) {
-                Ok(log_path) => realize_observing_checks(
-                    backend,
-                    &root,
-                    &batch_plans,
-                    BatchOptions {
-                        fail_fast,
-                        rebuild: init_durations,
-                    },
-                    &log_path,
-                    cancellation,
-                    &sink,
-                ),
-                Err(message) => BatchRealization {
-                    operational_error: Some(message),
-                    ..BatchRealization::default()
-                },
-            };
-            InitialTask {
-                result: InitialTaskResult::NixBatch {
-                    log: format!("logs/{log_name}"),
-                    result,
-                },
-            }
-        }),
-    )
+            Ok((recovered, true))
+        }
+        Err(e) => Err(e),
+    }
 }
 
-fn publish_valid_checks(plans: &[CheckPlan], valid: &BTreeSet<String>, sink: &ProgressSink) {
-    for plan in plans {
-        if !plan.outputs.is_empty()
-            && plan.outputs.iter().all(|path| valid.contains(path))
-            && let Some(drv) = &plan.derivation
-        {
-            sink.work(super::progress::DerivationEvent::OutputsValid { drv: drv.clone() });
+fn evaluation_notices(review: Result<Vec<FailureDraft>, String>) -> Vec<super::model::Notice> {
+    match review {
+        Ok(excesses) => excesses
+            .into_iter()
+            .map(|finding| super::model::Notice {
+                code: finding.code,
+                message: format!("warning: {}", finding.message),
+            })
+            .collect(),
+        Err(error) => vec![super::model::Notice {
+            code: "EvalCostIncomplete".into(),
+            message: format!("warning: evaluation profiling incomplete ({error})"),
+        }],
+    }
+}
+
+fn review_evaluation(
+    prepared: &PreparedCheckRun,
+    backend: &dyn NixBackend,
+    tracker: &WorkerTracker,
+    force: bool,
+    cancellation: &CancellationToken,
+) -> Result<Vec<FailureDraft>, String> {
+    let cache = prepared.store.evaluation_cache()?;
+    let path = store::validate_destination(
+        prepared.store.root(),
+        super::model::EVALUATION_SUMMARY,
+        &Value::Null,
+        &Value::Null,
+    )?;
+    let (mut decisions, repair) = read_evaluation_decisions(&path, force)?;
+    let original = decisions.clone();
+    let failures = bloomery_check_health::evaluation::Review {
+        root: prepared.store.root(),
+        directory: &prepared.allocation.directory,
+        cache: &cache,
+        // A single batch slot can drive many daemon builders. In report mode
+        // leave room for the batch and at most two concurrent projections.
+        jobs: if prepared.policies.report_eval {
+            prepared.jobs.min(3)
+        } else {
+            prepared.jobs
+        },
+        tracker,
+        backend,
+        policy: prepared.policies.eval.as_ref().expect("enabled review"),
+        force,
+        cancellation,
+    }
+    .run(
+        &prepared.catalog.catalogs,
+        &prepared.selected,
+        &mut decisions,
+    );
+    if cancellation.is_canceled() && !prepared.policies.report_eval {
+        return Ok(Vec::new());
+    }
+    let failures = failures?;
+    if force {
+        decisions["checks"]
+            .as_object_mut()
+            .ok_or("missing checks")?
+            .retain(|id, _| {
+                let Some((system, attr)) = id.strip_prefix("nix:").and_then(|s| s.split_once(':'))
+                else {
+                    return false;
+                };
+                prepared
+                    .catalog
+                    .catalogs
+                    .get(system)
+                    .is_none_or(|catalog| catalog.attributes.iter().any(|name| name == attr))
+            });
+    }
+    if force && (repair || decisions != original) {
+        store::write_summary(&path, &decisions)?;
+    }
+
+    Ok(failures)
+}
+
+fn wait_for_plan(
+    start: &mpsc::Receiver<CancellationToken>,
+    token: &CancellationToken,
+) -> Option<CancellationToken> {
+    while !token.is_canceled() {
+        match start.recv_timeout(Duration::from_millis(20)) {
+            Ok(profile) => return (!profile.is_canceled()).then_some(profile),
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
     }
+    None
 }
 
-fn observe_pending_checks(
-    backend: &dyn NixBackend,
-    root: &Path,
-    pending: &mut Vec<CheckPlan>,
+fn run_batch(
+    context: &CheckContext<'_>,
+    prepared: &PreparedCheckRun,
+    planned: &PlannedCatalog,
+    fail_fast: bool,
     sink: &ProgressSink,
-) {
-    let outputs = pending
-        .iter()
-        .flat_map(|plan| plan.outputs.iter().cloned())
-        .collect::<Vec<_>>();
-    if outputs.is_empty() {
-        return;
+    cancellation: CancellationToken,
+) -> InitialTask {
+    let batch_plans = planned.plans.values().cloned().collect::<Vec<_>>();
+    let mut checks = BTreeMap::<String, Vec<String>>::new();
+    for (id, plan) in &planned.plans {
+        if let Some(drv) = &plan.derivation {
+            checks.entry(drv.clone()).or_default().push(id.clone());
+        }
     }
-    if let Ok(valid) = backend.validate_outputs(root, &outputs) {
-        publish_valid_checks(pending, &valid, sink);
-        pending.retain(|plan| !plan.outputs.iter().all(|path| valid.contains(path)));
+    let output_metadata = planned
+        .outputs_by_derivation
+        .iter()
+        .flat_map(|(drv, paths)| paths.iter().map(move |path| (path.clone(), drv.clone())))
+        .collect();
+    sink.emit(ProgressEvent::DerivationMetadataAvailable);
+    for drv in checks.keys() {
+        sink.work(super::progress::DerivationEvent::Discovered { drv: drv.clone() });
+    }
+    if batch_plans
+        .iter()
+        .any(|p| p.derivation.is_some() && p.outputs.is_empty())
+    {
+        sink.emit(ProgressEvent::DerivationMetricsIncomplete);
+    }
+    let sink = sink.clone().with_metadata(checks, output_metadata);
+    let allocation = &prepared.allocation;
+    let backend = context.backend;
+    let root = context.root;
+    let init_durations = prepared.policies.init_durations;
+    let log_name = "nix-batch.log";
+    let result = match allocation.prepare_log(log_name) {
+        Ok(log_path) => realize_observing_checks(
+            backend,
+            root,
+            &batch_plans,
+            BatchOptions {
+                fail_fast,
+                rebuild: init_durations,
+            },
+            &log_path,
+            cancellation,
+            &sink,
+        ),
+        Err(message) => BatchRealization {
+            operational_error: Some(message),
+            ..BatchRealization::default()
+        },
+    };
+    InitialTask {
+        result: InitialTaskResult::NixBatch {
+            log: format!("logs/{log_name}"),
+            result,
+        },
     }
 }
 
@@ -1258,26 +1291,16 @@ fn realize_observing_checks(
         return backend.realize_batch(root, plans, options, log_path, cancellation, sink);
     }
     std::thread::scope(|scope| {
-        let (sender, receiver) = mpsc::channel();
-        scope.spawn(move || {
-            let result = backend.realize_batch(root, plans, options, log_path, cancellation, sink);
-            let _ = sender.send(result);
-        });
-        let mut pending = plans.to_vec();
-        loop {
-            match receiver.recv_timeout(Duration::from_millis(250)) {
-                Ok(result) => return result,
-                Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    return BatchRealization {
-                        operational_error: Some("Nix realization worker disconnected".to_owned()),
-                        ..BatchRealization::default()
-                    };
-                }
-                Err(mpsc::RecvTimeoutError::Timeout) => {
-                    observe_pending_checks(backend, root, &mut pending, sink);
-                }
-            }
-        }
+        let (stop, receiver) = mpsc::channel();
+        let poll = cancellation.child();
+        let token = poll.clone();
+        let observer = scope
+            .spawn(move || observe_pending_checks(backend, root, plans, sink, receiver, &token));
+        let mut batch = backend.realize_batch(root, plans, options, log_path, cancellation, sink);
+        poll.cancel();
+        drop(stop);
+        batch.observed_valid = observer.join().unwrap();
+        batch
     })
 }
 
@@ -1317,99 +1340,72 @@ fn collect_timings(
 fn execute_selected(
     context: &CheckContext<'_>,
     prepared: &PreparedCheckRun,
-    planned: &PlannedCatalog,
-    fail_fast: bool,
+    args: &CheckArgs,
     progress: &mut ProgressReporter<impl Write>,
-    mut findings: Vec<FailureDraft>,
-    mut budget_notices: Vec<super::model::Notice>,
 ) -> Result<ExecutionResults, String> {
     let root = context.root;
     let backend = context.backend;
     let no_write = context.no_write;
-    let interrupt = context.interrupt.clone();
     let selected = &prepared.selected;
     let allocation = &prepared.allocation;
-    let policies = prepared.policies.clone();
-    let health_sources = prepared.health_sources.clone();
-    let jobs = prepared.jobs;
-    let PlannedCatalog {
-        plans,
-        outputs_by_derivation,
-        dependencies,
-    } = planned;
+    let fail_fast = args.fail_fast;
     let mut outcomes = initial_outcomes(selected);
     let nix_checks = selected
         .iter()
         .filter(|id| id.starts_with("nix:"))
         .cloned()
         .collect::<Vec<_>>();
-    let batch_plans = nix_checks
-        .iter()
-        .filter_map(|id| plans.get(id).cloned())
-        .collect::<Vec<_>>();
-    let batch_derivations = selected_derivations(&batch_plans);
-    let batch_outputs = batch_plans
-        .iter()
-        .filter_map(|plan| {
-            plan.derivation
-                .as_ref()
-                .map(|drv| (drv.clone(), plan.outputs.clone()))
-        })
-        .collect::<BTreeMap<_, _>>();
-
     let (event_sender, event_receiver) = mpsc::channel();
-    let mut checks = BTreeMap::<String, Vec<String>>::new();
-    for id in &nix_checks {
-        if let Some(drv) = plans.get(id).and_then(|plan| plan.derivation.as_ref()) {
-            checks.entry(drv.clone()).or_default().push(id.clone());
-        }
-    }
-    let output_metadata = outputs_by_derivation
-        .iter()
-        .flat_map(|(drv, paths)| paths.iter().map(move |path| (path.clone(), drv.clone())))
-        .collect();
-    let sink = ProgressSink::new(event_sender, progress.is_enabled())
-        .with_metadata(checks, output_metadata)
-        .with_run_start(allocation.start);
-    let init_durations = policies.init_durations;
-    let duration = policies.duration.clone();
-    let initial_tasks = build_initial_tasks(InitialTaskInputs {
-        root,
-        selected,
-        allocation,
-        backend,
-        batch_plans: batch_plans.clone(),
-        batch_derivations,
-        batch_outputs,
-        health_sources: health_sources.clone(),
-        policies,
-        no_write,
-        fail_fast,
-        sink: &sink,
-    });
+    let sink =
+        ProgressSink::new(event_sender, progress.is_enabled()).with_run_start(allocation.start);
+    let init_durations = prepared.policies.init_durations;
+    let duration = prepared.policies.duration.clone();
+    let mut refreshed = PlannedCatalog::default();
     let initial_report = execute_initial_schedule(
-        initial_tasks,
-        InitialScheduleInputs {
-            root,
-            selected,
-            health_sources: health_sources.as_ref(),
-            no_write,
-            jobs,
-            interrupt,
-            fail_fast,
-            sink: &sink,
-            event_receiver: &event_receiver,
-            progress,
-        },
+        context,
+        prepared,
+        args,
+        &sink,
+        &event_receiver,
+        progress,
+        &mut refreshed,
     );
-    let mut reduction = reduce_initial_report(initial_report);
+    let planned = if no_write {
+        &prepared.planned
+    } else {
+        &refreshed
+    };
+    let PlannedCatalog {
+        plans,
+        dependencies,
+        ..
+    } = planned;
+    let report = prepared.policies.report_eval;
+    let mut reduction = reduce_initial_report(initial_report, report);
+    let mut budget_notices = Vec::new();
+    let mut findings = if report {
+        if plans.values().any(|plan| plan.derivation.is_some()) {
+            budget_notices = evaluation_notices(reduction.evaluation);
+        }
+        Vec::new()
+    } else {
+        reduction
+            .evaluation
+            .map_err(|e| format!("Unable to check evaluation costs: {e}"))?
+    };
     let mut failures = Vec::new();
     let mut operational_error = reduction.batch.operational_error.clone();
     let mut health_report = None;
     reduction.batch_canceled |= reduction.batch.canceled;
-    let valid =
-        validate_selected_outputs(root, &nix_checks, plans, backend, &mut operational_error);
-    publish_valid_checks(&batch_plans, &valid, &sink);
+    let valid = validate_selected_outputs(
+        root,
+        &nix_checks,
+        plans,
+        backend,
+        std::mem::take(&mut reduction.batch.observed_valid),
+        &mut operational_error,
+    );
+    publish_valid_checks(plans.values(), &valid, &sink);
     apply_initial_states(
         root,
         reduction.states,
@@ -1428,6 +1424,11 @@ fn execute_selected(
         valid: &valid,
     };
     apply_nix_outcomes(&nix_checks, &nix_inputs, &mut outcomes, &mut failures);
+    findings.retain(|f| {
+        outcomes
+            .get(&f.check)
+            .is_some_and(|r| r.outcome == Outcome::Passed)
+    });
     let tests = sink.take_test_timings();
     let (mut rows, incomplete) = collect_timings(&sink, &tests, &nix_checks, plans, &mut outcomes);
     if init_durations && incomplete && failures.is_empty() && !reduction.batch_canceled {
@@ -1561,44 +1562,45 @@ fn completed_outcome(task: &InitialTask) -> Option<Outcome> {
         InitialTaskResult::Policy(Err(_)) => Some(Outcome::Failed),
         InitialTaskResult::PolicyCanceled => Some(Outcome::Canceled),
         InitialTaskResult::SharedAnalysis { .. } => None,
-        InitialTaskResult::NixBatch { .. } => None,
+        InitialTaskResult::Evaluation(_) | InitialTaskResult::NixBatch { .. } => None,
     }
 }
 
-struct InitialScheduleInputs<'a, W: Write> {
-    root: &'a Path,
-    selected: &'a BTreeSet<String>,
-    health_sources: Option<&'a Result<Vec<bloomery_check::HealthSourceCrate>, String>>,
-    no_write: bool,
-    jobs: usize,
-    interrupt: InterruptFlag,
-    fail_fast: bool,
-    sink: &'a ProgressSink,
-    event_receiver: &'a mpsc::Receiver<ProgressEvent>,
-    progress: &'a mut ProgressReporter<W>,
-}
-
-fn execute_initial_schedule<'a, W: Write>(
-    tasks: Vec<InitialWork<'a>>,
-    inputs: InitialScheduleInputs<'a, W>,
+fn execute_initial_schedule(
+    context: &CheckContext<'_>,
+    prepared: &PreparedCheckRun,
+    args: &CheckArgs,
+    sink: &ProgressSink,
+    event_receiver: &mpsc::Receiver<ProgressEvent>,
+    progress: &mut ProgressReporter<impl Write>,
+    refreshed: &mut PlannedCatalog,
 ) -> ScheduleReport<InitialTask> {
-    let InitialScheduleInputs {
-        root,
-        selected,
-        health_sources,
-        no_write,
-        jobs,
-        interrupt,
-        fail_fast,
+    let root = context.root;
+    let no_write = context.no_write;
+    let selected = &prepared.selected;
+    let health_sources = prepared.health_sources.as_ref();
+    let fail_fast = args.fail_fast;
+    let mut tasks = static_tasks(root, prepared, no_write);
+    let tracker = WorkerTracker::default();
+    add_nix_tasks(
+        &mut tasks,
+        context,
+        prepared,
+        args,
         sink,
-        event_receiver,
-        progress,
-    } = inputs;
+        refreshed,
+        tracker.clone(),
+    );
+    let report = prepared.policies.report_eval && prepared.policies.eval.is_some();
     run_with_followups(FollowupSchedule {
+        background: report.then_some("nix:evaluation"),
         tasks,
-        jobs,
-        interrupt,
-        should_stop: Box::new(|task: &InitialTask| initial_task_stops_admission(task, fail_fast)),
+        jobs: prepared.jobs,
+        tracker,
+        interrupt: context.interrupt.clone(),
+        should_stop: Box::new(|task: &InitialTask| {
+            initial_task_stops_admission(task, fail_fast, report)
+        }),
         followups: Box::new(|task: &mut InitialTask| {
             followup_work(root, selected, health_sources, no_write, task)
         }),
@@ -1766,6 +1768,9 @@ fn publish_shared_outcomes(
 
 fn publish_not_run_events(queued: &[String], sink: &ProgressSink) {
     for id in queued {
+        if matches!(id.as_str(), "nix:batch" | "nix:evaluation") {
+            continue;
+        }
         sink.emit(ProgressEvent::CheckFinalized {
             id: id.clone(),
             outcome: Outcome::NotRun,
@@ -1773,13 +1778,17 @@ fn publish_not_run_events(queued: &[String], sink: &ProgressSink) {
     }
 }
 
-fn initial_task_stops_admission(task: &InitialTask, fail_fast: bool) -> bool {
+fn initial_task_stops_admission(task: &InitialTask, fail_fast: bool, report: bool) -> bool {
     match &task.result {
         InitialTaskResult::Structure(Err(_))
         | InitialTaskResult::Traceability(Err(_))
         | InitialTaskResult::Health(Err(_))
         | InitialTaskResult::Policy(Err(_)) => fail_fast,
         InitialTaskResult::Health(Ok(health)) => fail_fast && !health.failures.is_empty(),
+        // Operational review errors invalidate the run. Stop admission and
+        // cancel the batch even without --fail-fast. Budget findings remain
+        // ordinary outcomes applied after the build.
+        InitialTaskResult::Evaluation(result) => !report && result.is_err(),
         InitialTaskResult::NixBatch { result, .. } => {
             result.operational_error.is_some() || (fail_fast && !result.failures.is_empty())
         }
@@ -1824,14 +1833,16 @@ fn health_state(result: Result<HealthOutcome, Vec<Diagnostic>>) -> InitialState 
 }
 
 struct InitialReduction {
+    evaluation: Result<Vec<FailureDraft>, String>,
     states: BTreeMap<String, InitialState>,
     batch_log: Option<String>,
     batch: BatchRealization,
     batch_canceled: bool,
 }
 
-fn reduce_initial_report(report: ScheduleReport<InitialTask>) -> InitialReduction {
+fn reduce_initial_report(report: ScheduleReport<InitialTask>, reporting: bool) -> InitialReduction {
     let mut reduction = InitialReduction {
+        evaluation: Ok(Vec::new()),
         states: BTreeMap::new(),
         batch_log: None,
         batch: BatchRealization::default(),
@@ -1839,6 +1850,16 @@ fn reduce_initial_report(report: ScheduleReport<InitialTask>) -> InitialReductio
     };
     for result in report.results {
         match result.id.as_str() {
+            "nix:evaluation" => {
+                if let ScheduledState::Completed(InitialTask {
+                    result: InitialTaskResult::Evaluation(review),
+                }) = result.state
+                {
+                    reduction.evaluation = review;
+                } else if reporting {
+                    reduction.evaluation = Err("skipped before start".into());
+                }
+            }
             "nix:batch" => reduce_batch_result(result.state, &mut reduction),
             "static:health-traceability" => {
                 reduce_shared_result(result.state, &mut reduction.states);
@@ -1910,34 +1931,12 @@ fn reduce_task_state(state: ScheduledState<InitialTask>) -> Option<InitialState>
             InitialTaskResult::Policy(Err(diagnostics)) => Some(static_state(Err(diagnostics))),
             InitialTaskResult::HealthCanceled => Some(InitialState::HealthCanceled),
             InitialTaskResult::PolicyCanceled => Some(InitialState::PolicyCanceled),
-            InitialTaskResult::SharedAnalysis { .. } | InitialTaskResult::NixBatch { .. } => None,
+            InitialTaskResult::SharedAnalysis { .. }
+            | InitialTaskResult::Evaluation(_)
+            | InitialTaskResult::NixBatch { .. } => None,
         },
         ScheduledState::Canceled => Some(InitialState::Canceled),
         ScheduledState::NotRun => Some(InitialState::NotRun),
-    }
-}
-
-fn validate_selected_outputs(
-    root: &Path,
-    nix_checks: &[String],
-    plans: &BTreeMap<String, CheckPlan>,
-    backend: &dyn NixBackend,
-    operational_error: &mut Option<String>,
-) -> BTreeSet<String> {
-    let output_paths = nix_checks
-        .iter()
-        .filter_map(|id| plans.get(id))
-        .flat_map(|plan| plan.outputs.iter().cloned())
-        .collect::<Vec<_>>();
-    if output_paths.is_empty() {
-        return BTreeSet::new();
-    }
-    match backend.validate_outputs(root, &output_paths) {
-        Ok(valid) => valid,
-        Err(message) => {
-            operational_error.get_or_insert(message);
-            BTreeSet::new()
-        }
     }
 }
 

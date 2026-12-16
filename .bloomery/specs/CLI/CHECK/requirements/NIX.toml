@@ -258,7 +258,7 @@ design = "design/workspace-check.md#batched-realization"
 [requirements.ears]
 type = "ubiquitous"
 system = "bloomery check"
-action = "resolve the selected derivations' post-realization output validity in one structured query"
+action = "query any selected outputs still missing validity evidence once after realization"
 
 [[requirements]]
 id = "CLI-CHECK-NIX-028"

@@ -62,6 +62,7 @@ extern "C" fn handle_sigint(_signal: i32) {
 #[derive(Clone)]
 pub struct CancellationToken {
     requested: Arc<AtomicBool>,
+    parent: Option<Arc<Self>>,
     interrupt: InterruptFlag,
 }
 
@@ -69,12 +70,23 @@ impl CancellationToken {
     pub fn new(interrupt: InterruptFlag) -> Self {
         Self {
             requested: Arc::new(AtomicBool::new(false)),
+            parent: None,
             interrupt,
         }
     }
 
+    /// A child observes parent cancellation without stopping unrelated work.
+    pub fn child(&self) -> Self {
+        Self {
+            parent: Some(Arc::new(self.clone())),
+            ..Self::new(self.interrupt.clone())
+        }
+    }
+
     pub fn is_canceled(&self) -> bool {
-        self.requested.load(Ordering::SeqCst) || self.interrupt.is_set()
+        self.requested.load(Ordering::SeqCst)
+            || self.interrupt.is_set()
+            || self.parent.as_ref().is_some_and(|p| p.is_canceled())
     }
 
     pub fn cancel(&self) {

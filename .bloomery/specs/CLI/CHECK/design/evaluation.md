@@ -1,6 +1,14 @@
 # Evaluation budgets
 
-Opt in with checks.evalCost.enable (recommended in templates). Budget each
+Opt in with checks.evalCost.enable (recommended in templates). Select report mode
+unless CI is nonempty and differs from 0 and false (case-insensitive). Override either default with
+`--eval-costs=enforce|report|off`. Off skips review. Initialization always
+blocks for a full enforced refresh of the selection.
+Report completed excesses and operational errors as warnings in report mode.
+Leave decisions and check outcomes unchanged. Cache only complete samples.
+In enforce mode, fail checks over budget and stop admission on review errors.
+
+Budget each
 project check at 2000000 thunks and 268435456 allocated bytes. Commit
 .bloomery/eval-cost-summary.json separately from build durations because
 evaluation can change without a rebuild. Key allowances by system and check.
@@ -10,10 +18,16 @@ accepted excesses, independently per metric. Keep allowances until explicit revi
 Only --init-eval-costs adopts missing excesses. Preserve existing allowances. Keep no-write runs read-only.
 
 Use the catalog's project additions including overrides. Treat plain flakes
-as project checks. Profile selected checks on adoption, changed Nix sources
-or flake locks, and explicit --init-eval-costs in enabled write mode. Force
-a refresh for other inputs such as imported data or Nix version changes.
-Reuse unchanged samples from the private workspace cache.
+as project checks. Partition raw samples under the user cache at evaluation/v1
+by canonical workspace root, Nix version, system, projection and check or plan.
+Hash Nix sources, flake locks, .bloomery/config.toml, Cargo.lock, bloomery.lock
+and all workspace Cargo.toml files. Remove the old workspace evaluation-cache.json
+on first use. Publish the total and anchor atomically on completion. Publish each completed
+marginal as soon as its anchor is available. Resume only missing projections.
+Expire samples after 30 days without use, tracking reuse to daily precision. Report corrupt entries as operational
+errors. In enabled write mode --init-eval-costs forces fresh measurements
+and repairs malformed entries while preserving valid allowances. Use it after
+changes to other imported data.
 Store raw costs and plan totals with the run. Follow [decision files](decisions.md). Apply the same
 limits, accepted values and percentage margins to fresh and cached samples.
 Share identical flake fixtures within a suite to keep evaluation costs within
@@ -26,7 +40,25 @@ check. Use discovery alone for plain flakes and catalogs without a baseline.
 Never force a deselected check for profiling. Clamp negative differences to zero. Shared work
 outside that anchor can be charged to multiple checks. Small allocation
 differences include evaluator overhead. Measure the selected plan separately.
-Rank costs by allocation in check timings. CPU is diagnostic only.
+Rank costs by allocation in check timings. Concurrent scheduling makes diagnostic CPU time noisier.
+
+Follow the [execution scheduler](execution.md). Start
+one batch without a preliminary validity query. Run review alongside the
+batch for valid plans. Start the uncached plan total first. Use isolated Nix evaluations
+for the total, shared baseline and misses. Fill free job slots as workers finish. In report mode count foreground workers
+against a three-slot ceiling so at most two projections compete with the batch. Give each process a separate statistics
+file and remove it on every exit. Stop requests and kill and reap profiling
+children on cancellation, interruption, fail-fast or operational failure.
+Detach blocked pipe readers on cancellation. Skip warnings for plans without
+derivations. After ordinary batch failures, retain enforced findings for passing
+siblings and preserve attribution for failed checks. In enforce mode, operational
+review errors stop admission and cancel the build even without fail-fast.
+Apply budget findings to completed outcomes during reduction.
+
+Measure local report overhead against `--eval-costs=off` with equivalent
+edits, matched cache state and fixed Nix build concurrency. Verify overlap
+from timed outcomes. Target at most 10% overhead across repeated runs.
+Respect the caller's Nix builder limits in every mode.
 
 Explain numbered findings with limits, measurements, allowances and ordered
 advice to isolate modules, share evaluations, defer assertions to builders,

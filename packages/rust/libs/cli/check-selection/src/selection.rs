@@ -1,10 +1,13 @@
 use bloomery_check_catalog::catalog::{self, CheckPlan, NixBackend, PlanRequest, SystemCatalog};
 use bloomery_check_support::context::CheckError;
-use bloomery_check_support::model::{Notice, valid_system_name};
-use bloomery_cli_types::{MISSING_FLAKE_CODE, MISSING_FLAKE_MESSAGE, flake_present};
+use bloomery_check_support::interrupt::CancellationToken;
+use bloomery_check_support::model::{Notice, RunSelection, valid_system_name};
+use bloomery_check_support::progress::{DerivationEvent, ProgressSink};
+use bloomery_cli_types::{CheckArgs, MISSING_FLAKE_CODE, MISSING_FLAKE_MESSAGE, flake_present};
 use bloomery_glob::may_match_prefix;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+use std::{sync::mpsc, time::Duration};
 
 pub struct Catalog {
     pub ids: Vec<String>,
@@ -21,6 +24,147 @@ pub struct PlannedCatalog {
     pub plans: BTreeMap<String, CheckPlan>,
     pub outputs_by_derivation: BTreeMap<String, Vec<String>>,
     pub dependencies: BTreeMap<String, Vec<String>>,
+}
+
+pub fn validate_execution_selection(selected: &[String]) -> Result<(), CheckError> {
+    if selected.is_empty() {
+        Err(CheckError::usage("execution selection contains no checks"))
+    } else {
+        Ok(())
+    }
+}
+
+/// The host system and its catalog, reusing a catalog already read for the
+/// selection.
+pub fn host_catalog(
+    root: &Path,
+    backend: &dyn NixBackend,
+    catalog: &Catalog,
+) -> Result<(String, SystemCatalog), CheckError> {
+    let system = backend.host_system(root).map_err(CheckError::operational)?;
+    let host = match catalog.catalogs.get(&system) {
+        Some(host) => host.clone(),
+        None => backend
+            .catalog(root, &system)
+            .map_err(CheckError::operational)?,
+    };
+    Ok((system, host))
+}
+
+pub fn prepare_selection(
+    args: &CheckArgs,
+    catalog: &Catalog,
+) -> Result<(BTreeSet<String>, RunSelection), CheckError> {
+    let direct = select_ids(&catalog.ids, &args.selectors).map_err(CheckError::usage)?;
+    validate_execution_selection(&direct)?;
+    let mut selected = direct.into_iter().collect::<BTreeSet<_>>();
+    if selected.contains("static:traceability") {
+        selected.insert("static:structure".to_owned());
+    }
+    let selection = RunSelection {
+        selectors: args.selectors.clone(),
+        systems: catalog.systems.clone(),
+        selected_checks: selected.iter().cloned().collect(),
+        partial: !args.selectors.is_empty() || !args.systems.is_empty(),
+    };
+    Ok((selected, selection))
+}
+
+pub fn formatted_plan(
+    root: &Path,
+    catalog: &Catalog,
+    selected: &BTreeSet<String>,
+    backend: &dyn NixBackend,
+) -> Result<PlannedCatalog, String> {
+    let refreshed =
+        plan_selected(root, catalog, selected, backend).map_err(|error| error.message)?;
+    let missing = selected
+        .iter()
+        .filter(|id| id.starts_with("nix:") && !refreshed.plans.contains_key(*id))
+        .cloned()
+        .collect::<Vec<_>>();
+    if !missing.is_empty() {
+        return Err(format!(
+            "selected check attributes disappeared after formatting: {}",
+            missing.join(", ")
+        ));
+    }
+    Ok(refreshed)
+}
+
+pub fn publish_valid_checks<'a>(
+    plans: impl IntoIterator<Item = &'a CheckPlan>,
+    valid: &BTreeSet<String>,
+    sink: &ProgressSink,
+) {
+    for plan in plans {
+        if !plan.outputs.is_empty()
+            && plan.outputs.iter().all(|path| valid.contains(path))
+            && let Some(drv) = &plan.derivation
+        {
+            sink.work(DerivationEvent::OutputsValid { drv: drv.clone() });
+        }
+    }
+}
+
+pub fn observe_pending_checks(
+    backend: &dyn NixBackend,
+    root: &Path,
+    plans: &[CheckPlan],
+    sink: &ProgressSink,
+    stop: mpsc::Receiver<()>,
+    cancel: &CancellationToken,
+) -> BTreeSet<String> {
+    let mut pending = plans
+        .iter()
+        .flat_map(|plan| plan.outputs.iter().cloned())
+        .collect::<BTreeSet<_>>();
+    let mut observed = BTreeSet::new();
+    let mut interval = Duration::from_millis(250);
+    while !pending.is_empty()
+        && matches!(
+            stop.recv_timeout(interval),
+            Err(mpsc::RecvTimeoutError::Timeout)
+        )
+    {
+        interval = (interval * 2).min(Duration::from_secs(2));
+        let paths = pending.iter().cloned().collect::<Vec<_>>();
+        if let Ok(valid) = backend.poll_outputs(root, &paths, cancel) {
+            pending.retain(|path| !valid.contains(path));
+            let completed = plans
+                .iter()
+                .filter(|plan| plan.outputs.iter().any(|p| valid.contains(p)));
+            observed.extend(valid.iter().cloned());
+            publish_valid_checks(completed, &observed, sink);
+        }
+    }
+    observed
+}
+
+pub fn validate_selected_outputs(
+    root: &Path,
+    nix_checks: &[String],
+    plans: &BTreeMap<String, CheckPlan>,
+    backend: &dyn NixBackend,
+    mut observed: BTreeSet<String>,
+    operational_error: &mut Option<String>,
+) -> BTreeSet<String> {
+    let output_paths = nix_checks
+        .iter()
+        .filter_map(|id| plans.get(id))
+        .flat_map(|plan| plan.outputs.iter().cloned())
+        .filter(|path| !observed.contains(path))
+        .collect::<Vec<_>>();
+    if output_paths.is_empty() {
+        return observed;
+    }
+    match backend.validate_outputs(root, &output_paths) {
+        Ok(valid) => observed.extend(valid),
+        Err(message) => {
+            operational_error.get_or_insert(message);
+        }
+    }
+    observed
 }
 
 fn static_check_ids(root: &Path) -> Result<Vec<String>, CheckError> {

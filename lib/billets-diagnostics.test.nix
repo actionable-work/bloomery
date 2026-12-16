@@ -3,10 +3,19 @@
   # `tryEval` cannot read a diagnostic, so each message case evaluates mkFlake
   # in a nested evaluator and matches its stderr. Stub package sets keep the
   # cases independent of workspace builds.
+  # These errors are forced before any workspace is constructed.
+  loader = pkgs.lib.fileset.toSource {
+    root = ./.;
+    fileset = pkgs.lib.fileset.unions [./mk-flake.nix ./build-config.nix];
+  };
+  fixture = pkgs.lib.fileset.toSource {
+    root = ../tests/basic-workspace;
+    fileset = ../tests/basic-workspace/.bloomery/config.toml;
+  };
   diagnostics = pkgs.writeText "billet-diagnostics.nix" ''
     let
       lib = import ${pkgs.path}/lib;
-      mkFlake = import ${./.}/mk-flake.nix {};
+      mkFlake = import ${loader}/mk-flake.nix {};
       flake = billets:
         mkFlake {
           nixpkgs = {
@@ -14,7 +23,7 @@
             legacyPackages."${system}" = {};
           };
           systems = ["${system}"];
-          root = ${../tests/basic-workspace};
+          root = ${fixture};
           inherit billets;
         };
     in {
@@ -29,6 +38,7 @@ in
     passthru.bloomery = [
       "NIXLIB-FLAKE-BILLETS-005"
       "NIXLIB-FLAKE-BILLETS-006"
+      "NIXLIB-FLAKE-BILLETS-012"
     ];
   } ''
     export HOME="$TMPDIR" NIX_STATE_DIR="$TMPDIR/state"

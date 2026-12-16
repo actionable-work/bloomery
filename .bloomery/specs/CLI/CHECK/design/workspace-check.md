@@ -9,8 +9,8 @@ code health, and test/build orchestration:
 
 ```text
 bloomery check
-├── write mode: catalog/selection setup → format:workspace (default formatter) → plan → checks
-├── no-write mode: catalog/selection setup → plan with native treefmt check → checks
+├── write mode: catalog/selection setup → format:workspace (default formatter) → static checks alongside (plan → batch and evaluation review)
+├── no-write mode: catalog/selection setup → plan with native treefmt check → static checks, batch and evaluation review
 └── list/failures/details/health retrieval and update: shared flake gate; no formatting
 ```
 
@@ -119,8 +119,8 @@ prerequisites permit realization, including siblings of a failing derivation.
 failed derivation is observed, leaving unstarted selected checks not_run.
 
 Resolve each selected check's outcome from per-derivation realization evidence
-and one post-realization output-validity query over the plan's output paths, not
-from the invocation's aggregate exit status. A check whose derivation outputs are
+and observed local validity. Query unresolved outputs once after realization.
+Preserve explicit derivation failures even for valid paths. A check whose derivation outputs are
 valid is passed; a check whose outputs are absent is failed, except where
 fail-fast left it unstarted. Aliases share the derivation outcome while retaining
 individual check records and log references; a shared derivation may be
