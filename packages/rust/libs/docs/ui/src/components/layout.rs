@@ -289,11 +289,11 @@ async fn search_modal() -> Result<impl View> {
                             <div class="result-desc">"6 dedicated test workspaces running automated checks in CI"</div>
                         </div>
                     </a>
-                    <a href="/benchmarks" class="search-result-item" data-keywords="benchmarks comparison crane cargo2nix cache ci speed">
+                    <a href="/benchmarks" class="search-result-item" data-keywords="benchmarks comparison crane crate2nix dream2nix naersk nix-cargo-integration rustPlatform cache ci speed">
                         <span class="material-symbols-outlined result-icon">"query_stats"</span>
                         <div>
                             <div class="result-title">"Architectural Benchmarks"</div>
-                            <div class="result-desc">"Performance comparisons with Crane & Cargo2nix"</div>
+                            <div class="result-desc">"Weekly Nix Rust builder comparisons"</div>
                         </div>
                     </a>
                     <div id="search-no-results" style="display: none; padding: 1.5rem; text-align: center; color: var(--text-muted); font-size: 0.9rem;">

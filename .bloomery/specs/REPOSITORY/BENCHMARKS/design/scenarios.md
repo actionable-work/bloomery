@@ -40,10 +40,9 @@ Mutations are deterministic and confined to their declared target. A mutation
 must not change the Cargo profile, feature selection, linker, target platform,
 or any dependency outside its declared target.
 
-Preparation, not the timed command, applies every mutation. Source mutations
-append a unique nonce comment and the added member gets a unique name, so their
-mutated derivations are new. The external dependency scenario changes the
-registry version and deletes the changed derivations from the store, keeping
+Preparation applies every mutation. Source edits append a unique nonce
+comment to force a rebuild. Dependency scenarios apply reviewed gate patches
+for the new member and registry version, then delete changed outputs, keeping
 fixed-output source fetches and all unchanged dependency artifacts cached. No
 timed build can reuse a cached result. The baseline reset removes the previous
 mutation before the next preparation.
@@ -52,7 +51,7 @@ Preparation restores the baseline workspace, applies the mutation, and
 regenerates every derived input before the next timed run:
 
 - `Cargo.lock` and `bloomery.lock`, including release metadata for the selected registry version;
-- generated Nix for cargo2nix and crate2nix; and
+- generated Nix for crate2nix; and
 - any builder-specific lock or generated file.
 
 Preparation is untimed; the timed command performs only the build or check. The

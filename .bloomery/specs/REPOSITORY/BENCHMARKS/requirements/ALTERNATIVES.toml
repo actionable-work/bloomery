@@ -12,17 +12,6 @@ system = "the benchmark suite"
 action = "provide a builder subflake that compiles the shared fixture with crane"
 
 [[requirements]]
-id = "REPOSITORY-BENCHMARKS-ALTERNATIVES-002"
-title = "Benchmarks include a cargo2nix builder"
-manual = false
-design = "design/alternatives.md#selected-builders"
-
-[requirements.ears]
-type = "ubiquitous"
-system = "the benchmark suite"
-action = "provide a builder subflake that compiles the shared fixture with cargo2nix"
-
-[[requirements]]
 id = "REPOSITORY-BENCHMARKS-ALTERNATIVES-003"
 title = "Benchmarks include a crate2nix builder"
 manual = false
@@ -88,3 +77,37 @@ type = "optional"
 feature = "the nixpkgs rustPlatform baseline is enabled"
 system = "the benchmark suite"
 action = "compile the shared fixture with rustPlatform under the standard builder contract"
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-ALTERNATIVES-010"
+title = "Benchmarks include a nix-cargo-integration builder"
+manual = false
+design = "design/alternatives.md#selected-builders"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "the benchmark suite"
+action = "provide a builder subflake that compiles the shared fixture with nix-cargo-integration"
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-ALTERNATIVES-011"
+title = "Benchmarks include a dream2nix builder"
+manual = false
+design = "design/alternatives.md#selected-builders"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "the benchmark suite"
+action = "provide a builder subflake that compiles the shared fixture with dream2nix"
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-ALTERNATIVES-012"
+title = "Every builder produces an equivalent application"
+manual = false
+design = "design/alternatives.md#fairness-constraints"
+
+[requirements.ears]
+type = "event"
+trigger = "a builder seeds a fixture package"
+system = "the benchmark harness"
+action = "verify that bin/app prints the fixture's expected output before timing"

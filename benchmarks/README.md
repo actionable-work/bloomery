@@ -73,5 +73,72 @@ paths, while the unmodified fixture still measures both graphs.
 
 ## Full suite
 
-Use `nix run .#bench -- --help` for the Python harness options and
-`nix run .#bench` for the multi-builder suite. See [results](results/).
+Use a clean x86_64-linux checkout with Nix flakes enabled. Run one builder
+or omit the filters to compare all seven on both fixtures.
+
+```sh
+timeout 30m nix run .#bench -- --refresh-baseline --fixture simple --builder dream2nix --runs 1 --warmup 0
+timeout 30m nix run .#bench -- --fixture simple --builder nix-cargo-integration --scenario no-change --runs 1 --warmup 0
+timeout 450m nix run .#bench -- --refresh-baseline --runs 3 --warmup 0
+```
+
+Repeat `--builder`, `--fixture` or `--scenario` to select a subset. The default
+is ten samples and one warmup per case. Inspect `benchmarks/results/current.md`,
+`meta.json`, `raw/` and `logs/`. The report includes only this invocation's
+samples. Runs append to `history.json`. Use `nix run .#bench -- --help` for
+all options.
+
+The harness temporarily edits each fixture. Run one suite at a time per
+checkout. After interruption, rerun without `--refresh-baseline` to restore
+the snapshot in `benchmarks/.work`. Refresh only from clean fixtures.
+Preparation warms the package and checks, applies source nonces or the
+quick gate's reviewed dependency patches, regenerates crate2nix expressions
+with the locked generator and warms fixed-output fetches. It deletes changed
+outputs from the Nix store, including benchmark dependency archives that
+retain a shared vendor tree. Avoid concurrent use of those outputs.
+Measured builds disable substitutes and verify `harness/derivations.json`.
+
+Every builder targets the release `app` binary. Setup verifies that it prints
+`42` for simple and `bench shared:42 42` for standard. Cargo tests include
+doctests. Compare check workloads in the feature matrix before interpreting
+timing ratios.
+
+| Builder | Check workload |
+| --- | --- |
+| Bloomery | Per-crate checks, tests, doctests, Clippy and docs |
+| crane | Workspace tests, Clippy and docs |
+| crate2nix | App build only, no test suite |
+| dream2nix | Workspace tests via buildRustPackage |
+| naersk | Workspace tests |
+| nix-cargo-integration | Separate member tests using workspace sources |
+| rustPlatform | Workspace tests |
+
+## Weekly archive
+
+The [workflow](../.github/workflows/weekly-benchmarks.yml) runs Saturdays
+at 05:17 UTC or by manual dispatch on main. Budget roughly 2–6 hours for
+126 cases with three samples each, depending on store warmth and runner load.
+The harness stops after 450 minutes and the job after eight hours.
+Timings have no PR or merge gate.
+
+This quiet slot reduces overlap with `bloomery check`, which shares the
+self-hosted runners and their Nix store. Compare the runner name and each
+case’s start and end one-minute load averages in `meta.json` before interpreting
+a slow week. If a GC or temporary root still blocks deletion after a short
+retry, the report lists the case as skipped with a reason. No partial timings
+from that case enter the comparison.
+
+On success the job creates or extends the orphan `bench-results` branch.
+The branch README links each `YYYY-MM-DD-HHMMSS-RUN_ID-ATTEMPT/current.md` and
+`latest.md`. Each directory includes `raw/*.json` and `meta.json`. The metadata
+records the series start, fixture set, runner kind, Nix version, Bloomery
+HEAD and locked competitors. rustPlatform uses the root nixpkgs revision.
+Local uncommitted changes are outside the recorded Git revision.
+
+The workflow saves the new report, metadata and raw results as a 30-day
+artifact before publishing. If the push fails, it fetches `bench-results`,
+reapplies the run, rebuilds the index and retries once without force.
+
+GitHub cannot scope `contents: write` to one branch. The script only pushes
+`bench-results`. The repository ruleset protects the default branch `main`
+by requiring all merges to go through the merge queue.

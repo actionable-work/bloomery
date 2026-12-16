@@ -60,6 +60,10 @@
   "core:validate-docs-consistency" = import ./validate-docs-consistency.nix {
     inherit pkgs workspace root;
   };
+  "core:benchmark-builders" = import ./weekly/builders.nix {inherit pkgs root;};
+  "core:benchmark-series" = import ./weekly/series.nix {inherit pkgs root;};
+  "core:benchmark-schedule" = import ./weekly/schedule.nix {inherit pkgs root;};
+  "core:benchmark-archive" = import ./weekly/archive.nix {inherit pkgs root;};
   "core:benchmarks" = import ./benchmarks.nix {
     inherit lib pkgs nixpkgs bloomery system root;
   };

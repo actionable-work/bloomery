@@ -13,11 +13,12 @@
   flakes = benchmarks + "/flakes";
   harness = benchmarks + "/harness";
 
-  builders = ["bloomery" "crane" "cargo2nix" "crate2nix" "naersk"];
+  builders = builtins.attrNames builderInputs;
   builderInputs = {
     bloomery = "path:../../../";
     crane = "ipetkov/crane";
-    cargo2nix = "cargo2nix/cargo2nix";
+    dream2nix = "nix-community/dream2nix";
+    nix-cargo-integration = "90-008/nix-cargo-integration";
     crate2nix = "nix-community/crate2nix";
     naersk = "nix-community/naersk";
   };
@@ -37,7 +38,7 @@
   scenarioIds = map (scenario: scenario.id) (catalog.scenarios or []);
   fixtureIds = map (fixture: fixture.id) (catalog.fixtures or []);
   derivations = builtins.fromJSON (read (harness + "/derivations.json"));
-  builderNames = ["bloomery" "cargo2nix" "crane" "crate2nix" "naersk" "rustPlatform"];
+  builderNames = builders ++ ["rustPlatform"];
   hasExpectation = fixture: builder: scenario: variant: let
     byBuilder = derivations.${fixture} or {};
     byScenario = byBuilder.${builder} or {};
@@ -324,7 +325,7 @@
       ok =
         lib.hasInfix "def prepare_scenario" harnessText
         && lib.hasInfix "apply_mutation(repo, fixture, scenario)" harnessText
-        && lib.hasInfix "regenerate_derived(repo, fixture, prep_log)" harnessText
+        && lib.hasInfix "regenerate_derived(repo, fixture, scenario, prep_log)" harnessText
         && lib.hasInfix "regenerate_codegen(repo, fixture, prep_log)" harnessText;
     }
     {
@@ -342,7 +343,7 @@
       ok =
         lib.hasInfix "benchmark-nonce" harnessText
         && lib.hasInfix "evict_changed_outputs" harnessText
-        && lib.hasInfix "extra_" harnessText;
+        && lib.all (id: has (benchmarks + "/quick/${id}-member-add.patch") "extra_fixed") fixtureIds;
     }
     {
       name = "external dependency changes evict changed outputs";
@@ -362,7 +363,6 @@ in
     pkgs.runCommand "bloomery-benchmarks-contract" {
       passthru.bloomery = [
         "REPOSITORY-BENCHMARKS-ALTERNATIVES-001"
-        "REPOSITORY-BENCHMARKS-ALTERNATIVES-002"
         "REPOSITORY-BENCHMARKS-ALTERNATIVES-003"
         "REPOSITORY-BENCHMARKS-ALTERNATIVES-004"
         "REPOSITORY-BENCHMARKS-ALTERNATIVES-006"

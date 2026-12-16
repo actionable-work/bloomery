@@ -1,0 +1,63 @@
+name: Weekly benchmarks
+on:
+  schedule:
+    - cron: "17 5 * * 6"
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: weekly-benchmarks
+  cancel-in-progress: false
+jobs:
+  benchmark:
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, nixos]
+    timeout-minutes: 480
+    permissions:
+      # contents: write cannot be scoped to one branch. We only push bench-results.
+      # The repository ruleset protects main with merge-queue-only merges.
+      contents: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Measure all fixtures and builders
+        run: |
+          timeout 450m nix run .#bench -- --refresh-baseline --runs 3 --warmup 0
+      - name: Preserve this run before publishing
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: benchmarks-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            benchmarks/results/raw
+            benchmarks/results/meta.json
+            benchmarks/results/current.md
+          retention-days: 30
+          if-no-files-found: error
+      - name: Publish complete results
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          archive=$(mktemp -d)
+          trap 'rm -rf "$archive"' EXIT
+          git init -b bench-results "$archive"
+          git -C "$archive" remote add origin "$(git remote get-url origin)"
+          existing=$(git -C "$archive" ls-remote origin refs/heads/bench-results)
+          run="$(date -u +%F-%H%M%S)-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          for attempt in 1 2; do
+            if [[ -n "$existing" || "$attempt" == 2 ]]; then
+              git -C "$archive" fetch --depth=1 origin refs/heads/bench-results
+              git -C "$archive" switch -C bench-results FETCH_HEAD
+            fi
+            bash benchmarks/harness/archive.sh benchmarks/results "$archive" "$run"
+            git -C "$archive" add -- "$run" README.md latest.md
+            git -C "$archive" -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com \
+              commit -m "bench: publish $run"
+            # The credential helper reads the token only when Git invokes it.
+            # shellcheck disable=SC2016
+            if git -C "$archive" -c credential.helper= -c 'credential.helper=!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f' \
+              push origin HEAD:refs/heads/bench-results; then
+              exit 0
+            fi
+          done
+          exit 1

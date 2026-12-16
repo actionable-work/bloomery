@@ -16,12 +16,21 @@ to wait for a complete profile locally.
 
 ---
 
-## Architectural Comparison Matrix
+## Weekly comparisons
 
-| Capability | Bloomery | Crane | Cargo2nix |
-|---|---|---|---|
-| **Compilation Unit** | Fine-grained per-crate rlib | Vendor archive / 2-stage cargo | Per-crate derivation |
-| **Cargo Lock Sync** | Zero-IFD `bloomery.lock` | Standard Cargo lock | Manual JSON generation |
-| **Asset Pipeline** | Automatic transitive `$out/bin/assets` | Manual derivation hooks | Manual derivation hooks |
-| **Colocated Overrides** | `overrides.nix` next to `Cargo.toml` | Top-level overlay set | Top-level expr file |
-| **Parallel Checks** | Independent clippy, test, doc | Sequential cargo commands | Custom nix expressions |
+Run `nix run .#bench` to measure both fixtures or add
+`-- --fixture simple --builder dream2nix` to select one builder.
+The weekly archive lives on the `bench-results` branch. Compare runs
+within the series starting 2026-12-15 with matching runner settings.
+
+All builders produce the app binary. Check workloads vary.
+
+| Builder | Check workload |
+| --- | --- |
+| Bloomery | Per-crate checks, tests, doctests, Clippy and docs |
+| crane | Workspace tests, Clippy and docs |
+| crate2nix | App build only |
+| dream2nix | Workspace tests |
+| naersk | Workspace tests |
+| nix-cargo-integration | Per-crate tests |
+| rustPlatform | Workspace tests |

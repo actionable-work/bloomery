@@ -8,14 +8,14 @@ description: |
   check` timings for Bloomery and comparable ecosystem builders over two
   fixture groups: a simple single-dependency workspace and a standard axum and
   clap workspace. It covers alternative selection, fixtures, mutation
-  scenarios, and the measurement harness. Timed benchmark execution is a local
+  scenarios, and the measurement harness. Timed benchmark execution is a local and weekly
   measurement workflow and is not part of `bloomery check`.
 ---
 
 # Benchmark Subflakes
 
 The default suite gates offline evaluation and rebuilds on simple, standard
-and generated large fixtures. Local timing comparisons use two fixture
+and generated large fixtures. Local and weekly timing comparisons use two fixture
 workspaces (`simple` and `standard`), one builder subflake per ecosystem
 alternative, and a hyperfine harness that compiles the same scenarios through
 each builder for each fixture group.

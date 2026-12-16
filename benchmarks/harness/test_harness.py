@@ -80,9 +80,9 @@ class BuiltDerivationsTest(unittest.TestCase):
         )
         self.assertEqual(
             harness.derivation_name(
-                "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-rust-crate-extra_deadbeef-0.1.0.drv"
+                "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-rust-crate-extra_fixed-0.1.0.drv"
             ),
-            "rust-crate-extra_<nonce>-0.1.0",
+            "rust-crate-extra_fixed-0.1.0",
         )
         self.assertEqual(
             harness.normalized_derivations(

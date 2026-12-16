@@ -26,9 +26,7 @@ pub async fn feature_cards() -> Result<impl View> {
                 </div>
                 <h3 class="feature-title">"Zero-Config Cargo"</h3>
                 <p class="feature-body">
-                    "Consumes Cargo workspace trees directly. No "
-                    <code>"cargo2nix"</code>
-                    " JSON files or manual vendor lockfile syncs required during day-to-day development."
+                    "Consumes Cargo workspace trees directly without generating Nix expressions for each crate."
                 </p>
             </div>
 
@@ -191,7 +189,7 @@ pub async fn metrics_banner() -> Result<impl View> {
         <section style="display: flex; flex-direction: column; gap: 1.25rem;" id="benchmarks">
             <div style="display: flex; flex-direction: column; gap: 0.25rem;">
                 <span class="pill cyan" style="align-self: flex-start;">"Architectural Advantage"</span>
-                <h2 class="doc-h2" style="margin: 0.25rem 0; border: none; padding: 0;">"Why Bloomery? Compared to Crane & Cargo2nix"</h2>
+                <h2 class="doc-h2" style="margin: 0.25rem 0; border: none; padding: 0;">"How Bloomery compares with other Nix Rust builders"</h2>
                 <p class="doc-paragraph" style="margin: 0; color: var(--text-muted);">
                     "Engineered to resolve the common pain points of existing Nix-Rust solutions: slow cache thrashing, fragile JSON lock synchronizations, and unmanageable derivations."
                 </p>

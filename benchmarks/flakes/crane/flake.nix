@@ -22,7 +22,11 @@
     src = craneLib.cleanCargoSource workspace.lib.src;
     common = {inherit src;};
     cargoArtifacts = craneLib.buildDepsOnly common;
-    app = craneLib.buildPackage (common // {inherit cargoArtifacts;});
+    app = craneLib.buildPackage (common
+      // {
+        inherit cargoArtifacts;
+        doCheck = false;
+      });
     test = craneLib.cargoTest (common // {inherit cargoArtifacts;});
     clippy = craneLib.cargoClippy (common
       // {

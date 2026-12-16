@@ -3,11 +3,13 @@
   "fixtures": [
     {
       "id": "simple",
+      "stdout": "42",
       "path": "benchmarks/fixtures/simple",
       "description": "Single binary and one library with a single registry dependency."
     },
     {
       "id": "standard",
+      "stdout": "bench shared:42 42",
       "path": "benchmarks/fixtures/standard",
       "description": "Workspace with axum and clap dependencies across several members."
     }

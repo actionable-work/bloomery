@@ -1,0 +1,193 @@
+group = "WEEKLY"
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-WEEKLY-001"
+title = "Select one builder"
+manual = false
+design = "design/results.md#weekly-publication"
+
+[requirements.ears]
+type = "event"
+trigger = "a builder is selected"
+system = "the benchmark suite"
+action = "measure only the selected builder"
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-WEEKLY-002"
+title = "Record comparable runs"
+manual = false
+design = "design/results.md#weekly-publication"
+
+[requirements.ears]
+type = "event"
+trigger = "a run starts"
+system = "the benchmark suite"
+action = "identify the timing series and its execution environment in the results metadata"
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-WEEKLY-003"
+title = "Identify competitors"
+manual = false
+design = "design/results.md#weekly-publication"
+
+[requirements.ears]
+type = "event"
+trigger = "a competitor is selected"
+system = "the benchmark suite"
+action = "record its effective revision from the lock"
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-WEEKLY-004"
+title = "Read current Hyperfine samples"
+manual = false
+design = "design/results.md#weekly-publication"
+
+[requirements.ears]
+type = "event"
+trigger = "Hyperfine exports schema version 2"
+system = "the benchmark suite"
+action = "report the wall clock summary in seconds"
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-WEEKLY-005"
+title = "Schedule the comparison"
+manual = false
+design = "design/results.md#weekly-publication"
+
+[requirements.ears]
+type = "event"
+trigger = "the weekly schedule fires"
+system = "the benchmark suite"
+action = "run the complete comparison independently of pull request checks"
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-WEEKLY-006"
+title = "Manual comparison"
+manual = false
+design = "design/results.md#weekly-publication"
+
+[requirements.ears]
+type = "event"
+trigger = "the workflow is dispatched on main"
+system = "the benchmark suite"
+action = "run the same full comparison"
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-WEEKLY-007"
+title = "Bound weekly work"
+manual = false
+design = "design/results.md#weekly-publication"
+
+[requirements.ears]
+type = "event"
+trigger = "a weekly job starts"
+system = "the benchmark suite"
+action = "limit runtime to eight hours"
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-WEEKLY-008"
+title = "Limit write access"
+manual = false
+design = "design/results.md#weekly-publication"
+
+[requirements.ears]
+type = "event"
+trigger = "the weekly workflow runs"
+system = "the benchmark suite"
+action = "grant only contents write permission to its benchmark job"
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-WEEKLY-009"
+title = "Isolate results history"
+manual = false
+design = "design/results.md#weekly-publication"
+
+[requirements.ears]
+type = "event"
+trigger = "the first successful comparison is published"
+system = "the benchmark suite"
+action = "create an orphan bench-results branch"
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-WEEKLY-010"
+title = "Archive the run"
+manual = false
+design = "design/results.md#weekly-publication"
+
+[requirements.ears]
+type = "event"
+trigger = "a comparison succeeds"
+system = "the benchmark suite"
+action = "append a unique dated directory with raw JSON, metadata and Markdown"
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-WEEKLY-011"
+title = "Index archived runs"
+manual = false
+design = "design/results.md#weekly-publication"
+
+[requirements.ears]
+type = "event"
+trigger = "a run is archived"
+system = "the benchmark suite"
+action = "link every archived report in descending UTC date and time order"
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-WEEKLY-012"
+title = "Refresh the latest summary"
+manual = false
+design = "design/results.md#weekly-publication"
+
+[requirements.ears]
+type = "event"
+trigger = "a run is archived"
+system = "the benchmark suite"
+action = "replace latest.md with its summary"
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-WEEKLY-013"
+title = "Skip contested cases"
+manual = false
+design = "design/results.md#weekly-publication"
+
+[requirements.ears]
+type = "event"
+trigger = "a live store reference blocks eviction after a retry"
+system = "the benchmark suite"
+action = "report the skipped case with a reason and exclude its timings"
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-WEEKLY-014"
+title = "Preserve results"
+manual = false
+design = "design/results.md#weekly-publication"
+
+[requirements.ears]
+type = "event"
+trigger = "a comparison completes"
+system = "the benchmark suite"
+action = "upload the new results as a 30-day artifact before publishing"
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-WEEKLY-015"
+title = "Retry publication"
+manual = false
+design = "design/results.md#weekly-publication"
+
+[requirements.ears]
+type = "event"
+trigger = "the first archive push fails"
+system = "the benchmark suite"
+action = "reapply the run on the fetched archive and retry once without force"
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-WEEKLY-016"
+title = "Record concurrent load"
+manual = false
+design = "design/results.md#weekly-publication"
+
+[requirements.ears]
+type = "event"
+trigger = "a case runs"
+system = "the benchmark suite"
+action = "record its starting and ending one-minute load averages"

@@ -22,7 +22,7 @@ Check numbers for tools that do not run a full suite carry a marker: `*` when
 crane run test, clippy, and doc suites and carry no marker.
 
 Each fixture summary repeats its group description. The check-coverage note
-calls out builders whose `check` variant is only a package build (cargo2nix and crate2nix) and builders whose suite omits clippy or
+calls out builders whose `check` variant is only a package build (crate2nix) and builders whose suite omits clippy or
 documentation, so the check timings are read with the right scope.
 
 The header records the machine the run used (CPU model, physical and logical
@@ -51,3 +51,23 @@ earlier entries.
 Both files name the machine the benchmark ran on. The machine record includes
 CPU model, physical core count, logical core count, and total memory. Runs from
 different machines remain distinguishable in the history.
+
+## Weekly publication
+
+An independent Saturday or manual main run measures the entire catalog on
+the self-hosted NixOS runner within eight hours. Only its job has contents
+write access. The first successful publication starts an orphan `bench-results`
+branch. Later runs append a directory keyed by UTC date, time, run and attempt.
+Each directory contains the raw JSON, metadata and Markdown report.
+The root index links every run and the latest summary.
+
+Run metadata identifies the 2026-12-15 series, Bloomery revision, Nix version,
+runner name and kind, per-case start and end one-minute load averages, fixture selection and effective locked competitor revisions.
+Reports read wall seconds from both Hyperfine export formats and include
+only selected builders. An omitted builder filter selects all builders.
+
+A live store root blocking eviction after one brief retry skips the affected
+case with a reason and discards its partial samples. Other failures fail the run.
+A 30-day artifact preserves the new results before publication. A failed push
+triggers one fetch, reapplication and ordinary push to `bench-results`.
+The index orders runs by UTC date and time, newest first.
