@@ -296,7 +296,11 @@ fn latest(root: &Path, cache: &Path) -> crate::check_command::model::RunRecord {
 #[cfg_attr(any(), bloomery("CLI-CHECK-NIX-032"))]
 fn production_adapter_preserves_names_and_builds_shared_derivations_once() {
     let (root, cache) = fixture(true);
-    fs::write(root.join("flake.lock"), "fixture lock\n").unwrap();
+    fs::write(
+        root.join("flake.lock"),
+        r#"{"version":7,"nodes":{"root":{}},"root":"root"}"#,
+    )
+    .unwrap();
     let mut script = NixFixture::new(&root);
     let names = [
         "alias-a",
@@ -365,7 +369,7 @@ fn production_adapter_preserves_names_and_builds_shared_derivations_once() {
     }
     assert_eq!(
         fs::read_to_string(root.join("flake.lock")).unwrap(),
-        "fixture lock\n"
+        r#"{"version":7,"nodes":{"root":{}},"root":"root"}"#
     );
     assert!(!root.join("result").exists());
     script.verify().unwrap();
@@ -1082,12 +1086,14 @@ fn duration_failure_survives_details_retrieval() {
     let (root, cache) = fixture(true);
     fs::write(
         root.join(".bloomery/config.toml"),
-        "version = 3\nchecks.testDuration.enable = true\n",
+        "version = 4\nchecks.testDuration.enable = true\n",
     )
     .unwrap();
     fs::write(
-        root.join(".bloomery/test-duration-summary.json"),
-        r#"{"schema_version":1,"accepted_ms":{},"measured_checks":["nix:x86_64-linux:web"]}"#,
+        root.join(".bloomery/test-duration-summary.toml"),
+        r#"schema_version = 1
+[accepted_ms]
+"#,
     )
     .unwrap();
     let mut script = NixFixture::new(&root);
@@ -1184,6 +1190,7 @@ fn duration_case(
         &mut rows.to_vec(),
         report,
         bloomery_check_health::DurationRun {
+            complete: true,
             catalog: Some(&["nix:host:demo:test".into()]),
             adopt: false,
             confirm: &mut |_, _| panic!("unexpected confirmation"),
@@ -1201,12 +1208,16 @@ fn duration_case(
 #[cfg_attr(any(), bloomery("CLI-CHECK-DURATION-007"))]
 fn duration_preserves_accepted_values() {
     let (root, _) = fixture(true);
-    let path = root.join(".bloomery/test-duration-summary.json");
+    let path = root.join(".bloomery/test-duration-summary.toml");
     let sample = |ms: u64| json!({"check":"nix:host:demo:test","kind":"unit","binary":"demo","test":"test","duration_ms":ms});
     let run = |built, ms, no_write| duration_case(&root, built, &[sample(ms)], no_write, None);
     assert_eq!(run(Some(1), 22501, false).len(), 1);
     assert!(!path.exists());
-    let initial = br#"{"schema_version":1,"accepted_ms":{"nix:host:demo:test derivation":300000}}"#;
+    let initial = br#"schema_version = 1
+
+[accepted_ms."nix:host:demo:test derivation"]
+ms = 300000
+"#;
     fs::write(&path, initial).unwrap();
     assert!(run(None, 30000, false).is_empty());
     assert!(run(Some(450001), 22500, true).is_empty());
@@ -1270,14 +1281,19 @@ fn duration_exceptions_are_scoped_and_counted() {
 #[cfg_attr(any(), bloomery("CLI-CHECK-DURATION-044"))]
 fn build_excesses_are_advisory() {
     let (root, _) = fixture(true);
-    let path = root.join(".bloomery/test-duration-summary.json");
+    let path = root.join(".bloomery/test-duration-summary.toml");
     fs::write(
         &path,
-        r#"{"schema_version":1,"accepted_ms":{"nix:other:demo:test derivation":200000}}"#,
+        r#"schema_version = 1
+
+[accepted_ms."nix:other:demo:test derivation"]
+ms = 200000
+"#,
     )
     .unwrap();
     assert!(duration_case(&root, Some(300000), &[], false, None).is_empty());
-    let summary: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let summary: Value =
+        bloomery_check_storage::decisions::parse(&fs::read(&path).unwrap()).unwrap();
     assert!(summary.get("measured_checks").is_none());
     assert_eq!(summary["accepted_ms"].as_object().unwrap().len(), 1);
     assert!(duration_case(&root, Some(300000), &[], true, None).is_empty());
@@ -1314,6 +1330,7 @@ fn first_read_only_measurement_fails() {
         &mut rows.to_vec(),
         None,
         bloomery_check_health::DurationRun {
+            complete: true,
             catalog: Some(&[]),
             adopt: false,
             confirm: &mut |_, _| panic!(),
@@ -1334,7 +1351,7 @@ fn duration_init_rebuilds_cached_checks() {
     let (root, cache) = fixture(true);
     fs::write(
         root.join(".bloomery/config.toml"),
-        "version = 3\nchecks.testDuration.enable = true\n",
+        "version = 4\nchecks.testDuration.enable = true\n",
     )
     .unwrap();
     let mut script = NixFixture::new(&root);
@@ -1369,8 +1386,8 @@ fn duration_init_rebuilds_cached_checks() {
         "{}",
         String::from_utf8_lossy(&stdout)
     );
-    let summary: Value = serde_json::from_slice(
-        &fs::read(root.join(".bloomery/test-duration-summary.json")).unwrap(),
+    let summary: Value = bloomery_check_storage::decisions::parse(
+        &fs::read(root.join(".bloomery/test-duration-summary.toml")).unwrap(),
     )
     .unwrap();
     assert!(summary.get("measured_checks").is_none());
@@ -1408,7 +1425,7 @@ fn expensive_project_evaluation_survives_cached_build_and_retrieval() {
     let (root, cache) = fixture(true);
     fs::write(
         root.join(".bloomery/config.toml"),
-        "version = 3\nchecks.evalCost.enable = true\nchecks.evalCost.allocatedBytes = 1000000\n",
+        "version = 4\nchecks.evalCost.enable = true\nchecks.evalCost.allocatedBytes = 1000000\n",
     )
     .unwrap();
     let mut script = NixFixture::new(&root);
@@ -1709,6 +1726,7 @@ fn replay_run(
         rows,
         None,
         bloomery_check_health::DurationRun {
+            complete: true,
             adopt,
             catalog: Some(&["nix:s:demo".into()]),
             confirm,
@@ -1867,8 +1885,19 @@ fn initialization_confirms_wall_and_keeps_new_waits_diagnostic() {
 #[cfg_attr(any(), bloomery("CLI-CHECK-DURATION-031"))]
 fn cached_standalone_cases_count_even_without_health() {
     let (root, _) = fixture(true);
-    let path = root.join(".bloomery/test-duration-summary.json");
-    fs::write(&path,r#"{"schema_version":1,"accepted_ms":{"nix:other:demo:test unit \"x\" binary":8,"nix:other:demo:test unit \"x\" test y":7}}"#).unwrap();
+    let path = root.join(".bloomery/test-duration-summary.toml");
+    fs::write(
+        &path,
+        r#"schema_version = 1
+
+[accepted_ms."nix:other:demo:test unit \"x\" binary"]
+ms = 8
+
+[accepted_ms."nix:other:demo:test unit \"x\" test y"]
+ms = 7
+"#,
+    )
+    .unwrap();
     let failures = duration_case(&root, None, &[], false, None);
     assert_eq!(
         failures,
@@ -1916,8 +1945,12 @@ fn static_browser_tags_and_file_reasons_expand_on_cache_hits() {
 fn recorded_cases_charge_the_crate_without_source_exceptions() {
     let (root, _) = fixture(true);
     fs::write(
-        root.join(".bloomery/test-duration-summary.json"),
-        r#"{"schema_version":1,"accepted_ms":{"nix:other:demo:test unit \"x\" test y":7}}"#,
+        root.join(".bloomery/test-duration-summary.toml"),
+        r#"schema_version = 1
+
+[accepted_ms."nix:other:demo:test unit \"x\" test y"]
+ms = 7
+"#,
     )
     .unwrap();
     let mut report = json!({"crates":[{"name":"demo"}]});
@@ -2054,7 +2087,7 @@ fn subprocess_invocation_budgets() {
     let (root, cache) = fixture(true);
     fs::write(
         root.join(".bloomery/config.toml"),
-        "version = 3\nchecks.evalCost.enable = true\n",
+        "version = 4\nchecks.evalCost.enable = true\n",
     )
     .unwrap();
     let mut script = NixFixture::new(&root);
@@ -2141,11 +2174,15 @@ fn subprocess_invocation_budgets() {
             }
         }
     }
-    let decisions =
-        bloomery_check_storage::decisions::parse(include_bytes!("invocations.json")).unwrap();
+    let counts = |eval: u64, derivation: u64, version: u64| {
+        json!({
+            "build":1,"eval":eval,"eval-before-build":2,"derivation":derivation,
+            "path-info":1,"version":version,"fmt":1,"log":0,"flake":0,"nix-store":0
+        })
+    };
     assert_eq!(
-        json!({"accepted":observed,"schema_version":1}),
-        decisions,
+        observed,
+        json!({"cold":counts(6,2,1),"warm":counts(2,2,1),"mixed":counts(2,3,0),"off":counts(2,2,0)}),
         "ordered calls {:?}",
         script.trace()
     );

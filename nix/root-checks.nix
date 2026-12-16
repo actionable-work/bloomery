@@ -8,6 +8,10 @@
 }: let
   pkgs = nixpkgs.legacyPackages.${system};
   bloomery = bloomeryFor system;
+  catalogBudgets.x86_64-linux = {
+    manifest-policy-workspace = 555000;
+    topcoat-assets-workspace = 723000;
+  };
   rootWorkspace = perSystemWorkspace.${system};
   docsPackage = rootWorkspace.packages."bloomery-docs";
   templateWorkspaceChecks = map (name: self.checks.${system}.${name}) [
@@ -58,8 +62,9 @@ in
       }).check;
   }
   # Budgets are recorded per system; systems without one have no budget check.
-  // lib.optionalAttrs ((lib.importJSON ../lib/check-catalog-budget.json) ? ${system}) {
+  // lib.optionalAttrs (catalogBudgets ? ${system}) {
     "check-catalog:budget" = import ../lib/check-catalog-budget.test.nix {
+      budgets = catalogBudgets.${system};
       inherit lib pkgs;
       source = self.outPath;
       treefmtNix = self.inputs.treefmt-nix;
@@ -67,22 +72,26 @@ in
   }
   // {
     "optimization-smoke" = bloomery.tests.optimizedBinarySmoke;
-    "naming-public-compatibility" =
-      pkgs.runCommand "bloomery-naming-public-compatibility" {
-        passthru.bloomery = ["NIXLIB-GRAPH-NAMING-026"];
-      } ''
-        ${lib.concatMapStringsSep "\n" (name: "test -e ${self.checks.${system}.${name}}") [
-          "basic-workspace:checks"
-          "flake-parts-workspace:checks"
-          "single-crate-workspace:checks"
-          "library-only-workspace:checks"
-          "nixlib-workspace:checks"
-          "interface:exports"
-          "core:unit-tests"
-          "library-names-workspace:checks"
-        ]}
-        mkdir "$out"
-      '';
+    "naming-public-compatibility" = let
+      failures = lib.runTests {
+        inherit (bloomery.tests.testCases) testIndexFallbackRequiresExternalTargets testIndexFallbackBuildsContexts;
+      };
+    in
+      assert lib.assertMsg (failures == []) "Index fallback failures: ${builtins.toJSON failures}";
+        pkgs.runCommand "bloomery-naming-public-compatibility" {
+          passthru.bloomery = ["NIXLIB-GRAPH-NAMING-026"];
+        } ''
+          ${lib.concatMapStringsSep "\n" (name: "test -e ${self.checks.${system}.${name}}") [
+            "basic-workspace:checks"
+            "flake-parts-workspace:checks"
+            "single-crate-workspace:checks"
+            "library-only-workspace:checks"
+            "nixlib-workspace:checks"
+            "interface:exports"
+            "library-names-workspace:checks"
+          ]}
+          mkdir "$out"
+        '';
     "template-workspaces" =
       pkgs.runCommand "bloomery-template-workspaces-check" {
         passthru.bloomery = ["CLI-INIT-TEMPLATES-012"];

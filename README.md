@@ -27,7 +27,7 @@ and `sync.cooldownExempt` for persistent changes. Git, path and Nix inputs
 are outside the cooldown.
 
 Run `bloomery sync` to refresh crates.io publish times and yank status in
-`bloomery.lock` version 6. Templates enable `checks.yanked.enable`. Existing
+`bloomery.lock` version 7. Templates enable `checks.yanked.enable`. Existing
 configs can opt in with `bloomery config upgrade`. The check uses the last
 snapshot offline. Document any exception under `[checks.yanked.exceptions]`
 with an exact key and reason such as `"example@1.2.3" = "Waiting for upstream fix"`.
@@ -40,6 +40,14 @@ Set `BLOOMERY_PROGRESS_INTERVAL` to whole seconds or `0` to silence these lines.
 Interactive terminals keep the live status line. `--json` suppresses both modes.
 
 ## Upgrading to the unreleased version
+
+**New check for committed files.** Full `bloomery check` runs now gate
+`Cargo.lock`, `flake.lock`, `bloomery.lock` and reviewed summaries on total
+and per-entry sizes. Unreachable flake nodes also fail. Upgrade the config
+first with `bloomery config upgrade`, then run `bloomery sync`. For Cargo
+failures review dependency and source changes. For stale Nix inputs remove
+unused declarations and regenerate the lock. See the
+[limits and recovery instructions](docs/summary-formats.md#committed-file-sizes).
 
 Downstream workspaces with evaluation budgets enabled inherit the new defaults
 automatically. Local checks warn about completed findings and stop unfinished
@@ -97,7 +105,7 @@ Rust binaries (default zero). Preview all four agent guides with
 
 Set `checks.testDuration.enable = true` in `.bloomery/config.toml`. Before
 editing tests, run `bloomery check --init-durations` on each CI system and
-commit `.bloomery/test-duration-summary.json` (or your configured baseline).
+commit `.bloomery/test-duration-summary.toml` (or your configured baseline).
 This builds all selected Nix checks and uses `nix build --rebuild` for cache
 hits, including Rust and Playwright checks. Use `--check` to limit the scope.
 
@@ -117,10 +125,21 @@ Inspect findings with
 split independent cases. A justified slow-test exception exempts only
 the individual case. Aggregate budgets still apply.
 
+## Upgrading reviewed summaries
+
+Run `bloomery config upgrade --dry-run`, then `bloomery config upgrade` with
+the new CLI. Review the format 4 config and the replacements for the JSON
+files in `.bloomery/`. Commit `code-health-summary.toml`,
+`eval-cost-summary.toml` and `test-duration-summary.toml` together with the
+config, compact `bloomery.lock` and JSON deletions. Custom baseline paths keep their directory and
+stem. Resolve disagreements between coexisting files before retrying.
+Run `bloomery check` to verify the migrated decisions. See the
+[committed file sizes and limits](docs/summary-formats.md#committed-file-sizes).
+
 ## Budgeting Nix evaluation
 
 Set `checks.evalCost.enable = true`, run `bloomery check --init-eval-costs`
-on each system and commit `.bloomery/eval-cost-summary.json`. This file is
+on each system and commit `.bloomery/eval-cost-summary.toml`. This file is
 independent of build durations because evaluation can regress without changing
 a derivation. Only initialization accepts missing excesses.
 Override the environment with `--eval-costs=report` for background warnings,
@@ -183,7 +202,7 @@ accept workspace options as arguments.
 
 ```toml bloomery-config
 # .bloomery/config.toml (required)
-version = 3
+version = 4
 
 [build]
 libPackages = false

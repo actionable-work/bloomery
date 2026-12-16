@@ -1,4 +1,5 @@
-use super::store::{atomic_replace, read_summary, validate_destination, write_summary};
+use super::store::atomic_replace;
+pub use bloomery_check_support::model::EVALUATION_SUMMARY;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -14,7 +15,7 @@ pub fn validate_health_baseline(
 ) -> Result<ValidatedHealthBaseline, String> {
     if !matches!(
         baseline.get("schema_version").and_then(Value::as_u64),
-        Some(4 | 5)
+        Some(5)
     ) {
         return Err("baseline has an unsupported schema version".to_owned());
     }
@@ -30,39 +31,10 @@ pub fn validate_health_baseline(
         return Err("invalid health policy".into());
     }
     fields(&baseline["policy"], &["selection", "scoring"])?;
-    if baseline["schema_version"] == 5 {
-        fields(
-            baseline,
-            &[
-                "schema_version",
-                "algorithm_version",
-                "policy",
-                "crates",
-                "workspace",
-            ],
-        )?;
-        let score = |v: &Value| match v {
-            Value::Null => Ok(None),
-            _ => v
-                .as_u64()
-                .filter(|n| *n <= 10000)
-                .map(|n| Some(n as u16))
-                .ok_or("invalid health floor"),
-        };
-        let mut crates = BTreeMap::new();
-        for (path, value) in baseline["crates"].as_object().ok_or("invalid crates")? {
-            if path.is_empty() {
-                return Err("empty manifest path".into());
-            }
-            crates.insert(path.clone(), score(value)?);
-        }
-        return Ok(ValidatedHealthBaseline {
-            crates,
-            workspace_score_hundredths: score(
-                baseline.get("workspace").ok_or("missing workspace")?,
-            )?,
-        });
-    }
+    validate_floors(baseline)
+}
+
+fn validate_floors(baseline: &Value) -> Result<ValidatedHealthBaseline, String> {
     fields(
         baseline,
         &[
@@ -71,234 +43,30 @@ pub fn validate_health_baseline(
             "policy",
             "crates",
             "workspace",
-            "input_digest",
         ],
     )?;
-    let digest = baseline
-        .get("input_digest")
-        .and_then(Value::as_str)
-        .unwrap_or("");
-    if digest.len() != 64 || !digest.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        return Err("baseline has an invalid input digest".to_owned());
-    }
-    let crate_records = baseline
-        .get("crates")
-        .and_then(Value::as_array)
-        .ok_or_else(|| "baseline has no crate array".to_owned())?;
-    let mut scores = BTreeMap::new();
-    let mut total_sloc = 0_u128;
-    let mut weighted_score = 0_u128;
-    for crate_record in crate_records {
-        let manifest = crate_record
-            .get("manifest_path")
-            .and_then(Value::as_str)
-            .filter(|manifest| !manifest.is_empty())
-            .ok_or_else(|| "baseline crate is missing manifest_path".to_owned())?;
-        let sloc = crate_record
-            .get("sloc")
-            .and_then(Value::as_u64)
-            .ok_or_else(|| format!("baseline crate '{manifest}' has no valid SLOC"))?;
-        let raw_score = crate_record
-            .get("overall_score")
-            .ok_or_else(|| format!("baseline crate '{manifest}' has no overall score"))?;
-        let score = parse_baseline_score(raw_score)
-            .ok_or_else(|| format!("baseline crate '{manifest}' has an invalid overall score"))?;
-        if (sloc == 0) != score.is_none() {
-            return Err(format!(
-                "baseline crate '{manifest}' has inconsistent score applicability"
-            ));
+    let score = |v: &Value| match v {
+        Value::Null => Ok(None),
+        _ => v
+            .as_u64()
+            .filter(|n| *n <= 10000)
+            .map(|n| Some(n as u16))
+            .ok_or("invalid health floor"),
+    };
+    let mut crates = BTreeMap::new();
+    for (path, value) in baseline["crates"].as_object().ok_or("invalid crates")? {
+        if path.is_empty() {
+            return Err("empty manifest path".into());
         }
-        total_sloc += u128::from(sloc);
-        if let Some(score) = score {
-            weighted_score += u128::from(score) * u128::from(sloc);
-        }
-        if scores.insert(manifest.to_owned(), score).is_some() {
-            return Err(format!(
-                "baseline has duplicate crate identity '{manifest}'"
-            ));
-        }
-    }
-    let derived_workspace_score = (weighted_score + total_sloc / 2)
-        .checked_div(total_sloc)
-        .map(|score| score as u16);
-    let workspace = baseline
-        .get("workspace")
-        .ok_or_else(|| "baseline has no workspace summary".to_owned())?;
-    if workspace.get("sloc").and_then(Value::as_u64) != u64::try_from(total_sloc).ok() {
-        return Err("baseline workspace SLOC is inconsistent with crate rows".to_owned());
-    }
-    let workspace_score = parse_baseline_score(
-        workspace
-            .get("overall_score")
-            .ok_or_else(|| "baseline workspace has no overall score".to_owned())?,
-    )
-    .ok_or_else(|| "baseline workspace score is invalid".to_owned())?;
-    if workspace_score != derived_workspace_score {
-        return Err("baseline workspace score is inconsistent with crate rows".to_owned());
+        crates.insert(path.clone(), score(value)?);
     }
     Ok(ValidatedHealthBaseline {
-        crates: scores,
-        workspace_score_hundredths: workspace_score,
+        crates,
+        workspace_score_hundredths: score(baseline.get("workspace").ok_or("missing workspace")?)?,
     })
 }
 
-fn parse_baseline_score(value: &Value) -> Option<Option<u16>> {
-    if value.is_null() {
-        return Some(None);
-    }
-    let score = value.as_f64()?;
-    let hundredths = (score * 100.0).round();
-    if !score.is_finite()
-        || !(0.0..=100.0).contains(&score)
-        || (score * 100.0 - hundredths).abs() > 1e-7
-    {
-        return None;
-    }
-    Some(Some(hundredths as u16))
-}
-
-#[cfg(test)]
-mod health_baseline_tests {
-    use super::validate_health_baseline;
-    use serde_json::{Value, json};
-
-    fn valid_snapshot() -> Value {
-        json!({
-            "schema_version": 4,
-            "algorithm_version": 2,
-            "input_digest": "a".repeat(64),
-            "policy": {
-                "scoring": {
-                    "cyclomaticLimit": 10,
-                    "crateSlocLimit": 1500,
-                    "weights": {
-                        "complexity": 25,
-                        "size": 20,
-                        "nesting": 10,
-                        "duplication": 15,
-                        "crateSize": 30
-                    }
-                },
-                "selection": {"include": "production"}
-            },
-            "crates": [{
-                "manifest_path": "crates/demo/Cargo.toml",
-                "sloc": 10,
-                "overall_score": 100.0
-            }],
-            "workspace": {
-                "sloc": 10,
-                "overall_score": 100.0
-            }
-        })
-    }
-
-    #[test]
-    #[cfg_attr(any(), bloomery("CLI-CHECK-DECISION-008"))]
-    #[cfg_attr(any(), bloomery("CLI-CHECK-HEALTH-047"))]
-    fn baseline_validation_rejects_duplicate_and_inconsistent_records() {
-        let valid = valid_snapshot();
-        let baseline = validate_health_baseline(&valid, &valid).expect("valid baseline");
-        assert_eq!(
-            baseline.crates,
-            [("crates/demo/Cargo.toml".into(), Some(10000))].into()
-        );
-        assert_eq!(baseline.workspace_score_hundredths, Some(10_000));
-
-        let mut duplicate = valid.clone();
-        let original = duplicate["crates"][0].clone();
-        duplicate["crates"]
-            .as_array_mut()
-            .expect("crate array")
-            .push(original);
-        assert_eq!(
-            validate_health_baseline(&duplicate, &valid).expect_err("duplicate identity"),
-            "baseline has duplicate crate identity 'crates/demo/Cargo.toml'"
-        );
-
-        let mut invalid_score = valid.clone();
-        invalid_score["crates"][0]["overall_score"] = json!(100.01);
-        assert_eq!(
-            validate_health_baseline(&invalid_score, &valid).expect_err("out-of-range score"),
-            "baseline crate 'crates/demo/Cargo.toml' has an invalid overall score"
-        );
-
-        let mut inconsistent_crate = valid.clone();
-        inconsistent_crate["crates"][0]["sloc"] = json!(0);
-        assert_eq!(
-            validate_health_baseline(&inconsistent_crate, &valid)
-                .expect_err("inconsistent score applicability"),
-            "baseline crate 'crates/demo/Cargo.toml' has inconsistent score applicability"
-        );
-
-        let mut inconsistent_workspace = valid.clone();
-        inconsistent_workspace["workspace"]["overall_score"] = json!(99.99);
-        assert_eq!(
-            validate_health_baseline(&inconsistent_workspace, &valid)
-                .expect_err("inconsistent workspace score"),
-            "baseline workspace score is inconsistent with crate rows"
-        );
-    }
-}
-
-// serde_json::Value alone silently accepts duplicate object keys.
-pub fn parse(bytes: &[u8]) -> Result<Value, serde_json::Error> {
-    use serde::{
-        Deserialize,
-        de::{Error, MapAccess, SeqAccess, Visitor},
-    };
-    struct Unique(Value);
-    struct Reader;
-    impl<'de> Deserialize<'de> for Unique {
-        fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-            d.deserialize_any(Reader)
-        }
-    }
-    impl<'de> Visitor<'de> for Reader {
-        type Value = Unique;
-        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-            f.write_str("JSON without duplicate keys")
-        }
-        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Unique, A::Error> {
-            let mut obj = serde_json::Map::new();
-            while let Some(key) = map.next_key::<String>()? {
-                if obj.contains_key(&key) {
-                    return Err(A::Error::custom(format!("duplicate key {key}")));
-                }
-                obj.insert(key, map.next_value::<Unique>()?.0);
-            }
-            Ok(Unique(Value::Object(obj)))
-        }
-        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Unique, A::Error> {
-            let mut items = Vec::new();
-            while let Some(item) = seq.next_element::<Unique>()? {
-                items.push(item.0)
-            }
-            Ok(Unique(Value::Array(items)))
-        }
-        fn visit_unit<E>(self) -> Result<Unique, E> {
-            Ok(Unique(Value::Null))
-        }
-        fn visit_str<E>(self, v: &str) -> Result<Unique, E> {
-            Ok(Unique(v.into()))
-        }
-        fn visit_bool<E>(self, v: bool) -> Result<Unique, E> {
-            Ok(Unique(v.into()))
-        }
-        fn visit_u64<E>(self, v: u64) -> Result<Unique, E> {
-            Ok(Unique(v.into()))
-        }
-        fn visit_i64<E>(self, v: i64) -> Result<Unique, E> {
-            Ok(Unique(v.into()))
-        }
-        fn visit_f64<E>(self, v: f64) -> Result<Unique, E> {
-            Ok(Unique(v.into()))
-        }
-    }
-    serde_json::from_slice::<Unique>(bytes).map(|v| v.0)
-}
-
-fn fields(value: &Value, allowed: &[&str]) -> Result<(), String> {
+pub fn fields(value: &Value, allowed: &[&str]) -> Result<(), String> {
     for key in value.as_object().ok_or("expected decision object")?.keys() {
         if !allowed.contains(&key.as_str()) {
             return Err(format!("unknown decision field {key}"));
@@ -323,7 +91,12 @@ pub fn duration(value: &Value) -> Result<Value, String> {
             return Err(format!("invalid duration {key}"));
         }
     }
-    Ok(json!({"schema_version":1,"accepted_ms":value["accepted_ms"]}))
+    let mut accepted = value["accepted_ms"].clone();
+    accepted
+        .as_object_mut()
+        .unwrap()
+        .retain(|key, _| key.split_once(' ').is_some_and(|(_, s)| s != "derivation"));
+    Ok(json!({"schema_version":1,"accepted_ms":accepted}))
 }
 
 use bloomery_check_support::model::EvalCost;
@@ -337,22 +110,24 @@ impl EvaluationCache<'_> {
     pub fn publish(&self, inputs: &str, cost: EvalCost) -> Result<(), String> {
         let mut row = cost.metrics();
         row["inputs"] = json!(inputs);
-        write_summary(&self.directory.join(format!("{inputs}.json")), &row)
+        super::store::write_artifact(&self.directory.join(format!("{inputs}.toml")), &row)
     }
 
     pub fn read(&self, inputs: &str) -> Result<Option<EvalCost>, String> {
         if self.force {
             return Ok(None);
         }
-        let path = self.directory.join(format!("{inputs}.json"));
+        let path = self.directory.join(format!("{inputs}.toml"));
         let invalid = |reason: String| {
             format!(
                 "invalid evaluation cache entry {}: {reason}. Remove this entry to remeasure.",
                 path.display()
             )
         };
-        let Some(row) = read_summary(&path).map_err(invalid)? else {
-            return Ok(None);
+        let row = match crate::artifact::read(&path) {
+            Ok(row) => row,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(invalid(e.to_string())),
         };
         let cost = EvalCost::cached(&row, inputs)
             .ok_or_else(|| invalid("unexpected key or metrics".into()))?;
@@ -403,7 +178,7 @@ pub fn evaluation(value: &Value) -> Result<Value, String> {
     Ok(output)
 }
 
-fn health(value: &Value) -> Result<Value, String> {
+pub fn health(value: &Value) -> Result<Value, String> {
     let scores = validate_health_baseline(value, value)?;
     Ok(
         json!({"schema_version":5,"algorithm_version":2,"policy":value["policy"],"workspace":scores.workspace_score_hundredths,"crates":scores.crates}),
@@ -433,79 +208,132 @@ pub fn retain_close_floors(
     Ok(())
 }
 
-/// Only split depth-2 map entries (four spaces in pretty JSON). JSON strings
-/// cannot contain literal newlines, so this only matches structural whitespace.
+/// TOML has no null. Use explicit markers for inapplicable scores and
+/// unrestricted member selection. All other numeric fields keep their types.
 pub fn encode(summary: &Value) -> Result<Vec<u8>, String> {
-    let pretty = serde_json::to_string_pretty(summary).map_err(|e| e.to_string())?;
-    let mut bytes = pretty.replace(",\n    \"", ",\n\n    \"").into_bytes();
-    bytes.push(b'\n');
-    Ok(bytes)
+    let mut document = summary.clone();
+    document.sort_all_objects();
+    if document.get("workspace").is_some_and(Value::is_null) {
+        document["workspace"] = "unscored".into();
+    }
+    if let Some(members) = document.pointer_mut("/policy/selection/members")
+        && members.is_null()
+    {
+        *members = "all".into();
+    }
+    for (section, field) in [("accepted_ms", "ms"), ("crates", "floor")] {
+        if let Some(entries) = document.get_mut(section).and_then(Value::as_object_mut) {
+            for (key, value) in std::mem::take(entries) {
+                let key = if section == "crates" {
+                    key.strip_suffix("/Cargo.toml")
+                        .map(|dir| format!("{dir}/"))
+                        .unwrap_or(key)
+                } else {
+                    key
+                };
+                let scalar = if value.is_null() {
+                    "unscored".into()
+                } else {
+                    value
+                };
+                entries.insert(key, json!({(field):scalar}));
+            }
+        }
+    }
+    if let Some(entries) = document.get_mut("checks").and_then(Value::as_object_mut) {
+        for row in entries.values_mut() {
+            *row = row["accepted"].take();
+        }
+    }
+    if let Some(map) = document.as_object_mut()
+        && let Some(entries) = map.remove("accepted_ms")
+    {
+        map.insert("ms".into(), entries);
+    }
+    let mut text = toml::to_string(&document).map_err(|e| e.to_string())?;
+    // Keep the separator after the last entry too. Otherwise appending and
+    // editing the last value touch the same Git hunk.
+    text.push_str("\n# end\n");
+    Ok(text.into_bytes())
+}
+
+pub fn parse(bytes: &[u8]) -> Result<Value, String> {
+    let mut document: Value =
+        toml::from_slice(bytes).map_err(|e| format!("invalid TOML summary: {e}"))?;
+    if let Some(map) = document.as_object_mut()
+        && let Some(entries) = map.remove("ms")
+        && map.insert("accepted_ms".into(), entries).is_some()
+    {
+        return Err("duplicate duration map".into());
+    }
+    if document["workspace"] == "unscored" {
+        document["workspace"] = Value::Null;
+    }
+    if let Some(members) = document.pointer_mut("/policy/selection/members")
+        && *members == "all"
+    {
+        *members = Value::Null;
+    }
+    for (section, field) in [("accepted_ms", "ms"), ("crates", "floor")] {
+        if let Some(entries) = document.get_mut(section).and_then(Value::as_object_mut) {
+            for row in entries.values_mut() {
+                fields(row, &[field])?;
+                let value = row
+                    .get_mut(field)
+                    .ok_or_else(|| format!("missing {field}"))?;
+                *row = if field == "floor" && *value == "unscored" {
+                    Value::Null
+                } else {
+                    value.take()
+                };
+            }
+        }
+    }
+    if let Some(entries) = document.get_mut("checks").and_then(Value::as_object_mut) {
+        for row in entries.values_mut().filter(|v| v.get("accepted").is_none()) {
+            *row = json!({"accepted":row.take()});
+        }
+    }
+    if let Some(entries) = document.get_mut("crates").and_then(Value::as_object_mut) {
+        for (mut key, value) in std::mem::take(entries) {
+            if key.ends_with('/') {
+                key.push_str("Cargo.toml");
+            }
+            if entries.insert(key, value).is_some() {
+                return Err("duplicate manifest".into());
+            }
+        }
+    }
+    Ok(document)
+}
+
+pub fn legacy_summary(path: &Path) -> std::path::PathBuf {
+    if path.extension().is_some_and(|ext| ext == "toml") {
+        path.with_extension("json")
+    } else {
+        path.to_owned()
+    }
+}
+
+pub fn require_migrated(path: &Path) -> Result<(), String> {
+    let legacy = legacy_summary(path);
+    if legacy == path {
+        return Ok(());
+    }
+    if legacy.try_exists().map_err(|e| e.to_string())? {
+        return Err(format!(
+            "legacy summary {} found. Run bloomery config upgrade",
+            legacy.display()
+        ));
+    }
+    Ok(())
 }
 
 pub fn write(path: &Path, summary: &Value) -> Result<(), String> {
+    require_migrated(path)?;
     atomic_replace(path, &encode(summary)?)
 }
 
-pub fn upgrade(
-    root: &Path,
-    timing: &str,
-    floors: &str,
-    write: bool,
-) -> Result<Vec<String>, String> {
-    let mut changes = Vec::new();
-    let eval = bloomery_check_support::model::EVALUATION_SUMMARY;
-    if timing == floors || timing == eval || floors == eval {
-        return Err("decision paths must be distinct".into());
-    }
-    for (name, project) in [
-        (timing, duration as fn(&Value) -> Result<Value, String>),
-        (eval, evaluation),
-        (floors, health),
-    ] {
-        let path = validate_destination(root, name, &Value::Null, &Value::Null)?;
-        let bytes = match std::fs::read(&path) {
-            Ok(bytes) => bytes,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(e) => return Err(format!("{name}: {e}")),
-        };
-        let input = parse(&bytes).map_err(|e| format!("{name}: {e}"))?;
-        let output = encode(&project(&input).map_err(|e| format!("{name}: {e}"))?)?;
-        if output != bytes {
-            changes.push((name, path, output))
-        }
-    }
-    if write {
-        for (_, path, bytes) in &changes {
-            atomic_replace(path, bytes)?
-        }
-    }
-    Ok(changes
-        .into_iter()
-        .map(|(name, _, _)| name.to_owned())
-        .collect())
-}
-
-#[test]
-#[cfg_attr(any(), bloomery("CLI-CHECK-DECISION-001"))]
-#[cfg_attr(any(), bloomery("CLI-CHECK-DECISION-006"))]
-#[cfg_attr(any(), bloomery("CLI-CHECK-DECISION-005"))]
-fn duration_projection_keeps_other_systems() {
-    let value = json!({"schema_version":1,"accepted_ms":{"nix:other:demo derivation":12},"measured_checks":["demo"]});
-    assert_eq!(
-        duration(&value).unwrap(),
-        json!({"schema_version":1,"accepted_ms":value["accepted_ms"]})
-    );
-    assert_eq!(
-        parse(br#"{"accepted_ms":{"x":1,"x":2}}"#)
-            .unwrap_err()
-            .to_string(),
-        "duplicate key x at line 1 column 25"
-    );
-    assert_eq!(
-        duration(&json!({"schema_version":2})),
-        Err("unsupported duration summary".into())
-    );
-}
 #[test]
 #[cfg_attr(any(), bloomery("CLI-CHECK-DECISION-002"))]
 #[cfg_attr(any(), bloomery("CLI-CHECK-DECISION-007"))]
@@ -527,48 +355,6 @@ impl Drop for Cleanup {
 }
 
 #[test]
-#[cfg_attr(any(), bloomery("CLI-CHECK-DECISION-003"))]
-#[cfg_attr(any(), bloomery("CLI-CHECK-DECISION-004"))]
-#[cfg_attr(any(), bloomery("CLI-CHECK-DECISION-009"))]
-fn custom_path_upgrade_is_canonical_and_idempotent() {
-    let root = std::env::temp_dir().join(format!("decision-upgrade-{}", std::process::id()));
-    std::fs::create_dir(&root).unwrap();
-    let _cleanup = Cleanup(root.clone());
-    let path = root.join("old.json");
-    let initial = r#"{"schema_version":1,"measured_checks":[],"accepted_ms":{}}"#;
-    std::fs::write(&path, initial).unwrap();
-    let run = |write| upgrade(&root, "old.json", "health.json", write).unwrap();
-    assert_eq!(run(false), ["old.json"]);
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), initial);
-    assert_eq!(run(true), ["old.json"]);
-    assert_eq!(
-        std::fs::read_to_string(&path).unwrap(),
-        "{\n  \"accepted_ms\": {},\n  \"schema_version\": 1\n}\n"
-    );
-    let time = path.metadata().unwrap().modified().unwrap();
-    assert_eq!(run(true), Vec::<String>::new());
-    assert_eq!(time, path.metadata().unwrap().modified().unwrap());
-}
-
-#[test]
-#[cfg_attr(any(), bloomery("CLI-CHECK-DECISION-013"))]
-fn current_schema_layout_upgrades_once() {
-    let root = std::env::temp_dir().join(format!("decision-layout-{}", std::process::id()));
-    std::fs::create_dir(&root).unwrap();
-    let _cleanup = Cleanup(root.clone());
-    let path = root.join("duration.json");
-    let value = json!({"schema_version":1,"accepted_ms":{"nix:s:a test":10,"nix:s:b test":20}});
-    write_summary(&path, &value).unwrap();
-    let before = std::fs::read(&path).unwrap();
-    let run = |write| upgrade(&root, "duration.json", "health.json", write).unwrap();
-    assert_eq!(run(false), ["duration.json"]);
-    assert_eq!(std::fs::read(&path).unwrap(), before);
-    assert_eq!(run(true), ["duration.json"]);
-    assert_eq!(read_summary(&path).unwrap(), Some(value));
-    assert!(run(true).is_empty());
-}
-
-#[test]
 #[cfg_attr(any(), bloomery("CLI-CHECK-HEALTH-054"))]
 fn health_references_only_move_beyond_tolerance() {
     let prior = json!({"schema_version":5,"algorithm_version":2,"policy":{"selection":{},"scoring":{}},"workspace":9000,"crates":{"a":9000,"b":9000,"c":null}});
@@ -582,4 +368,19 @@ fn health_references_only_move_beyond_tolerance() {
     report["crates"]["a"] = json!(8999);
     retain_close_floors(&mut report, &prior, 200).unwrap();
     assert_eq!(report["crates"]["a"], 8999);
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-RUN-019"))]
+fn retained_data_preserves_legacy_nulls_and_marker_strings() {
+    let root = std::env::temp_dir().join(format!("retained-format-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let _cleanup = Cleanup(root.clone());
+    let path = root.join("health-report.toml");
+    let report = json!({"test":"~","message":"~~text","score":null});
+    std::fs::write(path.with_extension("json"), report.to_string()).unwrap();
+    assert_eq!(crate::artifact::read(&path).unwrap(), report);
+    crate::store::write_artifact(&path, &report).unwrap();
+    std::fs::remove_file(path.with_extension("json")).unwrap();
+    assert_eq!(crate::artifact::read(&path).unwrap(), report);
 }

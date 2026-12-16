@@ -82,12 +82,12 @@ fn first_write_health_run_initializes_a_missing_baseline_without_failure() {
     assert!(record.health_baseline_refreshed);
     assert_eq!(
         record.health_baseline_path.as_deref(),
-        Some(".bloomery/code-health-summary.json")
+        Some(".bloomery/code-health-summary.toml")
     );
-    let baseline: Value = serde_json::from_slice(
-        &fs::read(root.join(".bloomery/code-health-summary.json")).expect("seeded baseline"),
+    let baseline: Value = bloomery_check_storage::decisions::parse(
+        &fs::read(root.join(".bloomery/code-health-summary.toml")).expect("seeded baseline"),
     )
-    .expect("seeded baseline JSON");
+    .expect("seeded baseline TOML");
     assert_eq!(baseline["schema_version"], 5);
     assert_eq!(baseline["algorithm_version"], 2);
     assert!(
@@ -96,10 +96,8 @@ fn first_write_health_run_initializes_a_missing_baseline_without_failure() {
             .iter()
             .any(|notice| notice.code == "HealthReportRetained")
     );
-    let report: Value = serde_json::from_slice(
-        &fs::read(directory.join("health-report.json")).expect("report artifact"),
-    )
-    .expect("health report JSON");
+    let report: Value = bloomery_check_storage::store::read_retained_health_report(&directory)
+        .expect("health report");
     assert_eq!(report["algorithm_version"], 2);
     assert_eq!(
         report["crates"][0]["manifest_path"],
@@ -142,7 +140,7 @@ fn first_write_health_run_initializes_a_missing_baseline_without_failure() {
     assert!(!human.contains("mode: write"), "{human}");
     assert!(!human.contains("failure record"), "{human}");
     assert!(!human.contains("health baseline refreshed"), "{human}");
-    assert!(!human.contains("code-health-summary.json"), "{human}");
+    assert!(!human.contains("code-health-summary.toml"), "{human}");
     assert!(
         !human.contains("retrieve the retained measurement"),
         "{human}"
@@ -164,7 +162,7 @@ fn crate_exception_is_retained_and_stale_manifest_paths_are_rejected() {
     let (root, cache, backend) = health_fixture();
     fs::write(
         root.join(".bloomery/config.toml"),
-        "version = 3\n[specs]\nenable = false\n\n[checks.codeHealth]\nenable = true\nminCrateScore = 0\nminWorkspaceScore = 0\n\n[checks.codeHealth.crateExceptions.\"crates/demo/Cargo.toml\"]\nmaxCrateSloc = 6000\n",
+        "version = 4\n[specs]\nenable = false\n\n[checks.codeHealth]\nenable = true\nminCrateScore = 0\nminWorkspaceScore = 0\n\n[checks.codeHealth.crateExceptions.\"crates/demo/Cargo.toml\"]\nmaxCrateSloc = 6000\n",
     )
     .expect("configured crate exception");
     let mut args = request();
@@ -175,10 +173,8 @@ fn crate_exception_is_retained_and_stale_manifest_paths_are_rejected() {
     let run = summary["result"]["run"].as_str().expect("run ID");
     let store = RunStore::open(&root, Some(&cache)).expect("run store");
     let (_, directory) = store.load(run).expect("retained run");
-    let report: Value = serde_json::from_slice(
-        &fs::read(directory.join("health-report.json")).expect("health report"),
-    )
-    .expect("health report JSON");
+    let report: Value = bloomery_check_storage::store::read_retained_health_report(&directory)
+        .expect("health report");
     assert_eq!(
         report["policy"]["effective"]["crateExceptions"]["crates/demo/Cargo.toml"]["maxCrateSloc"],
         6000
@@ -186,7 +182,7 @@ fn crate_exception_is_retained_and_stale_manifest_paths_are_rejected() {
 
     fs::write(
         root.join(".bloomery/config.toml"),
-        "version = 3\n[specs]\nenable = false\n\n[checks.codeHealth]\nenable = true\nminCrateScore = 0\nminWorkspaceScore = 0\n\n[checks.codeHealth.crateExceptions.\"crates/unknown/Cargo.toml\"]\nmaxCrateSloc = 6000\n",
+        "version = 4\n[specs]\nenable = false\n\n[checks.codeHealth]\nenable = true\nminCrateScore = 0\nminWorkspaceScore = 0\n\n[checks.codeHealth.crateExceptions.\"crates/unknown/Cargo.toml\"]\nmaxCrateSloc = 6000\n",
     )
     .expect("stale crate exception");
     let mut args = request();
@@ -209,7 +205,7 @@ fn failed_absolute_health_does_not_initialize() {
     let (root, cache, backend) = health_fixture();
     fs::write(
         root.join(".bloomery/config.toml"),
-        "version = 3\n[specs]\nenable = false\n\n[checks.codeHealth]\nenable = true\nminCrateScore = 0\nminWorkspaceScore = 0\ncyclomaticLimit = 1\nmaxCyclomatic = 1\n",
+        "version = 4\n[specs]\nenable = false\n\n[checks.codeHealth]\nenable = true\nminCrateScore = 0\nminWorkspaceScore = 0\ncyclomaticLimit = 1\nmaxCyclomatic = 1\n",
     )
     .expect("strict health policy");
     let mut args = request();
@@ -232,12 +228,10 @@ fn failed_absolute_health_does_not_initialize() {
             .iter()
             .any(|failure| failure.code == "HealthBaselineMissing")
     );
-    let report: Value = serde_json::from_slice(
-        &fs::read(directory.join("health-report.json")).expect("health report"),
-    )
-    .expect("report JSON");
+    let report: Value =
+        bloomery_check_storage::store::read_retained_health_report(&directory).expect("report");
     assert_eq!(report["baseline_status"], "missing");
-    assert!(!root.join(".bloomery/code-health-summary.json").exists());
+    assert!(!root.join(".bloomery/code-health-summary.toml").exists());
     let _ = fs::remove_dir_all(root);
     let _ = fs::remove_dir_all(cache);
 }
@@ -248,8 +242,8 @@ fn failed_absolute_health_does_not_initialize() {
 fn write_mode_preserves_an_incompatible_baseline() {
     let (root, cache, backend) = health_fixture();
     fs::write(
-        root.join(".bloomery/code-health-summary.json"),
-        r#"{"schema_version":3,"algorithm_version":1}"#,
+        root.join(".bloomery/code-health-summary.toml"),
+        "schema_version = 3\nalgorithm_version = 1\n",
     )
     .expect("old baseline");
     let mut args = request();
@@ -260,15 +254,13 @@ fn write_mode_preserves_an_incompatible_baseline() {
     let run = summary["result"]["run"].as_str().expect("run ID");
     let store = RunStore::open(&root, Some(&cache)).expect("run store");
     let (_, directory) = store.load(run).expect("retained run");
-    let report: Value = serde_json::from_slice(
-        &fs::read(directory.join("health-report.json")).expect("health report"),
-    )
-    .expect("report JSON");
+    let report: Value =
+        bloomery_check_storage::store::read_retained_health_report(&directory).expect("report");
     assert_eq!(report["baseline_status"], "incompatible");
-    let baseline: Value = serde_json::from_slice(
-        &fs::read(root.join(".bloomery/code-health-summary.json")).expect("original baseline"),
+    let baseline: Value = bloomery_check_storage::decisions::parse(
+        &fs::read(root.join(".bloomery/code-health-summary.toml")).expect("original baseline"),
     )
-    .expect("baseline JSON");
+    .expect("baseline TOML");
     assert_eq!(baseline["schema_version"], 3);
     assert_eq!(baseline["algorithm_version"], 1);
     let _ = fs::remove_dir_all(root);
@@ -285,7 +277,7 @@ fn no_write_health_preserves_the_baseline_and_can_be_explicitly_published() {
     let (_, first_output, _) = invoke(write_args, &root, &cache, &write_backend, true);
     let first: Value = serde_json::from_slice(&first_output).expect("write-mode summary");
     assert_eq!(first["result"]["mode"], "write");
-    let baseline_path = root.join(".bloomery/code-health-summary.json");
+    let baseline_path = root.join(".bloomery/code-health-summary.toml");
     let before = fs::read(&baseline_path).expect("automatically refreshed baseline");
 
     let no_write_backend = FakeNix {
@@ -338,15 +330,13 @@ fn no_write_health_gives_initialization_guidance_for_a_missing_baseline() {
     args.selectors = vec!["static:code-health".to_owned()];
     let (status, _, _) = invoke_with_mode(args, &root, &cache, &backend, true, true);
     assert_eq!(status, std::process::ExitCode::FAILURE);
-    assert!(!root.join(".bloomery/code-health-summary.json").exists());
+    assert!(!root.join(".bloomery/code-health-summary.toml").exists());
 
     let store = RunStore::open(&root, Some(&cache)).expect("run store");
     let (record, directory) = store.latest().expect("retained no-write run");
     assert!(!record.health_baseline_refreshed);
-    let report: Value = serde_json::from_slice(
-        &fs::read(directory.join("health-report.json")).expect("retained health report"),
-    )
-    .expect("report JSON");
+    let report: Value =
+        bloomery_check_storage::store::read_retained_health_report(&directory).expect("report");
     assert_eq!(report["baseline_status"], "missing");
     let failure = record
         .failures
@@ -390,7 +380,7 @@ fn selected_health_refreshes_even_when_an_unrelated_nix_check_fails() {
     let store = RunStore::open(&root, Some(&cache)).expect("run store");
     let record = store.load(run).expect("retained run").0;
     assert!(record.health_baseline_refreshed);
-    assert!(root.join(".bloomery/code-health-summary.json").is_file());
+    assert!(root.join(".bloomery/code-health-summary.toml").is_file());
     let _ = fs::remove_dir_all(root);
     let _ = fs::remove_dir_all(cache);
 }
@@ -401,11 +391,11 @@ fn unselected_health_does_not_refresh_the_configured_baseline() {
     let (root, cache) = crate::check_command::test_support::fixture(true);
     fs::write(
         root.join(".bloomery/config.toml"),
-        "version = 3\n[specs]\ndir = \"specs\"\n\n[checks.specifications]\nenable = true\n\n[checks.codeHealth]\nenable = true\nminCrateScore = 0\nminWorkspaceScore = 0\n",
+        "version = 4\n[specs]\ndir = \"specs\"\n\n[checks.specifications]\nenable = true\n\n[checks.codeHealth]\nenable = true\nminCrateScore = 0\nminWorkspaceScore = 0\n",
     )
     .expect("enable health beside structure check");
     let backend = FakeNix::default();
-    let baseline = root.join(".bloomery/code-health-summary.json");
+    let baseline = root.join(".bloomery/code-health-summary.toml");
     fs::write(&baseline, b"reviewed baseline\n").expect("previous baseline");
     let mut args = request();
     args.selectors = vec!["static:structure".to_owned()];
@@ -424,10 +414,10 @@ fn unselected_health_does_not_refresh_the_configured_baseline() {
 #[cfg_attr(any(), bloomery("CLI-CHECK-HEALTH-028"))]
 fn automatic_baseline_write_failure_retains_measurement_and_preserves_files() {
     let (root, cache, backend) = health_fixture();
-    let baseline = root.join(".bloomery/code-health-summary.json");
+    let baseline = root.join(".bloomery/code-health-summary.toml");
 
     let collision = root.join(format!(
-        ".bloomery/.code-health-summary.json.{}.tmp",
+        ".bloomery/.code-health-summary.toml.{}.tmp",
         std::process::id()
     ));
     fs::write(&collision, b"do not remove\n").expect("temporary-path collision");
@@ -451,7 +441,7 @@ fn automatic_baseline_write_failure_retains_measurement_and_preserves_files() {
     let run = summary["result"]["run"].as_str().expect("run ID");
     let store = RunStore::open(&root, Some(&cache)).expect("run store");
     let (_, directory) = store.load(run).expect("retained run");
-    assert!(directory.join("health-report.json").is_file());
+    assert!(directory.join("health-report.toml").is_file());
     let _ = fs::remove_dir_all(root);
     let _ = fs::remove_dir_all(cache);
 }
@@ -460,7 +450,7 @@ fn automatic_baseline_write_failure_retains_measurement_and_preserves_files() {
 #[cfg_attr(any(), bloomery("CLI-CHECK-HEALTH-037"))]
 fn failed_formatting_and_early_interrupt_leave_health_baselines_unchanged() {
     let (root, cache, health_backend) = health_fixture();
-    let baseline = root.join(".bloomery/code-health-summary.json");
+    let baseline = root.join(".bloomery/code-health-summary.toml");
     let previous = b"reviewed baseline\n";
     fs::write(&baseline, previous).expect("previous baseline");
     let failed_formatter = FakeNix {
@@ -515,7 +505,7 @@ fn no_write_rejects_explicit_health_update_before_loading_the_run() {
         true,
         "[specs]\nenable = false\n[checks.codeHealth]\nenable = false\n",
     );
-    let baseline = root.join(".bloomery/code-health-summary.json");
+    let baseline = root.join(".bloomery/code-health-summary.toml");
     fs::write(&baseline, b"unchanged\n").expect("baseline");
     let mut args = request();
     args.operation = Some(CheckOperation::HealthUpdate(HealthUpdateArgs {
@@ -562,12 +552,13 @@ fn health_update_exports_current_snapshot_and_rejects_stale_sources() {
     }));
     let (status, _, _) = invoke(update.clone(), &root, &cache, &backend, true);
     assert_eq!(status, std::process::ExitCode::SUCCESS);
-    let summary_file = root.join(".bloomery/code-health-summary.json");
+    let summary_file = root.join(".bloomery/code-health-summary.toml");
     let before = fs::read(&summary_file).expect("exported summary baseline");
     assert!(before.ends_with(b"\n"));
-    assert!(before.starts_with(b"{\n"));
+    assert!(before.starts_with(b"algorithm_version = 2\n"));
     assert!(!root.join(".bloomery/code-health.json").exists());
-    let summary: Value = serde_json::from_slice(&before).expect("PR summary baseline");
+    let summary: Value =
+        bloomery_check_storage::decisions::parse(&before).expect("PR summary baseline");
     assert_eq!(summary["schema_version"], 5);
     assert_eq!(summary["algorithm_version"], 2);
     assert!(summary["workspace"].is_u64());
@@ -609,14 +600,15 @@ fn health_update_preserves_file_when_all_scores_are_within_tolerance() {
     let (status, stdout, _) = invoke(args, &root, &cache, &backend, true);
     assert_eq!(status, std::process::ExitCode::SUCCESS);
     let result: Value = serde_json::from_slice(&stdout).unwrap();
-    let path = root.join(".bloomery/code-health-summary.json");
-    let mut prior: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let path = root.join(".bloomery/code-health-summary.toml");
+    let mut prior: Value =
+        bloomery_check_storage::decisions::parse(&fs::read(&path).unwrap()).unwrap();
     for key in ["/workspace", "/crates/crates~1demo~1Cargo.toml"] {
         let score = prior.pointer_mut(key).unwrap();
         *score = Value::from(score.as_u64().unwrap() - 200);
     }
     // Compact JSON makes even a rewrite of the same references observable.
-    let before = serde_json::to_vec(&prior).unwrap();
+    let before = bloomery_check_storage::decisions::encode(&prior).unwrap();
     fs::write(&path, &before).unwrap();
     let mut update = request();
     update.operation = Some(CheckOperation::HealthUpdate(HealthUpdateArgs {
@@ -638,7 +630,7 @@ fn health_regressions_compare_crate_and_workspace_scores_after_export() {
     let (root, cache, backend) = health_fixture();
     fs::write(
         root.join(".bloomery/config.toml"),
-        "version = 3\n[specs]\nenable = false\n\n[checks.codeHealth]\nenable = true\nminCrateScore = 0\nminWorkspaceScore = 0\ncyclomaticLimit = 2\n",
+        "version = 4\n[specs]\nenable = false\n\n[checks.codeHealth]\nenable = true\nminCrateScore = 0\nminWorkspaceScore = 0\ncyclomaticLimit = 2\n",
     )
     .expect("health policy");
     let mut args = request();
@@ -671,10 +663,8 @@ fn health_regressions_compare_crate_and_workspace_scores_after_export() {
     let run = summary["result"]["run"].as_str().expect("run ID");
     let store = RunStore::open(&root, Some(&cache)).expect("run store");
     let (_, directory) = store.load(run).expect("retained run");
-    let report: Value = serde_json::from_slice(
-        &fs::read(directory.join("health-report.json")).expect("health report"),
-    )
-    .expect("health report JSON");
+    let report: Value = bloomery_check_storage::store::read_retained_health_report(&directory)
+        .expect("health report");
     assert_eq!(report["baseline_status"], "compatible");
     assert!(report["workspace_delta_hundredths"].as_i64().unwrap() < 0);
     let failure_codes = summary["result"]["failures"]
@@ -739,10 +729,8 @@ fn health_reports_added_and_removed_crate_membership() {
     let run = summary["result"]["run"].as_str().expect("run ID");
     let store = RunStore::open(&root, Some(&cache)).expect("run store");
     let (_, directory) = store.load(run).expect("retained run");
-    let report: Value = serde_json::from_slice(
-        &fs::read(directory.join("health-report.json")).expect("health report"),
-    )
-    .expect("health report JSON");
+    let report: Value = bloomery_check_storage::store::read_retained_health_report(&directory)
+        .expect("health report");
     assert_eq!(
         report["added_crates"],
         serde_json::json!(["crates/new/Cargo.toml"])
@@ -779,7 +767,7 @@ fn health_rejects_baselines_when_scoring_semantics_change() {
 
     fs::write(
         root.join(".bloomery/config.toml"),
-        "version = 3\n[specs]\nenable = false\n\n[checks.codeHealth]\nenable = true\nminCrateScore = 0\nminWorkspaceScore = 0\n\n[checks.codeHealth.weights]\ncrateSize = 29\n",
+        "version = 4\n[specs]\nenable = false\n\n[checks.codeHealth]\nenable = true\nminCrateScore = 0\nminWorkspaceScore = 0\n\n[checks.codeHealth.weights]\ncrateSize = 29\n",
     )
     .expect("changed scoring policy");
     let mut args = request();
@@ -790,10 +778,8 @@ fn health_rejects_baselines_when_scoring_semantics_change() {
     let run = summary["result"]["run"].as_str().expect("run ID");
     let store = RunStore::open(&root, Some(&cache)).expect("run store");
     let (_, directory) = store.load(run).expect("retained run");
-    let report: Value = serde_json::from_slice(
-        &fs::read(directory.join("health-report.json")).expect("health report"),
-    )
-    .expect("health report JSON");
+    let report: Value = bloomery_check_storage::store::read_retained_health_report(&directory)
+        .expect("health report");
     assert_eq!(report["baseline_status"], "incompatible");
     let _ = fs::remove_dir_all(root);
     let _ = fs::remove_dir_all(cache);
@@ -810,7 +796,7 @@ fn health_retrieval_does_not_fall_back_when_latest_report_is_missing() {
     }
     let store = RunStore::open(&root, Some(&cache)).expect("run store");
     let (latest, directory) = store.latest().expect("latest run");
-    fs::remove_file(directory.join("health-report.json")).expect("remove latest report");
+    fs::remove_file(directory.join("health-report.toml")).expect("remove latest report");
     let mut retrieval = request();
     retrieval.operation = Some(CheckOperation::Health(HealthArgs {
         run: None,

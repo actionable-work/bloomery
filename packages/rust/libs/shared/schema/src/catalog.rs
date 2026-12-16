@@ -711,7 +711,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         path: &["checks", "testDuration", "baseline"],
         value_type: ValueType::Path,
-        recommended: Some(DefaultValue::String(".bloomery/test-duration-summary.json")),
+        recommended: Some(DefaultValue::String(".bloomery/test-duration-summary.toml")),
         documentation: "Repository-relative accepted duration summary.",
     },
     CatalogEntry {
@@ -816,7 +816,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         path: &["checks", "codeHealth", "baseline"],
         value_type: ValueType::Path,
-        recommended: Some(DefaultValue::String(".bloomery/code-health-summary.json")),
+        recommended: Some(DefaultValue::String(".bloomery/code-health-summary.toml")),
         documentation: "Repository-relative reviewed code health snapshot.",
     },
     CatalogEntry {
@@ -1537,19 +1537,19 @@ fn validate_slow_tests(raw: &Value) -> Result<(), Diagnostic> {
             effective_value(Some(raw), &["checks", key, "baseline"])
                 .as_ref()
                 .and_then(Value::as_str)
-                == Some(".bloomery/eval-cost-summary.json")
+                == Some(".bloomery/eval-cost-summary.toml")
         })
     {
         return Err(Diagnostic::new(
             "ConfigurationError",
-            "Evaluation costs require a distinct .bloomery/eval-cost-summary.json",
+            "Evaluation costs require a distinct .bloomery/eval-cost-summary.toml",
         ));
     }
     if let Some(path) = effective_value(Some(raw), &["checks", "testDuration", "baseline"])
         .as_ref()
         .and_then(Value::as_str)
         && (!valid(path)
-            || !path.ends_with(".json")
+            || !path.ends_with(".toml")
             || Some(path)
                 == effective_value(Some(raw), &["checks", "codeHealth", "baseline"])
                     .as_ref()
@@ -1557,7 +1557,7 @@ fn validate_slow_tests(raw: &Value) -> Result<(), Diagnostic> {
     {
         return Err(Diagnostic::new(
             "ConfigurationError",
-            "checks.testDuration.baseline must be a distinct repository-relative .json file",
+            "checks.testDuration.baseline must be a distinct repository-relative .toml file",
         ));
     }
     if let Some(roots) =

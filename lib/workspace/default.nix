@@ -15,6 +15,7 @@
   discoverTests = import ./discover.test.nix {inherit lib;};
   healthSourceTests = import ./health-sources.test.nix {inherit lib;};
   featuresTests = import ./features.test.nix {inherit lib;};
+  lockFormatTests = import ./lock-format.test.nix {inherit lib;};
   parseLockTests = import ./parse-lock.test.nix {inherit lib;};
   manifestPolicyTests = import ./manifest-policy.test.nix {inherit lib;};
   dependencyPolicyTests = import ./dependency-policy.test.nix {inherit lib;};
@@ -41,5 +42,5 @@ in {
   inherit manifestPolicy;
   inherit sources;
   inherit options;
-  tests = discoverTests // healthSourceTests // featuresTests // parseLockTests // manifestPolicyTests // dependencyPolicyTests // cargoTargetTests // lockCheckTests // optionsTests // namingTests;
+  tests = discoverTests // healthSourceTests // featuresTests // parseLockTests // lockFormatTests // manifestPolicyTests // dependencyPolicyTests // cargoTargetTests // lockCheckTests // optionsTests // namingTests;
 }

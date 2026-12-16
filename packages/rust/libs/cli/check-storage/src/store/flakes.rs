@@ -2,6 +2,7 @@ use super::{
     Notice, Outcome, RunAllocation, RunRecord, RunStore, private_open_options, read_test_timings,
     write_private_file,
 };
+use crate::artifact;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
@@ -119,8 +120,8 @@ const MAX_COMPARISONS: usize = 64;
 
 impl RunStore {
     pub fn flakes(&self) -> io::Result<Vec<Value>> {
-        match fs::read(self.namespace.join("flakes.json")) {
-            Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
+        match artifact::rows(&self.namespace.join("flakes.toml")) {
+            Ok(rows) => Ok(rows),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
             Err(error) => Err(error),
         }
@@ -138,9 +139,7 @@ impl RunStore {
         let mut runs = Vec::new();
         for entry in fs::read_dir(self.namespace.join("runs"))? {
             let entry = entry?;
-            if let Ok(modified) = entry
-                .path()
-                .join("manifest.json")
+            if let Ok(modified) = artifact::existing(entry.path().join("manifest.toml"))
                 .metadata()
                 .and_then(|m| m.modified())
             {
@@ -205,9 +204,10 @@ impl RunStore {
 
     fn write_history(&self, history: &[Value]) -> io::Result<()> {
         let history = &history[history.len().saturating_sub(MAX_EVIDENCE)..];
-        let temp = self.namespace.join("flakes.json.tmp");
-        write_private_file(&temp, &serde_json::to_vec(&history)?)?;
-        fs::rename(temp, self.namespace.join("flakes.json"))?;
+        let temp = self.namespace.join("flakes.toml.tmp");
+        write_private_file(&temp, &artifact::encode(Value::Array(history.to_vec()))?)?;
+        fs::rename(temp, self.namespace.join("flakes.toml"))?;
+        let _ = fs::remove_file(self.namespace.join("flakes.json"));
         File::open(&self.namespace)?.sync_all()
     }
 

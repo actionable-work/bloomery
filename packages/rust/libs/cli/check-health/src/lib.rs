@@ -1,5 +1,5 @@
 use bloomery_check_storage::store::{
-    matching_replay, replay_rows, validate_destination, write_summary,
+    matching_replay, replay_rows, validate_destination, write_artifact,
 };
 pub mod health;
 pub mod health_report;
@@ -16,6 +16,7 @@ use std::path::Path;
 pub type Confirm<'a> = dyn FnMut(&str, &str) -> Result<Vec<Value>, String> + 'a;
 
 pub struct DurationRun<'a> {
+    pub complete: bool,
     pub catalog: Option<&'a [String]>,
     pub adopt: bool,
     pub confirm: &'a mut Confirm<'a>,
@@ -79,6 +80,9 @@ pub fn duration_findings(
     for group in groups.into_values() {
         confirmations.extend(budget.review(&group, &mut run, &mut remaining, &mut failures)?);
     }
+    if run.complete {
+        prune_durations(&mut budget, rows, &run, outcomes, &mut failures);
+    }
     rows.extend(confirmations);
     check_cap(
         report,
@@ -95,6 +99,42 @@ pub fn duration_findings(
         )?;
     }
     Ok(failures)
+}
+
+fn prune_durations(
+    budget: &mut Budgets<'_>,
+    rows: &[Value],
+    run: &DurationRun<'_>,
+    outcomes: &BTreeMap<String, CheckRecord>,
+    failures: &mut Vec<FailureDraft>,
+) {
+    let mut live = BTreeMap::<&str, std::collections::BTreeSet<String>>::new();
+    for row in rows {
+        let Some(id) = row["check"].as_str() else {
+            continue;
+        };
+        if outcomes
+            .get(id)
+            .is_none_or(|r| r.outcome != Outcome::Passed)
+        {
+            continue;
+        }
+        if let Some(sample) = test_sample(row, budget.policy, budget.sources) {
+            let subjects = live.entry(id).or_default();
+            if row["cpu_time_ms"].is_u64() {
+                subjects.insert(format!("{} cpu", sample.subject));
+            }
+            subjects.insert(sample.subject);
+        }
+    }
+    bloomery_check_selection::generated::prune_durations(
+        &mut budget.accepted,
+        &live,
+        run.catalog,
+        run.adopt,
+        &budget.policy.baseline,
+        failures,
+    );
 }
 
 struct Budgets<'a> {
@@ -637,8 +677,8 @@ pub mod evaluation {
                 }
             }
             rows.sort_by_key(|row| std::cmp::Reverse(row["cost"]["allocated_bytes"].as_u64()));
-            write_summary(
-                &self.directory.join("evaluation.json"),
+            write_artifact(
+                &self.directory.join("evaluation.toml"),
                 &json!({"plans":totals,"checks":rows}),
             )?;
             Ok(review)

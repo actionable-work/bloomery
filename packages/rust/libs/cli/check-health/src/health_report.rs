@@ -215,7 +215,10 @@ fn read_health_baseline(
     workspace: Option<u16>,
     no_write: bool,
 ) -> (&'static str, Option<Value>, Vec<FailureDraft>) {
-    let result = std::fs::read(root.join(&config.baseline));
+    let path = root.join(&config.baseline);
+    let result = bloomery_check_storage::decisions::require_migrated(&path)
+        .map_err(std::io::Error::other)
+        .and_then(|()| std::fs::read(path));
     match result {
         Ok(bytes) => match bloomery_check_storage::decisions::parse(&bytes) {
             Ok(value) => ("loaded", Some(value), Vec::new()),

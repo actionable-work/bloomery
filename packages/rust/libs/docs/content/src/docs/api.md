@@ -63,7 +63,7 @@ the main flake through that entry's `checks` mode.
 Package-valued settings are written as nixpkgs attribute paths. Path-valued settings are relative to the workspace root.
 
 ```toml bloomery-config
-version = 3
+version = 4
 
 [build]
 cargoToml = "Cargo.toml"        # defaults to root + "/Cargo.toml"
@@ -130,7 +130,7 @@ playwrightRoots = ["packages/playwright"]
 
 [checks.testDuration]
 enable = true
-baseline = ".bloomery/test-duration-summary.json"
+baseline = ".bloomery/test-duration-summary.toml"
 rustTestMs = 5000
 binaryMs = 15000
 playwrightTestMs = 10000
@@ -175,6 +175,16 @@ after = []                      # formatters that must run before this one
 ```
 
 ---
+
+## Upgrading reviewed summaries
+
+Run `bloomery config upgrade --dry-run`, then `bloomery config upgrade` with
+the new CLI. Review the format 4 config and the replacements for the JSON
+files in `.bloomery/`. Commit `code-health-summary.toml`,
+`eval-cost-summary.toml` and `test-duration-summary.toml` together with the
+config and JSON deletions. Custom baseline paths keep their directory and
+stem. Resolve disagreements between coexisting files before retrying.
+Run `bloomery check` to verify the migrated decisions.
 
 ## `extraFormatters` Argument
 

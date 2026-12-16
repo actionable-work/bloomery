@@ -36,7 +36,7 @@ Bloomery features a strongly-typed profile evaluation system. Compiler optimizat
 You can configure release (`[build.profile.release]`), dev (`[build.profile.dev]`), and test (`[build.profile.test]`) profile settings in `.bloomery/config.toml`:
 
 ```toml bloomery-config
-version = 3
+version = 4
 
 [build.profile.release]
 optLevel = 3
@@ -67,7 +67,7 @@ debuginfo = 2 # full debuginfo for debugging test binaries
 | `"release"` | None; checks share the release graph | CI that always builds packages; gives up debug assertions outside each crate's own unit tests |
 
 ```toml bloomery-config
-version = 3
+version = 4
 
 [checks]
 enable = true

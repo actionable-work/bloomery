@@ -85,11 +85,11 @@ def freshness():
     reset()
     text = lock.read_text()
     missing = text[:text.index("[manifest-hashes]")] + text[text.index("[packages."):]
-    for version in (4, 5, 6):
+    for version in (4, 5, 6, 7):
         lock.write_text(missing.replace("version = 6", f"version = {version}", 1))
         if version == 4:
             evaluate("Unsupported bloomery.lock version")
-            evaluate("expected version 5 or 6. Run 'bloomery sync'")
+            evaluate("expected version 5, 6 or 7. Run 'bloomery sync'")
         else:
             evaluate(error)
     reset()
@@ -133,7 +133,7 @@ def config_scope():
 def profiles():
     manifest.write_text('[workspace]\nmembers = ["crates/other"]\nresolver = "2"\n')
     (root / "crates/other/src/main.rs").write_text("fn main() {}\n")
-    config.write_text('version = 3\n[build]\nlibPackages = true\n[checks]\nenable = true\n'
+    config.write_text('version = 4\n[build]\nlibPackages = true\n[checks]\nenable = true\n'
                       '[checks.crates]\nenable = true\n[checks.packages]\nenable = true\n'
                       '[formatters.taplo]\nenable = false\n[formatters.toml-sort]\nenable = false\n')
     sync()

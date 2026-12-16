@@ -142,3 +142,38 @@ reapplies the run, rebuilds the index and retries once without force.
 GitHub cannot scope `contents: write` to one branch. The script only pushes
 `bench-results`. The repository ruleset protects the default branch `main`
 by requiring all merges to go through the merge queue.
+
+## Reviewed summary I/O
+
+The quick harness measures Nix graphs. To isolate summary I/O, run the
+release-mode timing test from the workspace root.
+
+```sh
+export CARGO_TARGET_DIR="$HOME/.cache/cargo-target/bloomery"
+BLOOMERY_BENCH_SUMMARIES=1 cargo test --release -p bloomery-config summary_round_trip -- --nocapture
+```
+
+The table shows median milliseconds over 11 iterations on x86_64 Linux.
+Each summary contains the indicated number of entries. Read and write are
+in-memory decoding and encoding with the old duplicate-checking JSON reader
+and pretty printer or the workspace TOML crate. The combined phase reads all
+three files, validates and projects decisions, then compares unchanged data
+or edits one value in each and atomically replaces all three. It excludes
+Nix, compilation and measurement. Filesystem cache and machine load affect
+the numbers.
+
+| Entries | Operation | JSON | TOML |
+| ---: | --- | ---: | ---: |
+| 300 | Health read / write | 0.043 / 0.010 | 0.178 / 0.063 |
+| 300 | Evaluation read / write | 0.139 / 0.029 | 0.320 / 0.117 |
+| 300 | Duration read / write | 0.047 / 0.011 | 0.172 / 0.056 |
+| 300 | Combined unchanged / published | 0.486 / 0.593 | 0.920 / 1.194 |
+| 5,000 | Health read / write | 0.927 / 0.190 | 3.259 / 1.069 |
+| 5,000 | Evaluation read / write | 3.025 / 0.615 | 6.032 / 2.046 |
+| 5,000 | Duration read / write | 1.039 / 0.223 | 3.209 / 0.957 |
+| 5,000 | Combined unchanged / published | 9.140 / 9.687 | 16.039 / 21.416 |
+
+The unchanged phase adds under half a millisecond at 300 entries and about
+7 ms at 5,000. The existing `toml` crate handles quoting, duplicate detection
+and number spelling directly. These costs leave little benefit to implementing
+a specialized parser or constructing a format-preserving `toml_edit` document.

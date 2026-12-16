@@ -19,6 +19,48 @@
   names = drvs: lib.sort builtins.lessThan (map (drv: drv.pkg.name) drvs);
   compilerUnit = workspace.crates."consumer-package-0.1.0";
 in {
+  testNamingCompatibilitySkipsUnrelatedUnits = {
+    expr = let
+      inherit (pkgs.stdenv.hostPlatform) system;
+      unrelated = throw "naming compatibility forced unrelated unit tests";
+      passing = {
+        expr = true;
+        expected = true;
+      };
+      checks = overrides:
+        import ../nix/root-checks.nix {
+          inherit lib system;
+          nixpkgs.legacyPackages.${system} = pkgs;
+          perSystemWorkspace = {};
+          bloomeryFor = _: {
+            tests.testCases =
+              {
+                testIndexFallbackRequiresExternalTargets = passing;
+                testIndexFallbackBuildsContexts = passing;
+                testUnrelated = unrelated;
+              }
+              // overrides;
+          };
+          self.checks.${system} = {
+            "core:unit-tests" = unrelated;
+            "basic-workspace:checks" = pkgs.hello;
+            "flake-parts-workspace:checks" = pkgs.hello;
+            "single-crate-workspace:checks" = pkgs.hello;
+            "library-only-workspace:checks" = pkgs.hello;
+            "nixlib-workspace:checks" = pkgs.hello;
+            "interface:exports" = pkgs.hello;
+            "library-names-workspace:checks" = pkgs.hello;
+          };
+        };
+      accepts = overrides: (builtins.tryEval (checks overrides).naming-public-compatibility.drvPath).success;
+      failing = passing // {expr = false;};
+    in
+      accepts {}
+      && !(accepts {testIndexFallbackRequiresExternalTargets = failing;})
+      && !(accepts {testIndexFallbackBuildsContexts = failing;});
+    expected = true;
+  };
+
   testNamingContractRejectsOldAndIncompleteLocksBeforeBuilding = {
     expr = {
       complete = succeeds data;

@@ -263,6 +263,7 @@ dependencies = [
  "bloomery-check",
  "bloomery-check-catalog",
  "bloomery-check-output",
+ "bloomery-check-selection",
  "bloomery-check-storage",
  "bloomery-check-support",
  "bloomery-cli-output",
@@ -299,10 +300,13 @@ name = "bloomery-check-selection"
 version = "0.1.0"
 dependencies = [
  "bloomery-check-catalog",
+ "bloomery-check-storage",
  "bloomery-check-support",
  "bloomery-cli-types",
  "bloomery-glob",
+ "bloomery-lockfile",
  "bloomery-model",
+ "serde_json",
  "toml",
  "tracing",
 ]
@@ -312,8 +316,8 @@ name = "bloomery-check-storage"
 version = "0.1.0"
 dependencies = [
  "bloomery-check-support",
- "serde",
  "serde_json",
+ "toml",
 ]
 
 [[package]]
@@ -381,8 +385,10 @@ version = "0.1.0"
 dependencies = [
  "bloomery-check-storage",
  "bloomery-cli-types",
+ "bloomery-lockfile",
  "bloomery-model",
  "serde",
+ "serde_json",
  "toml",
  "toml_edit",
 ]

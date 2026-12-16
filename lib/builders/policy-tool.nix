@@ -37,7 +37,7 @@ in
     };
     buildCommand = ''
       mkdir -p "$out"
-      ${tool}/bin/bloomery-dependency-policy "$policyJSONPath" "$out/yank-expiries.json"
+      ${tool}/bin/bloomery-dependency-policy "$policyJSONPath" "$out/yank-expiries.txt"
       echo passed > "$out/success"
     '';
   in

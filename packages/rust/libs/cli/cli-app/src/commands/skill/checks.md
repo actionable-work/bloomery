@@ -53,7 +53,7 @@ enabled, run `bloomery check --init-durations` and
 `bloomery check --init-eval-costs` on each system before changing tests.
 The first rebuilds cached selections including Playwright. The second
 profiles project checks independently of builds. Commit the reviewed
-test-duration-summary.json and eval-cost-summary.json under .bloomery.
+test-duration-summary.toml and eval-cost-summary.toml under .bloomery.
 Only initialization adopts new excesses. Review increases and removals
 explicitly. See the Nix checks skill for evaluation findings.
 

@@ -177,10 +177,10 @@ ears = { type = "ubiquitous", system = "Bloomery", action = "verify export fresh
 
 [[requirements]]
 id = "CLI-CHECK-HEALTH-027"
-title = "Health JSON exports are readable and reproducible"
+title = "Health TOML exports are readable and reproducible"
 manual = false
 design = "design/code-health.md#baseline-snapshots"
-ears = { type = "ubiquitous", system = "Bloomery", action = "produce identical two-space pretty-printed summary JSON for identical measurements using stable fields, sorted crate identities, and a trailing newline" }
+ears = { type = "ubiquitous", system = "Bloomery", action = "produce identical TOML summary tables for identical measurements using stable fields, sorted crate identities, and a trailing newline" }
 
 [[requirements]]
 id = "CLI-CHECK-HEALTH-028"

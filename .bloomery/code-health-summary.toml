@@ -1,0 +1,162 @@
+algorithm_version = 2
+schema_version = 5
+workspace = 9418
+
+[crates."packages/rust/bins/build-script/"]
+floor = 9675
+
+[crates."packages/rust/bins/cli/"]
+floor = 10000
+
+[crates."packages/rust/bins/dependency-policy/"]
+floor = 9963
+
+[crates."packages/rust/bins/docs-check/"]
+floor = 10000
+
+[crates."packages/rust/bins/docs/"]
+floor = 10000
+
+[crates."packages/rust/bins/test-runner/"]
+floor = 9778
+
+[crates."packages/rust/bins/topcoat-bundler/"]
+floor = 9744
+
+[crates."packages/rust/bins/unused-analyzer/"]
+floor = 9878
+
+[crates."packages/rust/libs/cli/build-command/"]
+floor = 9878
+
+[crates."packages/rust/libs/cli/check-catalog/"]
+floor = 9437
+
+[crates."packages/rust/libs/cli/check-command/"]
+floor = 8072
+
+[crates."packages/rust/libs/cli/check-health/"]
+floor = 9374
+
+[crates."packages/rust/libs/cli/check-output/"]
+floor = 9864
+
+[crates."packages/rust/libs/cli/check-retrieval/"]
+floor = 9945
+
+[crates."packages/rust/libs/cli/check-selection/"]
+floor = 9985
+
+[crates."packages/rust/libs/cli/check-storage/"]
+floor = 9735
+
+[crates."packages/rust/libs/cli/check-support/"]
+floor = 9677
+
+[crates."packages/rust/libs/cli/cli-app/"]
+floor = 9577
+
+[crates."packages/rust/libs/cli/cli-output/"]
+floor = 9935
+
+[crates."packages/rust/libs/cli/cli-parser/"]
+floor = 9990
+
+[crates."packages/rust/libs/cli/cli-types/"]
+floor = 10000
+
+[crates."packages/rust/libs/cli/config/"]
+floor = 9920
+
+[crates."packages/rust/libs/cli/disk/"]
+floor = 9917
+
+[crates."packages/rust/libs/cli/init/"]
+floor = 10000
+
+[crates."packages/rust/libs/cli/lockfile/"]
+floor = 9809
+
+[crates."packages/rust/libs/cli/nix-progress/"]
+floor = 9835
+
+[crates."packages/rust/libs/cli/nix/"]
+floor = 9881
+
+[crates."packages/rust/libs/cli/releases/"]
+floor = 9897
+
+[crates."packages/rust/libs/cli/review/"]
+floor = 9971
+
+[crates."packages/rust/libs/cli/spec/"]
+floor = 9890
+
+[crates."packages/rust/libs/cli/sync/"]
+floor = 9677
+
+[crates."packages/rust/libs/docs/consistency/"]
+floor = 9910
+
+[crates."packages/rust/libs/docs/content/"]
+floor = 9896
+
+[crates."packages/rust/libs/docs/docs-server/"]
+floor = 10000
+
+[crates."packages/rust/libs/docs/ui/"]
+floor = 9552
+
+[crates."packages/rust/libs/shared/cargo-metadata/"]
+floor = 10000
+
+[crates."packages/rust/libs/shared/check/"]
+floor = 8493
+
+[crates."packages/rust/libs/shared/glob/"]
+floor = 9908
+
+[crates."packages/rust/libs/shared/model/"]
+floor = 9941
+
+[crates."packages/rust/libs/shared/scanning/"]
+floor = 8039
+
+[crates."packages/rust/libs/shared/schema/"]
+floor = 8795
+
+[crates."packages/rust/libs/shared/semver/"]
+floor = 9953
+
+[crates."packages/rust/libs/shared/test-macros/"]
+floor = 10000
+
+[crates."packages/rust/libs/shared/test-syntax/"]
+floor = 10000
+
+[crates."packages/rust/libs/shared/unused-deps/"]
+floor = 9939
+
+[crates."packages/rust/libs/shared/workspace/"]
+floor = 9898
+
+[policy.scoring]
+crateSlocLimit = 1500
+cyclomaticLimit = 10
+duplicateMinTokens = 64
+duplicationFreeRatio = 0.02
+functionTokensLimit = 250
+nestingLimit = 4
+
+[policy.scoring.weights]
+complexity = 25.0
+crateSize = 30.0
+duplication = 15.0
+nesting = 10.0
+size = 20.0
+
+[policy.selection]
+manifest = "Cargo.toml"
+members = "all"
+
+# end

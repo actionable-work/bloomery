@@ -103,6 +103,8 @@ through `bloomery check`, with the same checks included in full flake validation
 
 Retain the public compatibility fixtures for direct workspace construction,
 `mkFlake`, flake-parts, package/app/check exports, and the index fallback.
+Evaluate the index fallback context and external target tests directly in the
+compatibility check. Keep unrelated unit tests in the separate core suite.
 Regenerate repository fixture locks through normal sync when required by the
 supported lock contract; never patch vendored sources or hand-edit generated
 metadata to make a naming fixture pass.

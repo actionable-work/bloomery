@@ -52,7 +52,16 @@
   targets = import ../../lib/workspace/cargo-targets.nix {inherit lib;};
   builders = import ../../lib/builders {inherit pkgs lib;};
   root = ../../tests/basic-workspace;
-  lock = builtins.fromTOML (builtins.readFile (root + "/bloomery.lock"));
+  raw = builtins.fromTOML (builtins.readFile (root + "/bloomery.lock"));
+  expanded = (import ../../lib/workspace/lock-format.nix {inherit lib;}).decode raw;
+  # Legacy records must supply both fields explicitly.
+  lock =
+    raw
+    // {
+      version = 6;
+      packages = expanded.packages;
+      contexts = lib.mapAttrs (_: records: {packages = builtins.attrNames records;}) expanded.contexts;
+    };
   externalId = lib.findFirst (lib.hasPrefix "itoa-") null (builtins.attrNames lock.packages);
   evaluatesWithout = fields: let
     workspace = (import ../../lib/mk-workspace.nix {inherit pkgs lib;}) {

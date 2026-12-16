@@ -69,7 +69,7 @@ fn real_cargo_preserves_target_names_and_resolved_edge_bindings() {
     let lock = create_lock(&metadata.stdout, &cargo_lock).expect("generated lock");
     let text = String::from_utf8(bloomery_lockfile::serialize_candidate(&lock).unwrap()).unwrap();
     let data: toml::Value = toml::from_str(&text).unwrap();
-    assert_eq!(data["version"].as_integer(), Some(6));
+    assert_eq!(data["version"].as_integer(), Some(7));
     assert_eq!(
         data["packages"]["different-name-1.0.0"]["lib-name"].as_str(),
         Some("actual_library")

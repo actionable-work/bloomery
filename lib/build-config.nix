@@ -3,7 +3,7 @@
   lib ? pkgs.lib,
 }: let
   inherit (builtins) attrNames elem filter isAttrs isInt isList isString;
-  currentConfigVersion = 3;
+  currentConfigVersion = 4;
   licenses = import ./workspace/license-config.nix {inherit lib;};
   packageSelectorPattern = "[A-Za-z0-9][A-Za-z0-9_-]*(@[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?)?";
   advisoryIdPattern = "RUSTSEC-[0-9]{4}-[0-9]{4}";
@@ -96,7 +96,7 @@
     exceptionKeys = ["maxCyclomatic" "maxFunctionTokens" "maxNesting" "maxCrateSloc"];
     default = {
       enable = false;
-      baseline = ".bloomery/code-health-summary.json";
+      baseline = ".bloomery/code-health-summary.toml";
       minCrateScore = 80;
       minWorkspaceScore = 80;
       maxRegression = 2;
@@ -215,7 +215,7 @@
     limits = ["rustTestMs" "binaryMs" "playwrightTestMs" "checkMs" "wallMultiplier"];
     margins = ["regressionPercent" "regressionMs" "maxExceptionsPerCrate" "maxReplays"];
     config = checkTable "checks.testDuration" (["enable" "baseline"] ++ limits ++ margins) value;
-    baseline = config.baseline or ".bloomery/test-duration-summary.json";
+    baseline = config.baseline or ".bloomery/test-duration-summary.toml";
     positive = key: let n = config.${key} or 1; in isInt n && n > 0;
     unsigned = key: let n = config.${key} or 0; in isInt n && n >= 0 && n <= 4294967295;
   in
@@ -223,8 +223,8 @@
     then throw "bloomery: checks.testDuration.enable must be a boolean"
     else if !(builtins.all positive limits && builtins.all unsigned margins)
     then throw "bloomery: checks.testDuration requires positive integer limits and unsigned margins and cap"
-    else if !(isString baseline && baseline != healthBaseline && lib.hasSuffix ".json" baseline && builtins.all (part: builtins.match "[[:space:]]*" part == null && !(elem part ["." ".."])) (lib.splitString "/" baseline))
-    then throw "bloomery: checks.testDuration.baseline must be a repository-relative .json file"
+    else if !(isString baseline && baseline != healthBaseline && lib.hasSuffix ".toml" baseline && builtins.all (part: builtins.match "[[:space:]]*" part == null && !(elem part ["." ".."])) (lib.splitString "/" baseline))
+    then throw "bloomery: checks.testDuration.baseline must be a repository-relative .toml file"
     else config;
 
   checkSlowTests = value: let
@@ -554,10 +554,10 @@
     in
       if !(builtins.isBool (config.enable or false) && positive "thunks" && positive "allocatedBytes" && isInt percent && percent >= 0 && percent <= 4294967295)
       then throw "bloomery: checks.evalCost requires boolean enable, positive integer limits and unsigned regressionPercent"
-      else if (config.enable or false) && elem ".bloomery/eval-cost-summary.json" [(rawChecks.codeHealth.baseline or null) (rawChecks.testDuration.baseline or null)]
+      else if (config.enable or false) && elem ".bloomery/eval-cost-summary.toml" [(rawChecks.codeHealth.baseline or null) (rawChecks.testDuration.baseline or null)]
       then throw "bloomery: evaluation costs require a distinct baseline"
       else config;
-    checkedDuration = checkDuration (rawChecks.codeHealth.baseline or ".bloomery/code-health-summary.json") (rawChecks.testDuration or {});
+    checkedDuration = checkDuration (rawChecks.codeHealth.baseline or ".bloomery/code-health-summary.toml") (rawChecks.testDuration or {});
     checkedSlowTests = checkSlowTests (rawChecks.slowTests or {});
     checkedClippySuppressions = lib.optionalAttrs (rawChecks ? clippySuppressions) {clippySuppressions = checkClippySuppressions rawChecks.clippySuppressions;};
     checkedUnusedDependencies = lib.optionalAttrs (rawChecks ? unusedDependencies) {unusedDependencies = checkUnusedDependencies rawChecks.unusedDependencies;};

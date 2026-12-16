@@ -83,4 +83,4 @@ Defaults allow 2 million thunks and 256 MiB per project check. CPU is
 diagnostic. A previously accepted excess has 10 percent headroom per
 metric until explicitly removed. Isolate modules, share evaluations, move
 assertions into builders and separate expensive integration work before
-reviewing any increase. Commit the reviewed .bloomery/eval-cost-summary.json.
+reviewing any increase. Commit the reviewed .bloomery/eval-cost-summary.toml.

@@ -395,7 +395,7 @@ impl NixBackend for FakeNix {
         fs::write(log_path, &contents).expect("batch log");
         if self.force_manifest_failure {
             let run_directory = log_path.parent().unwrap().parent().unwrap();
-            fs::create_dir(run_directory.join("manifest.json"))
+            fs::create_dir(run_directory.join("manifest.toml"))
                 .expect("preempt manifest publication");
         }
         let mut build_started = Vec::new();
@@ -594,7 +594,7 @@ pub(super) fn fixture(with_flake: bool) -> (PathBuf, PathBuf) {
     fs::create_dir_all(root.join(".bloomery")).expect("configuration directory");
     fs::write(
         root.join(".bloomery/config.toml"),
-        "version = 3\n[specs]\ndir = \"specs\"\n\n[checks.specifications]\nenable = true\n\n[checks.codeHealth]\nenable = false\n",
+        "version = 4\n[specs]\ndir = \"specs\"\n\n[checks.specifications]\nenable = true\n\n[checks.codeHealth]\nenable = false\n",
     )
     .expect("configuration");
     let feature = root.join(".bloomery/specs/CLI/CHECK");
@@ -638,9 +638,9 @@ pub(super) fn fixture_without_specs(with_flake: bool, config: &str) -> (PathBuf,
     }
     fs::create_dir_all(root.join(".bloomery")).expect("configuration directory");
     let config = if config.contains("[checks.codeHealth]") {
-        format!("version = 3\n{config}")
+        format!("version = 4\n{config}")
     } else {
-        format!("version = 3\n{config}\n[checks.codeHealth]\nenable = false\n")
+        format!("version = 4\n{config}\n[checks.codeHealth]\nenable = false\n")
     };
     fs::write(root.join(".bloomery/config.toml"), config).expect("configuration");
     (root, cache)

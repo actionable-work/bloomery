@@ -1,4 +1,4 @@
-version = 3
+version = 4
 
 [build]
 cargoLock = "Cargo.lock" # Repository-relative path to Cargo.lock.
@@ -43,7 +43,7 @@ allow = []    # Exact Clippy lint names permitted in inline allow attributes.
 enable = true # Enable the inline Clippy suppression policy check.
 
 [checks.codeHealth]
-baseline = ".bloomery/code-health-summary.json" # Repository-relative reviewed code health snapshot.
+baseline = ".bloomery/code-health-summary.toml" # Repository-relative reviewed code health snapshot.
 # Soft production SLOC limit per crate used by code health scoring.
 crateSlocLimit = 1500       # Soft per-crate production SLOC limit used by code health scoring.
 cyclomaticLimit = 10        # Soft cyclomatic complexity limit used by code health scoring.
@@ -519,7 +519,7 @@ path = "packages/rust/libs/cli/config/src/lib.rs"                               
 reason = "One complete upgrade verifies recommended defaults, opt-in controls and stable insertion order together." # Reason for this specification policy exception or ownership.
 
 [checks.testDuration]
-baseline = ".bloomery/test-duration-summary.json"
+baseline = ".bloomery/test-duration-summary.toml"
 binaryMs = 15000
 checkMs = 180000
 enable = true

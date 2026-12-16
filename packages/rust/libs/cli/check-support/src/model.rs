@@ -395,7 +395,7 @@ pub fn evaluation_finding(
     Some(failure)
 }
 
-pub const EVALUATION_SUMMARY: &str = ".bloomery/eval-cost-summary.json";
+pub const EVALUATION_SUMMARY: &str = ".bloomery/eval-cost-summary.toml";
 
 pub fn finding(check: &str, code: &str, subject: &str, message: String) -> FailureDraft {
     FailureDraft {

@@ -19,7 +19,7 @@ evaluation errors that name the offending dependency.
 ## bloomery.lock
 
 A `bloomery.lock` supplies the resolved global package graph and one
-resolution context per workspace member. The builder reads versions 5 and 6 of the
+resolution context per workspace member. The builder reads versions 5, 6 and 7 of the
 [sync format](../../../CLI/SYNC/design/sync.md#bloomery-lock-format-and-publication).
 Version 6 adds crates.io publication times and yank status. Only `workspace:yanked`
 requires this release data. Direct users to run `bloomery sync` when it is missing.
@@ -28,7 +28,7 @@ Before consuming locked metadata, compare each raw member manifest with
 its recorded digest. A missing or different digest fails `workspace:lock` and
 blocks builds with the member name and instructions to run `bloomery sync`.
 Allow dev shell evaluation unless `checks.throwOnOutOfDate` requests strict evaluation.
-Reading a version-5 or version-6
+Reading a version-5, version-6 or version-7
 lock expands it to full records: a context package without a variant selection
 uses the global record, a selected variant replaces it, an edge without
 `extern-name` binds the dependency's `lib-name`, an edge without `kind` is
@@ -126,3 +126,12 @@ Graph resolution reads manifests, `Cargo.lock`, and `bloomery.lock` only. It
 never runs Cargo, imports from a derivation, or fetches sources during
 evaluation; derivation building and source fetching happen only when Nix
 realizes the graph.
+
+Version 7 derives context closures from selected edges. String edges select normal dependencies under their library name. Defaults are edition 2021, ordinary libraries, and for published packages a clear yank flag and src/lib.rs for libraries. An empty path suppresses the library path default.
+
+Expand selections references to the named member's variant map. Derive
+published library names by replacing package name hyphens with underscores
+unless an explicit name overrides the default. Empty names disable it.
+
+Versions 5 and 6 require explicit edition, proc-macro and context package
+lists. Reserve string edges, empty library overrides and selections for version 7.

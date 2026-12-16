@@ -40,7 +40,7 @@
       builtins.elem rel ["benchmarks" "lib" "benchmarks/fixtures" "benchmarks/quick"]
       || (lib.hasPrefix "lib/" rel
         && !(lib.hasSuffix ".test.nix" rel)
-        && !(builtins.elem rel ["lib/tests.nix" "lib/test-package.nix" "lib/test-lock.nix" "lib/check-catalog-budget.json"]))
+        && !(builtins.elem rel ["lib/tests.nix" "lib/test-package.nix" "lib/test-lock.nix"]))
       || lib.hasPrefix "benchmarks/quick/" rel
       || (lib.hasPrefix "benchmarks/fixtures/" rel && !(lib.hasSuffix ".gen" rel))
       || builtins.elem rel ["packages" "packages/rust" "packages/rust/bins" "packages/rust/libs" "packages/rust/libs/shared"]

@@ -83,16 +83,33 @@ impl CheckPlan {
     }
 }
 
+fn parse_expiries(text: &str) -> Result<BTreeMap<String, u64>, String> {
+    let mut deadlines = BTreeMap::new();
+    for line in text.lines() {
+        let (end, key) = line.split_once(' ').ok_or("missing yank exception key")?;
+        let end = end.parse::<u64>().map_err(|e| e.to_string())?;
+        if key.is_empty() || deadlines.insert(key.to_owned(), end).is_some() {
+            return Err("invalid yank exception key".into());
+        }
+    }
+    Ok(deadlines)
+}
+
 // A cached derivation can outlive its reviewed exceptions.
 fn check_yank_expiry(outputs: &[String]) -> Result<(), String> {
     for output in outputs {
-        let path = Path::new(output).join("yank-expiries.json");
-        if !path.try_exists().map_err(|e| e.to_string())? {
-            continue;
-        }
-        let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-        let deadlines: BTreeMap<String, u64> =
-            serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+        let deadlines = match std::fs::read_to_string(Path::new(output).join("yank-expiries.txt")) {
+            Ok(text) => parse_expiries(&text)?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                // Older cached outputs are immutable.
+                match std::fs::read(Path::new(output).join("yank-expiries.json")) {
+                    Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| e.to_string())?,
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                    Err(e) => return Err(e.to_string()),
+                }
+            }
+            Err(e) => return Err(e.to_string()),
+        };
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_err(|e| e.to_string())?
@@ -2308,6 +2325,7 @@ mod tests {
 
     #[test]
     #[cfg_attr(any(), bloomery("NIXLIB-GRAPH-POLICY-028"))]
+    #[cfg_attr(any(), bloomery("NIXLIB-GRAPH-POLICY-030"))]
     fn cached_success_expires_without_rebuilding() {
         let dir = std::env::temp_dir().join(format!("bloomery-expiry-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
@@ -2322,7 +2340,10 @@ mod tests {
         let valid = BTreeSet::from([output]);
         fs::write(&path, r#"{"demo@1.0.0":4102444800}"#).unwrap();
         assert!(plan.output_error(&valid).is_none());
-        fs::write(path, r#"{"demo@1.0.0":1}"#).unwrap();
+        fs::write(&path, r#"{"demo@1.0.0":1}"#).unwrap();
+        assert!(plan.output_error(&valid).is_some());
+        fs::remove_file(&path).unwrap();
+        fs::write(path.with_extension("txt"), "1 demo@1.0.0\n").unwrap();
         let error = plan.output_error(&valid).unwrap();
         fs::remove_dir_all(dir).unwrap();
         assert!(error.message.contains("demo@1.0.0 yank exception expired"));

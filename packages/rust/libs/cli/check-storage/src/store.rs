@@ -1,3 +1,4 @@
+use crate::artifact;
 use bloomery_check_support::context::CheckError;
 use bloomery_check_support::model::{
     CheckRecord, FailureLocation, FailureRecord, Notice, Outcome, RunMode, RunRecord, RunSelection,
@@ -21,7 +22,7 @@ mod flakes;
 
 static RUN_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
-const TEST_TIMINGS_FILE: &str = "test-timings.json";
+const TEST_TIMINGS_FILE: &str = "test-timings.toml";
 
 pub fn atomic_replace(destination: &Path, bytes: &[u8]) -> Result<(), String> {
     let parent = destination
@@ -150,21 +151,19 @@ pub fn validate_destination(
     Ok(destination)
 }
 
-pub fn write_summary(path: &Path, summary: &Value) -> Result<(), String> {
-    let mut bytes = serde_json::to_vec_pretty(summary).map_err(|e| e.to_string())?;
-    bytes.push(b'\n');
+pub fn write_artifact(path: &Path, summary: &Value) -> Result<(), String> {
+    let bytes = artifact::encode(summary.clone()).map_err(|e| e.to_string())?;
     atomic_replace(path, &bytes)
 }
 
 pub fn read_summary(path: &Path) -> Result<Option<Value>, String> {
+    super::decisions::require_migrated(path)?;
     let bytes = match std::fs::read(path) {
         Ok(bytes) => bytes,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e.to_string()),
     };
-    super::decisions::parse(&bytes)
-        .map(Some)
-        .map_err(|e| e.to_string())
+    super::decisions::parse(&bytes).map(Some)
 }
 
 #[derive(Clone, Default, PartialEq)]
@@ -176,7 +175,7 @@ pub fn read_duration_baseline(path: &Path) -> Result<DurationBaseline, String> {
     let Some(mut value) = read_summary(path)? else {
         return Ok(DurationBaseline::default());
     };
-    super::decisions::duration(&value)?;
+    value = super::decisions::duration(&value)?;
     if value["schema_version"] != 1 {
         return Err("unsupported test duration summary version".into());
     }
@@ -189,10 +188,8 @@ pub fn read_duration_baseline(path: &Path) -> Result<DurationBaseline, String> {
 }
 
 pub fn read_evaluation(directory: &Path) -> Result<Option<Value>, CheckError> {
-    match fs::read(directory.join("evaluation.json")) {
-        Ok(bytes) => serde_json::from_slice(&bytes)
-            .map(Some)
-            .map_err(|error| CheckError::retrieval(format!("invalid evaluation costs: {error}"))),
+    match artifact::read(&directory.join("evaluation.toml")) {
+        Ok(value) => Ok(Some(value)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(CheckError::retrieval(format!(
             "unable to read evaluation costs: {error}"
@@ -266,9 +263,8 @@ pub fn test_timing_row(
 }
 
 pub fn read_test_timings(directory: &Path) -> Result<Vec<Value>, CheckError> {
-    match fs::read(directory.join(TEST_TIMINGS_FILE)) {
-        Ok(bytes) => serde_json::from_slice(&bytes)
-            .map_err(|error| CheckError::retrieval(format!("invalid test timings: {error}"))),
+    match artifact::rows(&directory.join(TEST_TIMINGS_FILE)) {
+        Ok(rows) => Ok(rows),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
         Err(error) => Err(CheckError::retrieval(format!(
             "unable to read test timings: {error}"
@@ -277,7 +273,7 @@ pub fn read_test_timings(directory: &Path) -> Result<Vec<Value>, CheckError> {
 }
 
 /// File name of the complete health measurement retained in a run directory.
-const HEALTH_REPORT_FILE: &str = "health-report.json";
+const HEALTH_REPORT_FILE: &str = "health-report.toml";
 
 #[derive(Debug, Clone)]
 pub struct RunStore {
@@ -309,7 +305,12 @@ fn expire_evaluation_samples(directory: &Path) -> io::Result<()> {
         let entry = entry?;
         let path = entry.path();
         let temporary = path.extension() == Some(OsStr::new("tmp"));
-        if !temporary && path.extension() != Some(OsStr::new("json")) {
+        if !temporary
+            && !matches!(
+                path.extension().and_then(OsStr::to_str),
+                Some("json" | "toml")
+            )
+        {
             continue;
         }
         // Another workspace can prune the same directory concurrently.
@@ -407,13 +408,13 @@ impl RunStore {
         if allocation.id != record.id || record.root != self.root.to_string_lossy() {
             return Err("run manifest identity does not match its cache allocation".to_owned());
         }
-        let manifest = allocation.directory.join("manifest.json");
+        let manifest = allocation.directory.join("manifest.toml");
         if manifest.exists() {
             return Err("completed run manifests are immutable".to_owned());
         }
 
-        let temporary = allocation.directory.join("manifest.json.tmp");
-        let bytes = serde_json::to_vec(&record_to_json(record))
+        let temporary = allocation.directory.join("manifest.toml.tmp");
+        let bytes = artifact::encode(record_to_value(record))
             .map_err(|error| format!("unable to serialize run manifest: {error}"))?;
         write_private_file(&temporary, &bytes)
             .map_err(|error| format!("unable to write run manifest: {error}"))?;
@@ -430,7 +431,7 @@ impl RunStore {
             return Err(format!("invalid retained run ID '{id}'"));
         }
         let directory = self.namespace.join("runs").join(id);
-        let manifest = directory.join("manifest.json");
+        let manifest = artifact::existing(directory.join("manifest.toml"));
         let record = read_manifest(&manifest)?;
         self.validate_record(&record, id)?;
         Ok((record, directory))
@@ -460,7 +461,7 @@ impl RunStore {
                 continue;
             }
             let directory = entry.path();
-            let manifest = directory.join("manifest.json");
+            let manifest = artifact::existing(directory.join("manifest.toml"));
             if !manifest.exists() {
                 continue;
             }
@@ -512,8 +513,8 @@ impl RunAllocation {
         if rows.is_empty() {
             return Ok(());
         }
-        let temporary = self.directory.join("test-timings.json.tmp");
-        write_private_file(&temporary, &serde_json::to_vec(rows)?)?;
+        let temporary = self.directory.join("test-timings.toml.tmp");
+        write_private_file(&temporary, &artifact::encode(Value::Array(rows.to_vec()))?)?;
         fs::rename(temporary, self.directory.join(TEST_TIMINGS_FILE))
     }
 
@@ -525,7 +526,7 @@ impl RunAllocation {
             return Err("health report artifact already exists for this run".to_owned());
         }
         let temporary = self.directory.join(format!("{HEALTH_REPORT_FILE}.tmp"));
-        let bytes = serde_json::to_vec(report)
+        let bytes = artifact::encode(report.clone())
             .map_err(|error| format!("unable to serialize health report: {error}"))?;
         write_private_file(&temporary, &bytes)
             .map_err(|error| format!("unable to write retained health report: {error}"))?;
@@ -562,15 +563,15 @@ pub fn retain_derivation_records(
     lock.lock()
         .map_err(|error| format!("unable to lock derivation log cache: {error}"))?;
 
-    let snapshot = directory.join(format!("{key}.json"));
-    match fs::read(&snapshot) {
-        Ok(bytes) => serde_json::from_slice(&bytes)
+    let snapshot = directory.join(format!("{key}.toml"));
+    match artifact::read(&snapshot) {
+        Ok(value) => serde_json::from_value(value)
             .map_err(|error| format!("retained derivation log snapshot is invalid: {error}")),
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             let records = resolve();
-            let bytes = serde_json::to_vec(&records)
+            let bytes = artifact::encode(json!(records))
                 .map_err(|error| format!("unable to serialize derivation log snapshot: {error}"))?;
-            let temporary = directory.join(format!("{key}.json.tmp"));
+            let temporary = directory.join(format!("{key}.toml.tmp"));
             write_private_file(&temporary, &bytes)
                 .map_err(|error| format!("unable to retain derivation log snapshot: {error}"))?;
             fs::rename(&temporary, &snapshot)
@@ -586,10 +587,8 @@ pub fn retain_derivation_records(
 
 /// Read the health measurement retained in `run_directory`.
 pub fn read_retained_health_report(run_directory: &Path) -> Result<Value, String> {
-    let bytes = fs::read(run_directory.join(HEALTH_REPORT_FILE))
-        .map_err(|error| format!("no complete health report is retained for this run: {error}"))?;
-    serde_json::from_slice(&bytes)
-        .map_err(|error| format!("retained health report is malformed: {error}"))
+    artifact::read(&run_directory.join(HEALTH_REPORT_FILE))
+        .map_err(|error| format!("no complete health report is retained for this run: {error}"))
 }
 
 /// Open the workspace run store and load the named or latest run.
@@ -711,7 +710,7 @@ fn stable_hash(bytes: &[u8], seed: u64) -> u64 {
     })
 }
 
-fn record_to_json(record: &RunRecord) -> Value {
+fn record_to_value(record: &RunRecord) -> Value {
     let outcomes = record
         .outcomes
         .iter()
@@ -801,19 +800,17 @@ fn record_to_json(record: &RunRecord) -> Value {
 }
 
 fn read_manifest(path: &Path) -> Result<RunRecord, String> {
-    let bytes = fs::read(path).map_err(|error| {
+    let value = artifact::read(path).map_err(|error| {
         if error.kind() == io::ErrorKind::NotFound {
             format!("retained check run is unavailable: {}", path.display())
         } else {
             format!("unable to read retained check run: {error}")
         }
     })?;
-    let value: Value = serde_json::from_slice(&bytes)
-        .map_err(|error| format!("retained check manifest is invalid: {error}"))?;
-    record_from_json(&value)
+    record_from_value(&value)
 }
 
-fn record_from_json(value: &Value) -> Result<RunRecord, String> {
+fn record_from_value(value: &Value) -> Result<RunRecord, String> {
     if number(value, "version")? != 1 {
         return Err("unsupported retained check manifest version".to_owned());
     }
@@ -1084,6 +1081,7 @@ mod tests {
         fs::File::create(&fresh).unwrap();
         store.evaluation_cache().unwrap();
         assert!(stale.exists());
+        active.unlock().unwrap();
         drop(active);
         store.evaluation_cache().unwrap();
         assert!(!stale.exists());
@@ -1104,7 +1102,7 @@ mod tests {
         };
         for key in ["unused", "recent"] {
             samples.publish(key, Default::default()).unwrap();
-            fs::File::open(directory.join(format!("{key}.json")))
+            fs::File::open(directory.join(format!("{key}.toml")))
                 .unwrap()
                 .set_modified(std::time::UNIX_EPOCH)
                 .unwrap();
@@ -1135,17 +1133,17 @@ mod tests {
             }),
             ..run.outcomes[0].clone()
         });
-        let mut doc = super::record_to_json(&run);
+        let mut doc = super::record_to_value(&run);
         assert_eq!(doc["outcomes"][0]["built"], false);
         assert!(doc["outcomes"][0].get("duration_ms").is_none());
         assert_eq!(doc["outcomes"][1]["built"], true);
-        assert_eq!(super::record_from_json(&doc).unwrap(), run);
+        assert_eq!(super::record_from_value(&doc).unwrap(), run);
         doc["outcomes"][1]
             .as_object_mut()
             .unwrap()
             .remove("derivation");
         assert!(
-            super::record_from_json(&doc).unwrap().outcomes[1]
+            super::record_from_value(&doc).unwrap().outcomes[1]
                 .timing
                 .as_ref()
                 .unwrap()
@@ -1154,7 +1152,7 @@ mod tests {
         );
         doc.as_object_mut().unwrap().remove("total_ms");
         doc["outcomes"][0].as_object_mut().unwrap().remove("built");
-        assert_eq!(super::record_from_json(&doc).unwrap().total_ms, 120);
+        assert_eq!(super::record_from_value(&doc).unwrap().total_ms, 120);
         fs::remove_dir_all(root).unwrap();
         fs::remove_dir_all(cache).unwrap();
     }
@@ -1216,11 +1214,11 @@ mod tests {
 
         let mut record = sample_record(&store, first.id.clone());
         record.mode = RunMode::NoWrite;
-        record.health_baseline_path = Some(".bloomery/code-health-summary.json".to_owned());
+        record.health_baseline_path = Some(".bloomery/code-health-summary.toml".to_owned());
         record.health_baseline_refreshed = true;
         store.finalize(&first, &record).expect("finalize run");
-        assert!(first.directory.join("manifest.json").is_file());
-        assert!(!first.directory.join("manifest.json.tmp").exists());
+        assert!(first.directory.join("manifest.toml").is_file());
+        assert!(!first.directory.join("manifest.toml.tmp").exists());
         assert!(store.finalize(&first, &record).is_err());
 
         record.id = second.id.clone();
@@ -1232,7 +1230,7 @@ mod tests {
         assert_eq!(loaded.mode, RunMode::NoWrite);
         assert_eq!(
             loaded.health_baseline_path.as_deref(),
-            Some(".bloomery/code-health-summary.json")
+            Some(".bloomery/code-health-summary.toml")
         );
         assert!(loaded.health_baseline_refreshed);
         let _ = fs::remove_dir_all(root);

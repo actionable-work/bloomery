@@ -67,7 +67,8 @@ when counts agree.
 
 ## Decisions
 
-Use [decision file](../../../CLI/CHECK/design/decisions.md) validation and
+Use ASCII letters, digits, underscores and hyphens in nonempty benchmark key components. Reserve dots for separators.
+Use unique keys and deterministic two-space JSON with a final newline as the
 canonical encoding for `benchmarks/quick/budgets.json`. Schema version 1
 contains `schema_version` and an `accepted` map keyed by system, fixture,
 scenario, graph and metric joined with dots. Use `baseline` for the unedited

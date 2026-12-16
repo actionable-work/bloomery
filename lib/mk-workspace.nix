@@ -407,7 +407,7 @@ in
         actualHash = lockData."cargo-lock-hash" or lockData.cargo_lock_hash or null;
       in
         if !(builtins.elem (lockData.version or null) lockFormat.supportedVersions)
-        then throw "bloomery: Unsupported bloomery.lock version in '${lockName}'; expected version 5 or 6. Run 'bloomery sync' to regenerate it."
+        then throw "bloomery: Unsupported bloomery.lock version in '${lockName}'; expected version 5, 6 or 7. Run 'bloomery sync' to regenerate it."
         else if throwOnOutOfDate && stale != null
         then throw "bloomery: ${stale.package.name} manifest changed since bloomery.lock was generated; run bloomery sync"
         else if dependencyPolicyChecksEnabled && actualHash != expectedHash
@@ -1558,7 +1558,7 @@ in
             inherit package;
             inherit (package) name version;
             metadata =
-              if (lockManifest.version or null) == 6
+              if builtins.elem (lockManifest.version or null) [6 7]
               then lockManifest.packages.${package.id} or {}
               else {};
             pathText = "Cargo.lock";

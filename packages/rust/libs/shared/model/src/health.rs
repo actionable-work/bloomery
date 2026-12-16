@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Component, Path};
 use toml::Value;
 
-pub const DEFAULT_BASELINE: &str = ".bloomery/code-health-summary.json";
+pub const DEFAULT_BASELINE: &str = ".bloomery/code-health-summary.toml";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HealthWeights {

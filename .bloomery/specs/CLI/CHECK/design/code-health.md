@@ -147,11 +147,11 @@ lines are added to normal output.
 ## Baseline snapshots
 
 Commit reviewed reference floors at `checks.codeHealth.baseline` (default
-`.bloomery/code-health-summary.json`). Use [decision files](decisions.md).
+`.bloomery/code-health-summary.toml`). Use [decision files](decisions.md).
 Store `policy.scoring`, `policy.selection`, algorithm version 2,
 `workspace` and a `crates` map by manifest path. Each value in the map
-and the workspace value is a reference score from 0 to 10000 or null for
-inapplicable scopes. Apply maxRegression once to those references at
+has a `floor` field. It and `workspace` hold scores from 0 to 10000 or `"unscored"` for
+inapplicable scopes. Use `"all"` for unrestricted member selection. Apply maxRegression once to those references at
 comparison time. Reject invalid ranges and duplicate paths.
 
 Compare before any publication. A complete applicable write-mode health

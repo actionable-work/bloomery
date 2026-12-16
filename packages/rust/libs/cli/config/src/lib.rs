@@ -1,6 +1,7 @@
 mod document;
 mod error;
 mod upgrade;
+use bloomery_check_storage::decisions::legacy_summary;
 
 pub use error::{ConfigError, ConfigErrorKind};
 
@@ -252,9 +253,9 @@ fn upgrade_decisions(
     root: &Path,
     raw: Option<&toml::Value>,
     write: bool,
-) -> Result<Vec<String>, ConfigError> {
+) -> Result<upgrade::MigrationReport, ConfigError> {
     if !root.exists() {
-        return Ok(Vec::new());
+        return Ok(Default::default());
     }
     let path = |key| {
         catalog::effective_value(raw, &["checks", key, "baseline"])
@@ -264,7 +265,7 @@ fn upgrade_decisions(
     let timing = path("testDuration")?;
     let floors = path("codeHealth")?;
 
-    bloomery_check_storage::decisions::upgrade(root, &timing, &floors, write)
+    upgrade::summaries(root, &timing, &floors, write)
         .map_err(|error| ConfigError::failure(format!("{error}. Repair the decision file or restore it from version control, then rerun bloomery config upgrade.")))
 }
 
@@ -278,7 +279,14 @@ fn upgrade_workspace(
     warnings: &mut Vec<ConfigWarning>,
 ) -> Result<ConfigOutcome, ConfigError> {
     let migrate = |write| upgrade_decisions(root, raw, write);
-    let changes = migrate(false)?;
+    let preview = migrate(false)?;
+    if preview.needs_sync {
+        warnings.push(ConfigWarning::Decisions(
+            "Left bloomery.lock unchanged. After upgrading, run bloomery sync to regenerate it."
+                .into(),
+        ));
+    }
+    let changes = preview.files;
     let mut result = config_upgrade_outcome(
         &root.join(CONFIG_RELATIVE_PATH),
         contents,
@@ -437,7 +445,7 @@ mod tests {
     }
 
     fn seed(root: &Path, contents: &str) {
-        seed_raw(root, &format!("version = 3\n{contents}"));
+        seed_raw(root, &format!("version = 4\n{contents}"));
     }
 
     fn seed_raw(root: &Path, contents: &str) {
@@ -470,7 +478,7 @@ mod tests {
         assert!(report.warnings.contains(&ConfigWarning::CreatedConfig {
             path: CONFIG_RELATIVE_PATH.to_owned()
         }));
-        assert!(contents(&root).contains("version = 3"));
+        assert!(contents(&root).contains("version = 4"));
         assert!(contents(&root).contains("enable = false"));
         let _ = fs::remove_dir_all(root);
     }
@@ -486,7 +494,7 @@ mod tests {
         ] {
             let root = temp_root();
             run(&root, &operation).expect("mutator creates configuration");
-            assert_eq!(contents(&root), "version = 3\n", "{operation:?}");
+            assert_eq!(contents(&root), "version = 4\n", "{operation:?}");
             let _ = fs::remove_dir_all(root);
         }
     }
@@ -516,7 +524,7 @@ mod tests {
             let original = "checks.enable = true\n";
             seed_raw(&root, original);
             let error = run(&root, &operation).expect_err("missing version is rejected");
-            assert!(error.message().contains("version = 3"), "{error}");
+            assert!(error.message().contains("version = 4"), "{error}");
             assert_eq!(contents(&root), original);
             let _ = fs::remove_dir_all(root);
         }
@@ -547,7 +555,7 @@ mod tests {
         let root = temp_root();
         seed_raw(
             &root,
-            "version = 3 # preserve format comment\nchecks.enable = true\n",
+            "version = 4 # preserve format comment\nchecks.enable = true\n",
         );
 
         let error = run(
@@ -569,7 +577,7 @@ mod tests {
         .expect("set");
         run(&root, &ConfigOperation::Document).expect("document");
         let after_edit = contents(&root);
-        assert!(after_edit.contains("version = 3"), "{after_edit}");
+        assert!(after_edit.contains("version = 4"), "{after_edit}");
         assert!(
             after_edit.contains("# preserve format comment"),
             "{after_edit}"
@@ -584,7 +592,7 @@ mod tests {
         )
         .expect("unset");
         let after_unset = contents(&root);
-        assert!(after_unset.contains("version = 3"), "{after_unset}");
+        assert!(after_unset.contains("version = 4"), "{after_unset}");
         assert!(
             after_unset.contains("# preserve format comment"),
             "{after_unset}"
@@ -1045,7 +1053,7 @@ mod tests {
             other => panic!("unexpected outcome: {other:?}"),
         }
         let after = contents(&root);
-        assert!(after.contains("version = 3"));
+        assert!(after.contains("version = 4"));
         assert!(after.contains("enable = true"));
         assert!(after.contains("[checks.crates]\nenable = true"));
         assert!(after.contains("[checks.specifications]\nenable = true"));
@@ -1310,7 +1318,7 @@ mod tests {
                 ..
             } => {
                 assert_eq!(source_version, Some(1));
-                assert_eq!(target_version, Some(3));
+                assert_eq!(target_version, Some(4));
                 assert!(written);
             }
             other => panic!("unexpected outcome: {other:?}"),
@@ -1318,7 +1326,7 @@ mod tests {
 
         let after = contents(&root);
         let parsed = toml::from_str::<toml::Value>(&after).expect("migrated TOML");
-        assert_eq!(parsed["version"].as_integer(), Some(3));
+        assert_eq!(parsed["version"].as_integer(), Some(4));
         assert_eq!(
             parsed["build"]["cargoToml"].as_str(),
             Some("workspace/Cargo.toml")
@@ -1437,8 +1445,8 @@ mod tests {
         );
 
         let (source, target, parsed) = upgrade_v2(&root);
-        assert_eq!((source, target), (Some(2), Some(3)));
-        assert_eq!(parsed["version"].as_integer(), Some(3));
+        assert_eq!((source, target), (Some(2), Some(4)));
+        assert_eq!(parsed["version"].as_integer(), Some(4));
         let build = &parsed["build"];
         assert_eq!(strings(&build["flags"]["rustc"]), ["--cfg", "x"]);
         let release = &build["profile"]["release"];
@@ -1535,7 +1543,7 @@ mod tests {
                 ..
             } => {
                 assert_eq!(source_version, Some(1));
-                assert_eq!(target_version, Some(3));
+                assert_eq!(target_version, Some(4));
                 assert!(added.contains(&"checks.enable".to_owned()));
                 assert!(!written);
             }
@@ -1569,7 +1577,7 @@ mod tests {
                 ..
             } => {
                 assert_eq!(source_version, Some(1));
-                assert_eq!(target_version, Some(3));
+                assert_eq!(target_version, Some(4));
                 assert!(!written);
                 assert!(differences.iter().any(|record| {
                     record.key == "checks.crates.enable"
@@ -1713,7 +1721,7 @@ mod tests {
         assert!(report.warnings.contains(&ConfigWarning::CreatedConfig {
             path: CONFIG_RELATIVE_PATH.to_owned()
         }));
-        assert!(contents(&root).contains("version = 3"));
+        assert!(contents(&root).contains("version = 4"));
         assert!(contents(&root).contains("enable = true"));
         let _ = fs::remove_dir_all(root);
     }
@@ -1934,6 +1942,50 @@ mod tests {
             ".bloomery/test-duration-summary.json: unsupported duration summary. Repair the decision file or restore it from version control, then rerun bloomery config upgrade."
         );
         assert_eq!(contents(&root), original);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("PARSER-CONFIGURATION-VERSION-008"))]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-DECISION-009"))]
+    fn upgrade_migrates_custom_summary_paths() {
+        let root = temp_root();
+        seed_raw(
+            &root,
+            "version = 3\nchecks.testDuration.baseline = 'time.json'\nchecks.codeHealth.baseline = 'health.json'\n",
+        );
+        fs::write(
+            root.join("time.json"),
+            r#"{"schema_version":1,"accepted_ms":{"nix:s:id test":42}}"#,
+        )
+        .unwrap();
+        let upgrade = |dry_run| {
+            run(
+                &root,
+                &ConfigOperation::Upgrade {
+                    dry_run,
+                    diff: false,
+                },
+            )
+            .unwrap()
+        };
+        upgrade(true);
+        assert!(root.join("time.json").exists());
+        assert!(!root.join("time.toml").exists());
+        upgrade(false);
+        assert!(!root.join("time.json").exists());
+        let config: toml::Value = toml::from_str(&contents(&root)).unwrap();
+        assert_eq!(config["version"].as_integer(), Some(4));
+        for (key, path) in [("testDuration", "time.toml"), ("codeHealth", "health.toml")] {
+            assert_eq!(config["checks"][key]["baseline"].as_str(), Some(path));
+        }
+        assert_eq!(
+            bloomery_check_storage::store::read_duration_baseline(&root.join("time.toml"))
+                .unwrap()
+                .accepted["nix:s:id test"],
+            42
+        );
+        assert!(upgrade(false).warnings.is_empty());
         fs::remove_dir_all(root).unwrap();
     }
 }

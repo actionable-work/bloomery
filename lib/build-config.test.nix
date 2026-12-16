@@ -9,7 +9,7 @@
       toWorkspaceArgs = request: let
         config = request.config or {};
       in
-        rawLoader.toWorkspaceArgs (request // {config = {version = 3;} // config;});
+        rawLoader.toWorkspaceArgs (request // {config = {version = 4;} // config;});
     };
   options = import ./workspace/options.nix {inherit pkgs lib;};
 
@@ -656,7 +656,7 @@ in {
       });
       future = fails (rawLoader.toWorkspaceArgs {
         root = ./.;
-        config.version = 4;
+        config.version = 5;
       });
       old = fails (rawLoader.toWorkspaceArgs {
         root = ./.;
@@ -669,7 +669,7 @@ in {
       current =
         !fails (rawLoader.toWorkspaceArgs {
           root = ./.;
-          config.version = 3;
+          config.version = 4;
         });
     };
     expected = {
@@ -701,7 +701,7 @@ in {
       profileOptLevel = cfg.profile.optLevel;
     };
     expected = {
-      version = 3;
+      version = 4;
       libPackages = true;
       devPackages = true;
       linker = "mold";

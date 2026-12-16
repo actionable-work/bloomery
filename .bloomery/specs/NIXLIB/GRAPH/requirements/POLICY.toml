@@ -202,3 +202,10 @@ title = "Stale exceptions"
 manual = false
 design = "design/dependency-policy-checks.md#registry-releases"
 ears = { type = "event", trigger = "an exception matches no locked yanked crates.io version", system = "the yanked policy", action = "fail once per workspace with instructions to remove the stale exception" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-POLICY-030"
+title = "Read expiration records across cache versions"
+manual = false
+design = "design/dependency-policy-checks.md#registry-releases"
+ears = { type = "ubiquitous", system = "Bloomery", action = "enforce yank exception deadlines from line records and legacy cached JSON outputs" }
