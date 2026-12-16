@@ -31,7 +31,7 @@ pkgs.runCommand "test-timings" {
   }
   binary_records() {
     grep '^@bloomery-test-binary ' "$1" |
-      sed -E '/"wall_time_ms":0\.000\}$/!s/,"wall_time_ms":[0-9]+\.[0-9]{3}\}$/}/'
+      sed -E '/"wall_time_ms":0\.000\}$/!s/,"cpu_time_ms":[0-9]+,"wall_time_ms":[0-9]+\.[0-9]{3}\}$/}/'
   }
 
   log=${parallelLog}
@@ -44,10 +44,10 @@ pkgs.runCommand "test-timings" {
   test_record "$log" integration third third ok '[0-9]+'
   binary_records "$log" > actual
   diff -u - actual <<'LOG'
-  @bloomery-test-binary {"kind":"unit","binary":"runner","status":"ok"}
-  @bloomery-test-binary {"kind":"integration","binary":"first","status":"failed"}
-  @bloomery-test-binary {"kind":"integration","binary":"second","status":"failed"}
-  @bloomery-test-binary {"kind":"integration","binary":"third","status":"ok"}
+  @bloomery-test-binary {"kind":"unit","binary":"runner","plain_runner":true,"status":"ok"}
+  @bloomery-test-binary {"kind":"integration","binary":"first","plain_runner":true,"status":"failed"}
+  @bloomery-test-binary {"kind":"integration","binary":"second","plain_runner":true,"status":"failed"}
+  @bloomery-test-binary {"kind":"integration","binary":"third","plain_runner":true,"status":"ok"}
   LOG
 
   check_timeout() {
@@ -58,7 +58,7 @@ pkgs.runCommand "test-timings" {
     test_record "$log" "$kind" "$name" finished ok 60008
     binary_records "$log" > actual
     diff -u - actual <<LOG
-  @bloomery-test-binary {"kind":"$kind","binary":"$name","status":"timeout"}
+  @bloomery-test-binary {"kind":"$kind","binary":"$name","plain_runner":true,"status":"timeout"}
   LOG
   }
   check_timeout ${timeoutLog "src/lib.rs"} unit runner

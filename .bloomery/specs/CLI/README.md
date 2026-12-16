@@ -77,7 +77,7 @@ version output are
 served without a preflight. The shared `--no-write` policy rejects workspace
 mutations before command work; check execution instead verifies formatting
 without modifying workspace files. Write-mode check execution runs the formatter
-and refreshes a selected health baseline; check cache and Nix store writes
+and can initialize missing health floors. Check cache and Nix store writes
 remain enabled. Lockfiles remain unchanged. Config edits `.bloomery/config.toml`
 and leaves lockfiles and source unchanged. Config documentation edits only the comment layer of the
 configuration file. Spec editing changes only grouped requirement records and

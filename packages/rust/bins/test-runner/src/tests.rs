@@ -8,6 +8,7 @@ const LIMIT: Duration = Duration::from_secs(2);
 fn run(log: &str, code: Option<i32>) -> Run {
     Run {
         log: log.as_bytes().to_vec(),
+        cpu: Duration::ZERO,
         elapsed: Duration::from_micros(12007),
         exit: code.map(|n| ExitStatus::from_raw(n << 8)),
     }
@@ -55,6 +56,7 @@ test result: FAILED.
 #[test]
 #[cfg_attr(any(), bloomery("NIXLIB-GRAPH-DERIVATIONS-057"))]
 #[cfg_attr(any(), bloomery("NIXLIB-GRAPH-DERIVATIONS-058"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DURATION-036"))]
 fn names_round_trip_as_json() {
     let name = "quoted\"\\\t\u{1}λ";
     let mut out = Vec::new();
@@ -100,7 +102,7 @@ fn only_a_deadline_is_a_timeout() {
     ] {
         let output = report(run("", code));
         assert!(output.ends_with(&format!(
-            "\"status\":\"{status}\",\"wall_time_ms\":12.007}}\n"
+            "\"status\":\"{status}\",\"cpu_time_ms\":0,\"wall_time_ms\":12.007}}\n"
         )));
     }
 }

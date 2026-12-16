@@ -47,6 +47,7 @@ pub struct DiffRecord {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ConfigWarning {
+    Decisions(String),
     MissingFlake,
     MissingConfig { path: String },
     CreatedConfig { path: String },
@@ -247,6 +248,62 @@ fn config_upgrade_outcome(
     })
 }
 
+fn upgrade_decisions(
+    root: &Path,
+    raw: Option<&toml::Value>,
+    write: bool,
+) -> Result<Vec<String>, ConfigError> {
+    if !root.exists() {
+        return Ok(Vec::new());
+    }
+    let path = |key| {
+        catalog::effective_value(raw, &["checks", key, "baseline"])
+            .and_then(|v| v.as_str().map(str::to_owned))
+            .ok_or_else(|| ConfigError::failure("invalid decision path"))
+    };
+    let timing = path("testDuration")?;
+    let floors = path("codeHealth")?;
+
+    bloomery_check_storage::decisions::upgrade(root, &timing, &floors, write)
+        .map_err(|error| ConfigError::failure(format!("{error}. Repair the decision file or restore it from version control, then rerun bloomery config upgrade.")))
+}
+
+fn upgrade_workspace(
+    root: &Path,
+    contents: Option<&str>,
+    raw: Option<&toml::Value>,
+    exists: bool,
+    dry_run: bool,
+    diff: bool,
+    warnings: &mut Vec<ConfigWarning>,
+) -> Result<ConfigOutcome, ConfigError> {
+    let migrate = |write| upgrade_decisions(root, raw, write);
+    let changes = migrate(false)?;
+    let mut result = config_upgrade_outcome(
+        &root.join(CONFIG_RELATIVE_PATH),
+        contents,
+        raw,
+        exists,
+        dry_run,
+        diff,
+    )?;
+    if !changes.is_empty() && !dry_run && !diff {
+        migrate(true)?;
+        if let ConfigOutcome::Upgrade { written, .. } = &mut result {
+            *written = true;
+        }
+    }
+    if !changes.is_empty() || matches!(result, ConfigOutcome::Upgrade { written: true, .. }) {
+        let files = if changes.is_empty() {
+            String::new()
+        } else {
+            format!("Decision migration for {}. ", changes.join(", "))
+        };
+        warnings.push(ConfigWarning::Decisions(format!("{files}Wall multiplier defaults to 3, binary CPU base is 4 × binaryMs, checkMs warns, and static exceptions include recorded keys. First measurements enforce limits immediately. After upgrading, run bloomery check --init-durations and bloomery check --init-eval-costs for enabled budgets. Review the version control diff.")));
+    }
+    Ok(result)
+}
+
 /// Execute one config command against the repository rooted at `root`.
 pub fn run(root: &Path, operation: &ConfigOperation) -> Result<ConfigReport, ConfigError> {
     let resolved = resolve(operation)?;
@@ -331,13 +388,14 @@ pub fn run(root: &Path, operation: &ConfigOperation) -> Result<ConfigReport, Con
                 changed: removed || created,
             }
         }
-        Resolved::Upgrade { dry_run, diff } => config_upgrade_outcome(
-            &config_path,
+        Resolved::Upgrade { dry_run, diff } => upgrade_workspace(
+            root,
             contents.as_deref(),
             raw.as_ref(),
             exists,
             *dry_run,
             *diff,
+            &mut warnings,
         )?,
         Resolved::Document => {
             let mut document = editable_document(contents.as_deref())?;
@@ -1837,5 +1895,45 @@ mod tests {
             "{after}"
         );
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-DECISION-010"))]
+    fn upgrade_explains_budget_initialization() {
+        let root = temp_root();
+        seed(&root, "");
+        let report = run(
+            &root,
+            &ConfigOperation::Upgrade {
+                dry_run: false,
+                diff: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(report.warnings, [ConfigWarning::Decisions("Wall multiplier defaults to 3, binary CPU base is 4 × binaryMs, checkMs warns, and static exceptions include recorded keys. First measurements enforce limits immediately. After upgrading, run bloomery check --init-durations and bloomery check --init-eval-costs for enabled budgets. Review the version control diff.".into())]);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-DECISION-011"))]
+    fn invalid_decision_explains_recovery_before_config_changes() {
+        let root = temp_root();
+        seed(&root, "");
+        let original = contents(&root);
+        fs::write(root.join(".bloomery/test-duration-summary.json"), "{}").unwrap();
+        let error = run(
+            &root,
+            &ConfigOperation::Upgrade {
+                dry_run: false,
+                diff: false,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(
+            error.message(),
+            ".bloomery/test-duration-summary.json: unsupported duration summary. Repair the decision file or restore it from version control, then rerun bloomery config upgrade."
+        );
+        assert_eq!(contents(&root), original);
+        fs::remove_dir_all(root).unwrap();
     }
 }

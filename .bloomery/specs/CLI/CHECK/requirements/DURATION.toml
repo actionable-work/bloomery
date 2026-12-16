@@ -2,46 +2,11 @@ schema_version = 1
 group = "DURATION"
 
 [[requirements]]
-id = "CLI-CHECK-DURATION-001"
-title = "Configure duration budgets"
-manual = false
-design = "design/duration.md"
-ears = { type = "ubiquitous", system = "Bloomery", action = "offer opt-in test and build duration limits with template defaults and validated settings" }
-
-[[requirements]]
-id = "CLI-CHECK-DURATION-002"
-title = "Initialize the duration baseline"
-manual = false
-design = "design/duration.md"
-ears = { type = "event", trigger = "a write run first measures a check", system = "Bloomery", action = "accept its existing duration excesses" }
-
-[[requirements]]
-id = "CLI-CHECK-DURATION-003"
-title = "Limit new durations"
-manual = false
-design = "design/duration.md"
-ears = { type = "state", state = "a check has been measured previously", system = "Bloomery", action = "fail new tests, Rust binaries and derivations above their limits plus the noise margin" }
-
-[[requirements]]
-id = "CLI-CHECK-DURATION-004"
-title = "Bound accepted regressions"
-manual = false
-design = "design/duration.md"
-ears = { type = "ubiquitous", system = "Bloomery", action = "fail accepted durations only beyond both regression allowances without raising the baseline" }
-
-[[requirements]]
 id = "CLI-CHECK-DURATION-005"
 title = "Preserve cached budgets"
 manual = false
 design = "design/duration.md"
 ears = { type = "ubiquitous", system = "Bloomery", action = "ignore unbuilt checks and preserve their accepted durations" }
-
-[[requirements]]
-id = "CLI-CHECK-DURATION-006"
-title = "Retire recovered durations"
-manual = false
-design = "design/duration.md"
-ears = { type = "ubiquitous", system = "Bloomery", action = "remove accepted entries measured within budget in write mode" }
 
 [[requirements]]
 id = "CLI-CHECK-DURATION-007"
@@ -69,21 +34,7 @@ id = "CLI-CHECK-DURATION-010"
 title = "Limit crate exceptions"
 manual = false
 design = "design/duration.md"
-ears = { type = "ubiquitous", system = "Bloomery", action = "report slow exception counts and caps per crate in check health and fail above the cap" }
-
-[[requirements]]
-id = "CLI-CHECK-DURATION-011"
-title = "Record measured checks"
-manual = false
-design = "design/duration.md"
-ears = { type = "event", trigger = "a write run measures a successful check", system = "Bloomery", action = "persist its system-qualified identity even when all durations meet budget" }
-
-[[requirements]]
-id = "CLI-CHECK-DURATION-012"
-title = "Report first observations"
-manual = false
-design = "design/duration.md"
-ears = { type = "event", trigger = "a no-write run first measures a check", system = "Bloomery", action = "report its excesses without failing or changing the baseline" }
+ears = { type = "ubiquitous", system = "Bloomery", action = "fail above the static exception cap per crate or standalone suite" }
 
 [[requirements]]
 id = "CLI-CHECK-DURATION-013"
@@ -93,8 +44,337 @@ design = "design/duration.md"
 ears = { type = "event", trigger = "check --init-durations runs with budgets enabled in write mode", system = "Bloomery", action = "force fresh measurements for selected cached derivations including Rust and Playwright tests" }
 
 [[requirements]]
-id = "CLI-CHECK-DURATION-014"
-title = "Guard duration initialization"
+id = "CLI-CHECK-DURATION-016"
+title = "Serialize confirmation"
 manual = false
 design = "design/duration.md"
-ears = { type = "event", trigger = "duration initialization is requested without enabled budgets or in no-write mode", system = "Bloomery", action = "reject the request before building" }
+ears = { type = "ubiquitous", system = "Bloomery", action = "serialize confirmations" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-017"
+title = "Bound remeasurement"
+manual = false
+design = "design/duration.md"
+ears = { type = "event", trigger = "a binary qualifies for replay", system = "Bloomery", action = "confirm that binary at most once" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-018"
+title = "Clear transient excesses"
+manual = false
+design = "design/duration.md"
+ears = { type = "event", trigger = "a valid confirmation meets the wall ceiling", system = "Bloomery", action = "clear the corresponding provisional wall excess" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-019"
+title = "Require repeated wall excess"
+manual = false
+design = "design/duration.md"
+ears = { type = "event", trigger = "a valid confirmation repeats an original wall excess", system = "Bloomery", action = "fail a confirmed repeated excess for the same wall subject" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-020"
+title = "Require matching evidence"
+manual = false
+design = "design/duration.md"
+ears = { type = "unwanted_behavior", trigger = "confirmation omits or changes required subject coverage", system = "Bloomery", action = "fail the duration review" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-021"
+title = "Reject failed replays"
+manual = false
+design = "design/duration.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "fail verification when replay fails regardless of cached output validity" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-022"
+title = "Protect correctness outcomes"
+manual = false
+design = "design/duration.md"
+ears = { type = "unwanted_behavior", trigger = "a test fails or times out", system = "Bloomery", action = "retain the failure immediately and exclude the binary from replay" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-023"
+title = "Distinguish attempts"
+manual = false
+design = "design/duration.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "retain original and confirmation timings separately in the run" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-024"
+title = "Count recorded test allowances"
+manual = false
+design = "design/duration.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "charge each recorded individual accepted_ms key even on partial and cached runs" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-025"
+title = "Expand file exemptions"
+manual = false
+design = "design/duration.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "charge each test covered by a reasoned file exemption" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-026"
+title = "Count source reasons"
+manual = false
+design = "design/duration.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "count static attribute and tag exemptions independently of recorded keys" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-027"
+title = "Exclude aggregate ceilings"
+manual = false
+design = "design/duration.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "exclude derivation and binary allowances from the individual test cap" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-028"
+title = "Enforce caps independently"
+manual = false
+design = "design/duration.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "enforce exception limits even without a health report or fresh build" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-029"
+title = "Require an owner"
+manual = false
+design = "design/duration.md"
+ears = { type = "unwanted_behavior", trigger = "a full run finds a recorded individual key without a crate or suite", system = "Bloomery", action = "report the unowned key" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-030"
+title = "Count browser exemptions"
+manual = false
+design = "design/duration.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "count reasoned browser tags in their suite bucket" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-031"
+title = "Explain cap violations"
+manual = false
+design = "design/duration.md"
+ears = { type = "event", trigger = "a static exception count exceeds the configured cap", system = "Bloomery", action = "list contributing test identities with the owner, count and limit" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-032"
+title = "Require complete budget evidence"
+manual = false
+design = "design/duration.md"
+ears = { type = "unwanted_behavior", trigger = "a successful fresh build lacks required valid timing evidence", system = "Bloomery", action = "reject incomplete confirmation data" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-033"
+title = "Measure binary CPU"
+manual = false
+design = "design/duration.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "measure each Rust binary's user plus system CPU from its own child rusage" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-036"
+title = "Identify CPU scope"
+manual = false
+design = "design/duration.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "identify binary CPU milliseconds in timing rows" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-037"
+title = "Fail CPU regressions immediately"
+manual = false
+design = "design/duration.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "fail a CPU excess on either attempt without scheduling any replay of that binary" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-038"
+title = "Configure the wall guard"
+manual = false
+design = "design/duration.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "validate wallMultiplier as a positive integer defaulting to 3" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-039"
+title = "Derive wall limits"
+manual = false
+design = "design/duration.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "multiply the accepted wall reference or unlisted base with margin by wallMultiplier" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-040"
+title = "Preserve wall contracts"
+manual = false
+design = "design/duration.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "enforce timeout and deadline contracts on elapsed time independently of duration margins" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-041"
+title = "Preserve replay inputs"
+manual = false
+design = "design/duration.md"
+ears = { type = "event", trigger = "Bloomery selects confirmation candidates", system = "Bloomery", action = "replay only binaries marked by the plain Rust runner, preserving the original executable, selection and runtime inputs" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-043"
+title = "Use browser elapsed time"
+manual = false
+design = "design/duration.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "keep noninstrumented browser tests on wall time" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-044"
+title = "Report build latency"
+manual = false
+design = "design/duration.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "warn on checkMs excess without replaying the derivation" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-045"
+title = "Retain static sleep checks"
+manual = false
+design = "design/duration.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "keep static:slow-tests independent of duration decisions and replay outcomes" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-046"
+title = "Show exception totals"
+manual = false
+design = "design/duration.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "show static exception counts in available crate health reports" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-047"
+title = "Allow parallel CPU work"
+manual = false
+design = "design/duration.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "use four times binaryMs as the default binary CPU reference" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-048"
+title = "Compare rounded samples"
+manual = false
+design = "design/duration.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "compare summed samples rounded up to milliseconds against inclusive ceilings" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-049"
+title = "Diagnose new wall spikes"
+manual = false
+design = "design/duration.md"
+ears = { type = "event", trigger = "only the confirmation exceeds a wall ceiling", system = "Bloomery", action = "record a wall excess seen only on replay as diagnostic" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-050"
+title = "Confirm initialized samples"
+manual = false
+design = "design/duration.md"
+ears = { type = "event", trigger = "initialization captures fresh wall samples", system = "Bloomery", action = "apply the same wall confirmation policy to fresh initialization samples" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-051"
+title = "Configure duration budgets"
+manual = false
+design = "design/duration.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "offer opt-in elapsed test limits and binary CPU budgets with validated defaults" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-052"
+title = "Bound accepted regressions"
+manual = false
+design = "design/duration.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "apply the larger percentage or absolute margin to unlisted bases and binary CPU references" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-053"
+title = "Enforce read-only first observations"
+manual = false
+design = "design/duration.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "enforce the same duration gates in no-write mode on a first observation" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-054"
+title = "Drain parallel work"
+manual = false
+design = "design/duration.md"
+ears = { type = "event", trigger = "the parallel phase finishes", system = "Bloomery", action = "start pending confirmations" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-055"
+title = "Order confirmations"
+manual = false
+design = "design/duration.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "select binaries in stable order" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-056"
+title = "Share confirmations"
+manual = false
+design = "design/duration.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "share confirmation across aliases and cases" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-057"
+title = "Limit replay"
+manual = false
+design = "design/duration.md"
+ears = { type = "event", trigger = "Bloomery schedules confirmations", system = "Bloomery", action = "cap binary confirmations per run at maxReplays defaulting to three" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-058"
+title = "Report overflow"
+manual = false
+design = "design/duration.md"
+ears = { type = "unwanted_behavior", trigger = "the replay cap is exhausted", system = "Bloomery", action = "fail every remaining wall excess" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-059"
+title = "Force fresh confirmation"
+manual = false
+design = "design/duration.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "force each confirmation with a unique input and never reuse its evidence" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-060"
+title = "Adopt durations explicitly"
+manual = false
+design = "design/duration.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "add missing duration allowances only during explicit initialization" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-061"
+title = "Enforce first observations"
+manual = false
+design = "design/duration.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "apply configured limits immediately to subjects without accepted allowances" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-062"
+title = "Confirm wall excesses"
+manual = false
+design = "design/duration.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "select only successful Rust binaries with wall excesses alone for confirmation" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-063"
+title = "Preserve reviewed allowances"
+manual = false
+design = "design/duration.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "keep recovered duration allowances until explicit removal" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-064"
+title = "Retain coverage with the run"
+manual = false
+design = "design/duration.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "store measured check identities only in run data unless required by a decision" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-065"
+title = "Bound partial selection work"
+manual = false
+design = "design/duration.md"
+ears = { type = "event", trigger = "a partial selection runs", system = "Bloomery", action = "skip ownership validation and avoid catalog discovery or source scans solely for exception counting" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-066"
+title = "Group recorded Rust cases by crate"
+manual = false
+design = "design/duration.md"
+ears = { type = "event", trigger = "a recorded Rust case has no source exception", system = "Bloomery", action = "charge its crate independently of the check attribute suffix" }

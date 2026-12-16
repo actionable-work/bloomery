@@ -89,14 +89,14 @@ id = "CLI-CHECK-FORMAT-013"
 title = "Catalog formatter runs without flake evaluation"
 manual = false
 design = "design/workspace-check.md#formatting-execution"
-ears = { type = "event", trigger = "write-mode formatting runs and the host system catalog records a formatter", system = "bloomery check", action = "realize the recorded formatter derivation and execute its program from the workspace root without invoking nix fmt" }
+ears = { type = "event", trigger = "write-mode formatting runs and the discovered host system catalog records a formatter", system = "bloomery check", action = "realize the recorded formatter derivation and execute its program from the workspace root without invoking nix fmt" }
 
 [[requirements]]
 id = "CLI-CHECK-FORMAT-014"
 title = "Generic flakes format with nix fmt"
 manual = false
 design = "design/workspace-check.md#formatting-execution"
-ears = { type = "event", trigger = "write-mode formatting runs and the flake provides no host system catalog output", system = "bloomery check", action = "invoke nix fmt once from the workspace root" }
+ears = { type = "event", trigger = "write-mode formatting runs and no host system catalog is available", system = "bloomery check", action = "invoke nix fmt once from the workspace root" }
 
 [[requirements]]
 id = "CLI-CHECK-FORMAT-015"

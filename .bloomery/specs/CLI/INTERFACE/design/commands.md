@@ -124,9 +124,8 @@ selected suite; list discovers checks, failures pages retained failures, and
 details seeks within retained failure output. Timings ranks builds, tests
 or binaries. Flakes lists local evidence by default. A repeat count and
 selector request new seeded Rust builds. Health retrieves retained crate
-and workspace scores. A normal write-mode check refreshes the configured
-baseline after a complete selected health measurement; health update explicitly
-publishes a retained measurement. See
+and workspace scores. A passing write-mode health check initializes absent floors.
+Health update explicitly publishes reviewed floors from a retained report. See
 [code health](../../CHECK/design/code-health.md#baseline-snapshots). Build
 realizes the selected production packages and reports their output store paths.
 Retrieval never executes tests or builds. Config commands are specified

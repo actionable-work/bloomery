@@ -306,7 +306,7 @@ fn finish_build(state: &mut CollectorState, drv: String) {
     }
 }
 
-fn parse_test(payload: &str, binary: bool) -> Option<TestTiming> {
+pub fn parse_test(payload: &str, binary: bool) -> Option<TestTiming> {
     let value: Value = serde_json::from_str(payload).ok()?;
     let field = |key: &str| {
         value
@@ -350,6 +350,8 @@ fn parse_test(payload: &str, binary: bool) -> Option<TestTiming> {
         None => return None,
     };
     Some(TestTiming {
+        plain_runner: value["plain_runner"] == true,
+        cpu_time_ms: value.get("cpu_time_ms").and_then(Value::as_u64),
         kind,
         source,
         test,

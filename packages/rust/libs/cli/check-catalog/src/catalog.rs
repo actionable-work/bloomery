@@ -243,6 +243,15 @@ impl EvalCost {
 pub use bloomery_check_support::model::HuntVariant;
 
 pub trait NixBackend: Send + Sync {
+    fn confirm(
+        &self,
+        _root: &Path,
+        _id: &str,
+        _selector: &str,
+        _nonce: &str,
+    ) -> Result<Vec<bloomery_check_support::progress::TestTiming>, String> {
+        Err("binary confirmation unavailable".into())
+    }
     fn eval_cost(
         &self,
         _root: &Path,
@@ -640,7 +649,79 @@ pub fn hunt_expression(attributes: &[&str], first: u64, repeat: u32) -> String {
     )
 }
 
+fn confirmation_expression(name: &str, selector: &str, nonce: &str) -> String {
+    format!(
+        "checks: (checks.{}.overrideAttrs {{ BLOOMERY_REPLAY = {}; BLOOMERY_NONCE = {}; allowSubstitutes = false; }}).drvPath",
+        nix_string_literal(name),
+        nix_string_literal(selector),
+        nix_string_literal(nonce)
+    )
+}
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DURATION-059"))]
+fn confirmation_inputs_are_unique() {
+    let first = confirmation_expression("demo:test", "integration:one", "r1");
+    assert_ne!(
+        first,
+        confirmation_expression("demo:test", "integration:one", "r2")
+    );
+    assert!(first.contains("allowSubstitutes = false"));
+    assert!(first.contains("integration:one"));
+}
+
 impl NixBackend for NixCli {
+    fn confirm(
+        &self,
+        root: &Path,
+        id: &str,
+        selector: &str,
+        nonce: &str,
+    ) -> Result<Vec<bloomery_check_support::progress::TestTiming>, String> {
+        let (system, name) = parse_nix_id(id).ok_or("invalid confirmation check")?;
+        let projection = confirmation_expression(name, selector, nonce);
+        let mut args = eval_base_args();
+        args.extend([
+            "--raw".into(),
+            format!(".#checks.{system}").into(),
+            "--apply".into(),
+            projection.into(),
+        ]);
+        let drv =
+            String::from_utf8(self.run_catalog_command(root, &args, "confirmation planning")?)
+                .map_err(|e| e.to_string())?;
+        if !valid_derivation_path(&drv) {
+            return Err("invalid confirmation derivation".into());
+        }
+        let mut args = batch_build_args(&[drv], true);
+        args.extend(["--log-format".into(), "internal-json".into(), "-L".into()]);
+        let output = self.run_catalog_output(root, &args, "binary confirmation")?;
+        if !output.status.success() {
+            return Err(format!("confirmation failed for {id} {selector}"));
+        }
+        let mut rows = Vec::new();
+        for line in String::from_utf8_lossy(&output.stderr).lines() {
+            let Some(json) = line.strip_prefix("@nix ") else {
+                continue;
+            };
+            let Ok(event) = serde_json::from_str::<serde_json::Value>(json) else {
+                continue;
+            };
+            if event["type"] != 101 {
+                continue;
+            }
+            let Some((tag, payload)) = event["fields"][0].as_str().and_then(|s| s.split_once(' '))
+            else {
+                continue;
+            };
+            if matches!(tag, "@bloomery-test" | "@bloomery-test-binary") {
+                rows.push(
+                    bloomery_nix_progress::parse_test(payload, tag.ends_with("-binary"))
+                        .ok_or("malformed replay timing")?,
+                );
+            }
+        }
+        Ok(rows)
+    }
     fn eval_cost(
         &self,
         root: &Path,
@@ -1416,7 +1497,6 @@ pub fn discover_catalog(
     Ok(discovered)
 }
 
-#[cfg(test)]
 pub fn parse_nix_id(id: &str) -> Option<(&str, &str)> {
     let value = id.strip_prefix("nix:")?;
     let (system, attribute) = value.split_once(':')?;

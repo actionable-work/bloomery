@@ -29,13 +29,9 @@ in place of f1. Omitting the run selects the latest completed run.
    Page through longer logs with `bloomery check details f1 --run RUN --offset 0 --limit 40`.
 3. Inspect scores and deltas with `bloomery check health --run RUN`.
 
-A complete selected health measurement in write mode rewrites the baseline
-at `checks.codeHealth.baseline` even if checks fail. Review the original
-deltas before rerunning. A rerun can compare against the rewritten baseline
-and hide a regression. Fix regressions and review the diff. Include the
-intended baseline change in the commit when committing the work.
-Use `bloomery check health update --run RUN` only to explicitly save a fresh
-retained measurement, for example after read-only verification.
+A passing write-mode health check initializes missing floors at
+`checks.codeHealth.baseline`. Compare with existing floors and use
+`bloomery check health update --run RUN` to publish reviewed changes.
 
 ## Locate the cost
 
@@ -51,16 +47,16 @@ enabled, run `bloomery check --init-durations` and
 The first rebuilds cached selections including Playwright. The second
 profiles project checks independently of builds. Commit the reviewed
 test-duration-summary.json and eval-cost-summary.json under .bloomery.
-A first write accepts existing excesses per check, including new tests in
-that edit. Read-only CI reports them as notices. Reinitializing enforces
-existing allowances. See the Nix checks skill for evaluation findings.
+Only initialization adopts new excesses. Review increases and removals
+explicitly. See the Nix checks skill for evaluation findings.
 
-Duration limits in milliseconds default to 5000 per Rust test, 15000 per
-Rust binary, 10000 per Playwright test and 180000 per build. After adoption,
-take the larger of the limit and accepted time. A finding requires exceeding
-that reference by more than the larger of 50 percent or 2000 ms. Use
-`bloomery check details f1 --run RUN` to compare elapsed time, budget and
-allowance. Control time, shrink fixtures, split independent cases and
+Rust cases have a 5000 ms base and Playwright cases 10000 ms. The binary
+wall base is 15000 ms and its CPU budget starts at four times that.
+`checks.testDuration.wallMultiplier` defaults to 3. Apply it to the accepted
+wall time or, for unlisted subjects, the base plus margin (50 percent or 2000 ms,
+whichever is larger). Build duration is advisory. Confirm Rust wall excesses
+serially up to `checks.testDuration.maxReplays` (default 3). Control time,
+shrink fixtures, split independent cases and
 share setup before recording a justified exception. Aggregate limits
 still apply. Check `bloomery check health` for Rust exception counts
 (default maximum five per crate).

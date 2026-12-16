@@ -1,4 +1,5 @@
 [dependencies]
+bloomery-check-storage = { workspace = true }
 bloomery-cli-types = { workspace = true }
 bloomery-model = { workspace = true }
 serde = { workspace = true }

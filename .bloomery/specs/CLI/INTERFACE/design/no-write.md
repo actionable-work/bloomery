@@ -36,12 +36,9 @@ Without `--no-write`, every valid check execution runs the flake's default
 formatter before selected checks, in place of the native
 `checks.<system>."core:treefmt-check"` derivation. It leaves formatter edits in the workspace. When
 `static:code-health` is enabled and selected, check compares its measurement
-with the configured baseline and atomically replaces the baseline after a
-complete measurement. Refresh occurs even when health policy gates or unrelated
-checks fail. A failed formatter preflight, incomplete health measurement,
-or cancellation or interruption before measurement completes does not refresh
-the baseline. Health remains opt-in and selectors continue to control its
-measurement.
+with the configured baseline and initializes missing floors only on a complete
+passing health measurement. Existing floors require explicit health update.
+Health remains opt-in and selectors control its measurement.
 
 With `--no-write`, check does not run the formatter. It includes the native
 `checks.<system>."core:treefmt-check"` derivation for every selected system,
@@ -51,7 +48,7 @@ regular Nix check selection, batching, failure retention, and fail-fast rules.
 It checks the files in its configured source set; untracked files omitted by
 that source set are not validated. All selected checks, including health, run
 against the workspace as found. Health may read and compare the configured
-baseline but never replaces it. Duration and evaluation budgets report initial excesses as notices and leave
+baseline but never replaces it. Duration and evaluation budgets enforce initial limits and leave
 both summaries intact. The run cache and Nix store can still change.
 
 Check run records and summaries identify whether the run used write mode or

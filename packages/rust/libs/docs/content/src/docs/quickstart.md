@@ -144,10 +144,21 @@ bloomery check --init-eval-costs
 
 The first rebuilds cached checks including Playwright. The second refreshes
 project evaluation costs. Commit `.bloomery/test-duration-summary.json` and
-`.bloomery/eval-cost-summary.json`. First measurements in write mode accept
-existing excesses per check. Use `bloomery check --no-write` in CI for notices
-on first excesses and failures on later regressions. Reinitializing preserves
-existing limits.
+`.bloomery/eval-cost-summary.json`. Only initialization adds missing allowances.
+Ordinary checks enforce the configured limits on first observation.
+Review increases and removals explicitly.
+
+### Release notes for duration budgets
+
+Run `bloomery config upgrade` and review the decision file diff. Config
+format 3 adds optional `checks.testDuration.wallMultiplier` (3) and
+`checks.testDuration.maxReplays` (3). Rust binaries use user plus system CPU
+with a base of four times binaryMs. Wall ceilings multiply the accepted
+value or, for unlisted subjects, the base plus margin. Only successful Rust binaries with
+wall excesses alone qualify for serial confirmation. Cached outputs can hide
+an earlier excess. Build checkMs now warns. Static exception counts include
+recorded test keys, attributes, tags and tests covered by file exceptions.
+Existing health floors change only with `bloomery check health update`.
 
 ### Reading check results
 

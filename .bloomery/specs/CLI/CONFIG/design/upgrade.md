@@ -132,3 +132,9 @@ Materializing or explicitly setting a key always takes precedence and suppresses
 the corresponding [sync recommendation](../../SYNC/design/sync.md#recommendations);
 after upgrade, formerly recommended keys are reported as configured rather than
 missing.
+
+Validate and migrate [decision files](../../CHECK/design/decisions.md) at configured paths in place on writing upgrades, including format 3. Report changed paths and the new duration policy once.
+
+Reject invalid decisions before writing config. Identify the file and explain how to repair or restore it and retry.
+After upgrade, recommend `bloomery check --init-durations` and
+`bloomery check --init-eval-costs` for enabled budgets.

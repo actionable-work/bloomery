@@ -49,6 +49,8 @@ pub struct TestTimings {
 }
 
 pub struct TestTiming {
+    pub plain_runner: bool,
+    pub cpu_time_ms: Option<u64>,
     pub kind: String,
     pub source: String,
     pub test: Option<String>,
