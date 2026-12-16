@@ -7,6 +7,7 @@ pub const DISPLAY_RECORD_BYTE_LIMIT: usize = 512;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {
+    CachedByOutput,
     Passed,
     Failed,
     Blocked,
@@ -15,8 +16,13 @@ pub enum Outcome {
 }
 
 impl Outcome {
+    pub fn passed(self) -> bool {
+        matches!(self, Self::Passed | Self::CachedByOutput)
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
+            Self::CachedByOutput => "cached_by_output",
             Self::Passed => "passed",
             Self::Failed => "failed",
             Self::Blocked => "blocked",
@@ -27,6 +33,7 @@ impl Outcome {
 
     pub fn parse(value: &str) -> Option<Self> {
         match value {
+            "cached_by_output" => Some(Self::CachedByOutput),
             "passed" => Some(Self::Passed),
             "failed" => Some(Self::Failed),
             "blocked" => Some(Self::Blocked),
@@ -205,10 +212,21 @@ pub struct RunRecord {
 }
 
 impl RunRecord {
+    pub fn reused(&self) -> usize {
+        self.outcomes
+            .iter()
+            .filter(|r| r.outcome == Outcome::CachedByOutput)
+            .count()
+    }
+
     pub fn counts(&self) -> BTreeMap<&'static str, usize> {
         let mut counts = BTreeMap::new();
         for outcome in &self.outcomes {
-            let name = outcome.outcome.as_str();
+            let name = if outcome.outcome.passed() {
+                "passed"
+            } else {
+                outcome.outcome.as_str()
+            };
             *counts.entry(name).or_insert(0) += 1;
         }
         counts

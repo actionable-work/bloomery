@@ -157,6 +157,7 @@ impl CheckGate for CheckCommandGate {
             systems: systems.to_vec(),
             jobs: None,
             fail_fast: false,
+            no_cutoff: false,
             init_durations: false,
             init_eval_costs: false,
             eval_costs: None,

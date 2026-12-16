@@ -865,6 +865,7 @@ fn fail_fast_batch_omits_keep_going_and_cancels_its_owned_process() {
     let (sender, _receiver) = std::sync::mpsc::channel();
     let progress = ProgressSink::new(sender, false).with_run_start(Instant::now());
     let plans = [CheckPlan {
+        cutoff: None,
         attribute: "one".into(),
         derivation: Some(SHARED.into()),
         eval_error: None,
@@ -2014,6 +2015,7 @@ fn observed_outputs_require_no_final_query() {
     let (root, cache) = fixture(true);
     let script = NixFixture::new(&root);
     let plan = CheckPlan {
+        cutoff: None,
         attribute: "web".into(),
         derivation: Some(SHARED.into()),
         eval_error: None,
@@ -2188,4 +2190,68 @@ fn subprocess_invocation_budgets() {
     );
     fs::remove_dir_all(root).unwrap();
     fs::remove_dir_all(cache).unwrap();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-CUTOFF-002"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-CUTOFF-003"))]
+fn cutoff_adapter_realizes_inputs_and_reads_their_nar_hashes() {
+    let (root, cache) = fixture(true);
+    let link = cache.join("cutoff-root");
+    let mut script = NixFixture::new(&root);
+    let mut compute = |edit: &str, nar: &str| {
+        let package = format!("/nix/store/{edit}.drv");
+        let check = format!("/nix/store/{edit}-check.drv");
+        let graph = json!({"derivations": {
+            format!("{edit}.drv"): {"outputs":{"out":{"path":edit}}},
+            format!("{edit}-check.drv"): {
+                "inputs":{"drvs":{format!("{edit}.drv"):{"outputs":["out"]}}},
+                "outputs":{"out":{"path":format!("{edit}-check")}},
+                "env":{"script":format!("run /nix/store/{edit}")}
+            }
+        }});
+        script.expect(
+            &strings(&["derivation", "show", "--recursive", &check]),
+            &graph.to_string(),
+        );
+        script.expect(
+            &strings(&[
+                "build",
+                "--out-link",
+                link.to_str().unwrap(),
+                "--no-write-lock-file",
+                "--no-update-lock-file",
+                &format!("{package}^*"),
+            ]),
+            "",
+        );
+        let path = format!("/nix/store/{edit}");
+        script.expect(
+            &strings(&["path-info", "--json", "--offline", &path]),
+            &json!({path:{"narHash":nar}}).to_string(),
+        );
+        let plan = CheckPlan {
+            attribute: "runtime".into(),
+            derivation: Some(check),
+            cutoff: Some(vec![package]),
+            eval_error: None,
+            outputs: Vec::new(),
+        };
+        script
+            .backend()
+            .cutoff_key(
+                &root,
+                &link,
+                "nix:x86_64-linux:runtime",
+                &plan,
+                &CancellationToken::new(InterruptFlag::new()),
+            )
+            .unwrap()
+    };
+    let initial = compute("original", "sha256-a");
+    assert_eq!(initial, compute("comment", "sha256-a"));
+    assert_ne!(initial, compute("changed", "sha256-b"));
+    script.verify().unwrap();
+    fs::remove_dir_all(root.with_extension("nix-fixture")).unwrap();
+    fs::remove_dir_all(root).unwrap();
 }

@@ -2320,3 +2320,225 @@ fn full_checks_report_oversize_and_stale_custom_summaries() {
     fs::remove_dir_all(root).unwrap();
     fs::remove_dir_all(cache).unwrap();
 }
+
+fn cutoff_backend() -> FakeNix {
+    FakeNix {
+        names: vec!["runtime".into()],
+        cutoff: Some(Ok("a".repeat(64))),
+        ..Default::default()
+    }
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-CUTOFF-007"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-CUTOFF-008"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-CUTOFF-009"))]
+fn cutoff_reuses_selected_pass_until_bypassed() {
+    let (root, cache) = fixture(true);
+    let backend = cutoff_backend();
+    let mut args = request();
+    args.selectors = vec!["*:runtime".into()];
+    let run = |args, json| invoke(args, &root, &cache, &backend, json);
+    assert_eq!(run(args.clone(), true).0, std::process::ExitCode::SUCCESS);
+    let (status, out, _) = run(args.clone(), true);
+    assert_eq!(status, std::process::ExitCode::SUCCESS);
+    let json: Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(json["result"]["cached_by_output"], 1);
+    assert!(
+        json["result"]["reused_checks"][0]
+            .as_str()
+            .unwrap()
+            .ends_with(":runtime")
+    );
+    let (record, _) = RunStore::open(&root, Some(&cache))
+        .unwrap()
+        .latest()
+        .unwrap();
+    assert!(
+        record
+            .outcomes
+            .iter()
+            .any(|r| r.outcome == Outcome::CachedByOutput)
+    );
+    assert_eq!(json["result"]["counts"]["passed"], 2);
+    let (_, out, err) = run(args.clone(), false);
+    assert!(String::from_utf8_lossy(&[out, err].concat()).contains("1 cached by output"));
+    assert_eq!(backend.build_commands.load(Ordering::SeqCst), 1);
+    args.no_cutoff = true;
+    assert_eq!(run(args, true).0, std::process::ExitCode::SUCCESS);
+    assert_eq!(backend.build_commands.load(Ordering::SeqCst), 2);
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(cache).unwrap();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-CUTOFF-010"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-CUTOFF-011"))]
+fn cutoff_failure_and_key_errors_never_skip_work() {
+    let (root, cache) = fixture(true);
+    let mut backend = cutoff_backend();
+    backend.failing_attributes.push("runtime".into());
+    assert_eq!(
+        invoke(request(), &root, &cache, &backend, true).0,
+        std::process::ExitCode::FAILURE
+    );
+    backend.failing_attributes.clear();
+    assert_eq!(
+        invoke(request(), &root, &cache, &backend, true).0,
+        std::process::ExitCode::SUCCESS
+    );
+    backend.cutoff = Some(Err("missing NAR".into()));
+    let (status, out, _) = invoke(request(), &root, &cache, &backend, true);
+    assert_eq!(status, std::process::ExitCode::SUCCESS);
+    let json: Value = serde_json::from_slice(&out).unwrap();
+    assert!(
+        json["result"]["notices"]
+            .to_string()
+            .contains("missing NAR")
+    );
+    assert_eq!(backend.build_commands.load(Ordering::SeqCst), 3);
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(cache).unwrap();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-CUTOFF-010"))]
+fn interrupted_cutoff_miss_leaves_no_key() {
+    let (root, cache) = fixture(true);
+    let interrupt = InterruptFlag::new();
+    let backend = FakeNix {
+        interrupt_after_build: Some(interrupt.clone()),
+        ..cutoff_backend()
+    };
+    let (status, _, _) = invoke_with_interrupt(request(), &root, &cache, &backend, true, interrupt);
+    assert_eq!(status, std::process::ExitCode::from(130));
+    assert_eq!(backend.cutoff_links.lock().unwrap().len(), 1);
+    assert_eq!(backend.build_commands.load(Ordering::SeqCst), 1);
+    assert_eq!(backend.canceled_batches.load(Ordering::SeqCst), 0);
+    assert!(!backend.valid_outputs.lock().unwrap().is_empty());
+    let store = RunStore::open(&root, Some(&cache)).unwrap();
+    assert!(store.cutoff_keys().unwrap().is_empty());
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(cache).unwrap();
+}
+
+fn cutoff_namespace(root: &Path, cache: &Path) -> std::path::PathBuf {
+    let store = RunStore::open(root, Some(cache)).unwrap();
+    store
+        .allocate()
+        .unwrap()
+        .directory
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .to_owned()
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-CUTOFF-014"))]
+fn corrupt_and_oversized_cutoff_files_warn_once_then_heal() {
+    let (root, cache) = fixture(true);
+    let backend = cutoff_backend();
+    let path = cutoff_namespace(&root, &cache).join("cutoff-v1");
+    for bytes in [vec![255], b"bad key".to_vec(), vec![b'a'; 65 * 4096 + 1]] {
+        fs::write(&path, bytes).unwrap();
+        for expected in [0, 1] {
+            let (status, out, _) = invoke(request(), &root, &cache, &backend, true);
+            assert_eq!(status, std::process::ExitCode::SUCCESS);
+            let json: Value = serde_json::from_slice(&out).unwrap();
+            let notices = json["result"]["notices"].to_string();
+            assert_eq!(
+                notices.matches("cannot read cutoff cache").count(),
+                1 - expected
+            );
+            assert_eq!(fs::read_to_string(&path).unwrap(), "a".repeat(64));
+        }
+    }
+    assert_eq!(backend.build_commands.load(Ordering::SeqCst), 3);
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(cache).unwrap();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-CUTOFF-019"))]
+fn cutoff_save_warning_survives_finalization() {
+    let (root, cache) = fixture(true);
+    fs::create_dir(cutoff_namespace(&root, &cache).join("cutoff.lock")).unwrap();
+    assert_eq!(
+        invoke(request(), &root, &cache, &cutoff_backend(), true).0,
+        std::process::ExitCode::SUCCESS
+    );
+    let store = RunStore::open(&root, Some(&cache)).unwrap();
+    assert!(
+        store
+            .latest()
+            .unwrap()
+            .0
+            .notices
+            .iter()
+            .any(|n| n.message.contains("cannot save cutoff"))
+    );
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(cache).unwrap();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-CUTOFF-012"))]
+fn cutoff_hit_refreshes_oldest_entry_before_eviction() {
+    let (root, cache) = fixture(true);
+    let store = RunStore::open(&root, Some(&cache)).unwrap();
+    let key = "a".repeat(64);
+    store.record_cutoff(&[key.clone()].into()).unwrap();
+    store
+        .record_cutoff(&(0..4095).map(|i| format!("{i:064x}")).collect())
+        .unwrap();
+    let backend = cutoff_backend();
+    assert_eq!(
+        invoke(request(), &root, &cache, &backend, true).0,
+        std::process::ExitCode::SUCCESS
+    );
+    assert_eq!(backend.build_commands.load(Ordering::SeqCst), 0);
+    store.record_cutoff(&["f".repeat(64)].into()).unwrap();
+    assert!(store.cutoff_keys().unwrap().contains(&key));
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(cache).unwrap();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-CUTOFF-017"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-CUTOFF-018"))]
+fn parallel_cutoff_lookups_hold_distinct_roots_through_batch() {
+    let (root, cache) = fixture(true);
+    let backend = FakeNix {
+        names: vec!["one".into(), "two".into(), "three".into()],
+        cutoff_overlap: true,
+        ..cutoff_backend()
+    };
+    let mut args = request();
+    args.jobs = Some(2);
+    assert_eq!(
+        invoke(args, &root, &cache, &backend, true).0,
+        std::process::ExitCode::SUCCESS
+    );
+    assert_eq!(backend.maximum_active.load(Ordering::SeqCst), 2);
+    let (_, dir) = RunStore::open(&root, Some(&cache))
+        .unwrap()
+        .latest()
+        .unwrap();
+    let links = backend.cutoff_links.lock().unwrap();
+    assert_eq!(
+        links
+            .iter()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        3
+    );
+    assert!(
+        links
+            .iter()
+            .all(|link| link.starts_with(&dir) && !link.exists())
+    );
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(cache).unwrap();
+}

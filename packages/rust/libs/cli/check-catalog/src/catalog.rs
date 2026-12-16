@@ -3,7 +3,7 @@ use bloomery_check_support::model::{Notice, valid_system_name};
 use bloomery_check_support::private_file::{private_open_options, restrict_to_owner};
 use bloomery_check_support::progress::ProgressSink;
 use bloomery_nix::{
-    eval_base_args, evaluated_derivation, full_store_path, parse_cannot_build,
+    batch_build_args, eval_base_args, evaluated_derivation, full_store_path, parse_cannot_build,
     valid_derivation_path,
 };
 use bloomery_nix_progress::NixProgressCollector;
@@ -16,6 +16,8 @@ use std::path::Path;
 use std::process::{Command, ExitStatus, Output, Stdio};
 use std::thread;
 use std::time::Duration;
+
+mod cutoff;
 
 const LEGACY_CHECK_ATTRIBUTE: &str = "bloomery:check";
 
@@ -54,6 +56,7 @@ pub enum NixTaskResult<T> {
 /// One discovered check attribute and the evaluation result for its derivation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CheckPlan {
+    pub cutoff: Option<Vec<String>>,
     pub attribute: String,
     pub derivation: Option<String>,
     pub eval_error: Option<PlanError>,
@@ -246,6 +249,17 @@ pub use bloomery_nix::{EvalCost, EvalSamples, Projection};
 pub use bloomery_check_support::model::HuntVariant;
 
 pub trait NixBackend: Send + Sync {
+    fn cutoff_key(
+        &self,
+        _root: &Path,
+        _link: &Path,
+        _id: &str,
+        _plan: &CheckPlan,
+        _cancel: &CancellationToken,
+    ) -> Result<String, String> {
+        Err("cutoff unavailable".into())
+    }
+
     fn confirm(
         &self,
         _root: &Path,
@@ -708,6 +722,17 @@ fn profile_output(command: &mut Command, cancel: &CancellationToken) -> Result<V
 }
 
 impl NixBackend for NixCli {
+    fn cutoff_key(
+        &self,
+        root: &Path,
+        link: &Path,
+        id: &str,
+        plan: &CheckPlan,
+        cancel: &CancellationToken,
+    ) -> Result<String, String> {
+        self.compute_cutoff(root, link, id, plan, cancel)
+    }
+
     fn confirm(
         &self,
         root: &Path,
@@ -730,7 +755,7 @@ impl NixBackend for NixCli {
         if !valid_derivation_path(&drv) {
             return Err("invalid confirmation derivation".into());
         }
-        let mut args = batch_build_args(&[drv], true);
+        let mut args = batch_build_args(&[drv], true, None);
         args.extend(["--log-format".into(), "internal-json".into(), "-L".into()]);
         let output = self.run_catalog_output(root, &args, "binary confirmation")?;
         if !output.status.success() {
@@ -823,8 +848,11 @@ impl NixBackend for NixCli {
             if !paths.iter().all(|path| valid_derivation_path(path)) {
                 return Err("invalid hunting derivation".into());
             }
-            let output =
-                self.run_catalog_output(root, &batch_build_args(&paths, false), "hunt builds")?;
+            let output = self.run_catalog_output(
+                root,
+                &batch_build_args(&paths, false, None),
+                "hunt builds",
+            )?;
             let valid = if output.status.success() {
                 None
             } else {
@@ -1041,7 +1069,7 @@ impl NixBackend for NixCli {
             collector.set_output_metadata(metadata);
             collector.defer_unmapped_substitutions();
         }
-        let mut args = batch_build_args(&derivations, options.fail_fast);
+        let mut args = batch_build_args(&derivations, options.fail_fast, None);
         if options.rebuild {
             args.push("--rebuild".into());
         }
@@ -1397,12 +1425,16 @@ fn parse_recorded_catalog(value: &Value) -> Result<SystemCatalog, String> {
 fn plan_entry(attribute: &str, entry: &Value) -> CheckPlan {
     match evaluated_derivation(entry) {
         (true, Some(derivation)) => CheckPlan {
+            cutoff: entry
+                .get("cutoff")
+                .map(|v| serde_json::from_value(v.clone()).unwrap_or_default()),
             attribute: attribute.to_owned(),
             derivation: Some(derivation),
             eval_error: None,
             outputs: Vec::new(),
         },
         _ => CheckPlan {
+            cutoff: None,
             attribute: attribute.to_owned(),
             derivation: None,
             eval_error: Some(PlanError {
@@ -1717,26 +1749,6 @@ fn metadata_args() -> Vec<OsString> {
         .into_iter()
         .map(OsString::from)
         .collect()
-}
-
-fn batch_build_args(derivations: &[String], fail_fast: bool) -> Vec<OsString> {
-    let mut args = vec![
-        OsString::from("build"),
-        OsString::from("--no-link"),
-        OsString::from("--no-write-lock-file"),
-        OsString::from("--no-update-lock-file"),
-    ];
-    if !fail_fast {
-        args.push(OsString::from("--keep-going"));
-    }
-    args.extend(
-        derivations
-            .iter()
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .map(|derivation| OsString::from(format!("{derivation}^*"))),
-    );
-    args
 }
 
 fn validity_args() -> Vec<OsString> {
@@ -2215,8 +2227,8 @@ mod tests {
             "/nix/store/0123456789abcdfghijklmnpqrsvwxyz-first.drv".to_owned(),
             "/nix/store/0123456789abcdfghijklmnpqrsvwxyz-second.drv".to_owned(),
         ];
-        let build = strings(&batch_build_args(&derivations, false));
-        let fail_fast_build = strings(&batch_build_args(&derivations, true));
+        let build = strings(&batch_build_args(&derivations, false, None));
+        let fail_fast_build = strings(&batch_build_args(&derivations, true, None));
         let validity = strings(&validity_args());
         let format = strings(&format_args());
         for args in [&plan, &build, &format] {
@@ -2332,6 +2344,7 @@ mod tests {
         let path = dir.join("yank-expiries.json");
         let output = dir.display().to_string();
         let plan = super::CheckPlan {
+            cutoff: None,
             attribute: "workspace:yanked".into(),
             eval_error: None,
             derivation: None,

@@ -1,6 +1,36 @@
 //! Store paths, derivation paths, and `nix` invocation details.
 
+use std::collections::BTreeSet;
 use std::ffi::OsString;
+use std::path::Path;
+
+/// Realize all named outputs, optionally keeping them rooted at a caller-owned link.
+pub fn batch_build_args(
+    derivations: &[String],
+    fail_fast: bool,
+    link: Option<&Path>,
+) -> Vec<OsString> {
+    let mut args = vec![OsString::from("build")];
+    match link {
+        Some(path) => args.extend(["--out-link".into(), path.as_os_str().to_owned()]),
+        None => args.push("--no-link".into()),
+    }
+    args.extend([
+        OsString::from("--no-write-lock-file"),
+        OsString::from("--no-update-lock-file"),
+    ]);
+    if !fail_fast {
+        args.push(OsString::from("--keep-going"));
+    }
+    args.extend(
+        derivations
+            .iter()
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .map(|derivation| OsString::from(format!("{derivation}^*"))),
+    );
+    args
+}
 
 const STORE_PREFIX: &str = "/nix/store/";
 

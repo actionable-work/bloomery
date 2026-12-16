@@ -104,8 +104,9 @@ selected check and a failing sub-check fails the aggregate.
 
 ## Batched realization
 
-Realize the selected derivation plan with one `nix build --no-link` invocation
-for the run, passing each evaluated derivation as an output installable
+Apply [output cutoff](execution.md#output-cutoff) before the batch. Realize
+the remaining plan, if any, with one `nix build --no-link` invocation,
+passing each remaining derivation as an output installable
 (`<drv>^*`) so no flake attribute is re-evaluated. Nix owns the dependency graph
 and deduplicates shared derivations through its store locks; Bloomery submits the
 plan once and retains an outcome for each selected check.

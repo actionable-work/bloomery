@@ -126,6 +126,31 @@ Or drop into an isolated shell with preconfigured `rustc`, `cargo`, and dev tool
 nix develop
 ```
 
+### Reuse expensive runtime checks
+
+A VM test that exercises a packaged server can opt in on the check derivation.
+
+```nix
+passthru.bloomeryCutoff.inputs = [ server ];
+```
+
+Choose a few packages whose contents determine the result. Avoid this option
+if the test relies on their store addresses or on state outside the derivation.
+Bloomery builds the packages first and compares their output NAR hashes.
+An upstream comment can leave a previous pass reusable even through a wrapper.
+Changed package bytes, test scripts or other inputs invalidate reuse.
+
+Bloomery keeps the 4096 most recently used passing keys per workspace in
+the user cache under `bloomery/check/<workspace key>/cutoff-v1`. You can
+delete this file safely. Keys separate systems and check IDs. If any derivation
+declares `__impure` or disables sandboxing with `__noChroot`, Bloomery
+warns and runs the check normally.
+
+A hit counts as passed and appears as `cached by output` (`cached_by_output`
+in JSON). A lookup error produces a warning and runs the check normally.
+Use `bloomery check --no-cutoff` to bypass Bloomery's cache for one run.
+Normal Nix store reuse still applies.
+
 ### Adopting the template policies
 
 Run `bloomery sync` if external target metadata is missing. Resolve failed

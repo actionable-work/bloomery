@@ -13,10 +13,35 @@ selected: checks: let
       attempt = builtins.tryEval value.drvPath;
     in
       if attempt.success
-      then {
-        success = true;
-        drvPath = attempt.value;
-      }
+      then
+        (
+          if value ? bloomeryCutoff
+          then let
+            inputs = value.bloomeryCutoff.inputs or null;
+            paths =
+              if builtins.isList inputs
+              then
+                map (pkg: let
+                  path = pkg.drvPath or null;
+                in
+                  if builtins.isString path
+                  then builtins.unsafeDiscardOutputDependency path
+                  else null)
+                inputs
+              else [];
+            attemptPaths = builtins.tryEval (builtins.deepSeq paths paths);
+          in {
+            cutoff =
+              if attemptPaths.success
+              then attemptPaths.value
+              else [];
+          }
+          else {}
+        )
+        // {
+          success = true;
+          drvPath = attempt.value;
+        }
       else {success = false;})
     filtered;
 in {inherit legacy plan;}

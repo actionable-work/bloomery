@@ -85,7 +85,9 @@ attribute exists, the evaluated `core:treefmt-check` derivation path, the
 `healthSources.<system>` projection. The `plan` attribute of
 `bloomeryPlan.<system>` records every other check attribute except
 `core:treefmt-check` with its derivation path, or an evaluation failure
-marker when the attribute does not evaluate to a derivation. Recorded
+marker when the attribute does not evaluate to a derivation. Opted-in entries
+include the derivation paths from `passthru.bloomeryCutoff.inputs` in `cutoff`.
+The selected CLI projection carries the same field. Recorded
 derivation paths are plain store references: a record keeps each recorded
 `.drv` file without depending on its outputs, so reading a record realizes
 nothing.

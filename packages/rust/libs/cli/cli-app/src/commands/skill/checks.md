@@ -19,6 +19,14 @@ plain progress to stderr at each stage, every 30 seconds and at completion.
 Set `BLOOMERY_PROGRESS_INTERVAL` to whole seconds or `0` to silence these lines.
 Interactive terminals keep the live status line. `bloomery check --json` suppresses both modes.
 
+## Reuse runtime checks
+
+For an expensive VM test driven by a server package, set
+`passthru.bloomeryCutoff.inputs = [ server ];` on the check. Use this only
+for sandboxed checks that depend on package contents and ignore store addresses. With unchanged NAR
+hashes and other check inputs, a local pass for this system and check ID counts
+as `cached by output`. Use `bloomery check --no-cutoff` to bypass reuse for one run.
+
 ## Investigate a run
 
 Keep the printed run ID. Substitute it for RUN and use the actual failure ID

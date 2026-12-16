@@ -3,6 +3,7 @@ use bloomery_scanning::scan_all_with_session;
 use std::collections::BTreeMap;
 
 pub mod clippy;
+pub mod cutoff;
 pub mod health;
 pub mod quality;
 pub mod report;
