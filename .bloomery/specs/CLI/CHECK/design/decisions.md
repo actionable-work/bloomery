@@ -8,6 +8,11 @@ the metadata required to interpret them.
 | .bloomery/test-duration-summary.json | 1 | accepted_ms map of subject keys to positive integer milliseconds |
 | .bloomery/eval-cost-summary.json | 2 | checks map of system-qualified IDs to nonempty accepted maps of thunks or allocated_bytes ceilings |
 | .bloomery/code-health-summary.json | 5 | algorithm_version, scoring and selection policy, workspace and manifest-keyed crate reference floors in integer hundredths |
+| benchmarks/quick/budgets.json | 1 | accepted graph counts and thunks and allocated_bytes baselines |
+| packages/rust/libs/cli/check-command/src/check_command/tests/invocations.json | 1 | accepted Nix invocation counts by case |
+
+Use nonempty ASCII letters, digits, underscores and hyphens for each
+component of dot-joined benchmark keys. Reserve dots for separators.
 
 Respect configured duration and health paths. Missing cost files mean empty
 allowances. An unlisted subject faces the configured gate immediately.

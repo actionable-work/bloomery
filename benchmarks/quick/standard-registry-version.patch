@@ -1,0 +1,115 @@
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -315,5 +315,5 @@
+ name = "itoa"
+-version = "1.0.10"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "b1a46d1a171d865aa5f83f92695765caa047a9b4cbae2cbf37dbd613a793fd4c"
++version = "1.0.9"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "af150ab688ff2122fcef229be89cb50dd66af9e01a4ff320cc137eecc9bacc38"
+ 
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -15,3 +15,3 @@
+ clap = { features = ["derive"], version = "4.6" }
+-itoa = "=1.0.10"
++itoa = "=1.0.9"
+ util = { path = "crates/util" }
+--- a/bloomery.lock
++++ b/bloomery.lock
+@@ -3,3 +3,3 @@
+ version = 6
+-cargo-lock-hash = "3dd123d2c0d3b8b7efac3a0fbe32fbabc82f06db9f7da07cc206a8d8763df9e7"
++cargo-lock-hash = "9aae2bbb6efbef6b819a64995297d5cb2ec458b3345079bfbddf227e643bb59f"
+ 
+@@ -12,3 +12,3 @@
+ shared = "5418b32c1f8fe58d3ca1344eb995f1c1421c76ff70b6d1209377a4bdc198cce2"
+-util = "99df85abd04e4de3a468d71b436b391f5ea10d60c0c25f6a2dacc5a0501bc865"
++util = "097729ef031f05a28c24a203c0df058668fff7154d713c5635f27a33bf73fe98"
+ 
+@@ -133,3 +133,3 @@
+     { package = "hyper-util-0.1.21" },
+-    { package = "itoa-1.0.10" },
++    { package = "itoa-1.0.9" },
+     { package = "matchit-0.8.4" },
+@@ -368,3 +368,3 @@
+     { package = "bytes-1.12.1" },
+-    { package = "itoa-1.0.10" },
++    { package = "itoa-1.0.9" },
+ ]
+@@ -446,3 +446,3 @@
+     { package = "httpdate-1.0.3" },
+-    { package = "itoa-1.0.10" },
++    { package = "itoa-1.0.9" },
+     { package = "pin-project-lite-0.2.17" },
+@@ -492,3 +492,3 @@
+ 
+-[packages."itoa-1.0.10"]
++[packages."itoa-1.0.9"]
+ lib-name = "itoa"
+@@ -498,3 +498,3 @@
+ yanked = false
+-published = "2023-12-09T01:26:26Z"
++published = "2023-07-15T20:44:28Z"
+ license = "MIT OR Apache-2.0"
+@@ -734,3 +734,3 @@
+ dependency-edges = [
+-    { package = "itoa-1.0.10" },
++    { package = "itoa-1.0.9" },
+     { package = "memchr-2.8.3" },
+@@ -750,3 +750,3 @@
+ dependency-edges = [
+-    { package = "itoa-1.0.10" },
++    { package = "itoa-1.0.9" },
+     { package = "serde-1.0.229", target = "cfg(any())" },
+@@ -765,3 +765,3 @@
+     { package = "form_urlencoded-1.2.2" },
+-    { package = "itoa-1.0.10" },
++    { package = "itoa-1.0.9" },
+     { package = "ryu-1.0.23" },
+@@ -1066,3 +1066,3 @@
+ ]
+-dependency-edges = [{ package = "itoa-1.0.10" }]
++dependency-edges = [{ package = "itoa-1.0.9" }]
+ proc-macro = false
+@@ -1071,3 +1071,3 @@
+ [[packages."util-0.1.0".variants]]
+-dependency-edges = [{ package = "itoa-1.0.10" }]
++dependency-edges = [{ package = "itoa-1.0.9" }]
+ 
+@@ -1075,3 +1075,3 @@
+ features = ["leaf"]
+-dependency-edges = [{ package = "itoa-1.0.10" }]
++dependency-edges = [{ package = "itoa-1.0.9" }]
+ 
+@@ -1079,3 +1079,3 @@
+ features = ["shared"]
+-dependency-edges = [{ package = "itoa-1.0.10" }]
++dependency-edges = [{ package = "itoa-1.0.9" }]
+ 
+@@ -1203,3 +1203,3 @@
+     "is_terminal_polyfill-1.70.2",
+-    "itoa-1.0.10",
++    "itoa-1.0.9",
+     "leaf-0.1.0",
+@@ -1258,3 +1258,3 @@
+ packages = [
+-    "itoa-1.0.10",
++    "itoa-1.0.9",
+     "leaf-0.1.0",
+@@ -1288,3 +1288,3 @@
+     "hyper-util-0.1.21",
+-    "itoa-1.0.10",
++    "itoa-1.0.9",
+     "leaf-0.1.0",
+@@ -1338,3 +1338,3 @@
+ packages = [
+-    "itoa-1.0.10",
++    "itoa-1.0.9",
+     "shared-0.1.0",
+@@ -1348,3 +1348,3 @@
+ packages = [
+-    "itoa-1.0.10",
++    "itoa-1.0.9",
+     "util-0.1.0",

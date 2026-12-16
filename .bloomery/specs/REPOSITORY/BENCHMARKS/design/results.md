@@ -30,6 +30,12 @@ core counts, total memory, and kernel), the target system, nixpkgs revision,
 Rust toolchain version, builder input revisions, `--max-jobs`, `--cores`, and the
 run date.
 
+## Comparability
+
+Mark 2026-12-15 as the start of a separate timing series for both fixture
+groups. Retain earlier results as historical records. Compare runs only
+within a series with matching workloads, tools and machine settings.
+
 ## History log
 
 `benchmarks/results/history.json` accumulates one entry per run and preserves

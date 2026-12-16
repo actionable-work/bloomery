@@ -1698,9 +1698,9 @@ fn batch_failure_stops_active_and_queued_profiles() {
 fn evaluation_mode_precedence_is_explicit() {
     use bloomery_cli_types::EvalCosts::*;
     let mut args = request();
-    assert_eq!(args.eval_mode(None), Report);
+    assert_eq!(args.eval_mode(None), Measured);
     for ci in ["false", "FaLsE", "0", ""] {
-        assert_eq!(args.eval_mode(Some(ci)), Report);
+        assert_eq!(args.eval_mode(Some(ci)), Measured);
     }
     for ci in ["true", "1", "TRUE", "yes"] {
         assert_eq!(args.eval_mode(Some(ci)), Enforce);
@@ -1726,6 +1726,7 @@ fn interrupted_reports_resume_at_the_first_missing_sample() {
     let mut args = request();
     args.jobs = Some(2);
     args.selectors = vec!["nix:*".into()];
+    args.eval_costs = Some(bloomery_cli_types::EvalCosts::Report);
     // One profiler. Release the batch when the last projection starts, before
     // it returns any stats. The second run can finish just that projection.
     for interrupted in [true, false] {
@@ -1801,6 +1802,125 @@ fn enforcement_keeps_findings_for_passed_siblings() {
 }
 
 #[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-036"))]
+fn failed_plan_keeps_enforced_sibling_cost() {
+    let (root, cache) = fixture_without_specs(
+        true,
+        "[specs]\nenable=false\n[checks.evalCost]\nenable=true\nthunks=1",
+    );
+    let backend = FakeNix {
+        names: vec!["bad".into(), "web".into()],
+        plan_eval_failures: vec!["bad".into()],
+        ..Default::default()
+    };
+    let mut args = request();
+    args.jobs = Some(1);
+    args.selectors = vec!["nix:*".into()];
+    args.eval_costs = Some(bloomery_cli_types::EvalCosts::Enforce);
+    let (status, _, _) = invoke(args, &root, &cache, &backend, true);
+    assert_eq!(status, std::process::ExitCode::FAILURE);
+    let (record, _) = RunStore::open(&root, Some(&cache))
+        .unwrap()
+        .latest()
+        .unwrap();
+    assert!(
+        record
+            .failures
+            .iter()
+            .any(|f| f.check.ends_with(":bad") && f.code != "EvalCostBudgetExceeded")
+    );
+    assert!(
+        record
+            .failures
+            .iter()
+            .any(|f| f.check.ends_with(":web") && f.code == "EvalCostBudgetExceeded")
+    );
+    assert_eq!(backend.profiles.lock().unwrap()[0].1, ["web"]);
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(cache).unwrap();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-038"))]
+fn serial_report_resumes_one_projection_per_run() {
+    serial_projections(Some(bloomery_cli_types::EvalCosts::Report));
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-038"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-039"))]
+fn serial_local_review_enforces_each_completed_measurement() {
+    serial_projections(None);
+}
+
+fn serial_projections(mode: Option<bloomery_cli_types::EvalCosts>) {
+    let (root, cache) = fixture_without_specs(
+        true,
+        "[specs]\nenable=false\n[checks.evalCost]\nenable=true\nthunks=1",
+    );
+    let backend = FakeNix {
+        names: vec!["a".into(), "b".into()],
+        ..Default::default()
+    };
+    let mut args = request();
+    args.jobs = Some(1);
+    args.selectors = vec!["nix:*".into()];
+    args.eval_costs = mode;
+    for (index, expected) in [
+        Some(vec!["a", "b"]),
+        Some(vec![]),
+        Some(vec!["a"]),
+        Some(vec!["b"]),
+        None,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let (status, stdout, _) = invoke(args.clone(), &root, &cache, &backend, true);
+        let enforced = mode.is_none() && index >= 2;
+        assert_eq!(
+            status,
+            if enforced {
+                std::process::ExitCode::FAILURE
+            } else {
+                std::process::ExitCode::SUCCESS
+            },
+            "run {index}: {}",
+            String::from_utf8_lossy(&stdout)
+        );
+        if enforced {
+            let (record, _) = RunStore::open(&root, Some(&cache))
+                .unwrap()
+                .latest()
+                .unwrap();
+            let checks = record
+                .failures
+                .iter()
+                .map(|failure| {
+                    assert_eq!(failure.code, "EvalCostBudgetExceeded");
+                    failure.check.as_str()
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(
+                checks,
+                &["nix:x86_64-linux:a", "nix:x86_64-linux:b"][..(index - 1).min(2)]
+            );
+        }
+        let calls = std::mem::take(&mut *backend.profiles.lock().unwrap());
+        assert_eq!(calls.len(), usize::from(expected.is_some()));
+        if let Some(names) = expected {
+            assert_eq!(calls[0].1, names);
+        }
+        assert_eq!(
+            String::from_utf8_lossy(&stdout).contains("EvalCostIncomplete"),
+            index < 3
+        );
+    }
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(cache).unwrap();
+}
+
+#[test]
 #[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-035"))]
 fn no_derivations_need_no_profile() {
     let (root, cache) = fixture_without_specs(
@@ -1832,7 +1952,7 @@ fn report_retires_active_profiles_and_skips_queued_work() {
         true,
         "[specs]\nenable=false\n[checks.evalCost]\nenable=true",
     );
-    for (mode, jobs, active) in [(Report, 32, 2), (Report, 3, 2), (Report, 1, 0), (Off, 3, 0)] {
+    for (mode, jobs, active) in [(Report, 32, 2), (Report, 3, 2), (Off, 3, 0)] {
         let backend = FakeNix {
             names: vec!["web".into()],
             overlap: (active > 0).then(Default::default),
@@ -1914,4 +2034,67 @@ fn early_marginal_waits_for_the_anchor() {
         })
         .unwrap();
     assert_eq!(writes, [("anchor".into(), 10), ("first".into(), 3)]);
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-039"))]
+fn local_review_enforces_fresh_and_cached_excesses_with_an_unfinished_sibling() {
+    let (root, cache) = fixture_without_specs(
+        true,
+        "[specs]\nenable=false\n[checks.evalCost]\nenable=true\nthunks=1",
+    );
+    let mut args = request();
+    args.jobs = Some(2);
+    args.selectors = vec!["nix:*".into()];
+    for expected_calls in [3, 0] {
+        let backend = FakeNix {
+            names: vec!["a".into(), "b".into()],
+            release_on_profile: Some("b".into()),
+            block_profiles: true,
+            ..Default::default()
+        };
+        let (status, stdout, _) = invoke(args.clone(), &root, &cache, &backend, true);
+        let output = String::from_utf8_lossy(&stdout);
+        assert_eq!(status, std::process::ExitCode::FAILURE, "{output}");
+        assert!(output.contains("EvalCostIncomplete"), "{output}");
+        assert_eq!(backend.profiles.lock().unwrap().len(), expected_calls);
+        assert_eq!(backend.canceled_profiles.load(Ordering::SeqCst), 1);
+        let (record, _) = RunStore::open(&root, Some(&cache))
+            .unwrap()
+            .latest()
+            .unwrap();
+        let notice = record
+            .notices
+            .iter()
+            .find(|notice| notice.code == "EvalCostIncomplete")
+            .unwrap();
+        assert!(
+            notice
+                .message
+                .starts_with("note: evaluation profiling incomplete ("),
+            "{notice:?}"
+        );
+        assert_eq!(
+            record
+                .outcomes
+                .iter()
+                .map(|r| (r.id.as_str(), &r.outcome))
+                .collect::<Vec<_>>(),
+            [
+                ("format:workspace", &Outcome::Passed),
+                ("nix:x86_64-linux:a", &Outcome::Failed),
+                ("nix:x86_64-linux:b", &Outcome::Passed)
+            ]
+        );
+        assert_eq!(
+            record
+                .failures
+                .iter()
+                .map(|f| (f.check.as_str(), f.code.as_str()))
+                .collect::<Vec<_>>(),
+            [("nix:x86_64-linux:a", "EvalCostBudgetExceeded")]
+        );
+    }
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(cache).unwrap();
 }

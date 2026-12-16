@@ -148,7 +148,7 @@ def regenerate_derived(repo: Path, fixture: dict, log_path: Path) -> None:
     space = fixture_path(repo, fixture)
     cargo = shutil.which("cargo")
     if cargo is not None:
-        run_logged(log_path, [cargo, "generate-lockfile"], space, check=True)
+        run_logged(log_path, [cargo, "metadata", "--format-version", "1"], space, check=True)
     bloomery = os.environ.get("BLOOMERY_BIN")
     if bloomery:
         run_logged(log_path, [bloomery, "sync"], space, check=True)

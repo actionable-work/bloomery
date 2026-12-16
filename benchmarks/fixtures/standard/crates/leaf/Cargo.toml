@@ -1,6 +1,6 @@
 [dependencies]
 macros = { path = "../macros" }
-util = { workspace = true }
+util = { features = ["leaf"], workspace = true }
 
 [package]
 edition = "2021"

@@ -6,10 +6,11 @@ alternates builds of the simple fixture for no change, app edits and library
 edits. Compare median changes with the median absolute deviation. Repeat
 small differences on a quiet machine.
 
-On x86_64-linux, `benchmarks:quick` gates thunk and derivation counts for
-simple and standard plus new package derivations after simple fixture edits.
-Timing is advisory. Inspect `benchmarks/quick/budgets.tsv` before updating
-a measured baseline. The separate `checks.evalCost` policy profiles the
+On x86_64-linux, `benchmarks:quick` gates thunks, allocated bytes and
+fixture-owned package and check derivations for simple, standard, separate
+member contexts and a generated large workspace. Inspect
+`benchmarks/quick/budgets.json` and the rebuild sets before updating a
+baseline. Timing is advisory. The separate `checks.evalCost` policy profiles the
 selected workspace plan and individual project checks. Use `bloomery check --eval-costs=enforce`
 to wait for a complete profile locally.
 

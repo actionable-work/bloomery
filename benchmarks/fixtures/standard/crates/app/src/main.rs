@@ -8,6 +8,7 @@ struct Args {
 }
 
 fn main() {
+    assert_eq!(build::BUILD_SCRIPT, Some("1"));
     let args = Args::parse();
     let _router = server::router();
     println!(

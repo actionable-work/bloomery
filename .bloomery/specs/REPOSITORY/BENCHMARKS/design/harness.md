@@ -26,7 +26,7 @@ Preparation is untimed. Before each timed run the harness:
 
 1. restores the fixture group's baseline workspace and generated inputs;
 2. applies the scenario mutation;
-3. regenerates Cargo and Bloomery locks and any builder-generated Nix; and
+3. reconciles Cargo and Bloomery locks without upgrading unrelated packages and regenerates builder inputs from the resulting lock; and
 4. deletes the outputs of the derivations a mutation introduced, so the timed
    build cannot reuse a cached result.
 

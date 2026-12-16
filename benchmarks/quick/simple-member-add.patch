@@ -1,0 +1,77 @@
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -8,4 +8,9 @@
+ dependencies = [
++ "extra_fixed",
+  "util",
+ ]
++
++[[package]]
++name = "extra_fixed"
++version = "0.1.0"
+ 
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -6,3 +6,3 @@
+ [workspace]
+-members = ["crates/app", "crates/util"]
++members = ["crates/app", "crates/extra_fixed", "crates/util"]
+ resolver = "2"
+--- a/bloomery.lock
++++ b/bloomery.lock
+@@ -3,6 +3,7 @@
+ version = 6
+-cargo-lock-hash = "17fed0cde6ec8da9eaba182f15c8a915df4fe50bb19f644af23f41fe57c971e0"
++cargo-lock-hash = "81750f368503ed39bff5b1b90c3b41e678f6d658f56f706d231c08310f27715c"
+ 
+ [manifest-hashes]
+-app = "fa102868b494aa2ee6566386d97f6d637b79a9fb455d2a9c50e69265a6d66aea"
++app = "a320eb3e9e23340be3f2ea1533902479a611ccc8c177af5195558076322cea54"
++extra_fixed = "a4a2dec65dbfeb0648564a4e2b128f82e1165390892c1566dd5651a57f9b1edf"
+ util = "0c1797f4e5f2c42037fe041af74b544704045569ec4d6e80d1fcbaff9d76fa1b"
+@@ -10,3 +11,11 @@
+ [packages."app-0.1.0"]
+-dependency-edges = [{ package = "util-0.1.0" }]
++dependency-edges = [
++    { package = "extra_fixed-0.1.0" },
++    { package = "util-0.1.0" },
++]
++proc-macro = false
++edition = "2021"
++
++[packages."extra_fixed-0.1.0"]
++lib-name = "extra_fixed"
+ proc-macro = false
+@@ -32,2 +41,3 @@
+     "app-0.1.0",
++    "extra_fixed-0.1.0",
+     "itoa-1.0.10",
+@@ -35,2 +45,5 @@
+ ]
++
++[contexts."extra_fixed-0.1.0"]
++packages = ["extra_fixed-0.1.0"]
+ 
+--- a/crates/app/Cargo.toml
++++ b/crates/app/Cargo.toml
+@@ -1,2 +1,3 @@
+ [dependencies]
++extra_fixed = { path = "../extra_fixed" }
+ util = { path = "../util" }
+--- a/crates/app/src/main.rs
++++ b/crates/app/src/main.rs
+@@ -1,2 +1,3 @@
+ fn main() {
++    let _ = extra_fixed::value();
+     println!("{}", util::decimal(42));
+--- a/crates/extra_fixed/Cargo.toml
++++ b/crates/extra_fixed/Cargo.toml
+@@ -0,0 +1,4 @@
++[package]
++name = "extra_fixed"
++version = "0.1.0"
++edition = "2021"
+--- a/crates/extra_fixed/src/lib.rs
++++ b/crates/extra_fixed/src/lib.rs
+@@ -0,0 +1 @@
++pub fn value() -> i64 { 42 }

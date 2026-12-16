@@ -137,9 +137,7 @@
               bench-quick = {
                 type = "app";
                 program = "${(import ./nix/checks/quick-benchmark.nix {
-                  inherit pkgs;
-                  source = self.outPath;
-                  treefmtNix = treefmt-nix;
+                  inherit system;
                 }).app}/bin/bench-quick";
               };
               bench = {

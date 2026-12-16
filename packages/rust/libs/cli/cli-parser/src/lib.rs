@@ -579,7 +579,7 @@ struct RawCheckArgs {
     #[arg(long)]
     init_eval_costs: bool,
 
-    /// Override enabled evaluation budgets (nonempty CI except 0 or false enforces, otherwise report). Initialization always enforces.
+    /// Override evaluation budgets. Local runs enforce measured checks. Nonempty CI except 0 or false and initialization require full enforcement.
     #[arg(long, value_name = "enforce|report|off")]
     eval_costs: Option<bloomery_cli_types::EvalCosts>,
 }

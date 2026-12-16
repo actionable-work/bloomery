@@ -1,6 +1,9 @@
 [dependencies]
 itoa = { workspace = true }
 
+[features]
+toggle = []
+
 [package]
 edition = "2021"
 name = "util"

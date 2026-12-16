@@ -150,9 +150,17 @@ pub struct CheckArgs {
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum EvalCosts {
+    /// Enforce completed background measurements on default local runs.
+    Measured,
     Enforce,
     Report,
     Off,
+}
+
+impl EvalCosts {
+    pub fn background(self) -> bool {
+        matches!(self, Self::Measured | Self::Report)
+    }
 }
 
 impl std::str::FromStr for EvalCosts {
@@ -179,7 +187,7 @@ impl CheckArgs {
                 }) {
                     EvalCosts::Enforce
                 } else {
-                    EvalCosts::Report
+                    EvalCosts::Measured
                 },
             )
         }

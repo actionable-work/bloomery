@@ -2031,3 +2031,124 @@ fn in_flight_output_query_can_be_abandoned() {
     fs::remove_dir_all(call.parent().unwrap()).unwrap();
     fs::remove_dir_all(root).unwrap();
 }
+
+fn invocation_counts(trace: &[String]) -> Value {
+    let mut counts = json!({"eval":0,"build":0,"derivation":0,"path-info":0,"log":0,"flake":0,"nix-store":0,"fmt":0,"version":0});
+    for kind in trace {
+        counts[kind] = json!(counts[kind].as_u64().expect("unbudgeted invocation") + 1);
+    }
+    let first = trace
+        .iter()
+        .position(|kind| kind == "build")
+        .expect("missing batch");
+    counts["eval-before-build"] =
+        json!(trace[..first].iter().filter(|kind| *kind == "eval").count());
+    counts
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-TESTING-007"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-TESTING-008"))]
+fn subprocess_invocation_budgets() {
+    use bloomery_cli_types::EvalCosts::{Enforce, Off};
+    let (root, cache) = fixture(true);
+    fs::write(
+        root.join(".bloomery/config.toml"),
+        "version = 3\nchecks.evalCost.enable = true\n",
+    )
+    .unwrap();
+    let mut script = NixFixture::new(&root);
+    let mut observed = json!({});
+    let mut start = 0;
+    let system = "x86_64-linux";
+    let fail = "/nix/store/fail.drv";
+    let output = "/nix/store/fail-out";
+    let data = metadata(&[(fail, output, &[]), (SHARED, OUTPUT, &[])]);
+    for case in ["cold", "warm", "off", "mixed"] {
+        let mixed = case == "mixed";
+        let enforce = matches!(case, "cold" | "warm");
+        discover_calls(&mut script, system, &["a", "b", "unused"]);
+        formatter(&mut script);
+        plan_calls(&mut script, &[("a", fail), ("b", SHARED)], data.clone());
+        let batch = build(&mut script, &[fail, SHARED], false);
+        if mixed {
+            fs::write(batch.join("status"), "1").unwrap();
+            fs::write(
+                batch.join("stderr"),
+                format!("error: Cannot build '{fail}'.\n  Reason: builder failed\n"),
+            )
+            .unwrap();
+            script.expect(
+                &strings(&["derivation", "show", "--recursive", fail, SHARED]),
+                &data.to_string(),
+            );
+        }
+        if enforce {
+            script.expect(&strings(&["--version"]), "nix 2.35.6");
+        }
+        if case == "cold" {
+            for attrs in [&["a", "b"][..], &[], &["a"], &["b"]] {
+                let mut args = plan_args(system, attrs);
+                args.push("--no-eval-cache".into());
+                let call = script.expect(
+                    &args,
+                    r#"{"plan":{"a":{"success":true},"b":{"success":true}}}"#,
+                );
+                fs::write(
+                    call.join("stats"),
+                    r#"{"nrThunks":10,"gc":{"totalBytes":100},"cpuTime":0.01}"#,
+                )
+                .unwrap();
+            }
+        }
+        validity(&mut script, &[(output, !mixed), (OUTPUT, true)]);
+        let mut args = selected();
+        args.jobs = Some(1);
+        args.selectors = strings(&["nix:*:a", "nix:*:b"]);
+        args.eval_costs = Some(if enforce { Enforce } else { Off });
+        let (status, stdout, _) = invoke(args, &root, &cache, &script.backend(), true);
+        script.verify().unwrap();
+        assert_eq!(
+            status,
+            if mixed {
+                ExitCode::FAILURE
+            } else {
+                ExitCode::SUCCESS
+            },
+            "{}",
+            String::from_utf8_lossy(&stdout)
+        );
+        let calls = script.trace();
+        let trace = &calls[start..];
+        start = calls.len();
+        observed[case] = invocation_counts(trace);
+        if case == "cold" {
+            let mut early = trace.to_vec();
+            let build = early.iter().position(|k| k == "build").unwrap();
+            let profile = early.iter().rposition(|k| k == "eval").unwrap();
+            early.swap(build, profile);
+            let mut changed = invocation_counts(&early);
+            assert_ne!(
+                changed["eval-before-build"],
+                observed[case]["eval-before-build"]
+            );
+            changed["eval-before-build"] = observed[case]["eval-before-build"].clone();
+            assert_eq!(changed, observed[case]);
+            for extra in ["build", "path-info"] {
+                let mut more = trace.to_vec();
+                more.push(extra.into());
+                assert_ne!(invocation_counts(&more), observed[case]);
+            }
+        }
+    }
+    let decisions =
+        bloomery_check_storage::decisions::parse(include_bytes!("invocations.json")).unwrap();
+    assert_eq!(
+        json!({"accepted":observed,"schema_version":1}),
+        decisions,
+        "ordered calls {:?}",
+        script.trace()
+    );
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(cache).unwrap();
+}

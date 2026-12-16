@@ -1,5 +1,5 @@
 [dependencies]
-util = { workspace = true }
+util = { features = ["shared"], workspace = true }
 
 [package]
 edition = "2021"

@@ -1,0 +1,21 @@
+[workspace]
+members = ["packages/rust/bins/*", "packages/rust/libs/shared/*"]
+resolver = "2"
+
+[workspace.dependencies]
+bloomery-semver = { default-features = false, path = "packages/rust/libs/shared/semver" }
+serde = { default-features = false, features = [
+  "derive",
+  "std",
+], version = "1.0" }
+serde_json = { default-features = false, features = ["std"], version = "1.0" }
+sha2 = { default-features = false, features = ["std"], version = "0.10" }
+toml = { default-features = false, features = [
+  "display",
+  "parse",
+  "serde",
+  "std",
+], version = "1.1" }
+
+[workspace.package]
+license = "MIT OR Apache-2.0"
