@@ -252,3 +252,10 @@ title = "Enforce measured local evaluation costs"
 manual = false
 design = "design/evaluation.md"
 ears = { type = "event", trigger = "a default local run reduces evaluation results", system = "bloomery check", action = "enforce every valid fresh or cached check measurement and only note incomplete coverage for unmeasured checks" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-040"
+title = "Isolate forked evaluation costs"
+manual = false
+design = "design/evaluation.md"
+ears = { type = "event", trigger = "a development evaluator worker reports its cost", system = "the fork prototype", action = "subtract inherited thunks, function calls and allocated bytes while retaining the child's own CPU time" }

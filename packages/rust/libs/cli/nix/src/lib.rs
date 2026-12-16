@@ -1,5 +1,7 @@
 //! Nix CLI conventions shared by the commands that drive Nix.
 
+#[cfg(test)]
+mod fork_stats;
 mod path_info;
 mod store;
 mod system;

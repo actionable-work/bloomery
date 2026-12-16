@@ -73,3 +73,9 @@ advice to isolate modules, share evaluations, defer assertions to builders,
 opt out of default selection and finally accept reviewed excesses.
 
 On `--init-eval-costs`, prune allowances absent from discovered system catalogs. Preserve deselected checks and systems outside discovery.
+
+## Development fork prototype
+
+Compare each worker's cumulative thunk, function call and allocation counters
+with the shared load snapshot. Reject missing or decreasing counters. Report
+child user CPU time directly because the kernel resets it at fork.
