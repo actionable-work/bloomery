@@ -41,3 +41,17 @@ title = "Boundary tests are independent of host Nix access"
 manual = false
 design = "design/testing.md#test-boundaries"
 ears = { type = "ubiquitous", system = "the CLI/CHECK test derivations", action = "run with declared fixture executables and data without starting Nix clients or accessing a host daemon or writable host store" }
+
+[[requirements]]
+id = "CLI-CHECK-TESTING-007"
+title = "Gate Nix calls by kind"
+manual = false
+design = "design/testing.md"
+ears = { type = "ubiquitous", system = "the scripted check suite", action = "require exact reviewed invocation counts for every Nix command kind for each deterministic runner scenario" }
+
+[[requirements]]
+id = "CLI-CHECK-TESTING-008"
+title = "Gate evaluations before batch launch"
+manual = false
+design = "design/testing.md"
+ears = { type = "ubiquitous", system = "the scripted check suite", action = "count every eval started before the first build and fail any deviation from the reviewed discovery and planning count" }

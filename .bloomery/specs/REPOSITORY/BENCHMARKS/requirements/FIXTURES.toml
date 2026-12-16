@@ -131,3 +131,59 @@ design = "design/fixtures.md#fixture-groups"
 type = "ubiquitous"
 system = "the benchmark fixtures"
 action = "provide a simple single-dependency group and a standard axum and clap group with shared scenario targets"
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-FIXTURES-013"
+title = "Use the default release profile"
+manual = false
+design = "design/fixtures.md"
+ears = { type = "ubiquitous", system = "the standard fixture", action = "omit the workspace release profile override including fat LTO" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-FIXTURES-014"
+title = "Exercise unit test breadth"
+manual = false
+design = "design/fixtures.md"
+ears = { type = "ubiquitous", system = "the standard fixture", action = "provide 30 to 50 executable unit tests across workspace members" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-FIXTURES-015"
+title = "Exercise integration tests"
+manual = false
+design = "design/fixtures.md"
+ears = { type = "ubiquitous", system = "the standard fixture", action = "provide a runnable integration test under a member tests/ directory" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-FIXTURES-016"
+title = "Exercise documentation examples"
+manual = false
+design = "design/fixtures.md"
+ears = { type = "ubiquitous", system = "the standard fixture", action = "include fenced Rust documentation examples with assert_eq! in at least two library sources" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-FIXTURES-017"
+title = "Include build scripts in app work"
+manual = false
+design = "design/fixtures.md"
+ears = { type = "ubiquitous", system = "the standard fixture", action = "declare the build member as a direct dependency of app" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-FIXTURES-018"
+title = "Distinguish feature contexts"
+manual = false
+design = "design/fixtures.md"
+ears = { type = "ubiquitous", system = "the standard fixture", action = "request different feature sets of a shared dependency from two members" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-FIXTURES-019"
+title = "Generate a reproducible large workspace"
+manual = false
+design = "design/fixtures.md"
+ears = { type = "ubiquitous", system = "the large fixture generator", action = "emit byte-identical stub sources, manifests and locks for identical inputs across clean directories" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-FIXTURES-020"
+title = "Exercise a large dependency graph"
+manual = false
+design = "design/fixtures.md"
+ears = { type = "ubiquitous", system = "the large fixture generator", action = "emit at least 50 workspace members with exactly 400 distinct reachable nonmember stub packages plus itoa" }

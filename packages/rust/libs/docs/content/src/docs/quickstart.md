@@ -150,11 +150,14 @@ Review increases and removals explicitly.
 ### Release notes for evaluation budgets
 
 Downstream workspaces with evaluation budgets enabled inherit the new defaults
-automatically. Local checks warn about completed findings and stop unfinished
-profiling when checks finish. Each completed sample carries over to the next run.
+automatically. Local checks enforce completed measurements, including cached samples.
+They stop unfinished profiling at completion and only note missing measurements. Each completed sample carries over to the next run.
 Any nonempty `CI` value except `0` or `false` (case-insensitive) enables enforcement.
 CI systems that leave `CI` unset must pass `bloomery check --eval-costs=enforce`.
 Use `--eval-costs=report` for background warnings or `--eval-costs=off` to skip profiling.
+With multiple jobs, neither local defaults nor report mode wait for unfinished measurements.
+With `--jobs 1`, either mode waits for at most one missing projection after a successful
+build. Later runs resume from completed samples.
 
 The new cache key requires a one-time remeasurement. On first use Bloomery
 deletes the old workspace cache (`runs/evaluation-cache.json`) and preserves

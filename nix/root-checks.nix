@@ -54,9 +54,7 @@ in
   // lib.optionalAttrs (system == "x86_64-linux") {
     "benchmarks:quick" =
       (import ./checks/quick-benchmark.nix {
-        inherit pkgs;
-        source = self.outPath;
-        treefmtNix = self.inputs.treefmt-nix;
+        inherit system;
       }).check;
   }
   # Budgets are recorded per system; systems without one have no budget check.

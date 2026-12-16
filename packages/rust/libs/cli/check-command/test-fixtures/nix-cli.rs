@@ -56,6 +56,11 @@ fn run(root: &Path) -> io::Result<i32> {
     if cwd != PathBuf::from(fs::read_to_string(call.join("cwd"))?) {
         return Err(io::Error::other("unexpected working directory"));
     }
+    if call.join("stats").exists() {
+        let stats = std::env::var_os("NIX_SHOW_STATS_PATH")
+            .ok_or_else(|| io::Error::other("missing statistics destination"))?;
+        fs::copy(call.join("stats"), stats)?;
+    }
     if call.join("stdin").exists() {
         let mut input = Vec::new();
         io::stdin().read_to_end(&mut input)?;

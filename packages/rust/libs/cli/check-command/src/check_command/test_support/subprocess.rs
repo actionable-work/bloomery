@@ -56,6 +56,21 @@ impl NixFixture {
         call
     }
 
+    // Calls are numbered under the fixture dispatch lock before any scripted wait.
+    pub(crate) fn trace(&self) -> Vec<String> {
+        self.calls
+            .iter()
+            .map(|call| {
+                let args = fs::read_to_string(call.join("actual-args")).unwrap();
+                match args.split('\0').next().unwrap() {
+                    "--query" => "nix-store".into(),
+                    "--version" => "version".into(),
+                    kind => kind.to_owned(),
+                }
+            })
+            .collect()
+    }
+
     pub(crate) fn verify(&self) -> Result<(), String> {
         for entry in fs::read_dir(&self.root).map_err(|error| error.to_string())? {
             let path = entry.map_err(|error| error.to_string())?.path();

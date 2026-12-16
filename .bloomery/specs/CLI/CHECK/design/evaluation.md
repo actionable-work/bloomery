@@ -1,7 +1,9 @@
 # Evaluation budgets
 
-Opt in with checks.evalCost.enable (recommended in templates). Select report mode
-unless CI is nonempty and differs from 0 and false (case-insensitive). Override either default with
+Opt in with checks.evalCost.enable (recommended in templates). By default, enforce every complete local measurement, including cache hits.
+Note incomplete coverage without failing unmeasured checks. Keep completed
+results when other projections stop. Use full enforcement when CI is
+nonempty and differs from 0 and false (case-insensitive). Override either default with
 `--eval-costs=enforce|report|off`. Off skips review. Initialization always
 blocks for a full enforced refresh of the selection.
 Report completed excesses and operational errors as warnings in report mode.
@@ -24,7 +26,9 @@ Hash Nix sources, flake locks, .bloomery/config.toml, Cargo.lock, bloomery.lock
 and all workspace Cargo.toml files. Remove the old workspace evaluation-cache.json
 on first use. Publish the total and anchor atomically on completion. Publish each completed
 marginal as soon as its anchor is available. Resume only missing projections.
-Expire samples after 30 days without use, tracking reuse to daily precision. Report corrupt entries as operational
+Expire samples after 30 days without use, tracking reuse to daily precision. During expiry remove abandoned sample `.tmp` files older than the same
+retention interval. Skip active writers and tolerate concurrent removal.
+Report corrupt published entries as operational
 errors. In enabled write mode --init-eval-costs forces fresh measurements
 and repairs malformed entries while preserving valid allowances. Use it after
 changes to other imported data.
@@ -45,7 +49,7 @@ Rank costs by allocation in check timings. Concurrent scheduling makes diagnosti
 Follow the [execution scheduler](execution.md). Start
 one batch without a preliminary validity query. Run review alongside the
 batch for valid plans. Start the uncached plan total first. Use isolated Nix evaluations
-for the total, shared baseline and misses. Fill free job slots as workers finish. In report mode count foreground workers
+for the total, shared baseline and misses. Fill free job slots as workers finish. In local default and report modes count foreground workers
 against a three-slot ceiling so at most two projections compete with the batch. Give each process a separate statistics
 file and remove it on every exit. Stop requests and kill and reap profiling
 children on cancellation, interruption, fail-fast or operational failure.
@@ -54,8 +58,12 @@ derivations. After ordinary batch failures, retain enforced findings for passing
 siblings and preserve attribution for failed checks. In enforce mode, operational
 review errors stop admission and cancel the build even without fail-fast.
 Apply budget findings to completed outcomes during reduction.
+An individual plan attribute failure is an ordinary check failure.
+Without fail-fast, profile valid siblings using only successful entries
+in the selected projection. Preserve the original failure and all sibling
+cost findings in enforce mode.
 
-Measure local report overhead against `--eval-costs=off` with equivalent
+Measure local profiling overhead against `--eval-costs=off` with equivalent
 edits, matched cache state and fixed Nix build concurrency. Verify overlap
 from timed outcomes. Target at most 10% overhead across repeated runs.
 Respect the caller's Nix builder limits in every mode.

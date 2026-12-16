@@ -134,7 +134,9 @@ rec {
             packageId = "itoa";
           }
         ];
-
+        features = {
+        };
+        resolvedDefaultFeatures = [ "toggle" ];
       };
     };
 

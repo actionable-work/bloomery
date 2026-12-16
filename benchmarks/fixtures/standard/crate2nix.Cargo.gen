@@ -271,6 +271,10 @@ rec {
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/app; };
         dependencies = [
           {
+            name = "build";
+            packageId = "build";
+          }
+          {
             name = "clap";
             packageId = "clap";
             features = [ "derive" ];
@@ -1134,6 +1138,7 @@ rec {
           {
             name = "util";
             packageId = "util";
+            features = [ "leaf" ];
           }
         ];
 
@@ -1596,6 +1601,7 @@ rec {
           {
             name = "util";
             packageId = "util";
+            features = [ "shared" ];
           }
         ];
 
@@ -2073,7 +2079,9 @@ rec {
             packageId = "itoa";
           }
         ];
-
+        features = {
+        };
+        resolvedDefaultFeatures = [ "leaf" "shared" "toggle" ];
       };
       "wasi" = rec {
         crateName = "wasi";

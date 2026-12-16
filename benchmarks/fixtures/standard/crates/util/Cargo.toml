@@ -1,6 +1,11 @@
 [dependencies]
 itoa = { workspace = true }
 
+[features]
+leaf = []
+shared = []
+toggle = []
+
 [package]
 edition = "2021"
 name = "util"

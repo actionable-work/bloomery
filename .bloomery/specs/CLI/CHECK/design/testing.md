@@ -92,3 +92,26 @@ literal `passthru.bloomery` IDs for evaluated projection assertions. Attach each
 ID to the test that exercises that behavior; fixture declarations alone are
 not behavioral evidence. The default suite executes these evidence-bearing
 tests, including the formatter and causal-log scenarios.
+
+## Invocation budgets
+
+Run the real check orchestration against a recording subprocess fixture in
+the default Rust suite. Record invocation starts in one ordered stream.
+Count each eval (including profiling), build, path-info, derivation, flake, log, nix-store, fmt and --version once per process.
+Separately count all eval starts strictly before the first build starts.
+Allow only discovery and necessary planning in that prefix. Require one
+batch and no pre-build validity probe. Fail a missing batch explicitly.
+
+Fix one system, multiple selected project checks, selection, job limit and
+scripted responses. Compare cold enforced review with warm reuse and review
+off. Use serial enforced review to order the batch ahead of profiling, independent
+of process completion order. Moving profiling ahead of the batch must fail
+even with identical totals. Include a mixed batch failure to exercise output
+validity queries.
+
+Use a [decision file](decisions.md) beside the scripted tests named
+`invocations.json` with `schema_version` 1 and an `accepted` map from case
+to exact nonnegative integer counts for `eval`, `build`, `path-info`, `derivation`,
+`flake`, `log`, `nix-store`, `fmt`, `version` and `eval-before-build`. Reject missing and extra cases or counters. Report case,
+counter, expected and actual counts and the ordered calls. Review deliberate
+changes in the same diff. Tests never rewrite expectations.

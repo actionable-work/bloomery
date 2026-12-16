@@ -4,6 +4,10 @@ version = 3
 devPackages = true
 
 [checks]
+enable = true
+
+[checks.crates]
+enable = true
 
 [checks.noDefaultFeatures]
 enable = false

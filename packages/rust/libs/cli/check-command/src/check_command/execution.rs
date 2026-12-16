@@ -21,6 +21,7 @@ use super::scheduler::{
 };
 use super::store;
 use bloomery_check::AnalysisSession;
+use bloomery_check_health::evaluation::ReviewResult;
 use bloomery_check_health::health_report::{self, HealthOutcome};
 use bloomery_check_selection::selection::{
     formatted_plan, host_catalog, observe_pending_checks, prepare_selection, publish_valid_checks,
@@ -172,10 +173,9 @@ fn prepare_check_run(
         .and_then(|(_, catalog)| catalog.recorded.as_ref())
         .and_then(|recorded| recorded.formatter.clone());
     let mut policies = StaticPolicies::load(context.root, &selected)?;
-    match args.eval_mode(context.terminal.ci.as_deref()) {
-        EvalCosts::Off => policies.eval = None,
-        EvalCosts::Report => policies.report_eval = true,
-        EvalCosts::Enforce => {}
+    policies.eval_mode = args.eval_mode(context.terminal.ci.as_deref());
+    if policies.eval_mode == EvalCosts::Off {
+        policies.eval = None;
     }
     if args.init_eval_costs
         && (policies.eval.is_none() || !selected.iter().any(|id| id.starts_with("nix:")))
@@ -795,7 +795,7 @@ enum InitialTaskResult {
         traceability: Result<(), Vec<Diagnostic>>,
         health: Result<HealthOutcome, Vec<Diagnostic>>,
     },
-    Evaluation(Result<Vec<FailureDraft>, String>),
+    Evaluation(Result<ReviewResult, String>),
     NixBatch {
         log: String,
         result: BatchRealization,
@@ -838,9 +838,9 @@ const UNUSED_DEPENDENCIES_ID: &str = "static:unused-dependencies";
 
 /// Policies of the selected independently enabled static policy checks; a
 /// policy is present exactly when its check is selected.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 struct StaticPolicies {
-    report_eval: bool,
+    eval_mode: EvalCosts,
     eval: Option<bloomery_model::slow_tests::EvalPolicy>,
     init_durations: bool,
     duration: Option<bloomery_model::slow_tests::DurationPolicy>,
@@ -858,7 +858,7 @@ impl StaticPolicies {
         let loaded = bloomery_model::config::load_with_raw(root).map_err(operational)?;
         let raw = loaded.raw.as_ref();
         Ok(Self {
-            report_eval: false,
+            eval_mode: EvalCosts::Off,
             eval: bloomery_model::slow_tests::EvalPolicy::from_raw(raw),
             init_durations: false,
             duration: bloomery_model::slow_tests::DurationPolicy::from_raw(raw),
@@ -958,7 +958,7 @@ fn add_nix_tasks<'a>(
 
     let (ready, start) = mpsc::channel();
     if prepared.policies.eval.is_some() {
-        let slot = if prepared.policies.report_eval {
+        let slot = if prepared.policies.eval_mode.background() {
             tasks.len()
         } else {
             usize::from(!tasks.is_empty())
@@ -969,15 +969,18 @@ fn add_nix_tasks<'a>(
                 "nix:evaluation".into(),
                 Box::new(move |token| {
                     let result = match wait_for_plan(&start, &token) {
-                        Some(cancel) => review_evaluation(
+                        Some((cancel, selected)) => review_evaluation(
+                            &selected,
                             prepared,
                             context.backend,
                             &tracker,
                             args.init_eval_costs,
                             &cancel,
                         ),
-                        None if prepared.policies.report_eval => Err("skipped before start".into()),
-                        None => Ok(Vec::new()),
+                        None if prepared.policies.eval_mode.background() => {
+                            Err("skipped before start".into())
+                        }
+                        None => Ok(ReviewResult::default()),
                     };
                     InitialTask {
                         result: InitialTaskResult::Evaluation(result),
@@ -1011,7 +1014,7 @@ fn plan_and_build(
     fail_fast: bool,
     sink: &ProgressSink,
     refreshed: &mut PlannedCatalog,
-    ready: mpsc::Sender<CancellationToken>,
+    ready: mpsc::Sender<ProfilePlan>,
     cancellation: CancellationToken,
 ) -> InitialTask {
     let planned = if context.no_write {
@@ -1030,15 +1033,22 @@ fn plan_and_build(
     };
     let profiling = cancellation.child();
     sink.emit(ProgressEvent::BuildStarted);
-    if !planned.plans.is_empty() && planned.plans.values().all(|p| p.derivation.is_some()) {
-        let _ = ready.send(profiling.clone());
+    let valid: BTreeSet<_> = planned
+        .plans
+        .iter()
+        .filter(|(_, plan)| plan.derivation.is_some())
+        .map(|(id, _)| id.clone())
+        .collect();
+    if !valid.is_empty() && (valid.len() == planned.plans.len() || !fail_fast) {
+        let _ = ready.send((profiling.clone(), valid));
     }
     drop(ready);
     let batch = run_batch(context, prepared, planned, fail_fast, sink, cancellation);
     if let InitialTaskResult::NixBatch { result, .. } = &batch.result
         && (result.canceled
             || result.operational_error.is_some()
-            || ((fail_fast || prepared.policies.report_eval) && !result.failures.is_empty()))
+            || ((fail_fast || prepared.policies.eval_mode.background())
+                && !result.failures.is_empty()))
     {
         profiling.cancel();
     }
@@ -1088,29 +1098,14 @@ fn read_evaluation_decisions(path: &Path, force: bool) -> Result<(Value, bool), 
     }
 }
 
-fn evaluation_notices(review: Result<Vec<FailureDraft>, String>) -> Vec<super::model::Notice> {
-    match review {
-        Ok(excesses) => excesses
-            .into_iter()
-            .map(|finding| super::model::Notice {
-                code: finding.code,
-                message: format!("warning: {}", finding.message),
-            })
-            .collect(),
-        Err(error) => vec![super::model::Notice {
-            code: "EvalCostIncomplete".into(),
-            message: format!("warning: evaluation profiling incomplete ({error})"),
-        }],
-    }
-}
-
 fn review_evaluation(
+    selected: &BTreeSet<String>,
     prepared: &PreparedCheckRun,
     backend: &dyn NixBackend,
     tracker: &WorkerTracker,
     force: bool,
     cancellation: &CancellationToken,
-) -> Result<Vec<FailureDraft>, String> {
+) -> Result<ReviewResult, String> {
     let cache = prepared.store.evaluation_cache()?;
     let path = store::validate_destination(
         prepared.store.root(),
@@ -1124,9 +1119,10 @@ fn review_evaluation(
         root: prepared.store.root(),
         directory: &prepared.allocation.directory,
         cache: &cache,
-        // A single batch slot can drive many daemon builders. In report mode
+        single_projection: prepared.policies.eval_mode.background() && prepared.jobs == 1,
+        // A single batch slot can drive many daemon builders. For background review
         // leave room for the batch and at most two concurrent projections.
-        jobs: if prepared.policies.report_eval {
+        jobs: if prepared.policies.eval_mode.background() {
             prepared.jobs.min(3)
         } else {
             prepared.jobs
@@ -1137,30 +1133,18 @@ fn review_evaluation(
         force,
         cancellation,
     }
-    .run(
-        &prepared.catalog.catalogs,
-        &prepared.selected,
-        &mut decisions,
-    );
-    if cancellation.is_canceled() && !prepared.policies.report_eval {
-        return Ok(Vec::new());
+    .run(&prepared.catalog.catalogs, selected, &mut decisions);
+    if cancellation.is_canceled() && !prepared.policies.eval_mode.background() {
+        return Ok(ReviewResult::default());
     }
     let failures = failures?;
+    if !prepared.policies.eval_mode.background()
+        && let Some(error) = failures.incomplete
+    {
+        return Err(error);
+    }
     if force {
-        decisions["checks"]
-            .as_object_mut()
-            .ok_or("missing checks")?
-            .retain(|id, _| {
-                let Some((system, attr)) = id.strip_prefix("nix:").and_then(|s| s.split_once(':'))
-                else {
-                    return false;
-                };
-                prepared
-                    .catalog
-                    .catalogs
-                    .get(system)
-                    .is_none_or(|catalog| catalog.attributes.iter().any(|name| name == attr))
-            });
+        prune_evaluation_decisions(&mut decisions, &prepared.catalog.catalogs)?;
     }
     if force && (repair || decisions != original) {
         store::write_summary(&path, &decisions)?;
@@ -1169,13 +1153,34 @@ fn review_evaluation(
     Ok(failures)
 }
 
+fn prune_evaluation_decisions(
+    decisions: &mut Value,
+    catalogs: &BTreeMap<String, SystemCatalog>,
+) -> Result<(), String> {
+    decisions["checks"]
+        .as_object_mut()
+        .ok_or("missing checks")?
+        .retain(|id, _| {
+            let Some((system, attr)) = id.strip_prefix("nix:").and_then(|s| s.split_once(':'))
+            else {
+                return false;
+            };
+            catalogs
+                .get(system)
+                .is_none_or(|catalog| catalog.attributes.iter().any(|name| name == attr))
+        });
+    Ok(())
+}
+
+type ProfilePlan = (CancellationToken, BTreeSet<String>);
+
 fn wait_for_plan(
-    start: &mpsc::Receiver<CancellationToken>,
+    start: &mpsc::Receiver<ProfilePlan>,
     token: &CancellationToken,
-) -> Option<CancellationToken> {
+) -> Option<ProfilePlan> {
     while !token.is_canceled() {
         match start.recv_timeout(Duration::from_millis(20)) {
-            Ok(profile) => return (!profile.is_canceled()).then_some(profile),
+            Ok(profile) => return (!profile.0.is_canceled()).then_some(profile),
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
             Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
@@ -1380,18 +1385,17 @@ fn execute_selected(
         dependencies,
         ..
     } = planned;
-    let report = prepared.policies.report_eval;
+    let report = prepared.policies.eval_mode.background();
     let mut reduction = reduce_initial_report(initial_report, report);
     let mut budget_notices = Vec::new();
-    let mut findings = if report {
-        if plans.values().any(|plan| plan.derivation.is_some()) {
-            budget_notices = evaluation_notices(reduction.evaluation);
-        }
+    let mut findings = if report && !plans.values().any(|plan| plan.derivation.is_some()) {
         Vec::new()
     } else {
-        reduction
-            .evaluation
-            .map_err(|e| format!("Unable to check evaluation costs: {e}"))?
+        bloomery_check_health::evaluation::reduce(
+            reduction.evaluation,
+            prepared.policies.eval_mode,
+            &mut budget_notices,
+        )?
     };
     let mut failures = Vec::new();
     let mut operational_error = reduction.batch.operational_error.clone();
@@ -1591,9 +1595,9 @@ fn execute_initial_schedule(
         refreshed,
         tracker.clone(),
     );
-    let report = prepared.policies.report_eval && prepared.policies.eval.is_some();
+    let report = prepared.policies.eval_mode.background() && prepared.policies.eval.is_some();
     run_with_followups(FollowupSchedule {
-        background: report.then_some("nix:evaluation"),
+        background: (report && prepared.jobs > 1).then_some("nix:evaluation"),
         tasks,
         jobs: prepared.jobs,
         tracker,
@@ -1833,7 +1837,7 @@ fn health_state(result: Result<HealthOutcome, Vec<Diagnostic>>) -> InitialState 
 }
 
 struct InitialReduction {
-    evaluation: Result<Vec<FailureDraft>, String>,
+    evaluation: Result<ReviewResult, String>,
     states: BTreeMap<String, InitialState>,
     batch_log: Option<String>,
     batch: BatchRealization,
@@ -1842,7 +1846,7 @@ struct InitialReduction {
 
 fn reduce_initial_report(report: ScheduleReport<InitialTask>, reporting: bool) -> InitialReduction {
     let mut reduction = InitialReduction {
-        evaluation: Ok(Vec::new()),
+        evaluation: Ok(ReviewResult::default()),
         states: BTreeMap::new(),
         batch_log: None,
         batch: BatchRealization::default(),

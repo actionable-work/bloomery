@@ -63,8 +63,8 @@ with the actual system and check. Compare uncached projections on the same
 Nix version. In the Bloomery repository, `nix run .#bench-quick -- REV`
 interleaves builds against a compatible Git revision.
 
-Local checks warn on completed evaluation findings and cancel unfinished
-profiles at completion. Nonempty `CI` except `0` or `false` (case-insensitive) enforces enabled budgets. Override with
+Local checks enforce valid fresh and cached evaluation measurements. They
+stop unfinished profiles at completion and only note missing measurements. Nonempty `CI` except `0` or `false` (case-insensitive) enforces enabled budgets. Override with
 `bloomery check --eval-costs=enforce` to wait and fail on excesses,
 `bloomery check --eval-costs=report` for warnings or
 `bloomery check --eval-costs=off` to skip profiling.

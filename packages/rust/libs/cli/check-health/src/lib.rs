@@ -418,6 +418,7 @@ pub mod evaluation {
 
     pub struct Review<'a> {
         pub cache: &'a Path,
+        pub single_projection: bool,
         pub jobs: usize,
         pub tracker: &'a bloomery_check_support::scheduler::WorkerTracker,
         pub root: &'a Path,
@@ -428,8 +429,47 @@ pub mod evaluation {
         pub cancellation: &'a CancellationToken,
     }
 
+    #[derive(Default)]
+    pub struct ReviewResult {
+        pub findings: Vec<FailureDraft>,
+        pub incomplete: Option<String>,
+    }
+
+    pub fn reduce(
+        review: Result<ReviewResult, String>,
+        mode: bloomery_cli_types::EvalCosts,
+        notices: &mut Vec<Notice>,
+    ) -> Result<Vec<FailureDraft>, String> {
+        let warnings_only = mode == bloomery_cli_types::EvalCosts::Report;
+        let review = review.unwrap_or_else(|error| ReviewResult {
+            incomplete: Some(error),
+            ..Default::default()
+        });
+        if let Some(error) = review.incomplete {
+            if !mode.background() {
+                return Err(format!("Unable to check evaluation costs: {error}"));
+            }
+            notices.push(Notice {
+                code: "EvalCostIncomplete".into(),
+                message: format!(
+                    "{}evaluation profiling incomplete ({error})",
+                    if warnings_only { "warning: " } else { "note: " }
+                ),
+            });
+        }
+        if !warnings_only {
+            return Ok(review.findings);
+        }
+        notices.extend(review.findings.into_iter().map(|finding| Notice {
+            code: finding.code,
+            message: format!("warning: {}", finding.message),
+        }));
+        Ok(Vec::new())
+    }
+
     struct SystemSamples {
-        total: Value,
+        incomplete: Option<String>,
+        total: Option<Value>,
         checks: Vec<(String, Value)>,
     }
 
@@ -442,6 +482,7 @@ pub mod evaluation {
             catalog: &SystemCatalog,
             names: &[String],
             inputs: &str,
+            remaining: &mut usize,
         ) -> Result<SystemSamples, String> {
             let cache = EvaluationCache {
                 directory: self.cache,
@@ -487,8 +528,11 @@ pub mod evaluation {
                 requests.push((anchor_key, Projection::Anchor, &[], baseline));
             }
             requests.extend(misses);
+            let incomplete = requests.len() > *remaining;
+            requests.truncate(*remaining);
+            *remaining -= requests.len();
             let samples = std::sync::Mutex::new(samples);
-            bloomery_check_support::scheduler::try_map(
+            let result = bloomery_check_support::scheduler::try_map(
                 &requests,
                 self.jobs,
                 self.tracker,
@@ -506,13 +550,17 @@ pub mod evaluation {
                         .unwrap()
                         .record(key, kind, cost, |key, cost| cache.publish(key, cost))
                 },
-            )?;
+            );
+            // Cancellation can leave complete marginals alongside pending ones.
             let mut rows = samples.into_inner().unwrap().rows;
             Ok(SystemSamples {
-                total: rows.remove(&plan_key).unwrap().metrics(),
+                incomplete: result.err().or_else(|| {
+                    incomplete.then(|| "additional projections remain for the next run".into())
+                }),
+                total: rows.remove(&plan_key).map(|cost| cost.metrics()),
                 checks: checks
                     .into_iter()
-                    .map(|(id, key)| (id, rows.remove(&key).unwrap().metrics()))
+                    .filter_map(|(id, key)| rows.remove(&key).map(|cost| (id, cost.metrics())))
                     .collect(),
             })
         }
@@ -543,9 +591,14 @@ pub mod evaluation {
             catalogs: &BTreeMap<String, SystemCatalog>,
             selected: &BTreeSet<String>,
             decisions: &mut Value,
-        ) -> Result<Vec<FailureDraft>, String> {
+        ) -> Result<ReviewResult, String> {
             let inputs = self.input_digest()?;
-            let mut failures = Vec::new();
+            let mut remaining = if self.single_projection {
+                1
+            } else {
+                usize::MAX
+            };
+            let mut review = ReviewResult::default();
             let mut rows = Vec::new();
             let mut totals = Vec::new();
             for (system, catalog) in catalogs {
@@ -559,15 +612,22 @@ pub mod evaluation {
                 if names.is_empty() {
                     continue;
                 }
-                let samples = self.system_samples(system, catalog, &names, &inputs)?;
-                totals.push(json!({"system":system,"cost":samples.total}));
+                let samples =
+                    self.system_samples(system, catalog, &names, &inputs, &mut remaining)?;
+                if let Some(error) = samples.incomplete {
+                    review.incomplete.get_or_insert(error);
+                    remaining = 0;
+                }
+                if let Some(total) = samples.total {
+                    totals.push(json!({"system":system,"cost":total}));
+                }
                 for (id, mut row) in samples.checks {
                     row["accepted"] = decisions["checks"][&id]
                         .get("accepted")
                         .cloned()
                         .unwrap_or_else(|| json!({}));
                     if let Some(failure) = self.compare(&id, &mut row)? {
-                        failures.push(failure);
+                        review.findings.push(failure);
                     }
                     let accepted = row.as_object_mut().unwrap().remove("accepted").unwrap();
                     if accepted != json!({}) {
@@ -581,7 +641,7 @@ pub mod evaluation {
                 &self.directory.join("evaluation.json"),
                 &json!({"plans":totals,"checks":rows}),
             )?;
-            Ok(failures)
+            Ok(review)
         }
 
         fn compare(&self, id: &str, row: &mut Value) -> Result<Option<FailureDraft>, String> {
@@ -645,6 +705,7 @@ pub mod evaluation {
         let mut review = Review {
             tracker: &Default::default(),
             cache: Path::new("."),
+            single_projection: false,
             jobs: 1,
             root: Path::new("."),
             directory: Path::new("."),

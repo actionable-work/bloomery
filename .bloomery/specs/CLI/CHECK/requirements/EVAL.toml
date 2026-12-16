@@ -174,11 +174,11 @@ id = "CLI-CHECK-EVAL-028"
 title = "Select evaluation policy"
 manual = false
 design = "design/evaluation.md"
-ears = { type = "ubiquitous", system = "bloomery check", action = "default enabled evaluation budgets to report locally and enforce for nonempty CI except 0 or false (case-insensitive), honor --eval-costs over CI and always enforce a full refresh for --init-eval-costs" }
+ears = { type = "ubiquitous", system = "bloomery check", action = "default enabled evaluation budgets to enforce measured checks locally and require full review for nonempty CI except 0 or false (case-insensitive), honor --eval-costs over CI and always enforce a full refresh for --init-eval-costs" }
 
 [[requirements]]
 id = "CLI-CHECK-EVAL-029"
-title = "Warn on local findings"
+title = "Warn in explicit report mode"
 manual = false
 design = "design/evaluation.md"
 ears = { type = "event", trigger = "report mode finishes evaluation review", system = "bloomery check", action = "surface excesses and profiling errors as warnings without changing decisions or the run outcome" }
@@ -188,7 +188,7 @@ id = "CLI-CHECK-EVAL-030"
 title = "Retire unfinished profiles"
 manual = false
 design = "design/execution.md"
-ears = { type = "event", trigger = "foreground checks finish in report mode", system = "bloomery check", action = "stop outstanding profiling, reap its children, remove statistics files and announce incomplete review without caching partial samples" }
+ears = { type = "event", trigger = "foreground checks finish with multiple jobs in default local or explicit report mode", system = "bloomery check", action = "stop outstanding profiling, reap its children, remove statistics files and announce incomplete review without caching partial samples" }
 
 [[requirements]]
 id = "CLI-CHECK-EVAL-031"
@@ -224,3 +224,31 @@ title = "Skip empty profiles quietly"
 manual = false
 design = "design/evaluation.md"
 ears = { type = "ubiquitous", system = "bloomery check", action = "omit incomplete profiling warnings when no plan has a derivation" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-036"
+title = "Retain costs after a plan entry fails"
+manual = false
+design = "design/evaluation.md"
+ears = { type = "event", trigger = "one selected attribute fails plan evaluation in enforce mode without fail-fast", system = "bloomery check", action = "retain budget findings for every successfully planned sibling alongside the original attribute failure" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-037"
+title = "Expire abandoned sample writes"
+manual = false
+design = "design/evaluation.md"
+ears = { type = "event", trigger = "the sample cache expires entries", system = "bloomery check", action = "remove stale crash-left .tmp sample files during expiry while preserving active writes" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-038"
+title = "Advance single-job background profiling"
+manual = false
+design = "design/execution.md"
+ears = { type = "event", trigger = "successful foreground work releases the only job slot in default local or explicit report mode", system = "bloomery check", action = "complete one missing evaluation projection after successful foreground work with --jobs 1 when work remains and resume from complete samples on later runs" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-039"
+title = "Enforce measured local evaluation costs"
+manual = false
+design = "design/evaluation.md"
+ears = { type = "event", trigger = "a default local run reduces evaluation results", system = "bloomery check", action = "enforce every valid fresh or cached check measurement and only note incomplete coverage for unmeasured checks" }

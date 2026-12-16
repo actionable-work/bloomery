@@ -40,8 +40,8 @@ The standard group is a Cargo workspace with a stable dependency graph:
 
 | Member | Kind | Role |
 | --- | --- | --- |
-| `app` | bin | default build target; depends on `clap`, `server`, `shared`, and `leaf` |
-| `server` | lib | depends on `axum`, `shared`, and `leaf` |
+| `app` | bin | default build target; depends on `clap`, `server`, `shared`, `leaf` and `build` |
+| `server` | lib | depends on `axum`, `shared` and `leaf` |
 | `shared` | lib | depends on `util` |
 | `leaf` | lib | depends on `util` and `macros`; carries a doctest |
 | `util` | lib | internal dependency consumed by `shared` and `leaf`; carries unit tests |
@@ -49,9 +49,25 @@ The standard group is a Cargo workspace with a stable dependency graph:
 | `build` | lib | carries a `build.rs` build script |
 
 Both groups declare their crates.io dependencies in
-`[workspace.dependencies]`, include a member with unit tests, and set the
-release profile so the fixture matches the benchmark profile. Both expose
-`crates/app` and `crates/util`, so the scenario targets are fixture-agnostic.
+`[workspace.dependencies]` and include unit tests. Both expose
+`crates/app` and `crates/util`, an integration test under `crates/app/tests/`
+and a switchable util feature for the quick matrix.
+
+Use Cargo's default release profile for standard. Cover member behavior with
+30–50 unit tests and fenced Rust examples asserting results in two libraries.
+Have app use the build member's generated value. Request different util
+features from shared and leaf so separate member contexts exercise distinct
+compile units.
+
+## Large workspace
+
+Generate the large fixture only for quick evaluation. Use at least 50
+workspace members and exactly 400 distinct reachable nonmember stub packages plus itoa.
+Generate stub sources, manifests, configuration and matching Cargo and
+Bloomery locks from fixed inputs in stable order. Require byte-identical
+trees across output directories. Include app, util and the same edit
+targets as simple. Keep generation offline and independent of host paths,
+clock, randomness and local registry state.
 
 ## Builder contract
 
@@ -67,9 +83,8 @@ narrowed to one target platform for measurement.
 ## Check isolation
 
 The `benchmarks/` directory is a separate flake. It is not declared in the root
-`.bloomery/config.toml` `[flakes]` table, and the root flake does not reference
-it, so benchmark packages, apps, and checks do not contribute to the root flake
-outputs. Adding an alternative input therefore does not change root flake
+`.bloomery/config.toml` `[flakes]` table, and its builder outputs stay outside the root
+flake. The root quick check evaluates fixture graphs independently. Adding an alternative input therefore does not change root flake
 evaluation, and `bloomery check` does not compile benchmark fixtures. The
 benchmark subflake exposes the `bench` runner app; the root flake exposes a
 second `bench` runner app.

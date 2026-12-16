@@ -6,21 +6,21 @@ id = "REPOSITORY-BENCHMARKS-QUICK-001"
 title = "Offline evaluation and graph budgets"
 manual = false
 design = "design/quick.md"
-ears = { type = "ubiquitous", system = "the quick benchmark", action = "bound evaluator thunks and package and check derivation counts for both fixtures offline, including the standard fixture with build.unify disabled" }
+ears = { type = "ubiquitous", system = "the quick benchmark", action = "bound evaluator thunks and package and check derivation counts for simple, standard and large offline, including the standard fixture with build.unify disabled" }
 
 [[requirements]]
 id = "REPOSITORY-BENCHMARKS-QUICK-002"
 title = "Incremental package graph budgets"
 manual = false
 design = "design/quick.md"
-ears = { type = "ubiquitous", system = "the quick benchmark", action = "bound newly introduced simple package derivations for each incremental scenario by evaluating only its package graph" }
+ears = { type = "ubiquitous", system = "the quick benchmark", action = "count distinct new package derivations relative to the unmodified fixture for each incremental scenario" }
 
 [[requirements]]
 id = "REPOSITORY-BENCHMARKS-QUICK-003"
 title = "Actionable budget failures"
 manual = false
 design = "design/quick.md"
-ears = { type = "ubiquitous", system = "the quick benchmark", action = "report the fixture, scenario, metric, measurement, budget, tolerance and update procedure for each overrun" }
+ears = { type = "ubiquitous", system = "the quick benchmark", action = "report the fixture, scenario, metric, measurement, budget, tolerance and update procedure for each budget mismatch" }
 
 [[requirements]]
 id = "REPOSITORY-BENCHMARKS-QUICK-004"
@@ -35,3 +35,136 @@ title = "Timing and noise report"
 manual = false
 design = "design/quick.md"
 ears = { type = "ubiquitous", system = "the quick benchmark", action = "report median times, relative changes and median absolute deviations for each timed scenario" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-QUICK-006"
+title = "Isolate the quick check inputs"
+manual = false
+design = "design/quick.md"
+ears = { type = "ubiquitous", system = "the quick benchmark", action = "preserve the benchmarks:quick derivation across unrelated edits including root Cargo.lock and bloomery.lock updates, unrelated crate additions and library unit test changes" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-QUICK-007"
+title = "Budget evaluator allocations"
+manual = false
+design = "design/quick.md"
+ears = { type = "ubiquitous", system = "the quick benchmark", action = "measure allocated bytes alongside thunks for every baseline projection" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-QUICK-008"
+title = "Count incremental check work"
+manual = false
+design = "design/quick.md"
+ears = { type = "ubiquitous", system = "the quick benchmark", action = "count distinct check derivations introduced by each edit relative to the same unmodified fixture" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-QUICK-009"
+title = "Exercise standard edits"
+manual = false
+design = "design/quick.md"
+ears = { type = "ubiquitous", system = "the quick benchmark", action = "apply every simple edit independently to standard in unified and separate member contexts" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-QUICK-010"
+title = "Isolate test changes"
+manual = false
+design = "design/quick.md"
+ears = { type = "ubiquitous", system = "the quick benchmark", action = "require a test-only edit to change the test graph while preserving the app binary derivation" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-QUICK-011"
+title = "Exercise feature invalidation"
+manual = false
+design = "design/quick.md"
+ears = { type = "ubiquitous", system = "the quick benchmark", action = "toggle a dependency feature and require the affected compile unit to change" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-QUICK-012"
+title = "Count compiler work"
+manual = false
+design = "design/quick.md"
+ears = { type = "ubiquitous", system = "the quick benchmark", action = "count distinct rustc compile-unit derivations in each rebuild set" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-QUICK-013"
+title = "Verify exact rebuild sets"
+manual = false
+design = "design/quick.md"
+ears = { type = "ubiquitous", system = "the quick benchmark", action = "compare each fixture and scenario package and check rebuild set with benchmarks/harness/derivations.json by evaluation alone" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-QUICK-014"
+title = "Prohibit import from derivation"
+manual = false
+design = "design/quick.md"
+ears = { type = "ubiquitous", system = "the quick benchmark", action = "evaluate each baseline and edit with allow-import-from-derivation=false" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-QUICK-015"
+title = "Count fixed-output fetches"
+manual = false
+design = "design/quick.md"
+ears = { type = "ubiquitous", system = "the quick benchmark", action = "count fixed-output fetch derivations separately in each baseline closure and edit delta" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-QUICK-016"
+title = "Require exact graph counts"
+manual = false
+design = "design/quick.md"
+ears = { type = "unwanted_behavior", trigger = "a fixture-owned derivation, compiler or fetch count differs from its decision", system = "the quick benchmark", action = "fail the check" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-QUICK-017"
+title = "Limit evaluator growth"
+manual = false
+design = "design/quick.md"
+ears = { type = "unwanted_behavior", trigger = "thunks or allocated_bytes exceed 102 percent of the reviewed value", system = "the quick benchmark", action = "fail the check" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-QUICK-018"
+title = "Validate reviewed budgets"
+manual = false
+design = "design/quick.md"
+ears = { type = "ubiquitous", system = "the quick benchmark", action = "require a complete valid versioned decision map for the measured metrics and leave it unchanged on every run" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-QUICK-019"
+title = "Gate synthetic workspaces"
+manual = false
+design = "design/quick.md"
+ears = { type = "ubiquitous", system = "the quick benchmark", action = "apply evaluator budgets and the full rebuild matrix to the generated large fixture" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-QUICK-020"
+title = "Protect source isolation"
+manual = false
+design = "design/quick.md"
+ears = { type = "ubiquitous", system = "the quick benchmark", action = "require a README-only edit to preserve the entire simple package closure" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-QUICK-021"
+title = "Track benchmark inputs"
+manual = false
+design = "design/quick.md"
+ears = { type = "ubiquitous", system = "the quick benchmark", action = "invalidate the quick derivation when consumed benchmark inputs change" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-QUICK-022"
+title = "Explain rebuild differences"
+manual = false
+design = "design/quick.md"
+ears = { type = "ubiquitous", system = "the quick benchmark", action = "report missing and unexpected rebuild identities" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-QUICK-023"
+title = "Isolate weekly updates"
+manual = false
+design = "design/quick.md"
+ears = { type = "ubiquitous", system = "the quick benchmark", action = "preserve the gate derivation identity across any root flake.lock input bump, including nixpkgs and treefmt-nix" }
+
+[[requirements]]
+id = "REPOSITORY-BENCHMARKS-QUICK-024"
+title = "Identify stale budgets"
+manual = false
+design = "design/quick.md"
+ears = { type = "ubiquitous", system = "the quick benchmark", action = "suggest tightening a thunk or allocated_bytes budget when the measurement improves by more than two percent" }

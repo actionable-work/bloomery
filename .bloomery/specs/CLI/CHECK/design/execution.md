@@ -160,11 +160,18 @@ minimum of one. Charge one slot for planning through batch completion,
 one per active static task and one per isolated profile.
 After formatting, admit a ready static task alongside planning with two
 or more slots. Give profiling the remaining slots as workers retire.
-In report mode, admit profiling behind foreground tasks only in free slots.
+Use the same background schedule for default local and explicit report runs.
+With multiple slots in either mode, admit profiling behind foreground tasks only in free slots.
 Once all foreground tasks and follow-ups finish, skip queued review and cancel
 active profiling. Kill and reap its children, remove temporary statistics and
-announce incomplete profiling in the summary. Never wait for measurements.
-With one slot, skip report profiling and run enforced review after the batch. The serial formatter preflight,
+announce incomplete profiling in the summary. With multiple slots never wait for measurements.
+The only background wait is bounded to one projection.
+With one slot, run enforced review after the batch. In single-slot background
+mode, after successful foreground work, use the released slot for one
+missing projection if needed. Resume in plan total, anchor, then marginal
+order, skipping complete samples. Publish a complete result before retiring
+remaining work with the usual incomplete notice. Respect cancellation and
+report errors as warnings. The serial formatter preflight,
 catalog discovery and Nix daemon builders are outside the limit. Do not override users' Nix
 builder configuration to imply a global process bound.
 

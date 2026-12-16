@@ -47,6 +47,7 @@ pub fn atomic_replace(destination: &Path, bytes: &[u8]) -> Result<(), String> {
             .open(&temporary)
             .map_err(|error| format!("unable to create temporary baseline: {error}"))?;
         created = true;
+        file.lock().map_err(|error| error.to_string())?;
         file.write_all(bytes)
             .map_err(|error| format!("unable to write temporary baseline: {error}"))?;
         file.sync_all()
@@ -306,7 +307,9 @@ fn expire_evaluation_samples(directory: &Path) -> io::Result<()> {
     let expiry = std::time::Duration::from_secs(30 * 86400);
     for entry in fs::read_dir(directory)? {
         let entry = entry?;
-        if entry.path().extension() != Some(OsStr::new("json")) {
+        let path = entry.path();
+        let temporary = path.extension() == Some(OsStr::new("tmp"));
+        if !temporary && path.extension() != Some(OsStr::new("json")) {
             continue;
         }
         // Another workspace can prune the same directory concurrently.
@@ -314,7 +317,23 @@ fn expire_evaluation_samples(directory: &Path) -> io::Result<()> {
             continue;
         };
         if metadata.is_file() && metadata.modified()?.elapsed().is_ok_and(|age| age > expiry) {
-            let _ = fs::remove_file(entry.path());
+            // Writers hold an exclusive lock until the atomic rename.
+            if temporary {
+                let Ok(file) = File::open(&path) else {
+                    continue;
+                };
+                if file.try_lock().is_ok()
+                    && file
+                        .metadata()?
+                        .modified()?
+                        .elapsed()
+                        .is_ok_and(|age| age > expiry)
+                {
+                    let _ = fs::remove_file(&path);
+                }
+            } else {
+                let _ = fs::remove_file(&path);
+            }
         }
     }
     Ok(())
@@ -1049,6 +1068,28 @@ mod tests {
         ));
         fs::create_dir_all(&root).expect("workspace root");
         (root, cache)
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-037"))]
+    fn expiry_skips_locked_and_recent_sample_writes() {
+        let (root, cache) = paths();
+        let store = RunStore::open(&root, Some(&cache)).unwrap();
+        let directory = store.evaluation_cache().unwrap();
+        let stale = directory.join(".sample.json.1.tmp");
+        let active = fs::File::create(&stale).unwrap();
+        active.lock().unwrap();
+        active.set_modified(std::time::UNIX_EPOCH).unwrap();
+        let fresh = directory.join(".sample.json.2.tmp");
+        fs::File::create(&fresh).unwrap();
+        store.evaluation_cache().unwrap();
+        assert!(stale.exists());
+        drop(active);
+        store.evaluation_cache().unwrap();
+        assert!(!stale.exists());
+        assert!(fresh.exists());
+        fs::remove_dir_all(root).unwrap();
+        fs::remove_dir_all(cache).unwrap();
     }
 
     #[test]

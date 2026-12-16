@@ -27,26 +27,40 @@ on a quieter machine before drawing conclusions.
 nix run .#bloomery:dev -- check --check 'nix:x86_64-linux:benchmarks:quick'
 ```
 
-On x86_64-linux the normal check suite evaluates both fixtures in a private
-Nix store. It counts thunks for forcing all package and check derivation paths,
-and unique transitive derivations in each graph, including toolchains. No
-fixture builds or alternative builder flakes are needed. For every incremental
-scenario in [the catalog](harness/scenarios.json), it also counts package
-derivation paths present after the edit and absent before it on simple.
-The two patches in `quick/` include synchronized Cargo and Bloomery locks.
-Regenerate them after fixture changes by applying the corresponding harness
-mutation to a clean simple fixture, running Bloomery sync, and taking a
-unified diff against the original with a/ and b/ prefixes.
+The default x86_64-linux suite evaluates simple, standard, standard with
+separate member contexts, and a generated 50-member workspace in an offline
+store. Each baseline forces package and check roots together. Seven independent
+edits compare their new derivations, compiler units and fixed-output fetches.
+Test-only and feature-toggle stay outside the timed catalog.
 
-[Budgets](quick/budgets.tsv) list sorted metric, measured baseline and allowed
-percentage increase. Allow 5% for thunks, 1% for whole graphs and no extra
-incremental derivations. Inspect unexpected growth first. For an intentional
-change, replace only the affected middle-column values with the measurements
-from the failure log, review the diff and rerun the check.
+[Budgets](quick/budgets.json) require exact fixture counts. Thunks and
+`allocated_bytes` can grow by up to 2%. The check suggests tightening values
+after larger improvements. Nix 2.35.6, nixpkgs and treefmt-nix are
+pinned in `nix/checks/quick-benchmark.nix` independently of weekly updates.
+Review two clean runs when changing the pin. Inspect the measured values and
+`bloomery-quick` sets in [derivations.json](harness/derivations.json) with
+the change that caused them. Rerun the command above after review.
+
+The gate pairs production build-tool sources with the workspace metadata
+in `quick/tools`. To refresh it, copy those three files to a temporary root
+with the six selected crates at their original paths and the simple fixture's
+flake and config. Run `bloomery sync` there and copy back the reviewed locks.
+
+To refresh an offline patch, edit a clean fixture, run Bloomery sync and
+save the manifest, source and lock changes as a unified diff with a/ and b/
+prefixes. The large generator expands each patched simple workspace.
+
+## Results comparability
+
+**2026-12-15** starts a new series for both fixtures. Earlier [results](results/)
+use different test workloads. Standard also changes release settings, build
+script reachability and dependency features. Keep earlier runs for historical
+reference and compare within each series. Refresh the harness baseline before
+running the new series.
 
 ### Budget history
 
-These are historical measurements. Use the TSV for the active thresholds.
+These are historical measurements. Use budgets.json for the active thresholds.
 
 | Change | Metric | Before | After |
 | --- | --- | ---: | ---: |

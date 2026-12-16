@@ -1,7 +1,7 @@
 ---
 id: BENCHMARKS
 name: Bloomery Benchmark Subflakes
-tagline: Compare Bloomery incremental build and check timings against ecosystem Nix Rust builders.
+tagline: Gate evaluation and rebuild costs and compare incremental build and check timings.
 description: |
   The benchmarks feature defines a repository-local set of benchmark subflakes
   and a hyperfine driver that measure incremental Rust build and `nix flake
@@ -14,7 +14,8 @@ description: |
 
 # Benchmark Subflakes
 
-This feature records the repository's local benchmarking setup: two fixture
+The default suite gates offline evaluation and rebuilds on simple, standard
+and generated large fixtures. Local timing comparisons use two fixture
 workspaces (`simple` and `standard`), one builder subflake per ecosystem
 alternative, and a hyperfine harness that compiles the same scenarios through
 each builder for each fixture group.

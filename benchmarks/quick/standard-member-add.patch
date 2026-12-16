@@ -1,0 +1,78 @@
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -60,2 +60,3 @@
+  "clap",
++ "extra_fixed",
+  "leaf",
+@@ -180,2 +181,6 @@
+ [[package]]
++name = "extra_fixed"
++version = "0.1.0"
++
++[[package]]
+ name = "form_urlencoded"
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -2,3 +2,3 @@
+ members = [
+-  "crates/app",
++  "crates/app", "crates/extra_fixed",
+   "crates/build",
+--- a/bloomery.lock
++++ b/bloomery.lock
+@@ -3,7 +3,8 @@
+ version = 6
+-cargo-lock-hash = "3dd123d2c0d3b8b7efac3a0fbe32fbabc82f06db9f7da07cc206a8d8763df9e7"
++cargo-lock-hash = "d0ba5829e1de0277abd2801812007d1ffbc227cc34ef25721f8d797909ebc034"
+ 
+ [manifest-hashes]
+-app = "f46323219da9c2bd89771b7262c510eb72fd88e25fd236ec0a98321b17cbd230"
++app = "21f6f3ef0dc418b36de5aa970674741203f3febbe95d8ea14313cd926fe9ce11"
+ build = "221e93c03d9dd063347de3d3f52e35b436bfb10d685e3916d772b67bf3f7aaff"
++extra_fixed = "a4a2dec65dbfeb0648564a4e2b128f82e1165390892c1566dd5651a57f9b1edf"
+ leaf = "c41d699fcd4dff1baa72ce4f98e70089f34b101b327791909a7babecf491bf49"
+@@ -92,2 +93,3 @@
+     { package = "clap-4.6.7" },
++    { package = "extra_fixed-0.1.0" },
+     { package = "leaf-0.1.0" },
+@@ -277,2 +279,7 @@
+ 
++[packages."extra_fixed-0.1.0"]
++lib-name = "extra_fixed"
++proc-macro = false
++edition = "2021"
++
+ [packages."form_urlencoded-1.2.2"]
+@@ -1189,2 +1196,3 @@
+     "colorchoice-1.0.5",
++    "extra_fixed-0.1.0",
+     "form_urlencoded-1.2.2",
+@@ -1255,2 +1263,5 @@
+ packages = ["build-0.1.0"]
++
++[contexts."extra_fixed-0.1.0"]
++packages = ["extra_fixed-0.1.0"]
+ 
+--- a/crates/app/Cargo.toml
++++ b/crates/app/Cargo.toml
+@@ -1,2 +1,3 @@
+ [dependencies]
++extra_fixed = { path = "../extra_fixed" }
+ build = { path = "../build" }
+--- a/crates/app/src/main.rs
++++ b/crates/app/src/main.rs
+@@ -10,2 +10,3 @@
+ fn main() {
++    let _ = extra_fixed::value();
+     assert_eq!(build::BUILD_SCRIPT, Some("1"));
+--- a/crates/extra_fixed/Cargo.toml
++++ b/crates/extra_fixed/Cargo.toml
+@@ -0,0 +1,4 @@
++[package]
++name = "extra_fixed"
++version = "0.1.0"
++edition = "2021"
+--- a/crates/extra_fixed/src/lib.rs
++++ b/crates/extra_fixed/src/lib.rs
+@@ -0,0 +1 @@
++pub fn value() -> i64 { 42 }

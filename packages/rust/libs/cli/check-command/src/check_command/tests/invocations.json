@@ -1,0 +1,53 @@
+{
+  "accepted": {
+    "cold": {
+      "build": 1,
+      "derivation": 2,
+      "eval": 6,
+      "eval-before-build": 2,
+      "flake": 0,
+      "fmt": 1,
+      "log": 0,
+      "nix-store": 0,
+      "path-info": 1,
+      "version": 1
+    },
+    "mixed": {
+      "build": 1,
+      "derivation": 3,
+      "eval": 2,
+      "eval-before-build": 2,
+      "flake": 0,
+      "fmt": 1,
+      "log": 0,
+      "nix-store": 0,
+      "path-info": 1,
+      "version": 0
+    },
+    "off": {
+      "build": 1,
+      "derivation": 2,
+      "eval": 2,
+      "eval-before-build": 2,
+      "flake": 0,
+      "fmt": 1,
+      "log": 0,
+      "nix-store": 0,
+      "path-info": 1,
+      "version": 0
+    },
+    "warm": {
+      "build": 1,
+      "derivation": 2,
+      "eval": 2,
+      "eval-before-build": 2,
+      "flake": 0,
+      "fmt": 1,
+      "log": 0,
+      "nix-store": 0,
+      "path-info": 1,
+      "version": 1
+    }
+  },
+  "schema_version": 1
+}
