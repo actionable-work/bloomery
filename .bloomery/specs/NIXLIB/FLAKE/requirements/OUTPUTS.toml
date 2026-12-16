@@ -160,7 +160,7 @@ design = "design/output-contract.md#development-shell"
 type = "event"
 trigger = "the development shell is enabled"
 system = "the workspace builder"
-action = "return a shell containing rustc, clippy, cargo, nix-fast-build, the selected linker, and user packages with the configured shell hook"
+action = "return a shell containing rustc, clippy, cargo, the selected linker, and user packages with the configured shell hook"
 
 [[requirements]]
 id = "NIXLIB-FLAKE-OUTPUTS-015"

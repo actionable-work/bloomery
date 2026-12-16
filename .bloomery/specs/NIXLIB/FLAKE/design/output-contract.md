@@ -98,12 +98,12 @@ systems that run the check. Store the per-system limits as Nix attributes in `ni
 
 ## Development shell
 
-When enabled, `devShell` is a shell containing `rustc`, `clippy`, `cargo`,
-`nix-fast-build`, and the Bloomery CLI, plus the selected linker and user
-packages, with the configured shell hook. It also carries the Tailwind CLI and
-`TAILWIND_CLI` when a workspace build script needs them, as described in
-[Topcoat assets](../../GRAPH/design/topcoat-assets.md#tailwind). When disabled, `devShell` is null and
-`mkFlake` omits the default shell.
+When enabled, `devShell` includes `rustc`, `clippy`, `cargo`, the selected
+linker and user packages. It runs the configured shell hook on entry.
+Consumer flakes also include the Bloomery CLI. When a workspace build script
+needs Tailwind, the shell provides the Tailwind CLI and `TAILWIND_CLI` as
+described in [Topcoat assets](../../GRAPH/design/topcoat-assets.md#tailwind).
+When disabled, `devShell` is null and `mkFlake` omits the default shell.
 
 ## Formatter
 

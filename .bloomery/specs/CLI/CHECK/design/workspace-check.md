@@ -134,8 +134,7 @@ that failed only because a dependency failed retains that causal failed
 derivation path from the plan's dependency metadata, so `check details` can
 resolve a useful log.
 
-Use Nix's CLI directly. Do not require or invoke `nix-fast-build`, and do not
-add a small orchestration dependency solely for scheduling. Use argument-safe
+Use Nix's CLI directly without an external build scheduler. Use argument-safe
 subprocess invocation, not shell interpolation of attribute names or store
 paths. Disable lockfile writes/updates, result-link creation, and impure
 evaluation during all Nix operations. Report unavailable Nix when a check

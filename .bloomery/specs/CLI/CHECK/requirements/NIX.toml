@@ -81,14 +81,14 @@ action = "record a check failure when Nix cannot evaluate a selected check attri
 
 [[requirements]]
 id = "CLI-CHECK-NIX-011"
-title = "Nix-fast-build is not required"
+title = "Checks invoke Nix directly"
 manual = false
 design = "design/workspace-check.md#batched-realization"
 
 [requirements.ears]
 type = "ubiquitous"
 system = "bloomery check"
-action = "orchestrate Nix directly without requiring or invoking nix-fast-build"
+action = "orchestrate Nix directly without requiring or invoking external build schedulers"
 
 [[requirements]]
 id = "CLI-CHECK-NIX-012"

@@ -1617,7 +1617,6 @@ in
                 rustc
                 clippy
                 cargo
-                pkgs.nix-fast-build
               ]
               ++ (lib.optional (defaultLinker == "lld") lld)
               ++ (lib.optional (defaultLinker == "mold") mold)
