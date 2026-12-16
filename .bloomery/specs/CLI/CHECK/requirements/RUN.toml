@@ -209,3 +209,10 @@ type = "event"
 trigger = "structure passes while selected Nix work remains"
 system = "bloomery check"
 action = "admit traceability in the shared scheduler at the next available slot ahead of queued independent work"
+
+[[requirements]]
+id = "CLI-CHECK-RUN-019"
+title = "Retain local artifacts in TOML"
+manual = false
+design = "design/execution.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "write private run data and evaluation samples as TOML while projecting legacy JSON on read" }

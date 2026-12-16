@@ -578,6 +578,102 @@ mod tests {
         ))
     }
 
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-CONFIG-UPGRADE-034"))]
+    fn upgrade_then_sync_recovers_legacy_locks() {
+        struct Tools;
+        impl bloomery_sync::CommandRunner for Tools {
+            fn is_available(&self, _: &str) -> bool {
+                true
+            }
+            fn run(
+                &mut self,
+                _: &std::ffi::OsStr,
+                _: &[OsString],
+                _: &Path,
+            ) -> std::io::Result<bloomery_sync::CommandOutput> {
+                let metadata = serde_json::json!({
+                    "packages":[{"id":"app","name":"app","version":"1.0.0","edition":"2021","targets":[{"kind":["lib"],"name":"app"}]}],
+                    "resolve":{"nodes":[{"id":"app","features":[],"deps":[]}]}
+                });
+                Ok(bloomery_sync::CommandOutput {
+                    code: Some(0),
+                    stdout: metadata.to_string().into_bytes(),
+                    stderr: vec![],
+                })
+            }
+        }
+        for version in [3, 5, 6, 0] {
+            let root = fixture_root("upgrade-sync");
+            fs::create_dir_all(root.join(".bloomery")).unwrap();
+            let config = root.join(".bloomery/config.toml");
+            fs::write(&config, "version = 3\n").unwrap();
+            fs::write(root.join("flake.nix"), "{}").unwrap();
+            fs::write(
+                root.join("Cargo.toml"),
+                "[package]\nname='app'\nversion='1.0.0'\n",
+            )
+            .unwrap();
+            fs::write(
+                root.join("Cargo.lock"),
+                "version = 4\n[[package]]\nname='app'\nversion='1.0.0'\n",
+            )
+            .unwrap();
+            let lock = root.join("bloomery.lock");
+            let mut old = format!("version = {version}\ncargo-lock-hash = '{}'\n[packages.'app-1.0.0']\nproc-macro = false\nedition = '2021'\n","0".repeat(64)).into_bytes();
+            if version == 0 {
+                old = vec![0xff];
+            }
+            fs::write(&lock, &old).unwrap();
+            let mut err = vec![];
+            let status = run_args_at(
+                ["bloomery", "config", "upgrade"],
+                &root,
+                &mut vec![],
+                &mut err,
+            );
+            assert_eq!(
+                status,
+                ExitCode::SUCCESS,
+                "{}",
+                String::from_utf8_lossy(&err)
+            );
+            if version != 6 {
+                assert_eq!(
+                    String::from_utf8_lossy(&err).lines().next(),
+                    Some(
+                        "Left bloomery.lock unchanged. After upgrading, run bloomery sync to regenerate it."
+                    )
+                );
+            }
+            let read = |path: &Path| {
+                toml::from_str::<toml::Value>(&fs::read_to_string(path).unwrap()).unwrap()
+            };
+            assert_eq!(read(&config)["version"].as_integer(), Some(4));
+            if version == 6 {
+                assert_eq!(read(&lock)["version"].as_integer(), Some(7));
+            } else {
+                assert_eq!(fs::read(&lock).unwrap(), old);
+            }
+            let report = bloomery_sync::run(
+                &root,
+                &bloomery_sync::UpdateSelection::None,
+                &mut Tools,
+                &mut vec![],
+                &mut vec![],
+            )
+            .unwrap();
+            assert_eq!(report.reconciled_locks, ["Cargo.lock", "bloomery.lock"]);
+            let current = read(&lock);
+            assert_eq!(current["version"].as_integer(), Some(7));
+            assert_eq!(
+                current["packages"]["app-1.0.0"]["lib-name"].as_str(),
+                Some("app")
+            );
+            fs::remove_dir_all(root).unwrap();
+        }
+    }
+
     fn config_value_at<'a>(config: &'a toml::Value, path: &[&str]) -> Option<&'a toml::Value> {
         let mut value = config;
         for segment in path {
@@ -595,7 +691,7 @@ mod tests {
         fs::write(root.join("flake.nix"), "{ }\n").expect("flake");
         fs::write(
             root.join(".bloomery/config.toml"),
-            "version = 3\n[specs]\ndir = \"specs\"\n",
+            "version = 4\n[specs]\ndir = \"specs\"\n",
         )
         .expect("config");
         fs::write(
@@ -842,7 +938,7 @@ mod tests {
         fs::write(root.join("flake.nix"), "{ }\n").expect("flake");
         fs::write(
             root.join(".bloomery/config.toml"),
-            "version = 3\n[specs]\ndir = \"specs\"\n",
+            "version = 4\n[specs]\ndir = \"specs\"\n",
         )
         .expect("config");
         let previous = std::env::current_dir().expect("original working directory");
@@ -1101,7 +1197,7 @@ mod tests {
         fs::write(root.join("flake.nix"), "{ }\n").expect("flake");
         fs::write(
             root.join(".bloomery/config.toml"),
-            "version = 3\n[specs]\ndir = \"specs\"\n",
+            "version = 4\n[specs]\ndir = \"specs\"\n",
         )
         .expect("config");
 
@@ -1266,7 +1362,7 @@ mod tests {
         fs::write(root.join("flake.nix"), "{ }\n").expect("flake");
         fs::write(
             root.join(".bloomery/config.toml"),
-            "version = 3\n[specs]\nenable = false\n",
+            "version = 4\n[specs]\nenable = false\n",
         )
         .expect("configuration");
         let mut stdout = Vec::new();
@@ -2131,7 +2227,7 @@ mod tests {
         fs::write(root.join("flake.nix"), "{ }\n").expect("flake");
         fs::write(
             root.join(".bloomery/config.toml"),
-            "version = 3\nchecks.enable = false\n",
+            "version = 4\nchecks.enable = false\n",
         )
         .expect("config");
 
@@ -2278,7 +2374,7 @@ mod tests {
         fs::write(root.join("flake.nix"), "{ }\n").expect("flake");
         fs::write(
             root.join(".bloomery/config.toml"),
-            "version = 3\nchecks.enable = true\n",
+            "version = 4\nchecks.enable = true\n",
         )
         .expect("config");
 

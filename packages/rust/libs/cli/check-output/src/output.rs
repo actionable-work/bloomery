@@ -416,6 +416,15 @@ pub fn failure_summary_json(failure: &FailureRecord) -> Value {
         "code".to_owned(),
         json!(truncate_utf8(&failure.code, 128).0),
     );
+    if matches!(
+        failure.code.as_str(),
+        "GeneratedFileBudget" | "StaleDuration"
+    ) {
+        value.insert(
+            "message".into(),
+            json!(truncate_utf8(&failure.message, 768).0),
+        );
+    }
     if let Some(subject) = &failure.subject {
         value.insert("subject".to_owned(), json!(truncate_utf8(subject, 256).0));
     }
@@ -746,6 +755,13 @@ fn run_summary_text_with_count(record: &RunRecord, shown: usize, metrics: Option
         if let Some(subject) = &failure.subject {
             output.push(' ');
             output.push_str(&safe_field(subject, 128));
+        }
+        if matches!(
+            failure.code.as_str(),
+            "GeneratedFileBudget" | "StaleDuration"
+        ) {
+            output.push_str("\n  ");
+            output.push_str(&safe_field(&failure.message, 768));
         }
         if let Some(location) = &failure.location {
             output.push(' ');
@@ -1384,7 +1400,7 @@ mod tests {
 
         let mut health = passing;
         health.health_baseline_refreshed = true;
-        health.health_baseline_path = Some(".bloomery/code-health-summary.json".to_owned());
+        health.health_baseline_path = Some(".bloomery/code-health-summary.toml".to_owned());
         health.notices.push(Notice {
             code: "HealthReportRetained".to_owned(),
             message: "retrieve the retained measurement with `bloomery check health --run r123`"
@@ -1397,7 +1413,7 @@ mod tests {
             "{summary}"
         );
         assert!(!summary.contains("health baseline refreshed"), "{summary}");
-        assert!(!summary.contains("code-health-summary.json"), "{summary}");
+        assert!(!summary.contains("code-health-summary.toml"), "{summary}");
         assert!(!summary.contains("notice:"), "{summary}");
         assert!(!summary.contains("\nrun r123"), "{summary}");
 

@@ -294,7 +294,7 @@ mod tests {
         write(&root.join("flake.nix"), "{ }\n");
         write(
             &root.join(".bloomery/config.toml"),
-            "version = 3\n[specs]\ndir = \"specs\"\n",
+            "version = 4\n[specs]\ndir = \"specs\"\n",
         );
         write(&root.join(".bloomery/specs/CLI/README.md"), AREA_README);
         write(
@@ -858,7 +858,7 @@ mod tests {
         write(&root.join("flake.nix"), "{ }\n");
         write(
             &root.join(".bloomery/config.toml"),
-            "version = 3\n[specs]\ndir = \"custom\"\n",
+            "version = 4\n[specs]\ndir = \"custom\"\n",
         );
         write(&root.join(".bloomery/custom/CLI/README.md"), AREA_README);
         write(
@@ -957,7 +957,7 @@ mod tests {
             write(&root.join("flake.nix"), "{ }\n");
             write(
                 &root.join(".bloomery/config.toml"),
-                &format!("version = 3\n{config}"),
+                &format!("version = 4\n{config}"),
             );
             let error = run(
                 SpecOperation::List {

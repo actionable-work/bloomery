@@ -59,6 +59,17 @@ manages specifications. Other projects depend on it.
 - Confirm with me before adding a third-party dependency. Splitting internal
   crates is always allowed.
 
+## Upgrading reviewed summaries
+
+Run `bloomery config upgrade --dry-run`, then `bloomery config upgrade` with
+the new CLI. Review the format 4 config and the replacements for the JSON
+files in `.bloomery/`. Commit `code-health-summary.toml`,
+`eval-cost-summary.toml` and `test-duration-summary.toml` together with the
+config, compact `bloomery.lock` and JSON deletions. Custom baseline paths keep their directory and
+stem. Resolve disagreements between coexisting files before retrying.
+Run `bloomery check` to verify the migrated decisions. See the
+[committed file sizes and limits](docs/summary-formats.md#committed-file-sizes).
+
 ## Testing
 
 - `bloomery check` is the main test entry point. When it is green, the workspace

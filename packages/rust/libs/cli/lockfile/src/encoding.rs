@@ -6,8 +6,8 @@
 //! - edges omit `extern-name` when it equals the dependency's `lib-name` and
 //!   omit `kind` when it is `normal`;
 //! - the `dependencies` projection is derived from the edges;
-//! - a context lists its packages and points only the packages whose
-//!   resolution differs from the global record at a shared package variant.
+//! - a context selects shared variants for packages differing from the global
+//!   resolution. Traversing the selected edges recovers the package set.
 
 use crate::{
     BloomeryContextPackage, BloomeryDependencyEdge, BloomeryLock, BloomeryPackage, LOCK_VERSION,
@@ -51,8 +51,8 @@ struct FilePackage {
     #[serde(default, rename = "dependency-edges")]
     dependency_edges: Vec<FileEdge>,
     #[serde(rename = "proc-macro")]
-    proc_macro: bool,
-    edition: String,
+    proc_macro: Option<bool>,
+    edition: Option<String>,
     license: Option<String>,
     yanked: Option<bool>,
     published: Option<String>,
@@ -71,9 +71,35 @@ struct FileResolution {
     dependency_edges: Vec<FileEdge>,
 }
 
+#[derive(Debug)]
+enum FileEdge {
+    Simple(String),
+    Detailed(EdgeFields),
+}
+
+impl<'de> Deserialize<'de> for FileEdge {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        use serde::de::{MapAccess, Visitor, value::MapAccessDeserializer};
+        struct EdgeVisitor;
+        impl<'de> Visitor<'de> for EdgeVisitor {
+            type Value = FileEdge;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a package key or dependency edge table")
+            }
+            fn visit_str<E>(self, key: &str) -> Result<FileEdge, E> {
+                Ok(FileEdge::Simple(key.into()))
+            }
+            fn visit_map<M: MapAccess<'de>>(self, map: M) -> Result<FileEdge, M::Error> {
+                EdgeFields::deserialize(MapAccessDeserializer::new(map)).map(FileEdge::Detailed)
+            }
+        }
+        d.deserialize_any(EdgeVisitor)
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct FileEdge {
+struct EdgeFields {
     package: String,
     #[serde(rename = "extern-name")]
     extern_name: Option<String>,
@@ -84,13 +110,35 @@ struct FileEdge {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FileContext {
-    packages: Vec<String>,
+    selections: Option<String>,
+    packages: Option<Vec<String>>,
     #[serde(default)]
     variants: BTreeMap<String, usize>,
 }
 
 /// A context resolution as stored in the file: features plus edges.
 type Resolution<'a> = (&'a [String], &'a [BloomeryDependencyEdge]);
+
+fn is_closure(member: &str, context: &BTreeMap<String, BloomeryContextPackage>) -> bool {
+    let mut seen = BTreeSet::new();
+    let mut pending = vec![member];
+    while let Some(key) = pending.pop() {
+        if seen.insert(key) {
+            let Some(record) = context.get(key) else {
+                return false;
+            };
+            pending.extend(record.dependencies.iter().map(String::as_str));
+        }
+    }
+    seen.len() == context.len()
+}
+
+// Cargo package names cannot contain dots. The first dot starts the minor version.
+fn default_library(key: &str) -> Option<String> {
+    let (name, major) = key.split_once('.')?.0.rsplit_once('-')?;
+    major.parse::<u64>().ok()?;
+    Some(name.replace('-', "_"))
+}
 
 /// Render a lock as canonical TOML (without the generated-file header).
 pub(crate) fn encode(lock: &BloomeryLock) -> String {
@@ -111,12 +159,28 @@ pub(crate) fn encode(lock: &BloomeryLock) -> String {
     let mut packages = implicit_table();
     for (key, package) in &lock.packages {
         let mut table = Table::new();
-        if let Some(lib_name) = &package.lib_name {
-            table.insert("lib-name", Item::Value(Value::from(lib_name.as_str())));
+        let default = package
+            .published
+            .as_ref()
+            .and_then(|_| default_library(key));
+        if package.lib_name != default {
+            table.insert(
+                "lib-name",
+                Item::Value(Value::from(package.lib_name.as_deref().unwrap_or_default())),
+            );
+        }
+        let implicit_path = package.published.is_some() && package.lib_name.is_some();
+        match (implicit_path, package.lib_path.as_deref()) {
+            (true, Some("src/lib.rs")) | (false, None) => (),
+            (_, path) => {
+                table.insert(
+                    "lib-path",
+                    Item::Value(Value::from(path.unwrap_or_default())),
+                );
+            }
         }
         for (field, value) in [
             ("git-subdir", &package.git_subdir),
-            ("lib-path", &package.lib_path),
             ("build-script", &package.build_script),
             ("links", &package.links),
         ] {
@@ -136,12 +200,18 @@ pub(crate) fn encode(lock: &BloomeryLock) -> String {
             &package.dependency_edges,
             lock,
         );
-        table.insert("proc-macro", Item::Value(Value::from(package.proc_macro)));
-        table.insert(
-            "edition",
-            Item::Value(Value::from(package.edition.as_str())),
-        );
-        if let Some(yanked) = package.yanked {
+        if package.proc_macro {
+            table.insert("proc-macro", Item::Value(Value::from(true)));
+        }
+        if package.edition != "2021" {
+            table.insert(
+                "edition",
+                Item::Value(Value::from(package.edition.as_str())),
+            );
+        }
+        if let Some(yanked) = package.yanked
+            && (yanked || package.published.is_none())
+        {
             table.insert("yanked", Item::Value(Value::from(yanked)));
         }
         if let Some(published) = &package.published {
@@ -169,25 +239,7 @@ pub(crate) fn encode(lock: &BloomeryLock) -> String {
     }
     document.insert("packages", Item::Table(packages));
 
-    let mut contexts = implicit_table();
-    for (member, context) in &lock.contexts {
-        let mut table = Table::new();
-        table.insert(
-            "packages",
-            Item::Value(Value::Array(string_array(context.keys()))),
-        );
-        let mut selected = Table::new();
-        for (key, record) in context {
-            if let Some(index) = variant_index(lock, &variants, key, record) {
-                let index = i64::try_from(index).expect("variant count fits in i64");
-                selected.insert(key, Item::Value(Value::from(index)));
-            }
-        }
-        if !selected.is_empty() {
-            table.insert("variants", Item::Table(selected));
-        }
-        contexts.insert(member, Item::Table(table));
-    }
+    let contexts = encode_contexts(lock, &variants);
     if !contexts.is_empty() {
         document.insert("contexts", Item::Table(contexts));
     }
@@ -195,15 +247,73 @@ pub(crate) fn encode(lock: &BloomeryLock) -> String {
     document.to_string()
 }
 
+fn encode_contexts(lock: &BloomeryLock, variants: &BTreeMap<&str, Vec<Resolution<'_>>>) -> Table {
+    let mut contexts = implicit_table();
+    let mut shared = BTreeMap::new();
+    for (member, context) in &lock.contexts {
+        let mut table = Table::new();
+        if !is_closure(member, context) {
+            table.insert(
+                "packages",
+                Item::Value(Value::Array(string_array(context.keys()))),
+            );
+        }
+        let mut selected = Table::new();
+        for (key, record) in context {
+            if let Some(index) = variant_index(lock, variants, key, record) {
+                let index = i64::try_from(index).expect("variant count fits in i64");
+                selected.insert(key, Item::Value(Value::from(index)));
+            }
+        }
+        if !selected.is_empty() {
+            let source = shared.entry(selected.to_string()).or_insert(member);
+            if *source != member && selected.len() > 1 {
+                table.insert("selections", Item::Value(Value::from(source.as_str())));
+            } else {
+                table.set_implicit(table.is_empty());
+                table.insert("variants", Item::Table(selected));
+            }
+        }
+        contexts.insert(member, Item::Table(table));
+    }
+    contexts
+}
+
+fn validate_legacy_package(key: &str, package: &FilePackage) -> Result<(), String> {
+    if package.proc_macro.is_none() {
+        return Err(format!("missing proc-macro for {key}"));
+    }
+    let mut edges = package
+        .dependency_edges
+        .iter()
+        .chain(package.variants.iter().flat_map(|v| &v.dependency_edges));
+    if package.lib_name.as_deref() == Some("")
+        || package.lib_path.as_deref() == Some("")
+        || edges.any(|edge| matches!(edge, FileEdge::Simple(_)))
+    {
+        return Err(format!("version 7 shorthand in legacy package {key}"));
+    }
+    Ok(())
+}
+
 /// Parse lock TOML (with or without the header) into the expanded model.
 pub fn decode(text: &str) -> Result<BloomeryLock, String> {
-    let file: FileLock =
+    let mut file: FileLock =
         toml::from_str(text).map_err(|error| format!("invalid bloomery.lock TOML: {error}"))?;
-    if !matches!(file.version, 5 | LOCK_VERSION) {
+    if !matches!(file.version, 5 | 6 | LOCK_VERSION) {
         return Err(format!(
-            "unsupported Bloomery lock version {}; expected version 5 or {LOCK_VERSION}; run bloomery sync",
+            "unsupported Bloomery lock version {}; expected version 5, 6 or {LOCK_VERSION}; run bloomery sync",
             file.version
         ));
+    }
+    if file.version == 7 {
+        for (key, package) in &mut file.packages {
+            if package.lib_name.as_deref() == Some("") {
+                package.lib_name = None
+            } else if package.published.is_some() && package.lib_name.is_none() {
+                package.lib_name = default_library(key);
+            }
+        }
     }
     let lib_names: BTreeMap<&str, Option<&str>> = file
         .packages
@@ -214,6 +324,9 @@ pub fn decode(text: &str) -> Result<BloomeryLock, String> {
     let mut packages = BTreeMap::new();
     let mut package_variants = BTreeMap::new();
     for (key, package) in &file.packages {
+        if file.version < 7 {
+            validate_legacy_package(key, package)?;
+        }
         let dependency_edges = expand_edges(key, &package.dependency_edges, &lib_names)?;
         let variants = package
             .variants
@@ -232,7 +345,16 @@ pub fn decode(text: &str) -> Result<BloomeryLock, String> {
             key.clone(),
             BloomeryPackage {
                 git_subdir: package.git_subdir.clone(),
-                lib_path: package.lib_path.clone(),
+                lib_path: match package.lib_path.as_deref() {
+                    Some("") if file.version == 7 => None,
+                    None if file.version == 7
+                        && package.published.is_some()
+                        && package.lib_name.is_some() =>
+                    {
+                        Some("src/lib.rs".into())
+                    }
+                    _ => package.lib_path.clone(),
+                },
                 crate_types: package.crate_types.clone(),
                 build_script: package.build_script.clone(),
                 links: package.links.clone(),
@@ -240,10 +362,16 @@ pub fn decode(text: &str) -> Result<BloomeryLock, String> {
                 features: package.features.clone(),
                 dependencies: projection(&dependency_edges),
                 dependency_edges,
-                proc_macro: package.proc_macro,
-                edition: package.edition.clone(),
+                proc_macro: package.proc_macro.unwrap_or_default(),
+                edition: match &package.edition {
+                    Some(value) => value.clone(),
+                    None if file.version == 7 => "2021".into(),
+                    None => return Err(format!("missing edition for {key}")),
+                },
                 license: package.license.clone(),
-                yanked: package.yanked,
+                yanked: package.yanked.or_else(|| {
+                    (file.version == 7 && package.published.is_some()).then_some(false)
+                }),
                 published: package.published.clone(),
                 license_file: package.license_file.clone(),
             },
@@ -252,14 +380,38 @@ pub fn decode(text: &str) -> Result<BloomeryLock, String> {
 
     let mut contexts = BTreeMap::new();
     for (member, context) in &file.contexts {
+        let selected = match &context.selections {
+            Some(source) if file.version == 7 && context.variants.is_empty() => {
+                &file
+                    .contexts
+                    .get(source)
+                    .filter(|other| other.selections.is_none())
+                    .ok_or_else(|| format!("invalid selections reference {source}"))?
+                    .variants
+            }
+            Some(_) => return Err(format!("invalid selections for {member}")),
+            None => &context.variants,
+        };
         let mut records = BTreeMap::new();
-        for key in &context.packages {
+        let derive = context.packages.is_none();
+        if derive && file.version < 7 {
+            return Err(format!("missing packages in context {member}"));
+        }
+        let mut pending = context
+            .packages
+            .clone()
+            .unwrap_or_else(|| vec![member.clone()]);
+        while let Some(name) = pending.pop() {
+            let key = &name;
+            if derive && records.contains_key(key) {
+                continue;
+            }
             let Some(global) = packages.get(key) else {
                 return Err(format!(
                     "context '{member}' references unknown package '{key}'"
                 ));
             };
-            let record = match context.variants.get(key) {
+            let record = match selected.get(key) {
                 Some(&index) => package_variants[key.as_str()]
                     .get(index)
                     .cloned()
@@ -272,15 +424,14 @@ pub fn decode(text: &str) -> Result<BloomeryLock, String> {
                     dependency_edges: global.dependency_edges.clone(),
                 },
             };
+            if derive {
+                pending.extend(record.dependencies.iter().cloned());
+            }
             if records.insert(key.clone(), record).is_some() {
                 return Err(format!("context '{member}' lists '{key}' more than once"));
             }
         }
-        if let Some(key) = context
-            .variants
-            .keys()
-            .find(|key| !records.contains_key(*key))
-        {
+        if let Some(key) = selected.keys().find(|key| !records.contains_key(*key)) {
             return Err(format!(
                 "context '{member}' selects a variant of '{key}' outside its packages"
             ));
@@ -298,7 +449,7 @@ pub fn decode(text: &str) -> Result<BloomeryLock, String> {
 }
 
 /// Distinct non-global context resolutions per package, in canonical order.
-fn package_variants(lock: &BloomeryLock) -> BTreeMap<&str, Vec<Resolution<'_>>> {
+pub fn package_variants(lock: &BloomeryLock) -> BTreeMap<&str, Vec<Resolution<'_>>> {
     let mut variants: BTreeMap<&str, BTreeSet<Resolution<'_>>> = BTreeMap::new();
     for context in lock.contexts.values() {
         for (key, record) in context {
@@ -314,6 +465,27 @@ fn package_variants(lock: &BloomeryLock) -> BTreeMap<&str, Vec<Resolution<'_>>> 
         .into_iter()
         .map(|(key, set)| (key, set.into_iter().collect()))
         .collect()
+}
+
+/// Count stored indexes once per distinct selection. The member budget
+/// covers references to shared selections and repeated single indexes.
+pub fn distinct_selection_indexes(
+    lock: &BloomeryLock,
+    variants: &BTreeMap<&str, Vec<Resolution<'_>>>,
+) -> usize {
+    let selections: BTreeSet<Vec<_>> = lock
+        .contexts
+        .values()
+        .map(|context| {
+            context
+                .iter()
+                .filter_map(|(key, record)| {
+                    variant_index(lock, variants, key, record).map(|index| (key, index))
+                })
+                .collect()
+        })
+        .collect();
+    selections.iter().map(Vec::len).sum()
 }
 
 fn variant_index(
@@ -350,12 +522,17 @@ fn insert_resolution(
         );
     }
     if !edges.is_empty() {
-        let values = edges
-            .iter()
-            .map(|edge| Value::InlineTable(edge_table(edge, lock)));
+        let values = edges.iter().map(|edge| {
+            let fields = edge_table(edge, lock);
+            if fields.len() == 1 {
+                Value::from(edge.package.as_str())
+            } else {
+                Value::InlineTable(fields)
+            }
+        });
         table.insert(
             "dependency-edges",
-            Item::Value(Value::Array(multiline(values))),
+            Item::Value(Value::Array(values.collect())),
         );
     }
 }
@@ -387,6 +564,14 @@ fn expand_edges(
     edges
         .iter()
         .map(|edge| {
+            let simple;
+            let edge = match edge {
+                FileEdge::Detailed(fields) => fields,
+                FileEdge::Simple(package) => {
+                    simple = EdgeFields { package:package.clone(), extern_name:None, kind:None, target:None };
+                    &simple
+                }
+            };
             let extern_name = match &edge.extern_name {
                 Some(name) => name.clone(),
                 None => lib_names
@@ -426,19 +611,9 @@ fn implicit_table() -> Table {
     table
 }
 
-/// One string per line, or inline when there is at most one.
 fn string_array<S: AsRef<str>>(values: impl IntoIterator<Item = S>) -> Array {
-    multiline(values.into_iter().map(|value| Value::from(value.as_ref())))
-}
-
-fn multiline(values: impl IntoIterator<Item = Value>) -> Array {
-    let mut array: Array = values.into_iter().collect();
-    if array.len() > 1 {
-        for value in array.iter_mut() {
-            value.decor_mut().set_prefix("\n    ");
-        }
-        array.set_trailing("\n");
-        array.set_trailing_comma(true);
-    }
-    array
+    values
+        .into_iter()
+        .map(|value| Value::from(value.as_ref()))
+        .collect()
 }

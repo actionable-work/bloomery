@@ -186,7 +186,7 @@ class Isolation(unittest.TestCase):
             for path in [
                 "lib/test-package.nix",
                 "lib/test-lock.nix",
-                "lib/check-catalog-budget.json",
+                "nix/root-checks.nix",
                 "packages/rust/bins/new-crate/Cargo.toml",
                 "packages/rust/bins/test-runner/tests/new.rs",
                 "README.md",

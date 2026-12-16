@@ -94,7 +94,7 @@ A plan budget check evaluates `bloomeryPlan.<system>` for fixture workspaces in
 a fresh evaluator with a private store and fails when the evaluator's thunk
 count exceeds that fixture's budget for the system. Budgets sit about 10%
 above the measured count for the pinned nixpkgs and are recorded only for
-systems that run the check.
+systems that run the check. Store the per-system limits as Nix attributes in `nix/root-checks.nix`.
 
 ## Development shell
 

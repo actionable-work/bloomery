@@ -14,7 +14,7 @@ schema catalog, with these effective defaults and upgrade recommendations:
 | Key under `checks.codeHealth` | Type | Effective default | Upgrade recommendation |
 | --- | --- | --- | --- |
 | `enable` | boolean | `false` | `true` |
-| `baseline` | repository-relative file path | `".bloomery/code-health-summary.json"` | `".bloomery/code-health-summary.json"` |
+| `baseline` | repository-relative file path | `".bloomery/code-health-summary.toml"` | `".bloomery/code-health-summary.toml"` |
 | `minCrateScore` | number in 0–100 | `80` | `80` |
 | `minWorkspaceScore` | number in 0–100 | `80` | `80` |
 | `maxRegression` | number in 0–100 | `2` | `2` |

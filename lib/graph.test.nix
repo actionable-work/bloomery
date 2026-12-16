@@ -20,7 +20,13 @@
       });
   parseLock = import ./workspace/parse-lock.nix {inherit lib;};
   fixtureLock = content: let
-    base = builtins.removeAttrs (builtins.fromTOML (builtins.readFile ../tests/basic-workspace/bloomery.lock)) ["cargo-lock-hash"];
+    raw = builtins.fromTOML (builtins.readFile ../tests/basic-workspace/bloomery.lock);
+    expanded = (import ./workspace/lock-format.nix {inherit lib;}).decode raw;
+    base = builtins.removeAttrs (raw
+      // {
+        packages = expanded.packages;
+        contexts = lib.mapAttrs (_: records: {packages = builtins.attrNames records;}) expanded.contexts;
+      }) ["cargo-lock-hash"];
   in
     (import ./test-lock.nix {inherit lib;}) (lib.recursiveUpdate base (builtins.fromTOML content));
   metadataWorkspace = mkWorkspace {

@@ -188,3 +188,10 @@ title = "Uncompressed dependencies retain alias bindings"
 manual = false
 design = "design/library-names.md#builder-wiring"
 ears = { type = "ubiquitous", system = "the Bloomery builders", action = "use selected edge names with supported uncompressed dependency artifacts" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-NAMING-028"
+title = "Public compatibility isolates index fallback tests"
+manual = false
+design = "design/library-names.md#automated-verification"
+ears = { type = "ubiquitous", system = "the public naming compatibility check", action = "evaluate only the index fallback cases from the unit suite" }

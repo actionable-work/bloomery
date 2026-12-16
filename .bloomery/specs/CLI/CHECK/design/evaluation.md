@@ -12,7 +12,7 @@ In enforce mode, fail checks over budget and stop admission on review errors.
 
 Budget each
 project check at 2000000 thunks and 268435456 allocated bytes. Commit
-.bloomery/eval-cost-summary.json separately from build durations because
+.bloomery/eval-cost-summary.toml separately from build durations because
 evaluation can change without a rebuild. Key allowances by system and check.
 Apply configured limits from the first observation, including
 in no-write mode. Allow regressionPercent (default 10) only on previously

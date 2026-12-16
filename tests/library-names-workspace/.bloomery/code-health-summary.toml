@@ -1,0 +1,45 @@
+algorithm_version = 2
+schema_version = 5
+workspace = 10000
+
+[crates."crates/build-package/"]
+floor = 10000
+
+[crates."crates/consumer-package/"]
+floor = 10000
+
+[crates."crates/dev-package/"]
+floor = 10000
+
+[crates."crates/different-macros/"]
+floor = 10000
+
+[crates."crates/different-name/"]
+floor = 10000
+
+[crates."crates/other-package/"]
+floor = 10000
+
+[crates."crates/renamed-consumer/"]
+floor = 10000
+
+[policy.scoring]
+crateSlocLimit = 1500
+cyclomaticLimit = 10
+duplicateMinTokens = 64
+duplicationFreeRatio = 0.02
+functionTokensLimit = 250
+nestingLimit = 4
+
+[policy.scoring.weights]
+complexity = 25.0
+crateSize = 30.0
+duplication = 15.0
+nesting = 10.0
+size = 20.0
+
+[policy.selection]
+manifest = "Cargo.toml"
+members = "all"
+
+# End of decisions

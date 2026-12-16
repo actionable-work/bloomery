@@ -109,8 +109,7 @@ of process completion order. Moving profiling ahead of the batch must fail
 even with identical totals. Include a mixed batch failure to exercise output
 validity queries.
 
-Use a [decision file](decisions.md) beside the scripted tests named
-`invocations.json` with `schema_version` 1 and an `accepted` map from case
+Keep reviewed expectations beside the scripted tests as a Rust map from case
 to exact nonnegative integer counts for `eval`, `build`, `path-info`, `derivation`,
 `flake`, `log`, `nix-store`, `fmt`, `version` and `eval-before-build`. Reject missing and extra cases or counters. Report case,
 counter, expected and actual counts and the ordered calls. Review deliberate

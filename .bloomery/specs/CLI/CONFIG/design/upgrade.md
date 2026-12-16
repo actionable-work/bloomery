@@ -21,13 +21,13 @@ from `Cargo.toml` and rustc.
 
 ## Format migrations
 
-The top-level integer `version` is required. Format `3` is current. An existing
+The top-level integer `version` is required. Format `4` is current. An existing
 file without a version is rejected with an error that asks the user to set
-`version = 3`; `config upgrade` does not infer or add a version to that file.
+`version = 4`; `config upgrade` does not infer or add a version to that file.
 Format `0` is unsupported.
 
 `config upgrade` migrates older formats one step at a time, `1` to `2` then `2`
-to `3`, before adding recommended keys, and writes `version = 3`. No migration
+to `3`, then `3` to `4`, before adding recommended keys, and writes `version = 4`. No migration
 from format `0` or unversioned files is defined. Adding recommended keys does
 not itself change the format version.
 
@@ -109,7 +109,7 @@ change and leaves the file byte-for-byte unchanged.
 Upgrade requires a readable configuration with an explicitly supported
 version. A malformed, unreadable, invalid, missing, or unsupported version
 yields a `ConfigurationError` and no write; a missing version error asks the
-user to set `version = 3`. An absent file is not an error: a writing upgrade
+user to set `version = 4`. An absent file is not an error: a writing upgrade
 creates it at the current format version and materializes every recommended
 key, warning while doing so, while `--dry-run` and `--diff` report against
 defaults without creating it. The upgraded candidate is revalidated as a
@@ -133,8 +133,13 @@ the corresponding [sync recommendation](../../SYNC/design/sync.md#recommendation
 after upgrade, formerly recommended keys are reported as configured rather than
 missing.
 
-Validate and migrate [decision files](../../CHECK/design/decisions.md) at configured paths in place on writing upgrades, including format 3. Report changed paths and the new duration policy once.
+Validate and migrate [decision files](../../CHECK/design/decisions.md) on writing upgrades, including format 4. The format 3 to 4 step changes configured JSON baseline suffixes to .toml. Report changed paths and the new duration policy once.
 
 Reject invalid decisions before writing config. Identify the file and explain how to repair or restore it and retry.
 After upgrade, recommend `bloomery check --init-durations` and
 `bloomery check --init-eval-costs` for enabled budgets.
+
+Validate and compact complete version 6 and 7 Bloomery locks to canonical version 7 with the decision files. Preserve expanded resolutions and skip identical bytes.
+Preserve older, incomplete or undecodable locks and recommend `bloomery sync`
+after upgrading the configuration. Convert custom paths without a JSON suffix
+in place and leave unrelated JSON siblings intact.

@@ -37,7 +37,7 @@ pub struct Config {
     pub flakes: Option<toml::Value>,
 }
 
-pub const CURRENT_CONFIG_VERSION: u32 = 3;
+pub const CURRENT_CONFIG_VERSION: u32 = 4;
 
 impl Default for Config {
     fn default() -> Self {
@@ -268,7 +268,7 @@ fn validate_config_version(raw: &toml::Value, path: &Path) -> Result<(), Diagnos
         Some(toml::Value::Integer(version)) => Err(Diagnostic::new(
             "ConfigurationError",
             format!(
-                "unsupported config format version {version}; supported version is {CURRENT_CONFIG_VERSION}"
+                "unsupported config format version {version}; supported version is {CURRENT_CONFIG_VERSION}. Run bloomery config upgrade"
             ),
         )
         .at(path.to_path_buf(), None)),
@@ -289,7 +289,7 @@ impl Config {
             return Err(Diagnostic::new(
                 "ConfigurationError",
                 format!(
-                    "unsupported config format version {}; supported version is {CURRENT_CONFIG_VERSION}",
+                    "unsupported config format version {}; supported version is {CURRENT_CONFIG_VERSION}. Run bloomery config upgrade",
                     self.version
                 ),
             ));
@@ -452,7 +452,7 @@ mod tests {
     }
 
     fn write_versioned_config(path: &Path, contents: &str) {
-        fs::write(path, format!("version = 3\n{contents}")).expect("config contents");
+        fs::write(path, format!("version = 4\n{contents}")).expect("config contents");
     }
 
     #[test]
@@ -697,15 +697,15 @@ mod tests {
 
         let diagnostic = load(&root).expect_err("missing version should be rejected");
         assert_eq!(diagnostic.code, "ConfigurationError");
-        assert!(diagnostic.message.contains("version = 3"));
+        assert!(diagnostic.message.contains("version = 4"));
         let _ = fs::remove_dir_all(root);
     }
 
     #[test]
     #[cfg_attr(any(), bloomery("PARSER-CONFIGURATION-VERSION-002"))]
-    fn version_two_is_accepted_as_current_format() {
+    fn version_four_is_accepted_as_current_format() {
         let root = write_config("");
-        let config = load(&root).expect("version two should load");
+        let config = load(&root).expect("version four should load");
         assert_eq!(config.version, CURRENT_CONFIG_VERSION);
         let _ = fs::remove_dir_all(root);
     }
@@ -721,7 +721,8 @@ mod tests {
             "version = 2.0\n",
             "version = \"2\"\n",
             "version = true\n",
-            "version = 4\n",
+            "version = 3\n",
+            "version = 5\n",
         ] {
             let root = root();
             let config_path = root.join(".bloomery/config.toml");

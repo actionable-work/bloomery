@@ -3,12 +3,12 @@
 {
   lib,
   pkgs,
+  budgets,
   # The repository source; Bloomery builds its own tools from it.
   source,
   treefmtNix,
 }: let
   inherit (pkgs.stdenv.hostPlatform) system;
-  budgets = (lib.importJSON ./check-catalog-budget.json).${system};
   fixtures = {
     manifest-policy-workspace = ../tests/manifest-policy-workspace;
     topcoat-assets-workspace = ../tests/topcoat-assets-workspace;

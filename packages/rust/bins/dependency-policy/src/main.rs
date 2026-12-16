@@ -71,11 +71,12 @@ fn run() -> Result<Findings, String> {
     if !findings.expiries.is_empty()
         && let Some(output) = env::args_os().nth(2)
     {
-        fs::write(
-            output,
-            serde_json::to_vec(&findings.expiries).map_err(|e| e.to_string())?,
-        )
-        .map_err(|e| e.to_string())?;
+        let deadlines = findings
+            .expiries
+            .iter()
+            .map(|(key, end)| format!("{end} {key}\n"))
+            .collect::<String>();
+        fs::write(output, deadlines).map_err(|e| e.to_string())?;
     }
     Ok(findings)
 }

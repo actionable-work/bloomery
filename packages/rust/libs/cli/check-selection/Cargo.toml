@@ -1,9 +1,12 @@
 [dependencies]
 bloomery-check-catalog = { workspace = true }
+bloomery-check-storage = { workspace = true }
 bloomery-check-support = { workspace = true }
 bloomery-cli-types = { workspace = true }
 bloomery-glob = { workspace = true }
+bloomery-lockfile = { workspace = true }
 bloomery-model = { workspace = true }
+serde_json = { workspace = true }
 toml = { workspace = true }
 tracing = { workspace = true }
 

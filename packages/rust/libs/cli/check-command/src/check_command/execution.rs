@@ -23,6 +23,9 @@ use super::store;
 use bloomery_check::AnalysisSession;
 use bloomery_check_health::evaluation::ReviewResult;
 use bloomery_check_health::health_report::{self, HealthOutcome};
+use bloomery_check_selection::generated::{
+    Inventory, prune_evaluation_decisions, read_evaluation_decisions,
+};
 use bloomery_check_selection::selection::{
     formatted_plan, host_catalog, observe_pending_checks, prepare_selection, publish_valid_checks,
     validate_selected_outputs,
@@ -330,6 +333,7 @@ fn execute_after_formatter(
 fn not_run_results(selected: &BTreeSet<String>, format: &FormatGate) -> ExecutionResults {
     ExecutionResults {
         budget_notices: Vec::new(),
+        test_count: 0,
         incomplete_timings: false,
         outcomes: selected
             .iter()
@@ -489,6 +493,14 @@ fn assemble_completed_record(
             }
         }
     }
+    if !prepared.selection.partial && !context.interrupt.is_set() {
+        audit_generated(
+            context.root,
+            prepared,
+            &mut results,
+            source.revision.as_deref(),
+        );
+    }
     let status = run_status(
         &context.interrupt,
         operational_error.is_some(),
@@ -531,6 +543,37 @@ fn assemble_completed_record(
         notices,
     };
     (record, operational_error, final_metrics)
+}
+
+fn audit_generated(
+    root: &Path,
+    prepared: &PreparedCheckRun,
+    results: &mut ExecutionResults,
+    revision: Option<&str>,
+) {
+    let manifests = prepared
+        .health_sources
+        .as_ref()
+        .and_then(|sources| sources.as_ref().ok())
+        .map(|sources| {
+            sources
+                .iter()
+                .map(|source| source.manifest_path.as_str())
+                .collect()
+        });
+    let inventory = Inventory {
+        checks: &prepared.catalog.ids,
+        manifests,
+        health_path: &prepared.policies.health_path,
+        duration_path: &prepared.policies.duration_path,
+        test_count: results.test_count,
+    };
+    let audit = inventory.audit(root, revision);
+    audit.report(
+        &mut results.budget_notices,
+        &mut results.outcomes,
+        &mut results.failures,
+    );
 }
 
 fn operational_outcomes(
@@ -767,6 +810,7 @@ pub(super) fn default_jobs() -> usize {
 
 struct ExecutionResults {
     budget_notices: Vec<super::model::Notice>,
+    test_count: usize,
     incomplete_timings: bool,
     outcomes: BTreeMap<String, CheckRecord>,
     failures: Vec<FailureDraft>,
@@ -840,6 +884,8 @@ const UNUSED_DEPENDENCIES_ID: &str = "static:unused-dependencies";
 /// policy is present exactly when its check is selected.
 #[derive(Clone)]
 struct StaticPolicies {
+    duration_path: String,
+    health_path: String,
     eval_mode: EvalCosts,
     eval: Option<bloomery_model::slow_tests::EvalPolicy>,
     init_durations: bool,
@@ -857,7 +903,14 @@ impl StaticPolicies {
         let operational = |diagnostic: Diagnostic| CheckError::operational(diagnostic.message);
         let loaded = bloomery_model::config::load_with_raw(root).map_err(operational)?;
         let raw = loaded.raw.as_ref();
+        let baseline = |key| {
+            bloomery_model::catalog::effective_value(raw, &["checks", key, "baseline"])
+                .and_then(|path| path.as_str().map(str::to_owned))
+                .ok_or_else(|| CheckError::operational(format!("invalid checks.{key}.baseline")))
+        };
         Ok(Self {
+            health_path: baseline("codeHealth")?,
+            duration_path: baseline("testDuration")?,
             eval_mode: EvalCosts::Off,
             eval: bloomery_model::slow_tests::EvalPolicy::from_raw(raw),
             init_durations: false,
@@ -1067,37 +1120,6 @@ fn batch_error(error: String) -> InitialTask {
     }
 }
 
-fn read_evaluation_decisions(path: &Path, force: bool) -> Result<(Value, bool), String> {
-    use bloomery_check_storage::decisions::{evaluation, parse};
-    use serde_json::json;
-    use std::fs;
-    let empty = || json!({"schema_version":2,"checks":{}});
-    let bytes = match fs::read(path) {
-        Ok(bytes) => bytes,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok((empty(), false)),
-        Err(e) => return Err(e.to_string()),
-    };
-    let parsed = parse(&bytes).map_err(|e| e.to_string());
-    match parsed.as_ref().map_err(Clone::clone).and_then(evaluation) {
-        Ok(value) => Ok((value, false)),
-        Err(_) if force => {
-            let mut recovered = empty();
-            if let Ok(value) = parsed
-                && let Some(rows) = value["checks"].as_object()
-            {
-                for (id, row) in rows {
-                    let single = json!({"schema_version":2,"checks":{(id):row}});
-                    if evaluation(&single).is_ok() {
-                        recovered["checks"][id] = row.clone();
-                    }
-                }
-            }
-            Ok((recovered, true))
-        }
-        Err(e) => Err(e),
-    }
-}
-
 fn review_evaluation(
     selected: &BTreeSet<String>,
     prepared: &PreparedCheckRun,
@@ -1151,25 +1173,6 @@ fn review_evaluation(
     }
 
     Ok(failures)
-}
-
-fn prune_evaluation_decisions(
-    decisions: &mut Value,
-    catalogs: &BTreeMap<String, SystemCatalog>,
-) -> Result<(), String> {
-    decisions["checks"]
-        .as_object_mut()
-        .ok_or("missing checks")?
-        .retain(|id, _| {
-            let Some((system, attr)) = id.strip_prefix("nix:").and_then(|s| s.split_once(':'))
-            else {
-                return false;
-            };
-            catalogs
-                .get(system)
-                .is_none_or(|catalog| catalog.attributes.iter().any(|name| name == attr))
-        });
-    Ok(())
 }
 
 type ProfilePlan = (CancellationToken, BTreeSet<String>);
@@ -1451,6 +1454,7 @@ fn execute_selected(
             &mut rows,
             health_report.as_mut(),
             bloomery_check_health::DurationRun {
+                complete: !incomplete && !reduction.batch_canceled,
                 catalog: (!prepared.selection.partial).then_some(&prepared.catalog.ids),
                 adopt: init_durations && failures.is_empty(),
                 confirm: &mut |id, selector| {
@@ -1494,6 +1498,7 @@ fn execute_selected(
     let stored = allocation.retain_test_timings(&rows);
     Ok(ExecutionResults {
         budget_notices,
+        test_count: rows.len(),
         incomplete_timings: tests.incomplete || stored.is_err(),
         outcomes,
         failures,

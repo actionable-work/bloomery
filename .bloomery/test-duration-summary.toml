@@ -1,0 +1,9 @@
+schema_version = 1
+
+[ms.'nix:x86_64-linux:core:test-timings integration "slow" test finished']
+ms = 60008
+
+[ms.'nix:x86_64-linux:core:test-timings unit "runner" test finished']
+ms = 60008
+
+# end

@@ -172,7 +172,7 @@ fn concurrent_alias_retrieval_freezes_one_shared_derivation_log_snapshot() {
         .unwrap()
         .load(&run)
         .unwrap();
-    let manifest = fs::read(directory.join("manifest.json")).unwrap();
+    let manifest = fs::read(directory.join("manifest.toml")).unwrap();
     let details = |failure: &str| {
         let mut args = request();
         args.operation = Some(CheckOperation::Details(DetailsArgs {
@@ -200,7 +200,7 @@ fn concurrent_alias_retrieval_freezes_one_shared_derivation_log_snapshot() {
         .insert(store_path.to_owned(), Err("log disappeared".to_owned()));
     assert_eq!(details("f1"), pages.0);
     assert_eq!(backend.nix_log_requests.load(Ordering::SeqCst), 1);
-    assert_eq!(fs::read(directory.join("manifest.json")).unwrap(), manifest);
+    assert_eq!(fs::read(directory.join("manifest.toml")).unwrap(), manifest);
     assert_eq!(
         fs::read_dir(directory.join("derivation-logs"))
             .unwrap()
@@ -209,7 +209,7 @@ fn concurrent_alias_retrieval_freezes_one_shared_derivation_log_snapshot() {
                 .unwrap()
                 .path()
                 .extension()
-                .is_some_and(|ext| ext == "json"))
+                .is_some_and(|ext| ext == "toml"))
             .count(),
         1
     );

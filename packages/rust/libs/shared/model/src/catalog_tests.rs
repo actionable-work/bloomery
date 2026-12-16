@@ -52,7 +52,7 @@ fn catalog_enumerates_every_recognized_key() {
         "format metadata is not catalogued"
     );
     let versioned: Value =
-        toml::from_str("version = 3\n[checks]\nenable = true\n").expect("versioned TOML");
+        toml::from_str("version = 4\n[checks]\nenable = true\n").expect("versioned TOML");
     assert!(
         validate_raw(&versioned).is_ok(),
         "format metadata is ignored by the catalog"
@@ -767,7 +767,7 @@ fn yank_exception_tables_validate_calendar_dates_and_reasons() {
         ("{until='2028-02-29'}", false),
     ] {
         let raw = toml::from_str(&format!(
-            "version=3\n[checks.yanked.exceptions]\n'demo@1.0.0'={entry}"
+            "version=4\n[checks.yanked.exceptions]\n'demo@1.0.0'={entry}"
         ))
         .unwrap();
         assert_eq!(validate_raw(&raw).is_ok(), ok, "{entry}");

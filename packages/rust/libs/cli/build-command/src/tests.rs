@@ -460,7 +460,7 @@ fn no_write_build_forwards_mode_to_the_gate_and_preserves_workspace_files() {
     let cargo = root.join("Cargo.toml");
     let config = root.join("config.toml");
     let lock = root.join("flake.lock");
-    let baseline = root.join("health-summary.json");
+    let baseline = root.join("health-summary.toml");
     for (path, bytes) in [
         (&cargo, b"workspace source\n".as_slice()),
         (&config, b"workspace config\n".as_slice()),

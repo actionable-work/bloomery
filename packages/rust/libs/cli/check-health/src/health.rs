@@ -216,6 +216,7 @@ pub fn refresh_baseline(root: &Path, report: &Value) -> Result<(), String> {
     let effective_policy = health_policy_value(&policy, &raw_json);
     let destination = validate_destination(root, &policy.baseline, report, &effective_policy)?;
     let bytes = encode(&health_summary(report).map_err(|e| e.to_string())?)?;
+    bloomery_check_storage::decisions::require_migrated(&destination)?;
     if destination.try_exists().map_err(|e| e.to_string())? {
         return Err("health baseline already exists".into());
     }

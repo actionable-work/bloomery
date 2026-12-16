@@ -146,6 +146,10 @@ legacy-crate = "MIT OR Apache-2.0"
 
 ## Registry releases
 
+Publish sorted `yank-expiries.txt` rows with a UTC Unix deadline in seconds,
+a space and the exact crate selector. Read legacy JSON from cached outputs
+when the text file is absent.
+
 Run `bloomery sync --update` first. Consider a reviewed exception only when sync cannot move the pin. Under `[checks.yanked.exceptions]`, each exact selector accepts a nonempty reason string or a table with `reason` and optional `until` (YYYY-MM-DD). Reject expired exceptions after the specified UTC day.
 Check each exception once per workspace. Remove stale exceptions when a pin
 disappears or is no longer yanked. Stale exceptions fail the policy.

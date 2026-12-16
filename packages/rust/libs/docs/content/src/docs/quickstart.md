@@ -31,7 +31,7 @@ For standard workspaces, `bloomery.mkFlake` sets up complete packages, runnable 
 > `mkFlake` requires `.bloomery/config.toml`. Create it next to `flake.nix`:
 >
 > ```toml
-> version = 3
+> version = 4
 >
 > [build]
 > libPackages = false
@@ -143,8 +143,8 @@ bloomery check --init-eval-costs
 ```
 
 The first rebuilds cached checks including Playwright. The second refreshes
-project evaluation costs. Commit `.bloomery/test-duration-summary.json` and
-`.bloomery/eval-cost-summary.json`. Only initialization adds missing allowances.
+project evaluation costs. Commit `.bloomery/test-duration-summary.toml` and
+`.bloomery/eval-cost-summary.toml`. Only initialization adds missing allowances.
 Review increases and removals explicitly.
 
 ### Release notes for evaluation budgets

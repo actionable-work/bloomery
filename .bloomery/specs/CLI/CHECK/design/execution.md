@@ -281,3 +281,11 @@ and print a single-seed replay command for each failed variant.
 Set `checks.soak` to repeat whole test binaries after their ordinary pass
 inside the same build. Stop on failure and identify the seed. Zero extra
 runs is the default. Unused controls preserve ordinary derivation paths.
+
+## Retained formats
+
+Write manifests, timings, reports, evaluation samples, log snapshots and
+flake history as private TOML with a data field. Encode null as a single
+tilde and double the first tilde of strings starting with one. Read legacy
+JSON when TOML is absent. Preserve immutable historical runs and migrate
+mutable history on publication.

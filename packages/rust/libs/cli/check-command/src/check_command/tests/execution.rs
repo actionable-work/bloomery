@@ -193,7 +193,12 @@ fn default_jobs_are_positive_task_output_isolated_and_locks_are_unchanged() {
         .into_iter()
         .map(|name| {
             let path = root.join(name);
-            fs::write(&path, format!("unchanged {name}\n")).expect("lock fixture");
+            let data = match name {
+                "Cargo.lock" => "version = 4\npackage = []\n".to_string(),
+                "bloomery.lock" => format!("version = 6\ncargo-lock-hash = '{}'\n", "0".repeat(64)),
+                _ => r#"{"version":7,"nodes":{"root":{}},"root":"root"}"#.into(),
+            };
+            fs::write(&path, data).expect("lock fixture");
             let contents = fs::read(&path).expect("lock before run");
             (path, contents)
         })
@@ -1231,7 +1236,7 @@ fn project_profiles_use_one_baseline_across_selections_and_refreshes() {
         let (root, cache) = fixture(true);
         fs::write(
             root.join(".bloomery/config.toml"),
-            "version = 3\nchecks.evalCost.enable = true\nchecks.codeHealth.enable = false\n",
+            "version = 4\nchecks.evalCost.enable = true\nchecks.codeHealth.enable = false\n",
         )
         .unwrap();
         let backend = FakeNix {
@@ -1271,11 +1276,12 @@ fn project_profiles_use_one_baseline_across_selections_and_refreshes() {
             } else {
                 assert_eq!(calls, expected);
             }
-            assert!(!root.join(".bloomery/eval-cost-summary.json").exists());
+            assert!(!root.join(".bloomery/eval-cost-summary.toml").exists());
             let store = RunStore::open(&root, Some(&cache)).unwrap();
             let (_, dir) = store.latest().unwrap();
-            let report: Value =
-                serde_json::from_slice(&fs::read(dir.join("evaluation.json")).unwrap()).unwrap();
+            let report: Value = bloomery_check_storage::store::read_evaluation(&dir)
+                .unwrap()
+                .unwrap();
             let row = &report["checks"][0]["cost"];
             assert_eq!(row["thunks"], 7);
             assert_eq!(row["allocated_bytes"], 11);
@@ -1294,8 +1300,12 @@ fn cached_suite_over_cap_fails_without_selected_health() {
         "[specs]\nenable=false\n[checks.testDuration]\nenable=true\nmaxExceptionsPerCrate=0",
     );
     fs::write(
-        root.join(".bloomery/test-duration-summary.json"),
-        r#"{"schema_version":1,"accepted_ms":{"nix:other:web playwright \"a.ts\" login":50000}}"#,
+        root.join(".bloomery/test-duration-summary.toml"),
+        r#"schema_version = 1
+
+[accepted_ms."nix:other:web playwright \"a.ts\" login"]
+ms = 50000
+"#,
     )
     .unwrap();
     let backend = FakeNix {
@@ -1330,8 +1340,12 @@ fn static_duration_selection_skips_catalog_and_source_inventory() {
     )
     .unwrap();
     fs::write(
-        root.join(".bloomery/test-duration-summary.json"),
-        r#"{"schema_version":1,"accepted_ms":{"nix:host:gone unit \"x\" test y":7}}"#,
+        root.join(".bloomery/test-duration-summary.toml"),
+        r#"schema_version = 1
+
+[accepted_ms."nix:host:gone unit \"x\" test y"]
+ms = 7
+"#,
     )
     .unwrap();
     fs::write(root.join("Cargo.toml"), "invalid manifest").unwrap();
@@ -1357,12 +1371,12 @@ fn evaluation_refresh_prunes_only_missing_attributes_in_known_systems() {
         true,
         "[specs]\nenable=false\n[checks.evalCost]\nenable=true",
     );
-    let path = root.join(".bloomery/eval-cost-summary.json");
+    let path = root.join(".bloomery/eval-cost-summary.toml");
     let allowance = serde_json::json!({"accepted":{"thunks":55}});
     let expected = serde_json::json!({"schema_version":2,"checks":{"nix:x86_64-linux:kept":allowance,"nix:other:gone":allowance}});
     let mut initial = expected.clone();
     initial["checks"]["nix:x86_64-linux:gone"] = allowance;
-    fs::write(&path, initial.to_string()).unwrap();
+    bloomery_check_storage::decisions::write(&path, &initial).unwrap();
     let backend = FakeNix {
         names: vec!["web".into(), "kept".into()],
         ..FakeNix::default()
@@ -1379,7 +1393,7 @@ fn evaluation_refresh_prunes_only_missing_attributes_in_known_systems() {
         String::from_utf8_lossy(&stdout)
     );
     assert_eq!(
-        serde_json::from_slice::<Value>(&fs::read(path).unwrap()).unwrap(),
+        bloomery_check_storage::decisions::parse(&fs::read(path).unwrap()).unwrap(),
         expected
     );
     fs::remove_dir_all(root).unwrap();
@@ -1397,12 +1411,14 @@ fn fresh_and_cached_evaluations_enforce_the_same_margin() {
             true,
             "[specs]\nenable=false\n[checks.evalCost]\nenable=true\nallocatedBytes=1\nregressionPercent=10",
         );
-        let path = root.join(".bloomery/eval-cost-summary.json");
+        let path = root.join(".bloomery/eval-cost-summary.toml");
         let summary = serde_json::json!({
             "schema_version": 2,
             "checks": {"nix:x86_64-linux:web": {"accepted": {"allocated_bytes": accepted}}}
-        })
-        .to_string();
+        });
+        let summary =
+            String::from_utf8(bloomery_check_storage::decisions::encode(&summary).unwrap())
+                .unwrap();
         fs::write(&path, &summary).unwrap();
         let backend = FakeNix {
             names: vec!["web".into()],
@@ -1437,7 +1453,7 @@ fn one_plan_starts_one_build_alongside_bounded_profiles() {
     let (root, cache) = fixture(true);
     fs::write(
         root.join(".bloomery/config.toml"),
-        "version = 3\nchecks.evalCost.enable = true\nchecks.evalCost.thunks = 6\n",
+        "version = 4\nchecks.evalCost.enable = true\nchecks.evalCost.thunks = 6\n",
     )
     .unwrap();
     let backend = FakeNix {
@@ -1483,7 +1499,7 @@ fn samples_are_atomic_and_forced_initialization_repairs_corruption() {
     args.selectors = vec!["nix:*".into()];
     fs::write(
         root.join(".bloomery/config.toml"),
-        "version = 3\nchecks.evalCost.enable = true\n",
+        "version = 4\nchecks.evalCost.enable = true\n",
     )
     .unwrap();
     for _ in 0..2 {
@@ -1506,21 +1522,30 @@ fn samples_are_atomic_and_forced_initialization_repairs_corruption() {
         .collect::<Vec<_>>();
     assert_eq!(entries.len(), 3);
     for entry in &entries {
-        let row: Value = serde_json::from_slice(&fs::read(entry).unwrap()).unwrap();
+        let row: Value =
+            toml::from_slice::<Value>(&fs::read(entry).unwrap()).unwrap()["data"].take();
         assert_eq!(row["inputs"], entry.file_stem().unwrap().to_str().unwrap());
     }
     // Readers holding the previous file must still see the complete old sample.
     let entry = &entries[0];
-    let mut old: Value = serde_json::from_slice(&fs::read(entry).unwrap()).unwrap();
+    let mut old: Value =
+        toml::from_slice::<Value>(&fs::read(entry).unwrap()).unwrap()["data"].take();
     let expected = old.clone();
     old["cpu_ms"] = Value::from(9876);
-    fs::write(entry, old.to_string()).unwrap();
+    fs::write(
+        entry,
+        toml::to_string(&serde_json::json!({"data":old})).unwrap(),
+    )
+    .unwrap();
     let reader = fs::File::open(entry).unwrap();
     args.init_eval_costs = true;
     let (status, _, _) = invoke(args.clone(), &root, &cache, &backend, true);
     assert_eq!(status, std::process::ExitCode::SUCCESS);
-    assert_eq!(serde_json::from_reader::<_, Value>(reader).unwrap(), old);
-    let new: Value = serde_json::from_slice(&fs::read(entry).unwrap()).unwrap();
+    assert_eq!(
+        toml::from_str::<Value>(&std::io::read_to_string(reader).unwrap()).unwrap()["data"],
+        old
+    );
+    let new: Value = toml::from_slice::<Value>(&fs::read(entry).unwrap()).unwrap()["data"].take();
     assert_eq!(new, expected);
     args.init_eval_costs = false;
     fs::write(&entries[0], b"{}").unwrap();
@@ -1528,7 +1553,7 @@ fn samples_are_atomic_and_forced_initialization_repairs_corruption() {
     assert_eq!(status, std::process::ExitCode::from(2));
     assert!(String::from_utf8_lossy(&stdout).contains("invalid evaluation cache entry"));
     assert_eq!(backend.profiles.lock().unwrap().len(), 6);
-    let summary = root.join(".bloomery/eval-cost-summary.json");
+    let summary = root.join(".bloomery/eval-cost-summary.toml");
     fs::write(&summary, "{").unwrap();
     args.init_eval_costs = true;
     assert_eq!(
@@ -1536,7 +1561,7 @@ fn samples_are_atomic_and_forced_initialization_repairs_corruption() {
         std::process::ExitCode::SUCCESS
     );
     assert_eq!(
-        serde_json::from_slice::<Value>(&fs::read(summary).unwrap()).unwrap(),
+        bloomery_check_storage::decisions::parse(&fs::read(summary).unwrap()).unwrap(),
         serde_json::json!({"schema_version":2,"checks":{}})
     );
     args.init_eval_costs = false;
@@ -1592,7 +1617,7 @@ fn evaluation_samples_follow_workspace_inputs_and_nix_version() {
             fs::write(
                 dir.join(path),
                 if path.ends_with("config.toml") {
-                    "version = 3\nchecks.evalCost.enable = true\n"
+                    "version = 4\nchecks.evalCost.enable = true\n"
                 } else {
                     ""
                 },
@@ -1632,7 +1657,7 @@ fn operational_review_failure_cancels_the_running_batch_without_fail_fast() {
     let (root, cache) = fixture(true);
     fs::write(
         root.join(".bloomery/config.toml"),
-        "version = 3\nchecks.evalCost.enable = true\n",
+        "version = 4\nchecks.evalCost.enable = true\n",
     )
     .unwrap();
     let backend = FakeNix {
@@ -1660,7 +1685,7 @@ fn batch_failure_stops_active_and_queued_profiles() {
     let (root, cache) = fixture(true);
     fs::write(
         root.join(".bloomery/config.toml"),
-        "version = 3\nchecks.evalCost.enable = true\n",
+        "version = 4\nchecks.evalCost.enable = true\n",
     )
     .unwrap();
     for mode in [
@@ -1744,7 +1769,7 @@ fn interrupted_reports_resume_at_the_first_missing_sample() {
             interrupted,
             "{output}"
         );
-        assert!(!root.join(".bloomery/eval-cost-summary.json").exists());
+        assert!(!root.join(".bloomery/eval-cost-summary.toml").exists());
         let profiles = backend.profiles.lock().unwrap();
         if interrupted {
             assert_eq!(profiles.len(), 3);
@@ -2101,6 +2126,7 @@ fn local_review_enforces_fresh_and_cached_excesses_with_an_unfinished_sibling() 
 
 #[test]
 #[cfg_attr(any(), bloomery("CLI-CHECK-DECISION-012"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DECISION-015"))]
 #[cfg_attr(any(), bloomery("CLI-CHECK-HEALTH-054"))]
 fn disjoint_decisions_merge_despite_measurement_noise() {
     use bloomery_check_storage::decisions;
@@ -2181,31 +2207,116 @@ fn disjoint_decisions_merge_despite_measurement_noise() {
         );
     }
 
-    // Appending changes the last comma, removal changes the preceding one,
-    // and a middle insertion can align the blank line before the new entry.
-    let duration = |entries: Value| json!({"schema_version":1,"accepted_ms":entries});
-    decisions::write(&root.join("base"), &duration(json!({"a":10,"c":30}))).unwrap();
-    for (case, left, right) in [
-        (
-            "append",
-            json!({"a":10,"c":31}),
-            json!({"a":10,"c":30,"d":40}),
-        ),
-        ("remove last", json!({"a":11,"c":30}), json!({"a":10})),
-        (
-            "insert middle",
-            json!({"a":10,"c":31}),
-            json!({"a":10,"b":20,"c":30}),
-        ),
-    ] {
-        decisions::write(&root.join("left"), &duration(left)).unwrap();
-        decisions::write(&root.join("right"), &duration(right)).unwrap();
-        let conflict = merge();
-        assert_eq!(conflict.status.code(), Some(1), "{case}");
-        assert!(
-            String::from_utf8_lossy(&conflict.stdout).contains("<<<<<<< left"),
-            "{case}"
-        );
+    for (index, section) in ["crates", "checks", "accepted_ms"].iter().enumerate() {
+        let fixture = |entries: &[(char, u64)]| {
+            let mut doc = run(9000, 9000, 0)[index].clone();
+            doc[section] = json!({});
+            for (key, n) in entries {
+                let id = format!("nix:s:{key} test");
+                doc[section][id] = if index == 1 {
+                    json!({"accepted":{"thunks":n}})
+                } else {
+                    json!(n)
+                };
+            }
+            doc
+        };
+        let base = [('a', 10), ('c', 30), ('e', 50), ('g', 70)];
+        let save = |file: &str, entries: &[_]| {
+            decisions::write(&root.join(file), &fixture(entries)).unwrap()
+        };
+        save("base", &base);
+        for (left, right) in [
+            (('g', 71), ('i', 90)), // edit last and append
+            (('e', 51), ('g', 0)),  // edit and remove last
+            (('c', 31), ('b', 20)), // edit and insert before
+            (('b', 20), ('f', 60)),
+            (('a', 0), ('e', 0)),
+            (('b', 20), ('i', 90)),
+        ] {
+            let apply = |changes: &[(char, u64)]| {
+                let mut map = BTreeMap::from(base);
+                for &(key, value) in changes {
+                    if value == 0 {
+                        map.remove(&key);
+                    } else {
+                        map.insert(key, value);
+                    }
+                }
+                map.into_iter().collect::<Vec<_>>()
+            };
+            save("left", &apply(&[left]));
+            save("right", &apply(&[right]));
+            let result = merge();
+            assert!(
+                result.status.success(),
+                "{section} {left:?} {right:?}: {}",
+                String::from_utf8_lossy(&result.stdout)
+            );
+            assert_eq!(
+                decisions::parse(&result.stdout).unwrap(),
+                fixture(&apply(&[left, right]))
+            );
+        }
+        save("left", &[('a', 11), ('c', 30), ('e', 50), ('g', 70)]);
+        save("right", &[('a', 12), ('c', 30), ('e', 50), ('g', 70)]);
+        assert_eq!(merge().status.code(), Some(1));
     }
     fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DECISION-017"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DECISION-018"))]
+fn full_checks_report_oversize_and_stale_custom_summaries() {
+    let (root, cache) = fixture_without_specs(
+        true,
+        "[checks.testDuration]\nbaseline = '.bloomery/times.toml'\nenable=false",
+    );
+    let backend = FakeNix {
+        names: vec!["demo".into()],
+        ..FakeNix::default()
+    };
+    for (owner, padding, expected) in [
+        (
+            "demo",
+            2048,
+            r#"entry [ms.'nix:x86_64-linux:demo unit "demo" test case'] has 2109 bytes, limit 1024"#,
+        ),
+        (
+            "gone",
+            0,
+            r#"stale accepted_ms entry nix:x86_64-linux:gone unit "demo" test case"#,
+        ),
+    ] {
+        let path = root.join(".bloomery/times.toml");
+        let text = format!(
+            "schema_version = 1\n[ms.'nix:x86_64-linux:{owner} unit \"demo\" test case']\nms = 10\n#{}\n",
+            "x".repeat(padding)
+        );
+        fs::write(&path, &text).unwrap();
+        let (status, stdout, _) = invoke(request(), &root, &cache, &backend, false);
+        let summary = String::from_utf8(stdout).unwrap();
+        assert_eq!(status, std::process::ExitCode::FAILURE, "{summary}");
+        let entry = text.lines().nth(1).unwrap();
+        let finding = format!(
+            "  .bloomery/times.toml: {} bytes, bound 640 bytes. {expected}. Largest contributors: {entry} {} B, header 19 B",
+            text.len(),
+            61 + padding
+        );
+        assert_eq!(
+            summary
+                .lines()
+                .skip(1)
+                .take_while(|line| !line.starts_with("details:"))
+                .collect::<Vec<_>>(),
+            [
+                "f1 static:generated-files GeneratedFileBudget .bloomery/times.toml",
+                &finding
+            ]
+        );
+        assert_eq!(fs::read_to_string(path).unwrap(), text);
+    }
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(cache).unwrap();
 }

@@ -37,7 +37,85 @@
     };
   };
   decoded = lockFormat.decode lock;
+  # Use the same bytes that Rust checks against its canonical encoder.
+  rust = builtins.readFile ../../packages/rust/libs/cli/lockfile/src/lib.rs;
+  roundTrip = lib.last (lib.splitString ''const V7_FIXTURE: &str = r#"'' rust);
+  fixture = builtins.fromTOML (builtins.head (lib.splitString ''"#;'' roundTrip));
+  compact = lockFormat.decode fixture;
 in {
+  testV7LibraryDefaults = {
+    expr = {
+      app = compact.packages."app-1.0.0" ? lib-name;
+      appPath = compact.packages."app-1.0.0" ? lib-path;
+      leafPath = compact.packages."leaf-1.0.0" ? lib-path;
+      inherit (compact.packages."dep-lib-1.0.0") lib-name lib-path edition proc-macro yanked;
+    };
+    expected = {
+      app = false;
+      appPath = false;
+      leafPath = false;
+      lib-name = "dep_lib";
+      lib-path = "src/lib.rs";
+      edition = "2021";
+      proc-macro = false;
+      yanked = false;
+    };
+  };
+
+  testV7SelectedClosures = {
+    expr = compact.contexts;
+    expected = lib.genAttrs ["app-1.0.0" "other-1.0.0"] (member: {
+      ${member} = {
+        features = [];
+        dependencies = ["dep-lib-1.0.0"];
+        dependency-edges = [
+          {
+            package = "dep-lib-1.0.0";
+            extern-name = "dep_lib";
+            kind = "normal";
+          }
+        ];
+      };
+      "dep-lib-1.0.0" = {
+        features = [];
+        dependencies = ["leaf-1.0.0"];
+        dependency-edges = [
+          {
+            package = "leaf-1.0.0";
+            extern-name = "leaf";
+            kind = "normal";
+          }
+        ];
+      };
+      "leaf-1.0.0" = {
+        features = ["small"];
+        dependencies = [];
+        dependency-edges = [];
+      };
+    });
+  };
+
+  testLegacyRejectsShorthands = {
+    expr = builtins.all (
+      version: let
+        reject = patch: fails (lockFormat.decode (lib.recursiveUpdate (lock // {inherit version;}) patch));
+      in
+        reject {packages."app-0.1.0".lib-name = "";}
+        && reject {packages."app-0.1.0".lib-path = "";}
+        && reject {packages."app-0.1.0".dependency-edges = ["dep-1.0.0"];}
+        && reject {contexts."app-0.1.0".selections = "other-0.1.0";}
+        && fails (lockFormat.decode {
+          inherit version;
+          packages.demo.edition = "2021";
+        })
+        && fails (lockFormat.decode {
+          inherit version;
+          contexts.demo = {};
+        })
+    ) [5 6];
+    expected = true;
+  };
+
   testLockContextWithoutVariantUsesGlobalRecord = {
     expr = decoded.contexts."app-0.1.0"."dep-1.0.0";
     expected = {

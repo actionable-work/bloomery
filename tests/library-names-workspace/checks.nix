@@ -64,6 +64,8 @@
         manifest-hashes.fetched-consumer = import ../../lib/workspace/manifest-hash.nix {} (builtins.fromTOML (builtins.readFile ./fixtures/fetched/Cargo.toml));
         packages."fetched-consumer-0.1.0" = {
           lib-name = "fetched_consumer";
+          edition = "2021";
+          proc-macro = false;
           dependency-edges = [{package = "different-name-0.1.0";}];
         };
         packages."different-name-0.1.0" =

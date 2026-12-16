@@ -96,10 +96,12 @@ Sync records each Git package’s `git-subdir` from Cargo’s manifest path rela
 to Cargo’s git/checkouts repository and revision directory. Diagnose unsupported
 submodules and vendored Git sources explicitly. The root is `.`. Nested paths use `/` separators.
 
-Emit the version-6 TOML contract consumed by the Nix builders. The file stores
+Emit the version-7 TOML contract consumed by the Nix builders. The file stores
 each resolution once; the Nix reader expands it to full records.
+Versions 5 and 6 require explicit edition, proc-macro, context package lists
+and table edges. Reject version 7 shorthands and name unknown edge fields.
 
-- Generated-file header and `version = 6`.
+- Generated-file header and `version = 7`.
 - `manifest-hashes` maps local package names including excluded and external path dependencies to SHA-256 digests of compact,
   key-sorted JSON. Include package identity, edition, license fields, links,
   build script, target discovery flags, library and binary declarations,
@@ -116,8 +118,7 @@ each resolution once; the Nix reader expands it to full records.
 - External libraries carry a package-relative `lib-path`, optional additional
   `crate-types`, optional `build-script` path and optional `links`. Only a
   resolved custom-build target enables a script for these records.
-- A `contexts` table keyed by workspace member. Each context lists the packages
-  in that member's fully-unified closure under `packages`.
+- A `contexts` table keyed by workspace member. Derive each closure from the member and selected edges. List packages only for non-derivable sets.
 - A package resolved differently in some context than in the global record
   stores each such distinct resolution (`features` and `dependency-edges`) once
   in a `variants` array of tables. Variants sort canonically. A context's
@@ -333,3 +334,9 @@ Record publication time and yank status for each crates.io lock entry.
 Include current, newest and eligible releases with timestamps in human and JSON results.
 Reuse release data across resolutions for each crate.
 Accept a one-run release age override for Rust updates.
+
+Version 7 uses strings for ordinary edges with default bindings. Share identical
+variant maps via direct selections references. Default to edition 2021 and
+ordinary crates. Published packages default to unyanked with library names
+derived from the package name and paths of src/lib.rs. Empty names or paths
+suppress these defaults. Preserve explicit overrides.

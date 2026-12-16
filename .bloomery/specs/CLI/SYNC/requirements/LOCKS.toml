@@ -38,10 +38,10 @@ action = "invoke nix flake update in the workspace root"
 
 [[requirements]]
 id = "CLI-SYNC-LOCKS-004"
-title = "Every successful sync generates a version-6 Bloomery lock"
+title = "Every successful sync generates a version-7 Bloomery lock"
 manual = false
 design = "design/sync.md#bloomery-lock-format-and-publication"
-ears = { type = "ubiquitous", system = "bloomery sync", action = "generate a version-6 bloomery.lock on every successful invocation" }
+ears = { type = "ubiquitous", system = "bloomery sync", action = "generate a version-7 bloomery.lock on every successful invocation" }
 
 [[requirements]]
 id = "CLI-SYNC-LOCKS-005"
@@ -525,7 +525,7 @@ id = "CLI-SYNC-LOCKS-048"
 title = "Context packages matching the global record store no copy"
 manual = false
 design = "design/sync.md#bloomery-lock-format-and-publication"
-ears = { type = "ubiquitous", system = "the Bloomery lock generator", action = "list a context package whose resolution matches its global record without storing a copy of that record" }
+ears = { type = "ubiquitous", system = "the Bloomery lock generator", action = "derive a context package whose resolution matches its global record without storing a copy of that record" }
 
 [[requirements]]
 id = "CLI-SYNC-LOCKS-049"
@@ -596,3 +596,17 @@ title = "Vendoring diagnostics"
 manual = false
 design = "design/sync.md#bloomery-lock-format-and-publication"
 ears = { type = "ubiquitous", system = "Bloomery", action = "identify vendoring when Git sources lie outside Cargo checkouts" }
+
+[[requirements]]
+id = "CLI-SYNC-LOCKS-059"
+title = "Derive member closures"
+manual = false
+design = "design/sync.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "omit context package lists recoverable by traversing selected dependencies" }
+
+[[requirements]]
+id = "CLI-SYNC-LOCKS-060"
+title = "Validate legacy lock records"
+manual = false
+design = "design/sync.md#bloomery-lock-format-and-publication"
+ears = { type = "ubiquitous", system = "Bloomery", action = "require explicit version 5 and 6 records and reject version 7 shorthands in legacy locks" }
