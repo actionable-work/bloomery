@@ -77,3 +77,17 @@ title = "Explain decision recovery"
 manual = false
 design = "design/decisions.md"
 ears = { type = "unwanted_behavior", trigger = "a decision file fails validation during config upgrade", system = "Bloomery", action = "identify the file and recommend repair or restoration before retrying without changing configuration" }
+
+[[requirements]]
+id = "CLI-CHECK-DECISION-012"
+title = "Merge value edits to adjacent existing entries"
+manual = false
+design = "design/decisions.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "separate adjacent summary entries so git merge-file combines value edits to distinct existing entries without conflicts" }
+
+[[requirements]]
+id = "CLI-CHECK-DECISION-013"
+title = "Normalize summary layout on upgrade"
+manual = false
+design = "design/decisions.md"
+ears = { type = "event", trigger = "a writing config upgrade finds an older summary layout", system = "Bloomery", action = "rewrite it once in canonical form without changing reviewed decisions" }

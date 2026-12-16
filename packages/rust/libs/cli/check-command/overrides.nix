@@ -7,6 +7,7 @@
       ${pkgs.rustc}/bin/rustc --edition=2024 ${./test-fixtures/nix-cli.rs} -o "$out/bin/nix-cli-fixture"
     '';
 in {
+  test.env.BLOOMERY_TEST_GIT = "${pkgs.git}/bin/git";
   # Only profiling uses a real evaluator. Keep the fixture's builder inert.
   test.env.BLOOMERY_PROFILE_FIXTURE = toString (pkgs.writeShellScript "profile-fixture" ''
     if [[ "$1" == --version ]]; then

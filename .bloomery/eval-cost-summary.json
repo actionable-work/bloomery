@@ -6,6 +6,7 @@
         "thunks": 3832375
       }
     },
+
     "nix:x86_64-linux:naming-public-compatibility": {
       "accepted": {
         "allocated_bytes": 486392752,

@@ -1,4 +1,4 @@
-use super::store::{read_summary, validate_destination, write_summary};
+use super::store::{atomic_replace, read_summary, validate_destination, write_summary};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -410,6 +410,42 @@ fn health(value: &Value) -> Result<Value, String> {
     )
 }
 
+pub fn retain_close_floors(
+    summary: &mut Value,
+    prior: &Value,
+    tolerance: u16,
+) -> Result<(), String> {
+    let prior = health(prior)?;
+    if prior["policy"] != summary["policy"] {
+        return Ok(());
+    }
+    let retain = |score: &mut Value, old: &Value| {
+        if let (Some(current), Some(reference)) = (score.as_u64(), old.as_u64())
+            && current.abs_diff(reference) <= u64::from(tolerance)
+        {
+            *score = old.clone();
+        }
+    };
+    retain(&mut summary["workspace"], &prior["workspace"]);
+    for (path, score) in summary["crates"].as_object_mut().ok_or("invalid crates")? {
+        retain(score, &prior["crates"][path]);
+    }
+    Ok(())
+}
+
+/// Only split depth-2 map entries (four spaces in pretty JSON). JSON strings
+/// cannot contain literal newlines, so this only matches structural whitespace.
+pub fn encode(summary: &Value) -> Result<Vec<u8>, String> {
+    let pretty = serde_json::to_string_pretty(summary).map_err(|e| e.to_string())?;
+    let mut bytes = pretty.replace(",\n    \"", ",\n\n    \"").into_bytes();
+    bytes.push(b'\n');
+    Ok(bytes)
+}
+
+pub fn write(path: &Path, summary: &Value) -> Result<(), String> {
+    atomic_replace(path, &encode(summary)?)
+}
+
 pub fn upgrade(
     root: &Path,
     timing: &str,
@@ -427,16 +463,20 @@ pub fn upgrade(
         (floors, health),
     ] {
         let path = validate_destination(root, name, &Value::Null, &Value::Null)?;
-        if let Some(input) = read_summary(&path).map_err(|e| format!("{name}: {e}"))? {
-            let output = project(&input).map_err(|e| format!("{name}: {e}"))?;
-            if output != input {
-                changes.push((name, path, output))
-            }
+        let bytes = match std::fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(format!("{name}: {e}")),
+        };
+        let input = parse(&bytes).map_err(|e| format!("{name}: {e}"))?;
+        let output = encode(&project(&input).map_err(|e| format!("{name}: {e}"))?)?;
+        if output != bytes {
+            changes.push((name, path, output))
         }
     }
     if write {
-        for (_, path, value) in &changes {
-            write_summary(path, value)?
+        for (_, path, bytes) in &changes {
+            atomic_replace(path, bytes)?
         }
     }
     Ok(changes
@@ -477,17 +517,20 @@ fn evaluation_keeps_only_explicit_metrics() {
     );
 }
 
+#[cfg(test)]
+struct Cleanup(std::path::PathBuf);
+#[cfg(test)]
+impl Drop for Cleanup {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 #[test]
 #[cfg_attr(any(), bloomery("CLI-CHECK-DECISION-003"))]
 #[cfg_attr(any(), bloomery("CLI-CHECK-DECISION-004"))]
 #[cfg_attr(any(), bloomery("CLI-CHECK-DECISION-009"))]
 fn custom_path_upgrade_is_canonical_and_idempotent() {
-    struct Cleanup(std::path::PathBuf);
-    impl Drop for Cleanup {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
     let root = std::env::temp_dir().join(format!("decision-upgrade-{}", std::process::id()));
     std::fs::create_dir(&root).unwrap();
     let _cleanup = Cleanup(root.clone());
@@ -505,4 +548,38 @@ fn custom_path_upgrade_is_canonical_and_idempotent() {
     let time = path.metadata().unwrap().modified().unwrap();
     assert_eq!(run(true), Vec::<String>::new());
     assert_eq!(time, path.metadata().unwrap().modified().unwrap());
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DECISION-013"))]
+fn current_schema_layout_upgrades_once() {
+    let root = std::env::temp_dir().join(format!("decision-layout-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let _cleanup = Cleanup(root.clone());
+    let path = root.join("duration.json");
+    let value = json!({"schema_version":1,"accepted_ms":{"nix:s:a test":10,"nix:s:b test":20}});
+    write_summary(&path, &value).unwrap();
+    let before = std::fs::read(&path).unwrap();
+    let run = |write| upgrade(&root, "duration.json", "health.json", write).unwrap();
+    assert_eq!(run(false), ["duration.json"]);
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert_eq!(run(true), ["duration.json"]);
+    assert_eq!(read_summary(&path).unwrap(), Some(value));
+    assert!(run(true).is_empty());
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-HEALTH-054"))]
+fn health_references_only_move_beyond_tolerance() {
+    let prior = json!({"schema_version":5,"algorithm_version":2,"policy":{"selection":{},"scoring":{}},"workspace":9000,"crates":{"a":9000,"b":9000,"c":null}});
+    let mut report = prior.clone();
+    report["workspace"] = json!(8799);
+    report["crates"] = json!({"a":8800,"b":9201,"c":8800});
+    retain_close_floors(&mut report, &prior, 200).unwrap();
+    assert_eq!(report["workspace"], 8799);
+    assert_eq!(report["crates"], json!({"a":9000,"b":9201,"c":8800}));
+    report["policy"]["selection"] = json!({"members":["a"]});
+    report["crates"]["a"] = json!(8999);
+    retain_close_floors(&mut report, &prior, 200).unwrap();
+    assert_eq!(report["crates"]["a"], 8999);
 }

@@ -1147,7 +1147,7 @@ fn review_evaluation(
         prune_evaluation_decisions(&mut decisions, &prepared.catalog.catalogs)?;
     }
     if force && (repair || decisions != original) {
-        store::write_summary(&path, &decisions)?;
+        bloomery_check_storage::decisions::write(&path, &decisions)?;
     }
 
     Ok(failures)

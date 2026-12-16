@@ -28,9 +28,15 @@ successful measurement. Retain individually valid allowances.
 Offer a lossless read projection for supported legacy decisions. Never infer
 permission from an observation. Keep migrations explicit.
 
-Compare typed decisions before writing. Skip even the temporary file on
-equality. Encode changed decisions as two-space UTF-8 JSON with recursive
-bytewise key order, stable number spelling, LF and one final newline.
+Compare typed decisions before writing during checks. On equality, skip even
+the temporary file. Encode changed decisions as two-space UTF-8 JSON with
+recursive bytewise key order, stable number spelling, LF and one final newline.
+Separate sibling entries in each summary map with a blank line so Git can
+merge value edits to distinct existing entries, including neighbours.
+Adding or removing entries may conflict with nearby edits because commas
+change and Git can align identical blank lines differently.
+Accept existing JSON whitespace.
+A writing `bloomery config upgrade` normalizes layout even when decisions agree.
 Validate distinct repository-contained destinations and atomically replace
 each changed file. Preserve originals on failure. No-write leaves all intact.
 

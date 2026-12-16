@@ -601,6 +601,37 @@ fn health_update_exports_current_snapshot_and_rejects_stale_sources() {
 }
 
 #[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-HEALTH-054"))]
+fn health_update_preserves_file_when_all_scores_are_within_tolerance() {
+    let (root, cache, backend) = health_fixture();
+    let mut args = request();
+    args.selectors = vec!["static:code-health".to_owned()];
+    let (status, stdout, _) = invoke(args, &root, &cache, &backend, true);
+    assert_eq!(status, std::process::ExitCode::SUCCESS);
+    let result: Value = serde_json::from_slice(&stdout).unwrap();
+    let path = root.join(".bloomery/code-health-summary.json");
+    let mut prior: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    for key in ["/workspace", "/crates/crates~1demo~1Cargo.toml"] {
+        let score = prior.pointer_mut(key).unwrap();
+        *score = Value::from(score.as_u64().unwrap() - 200);
+    }
+    // Compact JSON makes even a rewrite of the same references observable.
+    let before = serde_json::to_vec(&prior).unwrap();
+    fs::write(&path, &before).unwrap();
+    let mut update = request();
+    update.operation = Some(CheckOperation::HealthUpdate(HealthUpdateArgs {
+        run: Some(result["result"]["run"].as_str().unwrap().to_owned()),
+    }));
+    let (status, stdout, _) = invoke(update, &root, &cache, &backend, true);
+    assert_eq!(status, std::process::ExitCode::SUCCESS);
+    let response: Value = serde_json::from_slice(&stdout).unwrap();
+    assert_eq!(response["result"]["changed"], false);
+    assert_eq!(fs::read(path).unwrap(), before);
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(cache).unwrap();
+}
+
+#[test]
 #[cfg_attr(any(), bloomery("CLI-CHECK-HEALTH-012"))]
 #[cfg_attr(any(), bloomery("CLI-CHECK-HEALTH-013"))]
 fn health_regressions_compare_crate_and_workspace_scores_after_export() {

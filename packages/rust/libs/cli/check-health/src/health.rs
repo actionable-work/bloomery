@@ -5,6 +5,7 @@ use crate::health_report::{
 use bloomery_check_catalog::catalog::NixBackend;
 use bloomery_check_output::output::{compact_json, display_score, health_page, health_page_text};
 use bloomery_check_output::render::{report_error, write_page};
+use bloomery_check_storage::decisions::{encode, retain_close_floors};
 use bloomery_check_storage::store::{RunStore, load_run};
 use bloomery_check_storage::store::{atomic_replace, validate_destination};
 use bloomery_check_support::context::{CheckError, HealthContext};
@@ -149,26 +150,23 @@ fn prepare_health_update(
                 run: record.id.clone(),
             },
         )?;
-    let summary = health_summary(&report).map_err(|error| UpdateFailure::Rejected {
+    let mut summary = health_summary(&report).map_err(|error| UpdateFailure::Rejected {
         code: "HealthExportFailed",
         message: error.to_string(),
         run: record.id.clone(),
     })?;
-    let bytes = serialize_summary(&summary).map_err(|message| UpdateFailure::Rejected {
+    let prior = bloomery_check_storage::store::read_summary(&destination)
+        .map_err(UpdateFailure::Operational)?;
+    if let Some(value) = &prior {
+        retain_close_floors(&mut summary, value, policy.max_regression)
+            .map_err(UpdateFailure::Operational)?;
+    }
+    let changed = prior.as_ref() != Some(&summary);
+    let bytes = encode(&summary).map_err(|message| UpdateFailure::Rejected {
         code: "HealthExportFailed",
         message,
         run: record.id.clone(),
     })?;
-    let changed = bloomery_check_storage::store::read_summary(&destination)
-        .and_then(|prior| {
-            if let Some(value) = prior {
-                bloomery_check_storage::decisions::validate_health_baseline(&value, &value)?;
-                Ok(value != summary)
-            } else {
-                Ok(true)
-            }
-        })
-        .map_err(UpdateFailure::Operational)?;
     Ok(PreparedHealthUpdate {
         changed,
         record,
@@ -217,7 +215,7 @@ pub fn refresh_baseline(root: &Path, report: &Value) -> Result<(), String> {
     } = load_health_policy(root).map_err(HealthPolicyError::into_message)?;
     let effective_policy = health_policy_value(&policy, &raw_json);
     let destination = validate_destination(root, &policy.baseline, report, &effective_policy)?;
-    let bytes = serialize_summary(&health_summary(report).map_err(|e| e.to_string())?)?;
+    let bytes = encode(&health_summary(report).map_err(|e| e.to_string())?)?;
     if destination.try_exists().map_err(|e| e.to_string())? {
         return Err("health baseline already exists".into());
     }
@@ -287,13 +285,6 @@ fn stale_export(run: &str, message: impl Into<String>) -> UpdateFailure {
         message: message.into(),
         run: run.to_owned(),
     }
-}
-
-fn serialize_summary(summary: &Value) -> Result<Vec<u8>, String> {
-    let mut bytes = serde_json::to_vec_pretty(summary)
-        .map_err(|error| format!("unable to serialize code health summary: {error}"))?;
-    bytes.push(b'\n');
-    Ok(bytes)
 }
 
 fn render_update_failure(
