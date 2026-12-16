@@ -77,7 +77,7 @@ hint. The summary uses the shared
 glyph and label, the semantic color roles for failure IDs and source locations,
 and a closing summary. On eligible user terminals, close the summary with the
 final derivation work metrics from
-[terminal progress](progress.md#final-metrics). Do not print individual
+[terminal progress](progress.md#final-metrics). For [output cutoff](execution.md#output-cutoff), show the reuse count and up to four check IDs. Omit other individual
 successes, build logs, durations, repeated headings, zero failure-record counts,
 or expanded diagnostic notes by default. Successful full runs report the total
 as a check count after the passed status, without repeating `passed`. Write mode
@@ -129,9 +129,9 @@ described in [retained runs](details.md).
 One compact document on stdout under the shared
 [JSON envelope](../../INTERFACE/design/output.md#json-envelope); the fields below
 are the envelope's `result` payload. Readable keys, absent optional fields
-omitted, no duplicated human prose, no successful-check array, no tool output.
-Outcome
-counts include passed, failed, blocked, canceled, and not_run, omitting zeros.
+omitted, no duplicated human prose or tool output. For output cutoff hits,
+include the count in `cached_by_output` and up to four IDs in `reused_checks`.
+Include all hits in the passed count. Outcome counts include passed, failed, blocked, canceled, and not_run, omitting zeros.
 Run status is passed, failed, error, or interrupted. Run identity is absent only
 when failure occurs before creating a run. A scope object is present for partial
 selection. Failure records have id, check, code, and optional subject/location.

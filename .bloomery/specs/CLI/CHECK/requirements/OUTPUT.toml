@@ -20,7 +20,7 @@ design = "design/diagnostics.md#bounded-summary"
 [requirements.ears]
 type = "ubiquitous"
 system = "bloomery check"
-action = "omit individual successful checks from default summaries"
+action = "omit individual successful checks from default summaries except for a bounded sample of output cutoff hits"
 
 [[requirements]]
 id = "CLI-CHECK-OUTPUT-003"

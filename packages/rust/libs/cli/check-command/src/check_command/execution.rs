@@ -81,7 +81,11 @@ fn execute(
     complete_check_run(context, prepared, execution)
 }
 
+use bloomery_check_selection::cutoff::Cutoff;
+
 struct PreparedCheckRun {
+    cutoff: std::sync::OnceLock<Cutoff>,
+    bypass_cutoff: bool,
     catalog: Catalog,
     /// No-write plans; write mode plans after the formatter gate.
     planned: PlannedCatalog,
@@ -204,6 +208,8 @@ fn prepare_check_run(
         store::RunStore::open(context.root, context.cache_base).map_err(CheckError::operational)?;
     let allocation = store.allocate().map_err(CheckError::operational)?;
     Ok(PreparedCheckRun {
+        cutoff: Default::default(),
+        bypass_cutoff: args.no_cutoff || args.init_durations,
         catalog,
         planned,
         formatter,
@@ -364,6 +370,12 @@ fn complete_check_run(
     let completed_at = store::timestamp_millis();
     let (mut record, operational_error, final_metrics) =
         assemble_run_record(context, &prepared, execution, completed_at);
+    if record.status == RunStatus::Passed
+        && !context.interrupt.is_set()
+        && let Some(cutoff) = prepared.cutoff.get()
+    {
+        cutoff.save(&prepared.store, &mut record.notices);
+    }
     if let Err(message) = prepared
         .store
         .finalize_with_flakes(&prepared.allocation, &mut record)
@@ -635,11 +647,7 @@ fn run_status(
         RunStatus::Interrupted
     } else if has_operational_error {
         RunStatus::Error
-    } else if has_failures
-        || outcomes
-            .values()
-            .any(|outcome| outcome.outcome != Outcome::Passed)
-    {
+    } else if has_failures || outcomes.values().any(|outcome| !outcome.outcome.passed()) {
         RunStatus::Failed
     } else {
         RunStatus::Passed
@@ -1199,13 +1207,24 @@ fn run_batch(
     sink: &ProgressSink,
     cancellation: CancellationToken,
 ) -> InitialTask {
-    let batch_plans = planned.plans.values().cloned().collect::<Vec<_>>();
-    let mut checks = BTreeMap::<String, Vec<String>>::new();
-    for (id, plan) in &planned.plans {
-        if let Some(drv) = &plan.derivation {
-            checks.entry(drv.clone()).or_default().push(id.clone());
+    let roots = prepared.allocation.directory.join("cutoff-roots");
+    let cutoff = prepared.cutoff.get_or_init(|| {
+        if prepared.bypass_cutoff {
+            Cutoff::default()
+        } else {
+            Cutoff::lookup(
+                context.backend,
+                &prepared.store,
+                planned,
+                &prepared.selected,
+                &roots,
+                prepared.jobs,
+                &cancellation,
+            )
         }
-    }
+    });
+    cutoff.emit_hits(sink);
+    let (batch_plans, checks) = cutoff.batch(planned);
     let output_metadata = planned
         .outputs_by_derivation
         .iter()
@@ -1228,6 +1247,7 @@ fn run_batch(
     let init_durations = prepared.policies.init_durations;
     let log_name = "nix-batch.log";
     let result = match allocation.prepare_log(log_name) {
+        Ok(_) if batch_plans.is_empty() => BatchRealization::default(),
         Ok(log_path) => realize_observing_checks(
             backend,
             root,
@@ -1245,6 +1265,7 @@ fn run_batch(
             ..BatchRealization::default()
         },
     };
+    let _ = std::fs::remove_dir_all(roots);
     InitialTask {
         result: InitialTaskResult::NixBatch {
             log: format!("logs/{log_name}"),
@@ -1358,7 +1379,7 @@ fn execute_selected(
     let allocation = &prepared.allocation;
     let fail_fast = args.fail_fast;
     let mut outcomes = initial_outcomes(selected);
-    let nix_checks = selected
+    let mut nix_checks = selected
         .iter()
         .filter(|id| id.starts_with("nix:"))
         .cloned()
@@ -1391,6 +1412,10 @@ fn execute_selected(
     let report = prepared.policies.eval_mode.background();
     let mut reduction = reduce_initial_report(initial_report, report);
     let mut budget_notices = Vec::new();
+    if let Some(cutoff) = prepared.cutoff.get() {
+        budget_notices.extend(cutoff.warnings.iter().cloned());
+        cutoff.apply(&mut nix_checks, &mut outcomes);
+    }
     let mut findings = if report && !plans.values().any(|plan| plan.derivation.is_some()) {
         Vec::new()
     } else {
@@ -1431,11 +1456,7 @@ fn execute_selected(
         valid: &valid,
     };
     apply_nix_outcomes(&nix_checks, &nix_inputs, &mut outcomes, &mut failures);
-    findings.retain(|f| {
-        outcomes
-            .get(&f.check)
-            .is_some_and(|r| r.outcome == Outcome::Passed)
-    });
+    findings.retain(|f| outcomes.get(&f.check).is_some_and(|r| r.outcome.passed()));
     let tests = sink.take_test_timings();
     let (mut rows, incomplete) = collect_timings(&sink, &tests, &nix_checks, plans, &mut outcomes);
     if init_durations && incomplete && failures.is_empty() && !reduction.batch_canceled {

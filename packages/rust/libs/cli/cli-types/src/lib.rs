@@ -143,6 +143,7 @@ pub struct CheckArgs {
     pub systems: Vec<String>,
     pub jobs: Option<usize>,
     pub fail_fast: bool,
+    pub no_cutoff: bool,
     pub init_durations: bool,
     pub init_eval_costs: bool,
     pub eval_costs: Option<EvalCosts>,

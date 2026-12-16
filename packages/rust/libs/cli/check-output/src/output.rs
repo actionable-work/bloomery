@@ -539,6 +539,15 @@ pub fn run_summary_json(record: &RunRecord) -> BoundedPage {
     finish_page("run", status, value, 0, count, record.failures.len())
 }
 
+fn reused_checks(record: &RunRecord) -> impl Iterator<Item = &str> {
+    record
+        .outcomes
+        .iter()
+        .filter(|r| r.outcome == bloomery_check_support::model::Outcome::CachedByOutput)
+        .take(4)
+        .map(|r| r.id.as_str())
+}
+
 fn run_summary_document(record: &RunRecord, failure_count: usize) -> Value {
     let mut counts = Map::new();
     for (outcome, count) in record.counts() {
@@ -562,6 +571,14 @@ fn run_summary_document(record: &RunRecord, failure_count: usize) -> Value {
         "failures": failures,
         "next": (failure_count < record.failures.len()).then_some(failure_count),
     });
+    if record.reused() > 0 {
+        value["cached_by_output"] = json!(record.reused());
+        value["reused_checks"] = json!(
+            reused_checks(record)
+                .map(|id| truncate_utf8(id, 128).0)
+                .collect::<Vec<_>>()
+        );
+    }
     if record.health_baseline_refreshed {
         value["health_baseline"] = json!({
             "path": record.health_baseline_path,
@@ -682,6 +699,13 @@ fn run_summary_text_with_count(record: &RunRecord, shown: usize, metrics: Option
         }
     };
     let mut output = record.status.outcome_status().render(&detail, false);
+    if record.reused() > 0 {
+        let ids = reused_checks(record)
+            .map(|id| safe_field(id, 128))
+            .collect::<Vec<_>>()
+            .join(", ");
+        output.push_str(&format!(" · {} cached by output ({ids})", record.reused()));
+    }
     if record.mode == bloomery_check_support::model::RunMode::NoWrite {
         output.push_str(" · no-write");
     }

@@ -572,6 +572,10 @@ struct RawCheckArgs {
     #[arg(long)]
     fail_fast: bool,
 
+    /// Run without reading or recording output cutoff results.
+    #[arg(long)]
+    no_cutoff: bool,
+
     /// Initialize enabled duration budgets by rebuilding cached selected checks.
     #[arg(long)]
     init_durations: bool,
@@ -592,6 +596,7 @@ impl From<RawCheckArgs> for CheckArgs {
             systems: args.systems,
             jobs: args.jobs,
             fail_fast: args.fail_fast,
+            no_cutoff: args.no_cutoff,
             init_durations: args.init_durations,
             init_eval_costs: args.init_eval_costs,
             eval_costs: args.eval_costs,
@@ -824,6 +829,18 @@ pub fn command_paths() -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::{CheckOperation, CliCommand, parse_from};
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-CUTOFF-009"))]
+    fn cutoff_flag_preserves_selection() {
+        let invocation =
+            parse_from(["bloomery", "check", "--no-cutoff", "--check", "*:runtime"]).unwrap();
+        let CliCommand::Check(args) = invocation.command else {
+            panic!("expected check")
+        };
+        assert!(args.no_cutoff);
+        assert_eq!(args.selectors, ["*:runtime"]);
+    }
 
     #[test]
     #[cfg_attr(any(), bloomery("CLI-CHECK-TIMING-003"))]

@@ -18,6 +18,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+mod cutoff;
 mod flakes;
 
 static RUN_SEQUENCE: AtomicU64 = AtomicU64::new(0);
@@ -720,6 +721,10 @@ fn record_to_value(record: &RunRecord) -> Value {
                 "outcome": outcome.outcome.as_str(),
                 "logs": outcome.logs,
             });
+            if outcome.outcome == Outcome::CachedByOutput {
+                value["outcome"] = json!("passed");
+                value["cached_by_output"] = json!(true);
+            }
             value["built"] = Value::Bool(outcome.timing.is_some());
             if let Some(timing) = &outcome.timing {
                 value["derivation"] = json!(timing.derivation);
@@ -845,6 +850,11 @@ fn record_from_value(value: &Value) -> Result<RunRecord, String> {
         .map(|entry| {
             let outcome = Outcome::parse(required_string(entry, "outcome")?.as_str())
                 .ok_or_else(|| "retained check manifest has an invalid outcome".to_owned())?;
+            let outcome = if outcome == Outcome::Passed && entry["cached_by_output"] == true {
+                Outcome::CachedByOutput
+            } else {
+                outcome
+            };
             Ok(CheckRecord {
                 timing: match entry.get("built") {
                     Some(Value::Bool(true)) => Some(bloomery_check_support::model::BuildTiming {
@@ -1052,6 +1062,117 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
 
     static FIXTURE: AtomicU64 = AtomicU64::new(0);
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-CUTOFF-012"))]
+    fn cutoff_prunes_old_keys() {
+        let (root, cache) = paths();
+        let store = RunStore::open(&root, Some(&cache)).unwrap();
+        store
+            .record_cutoff(&(0..4096).map(|i| format!("{i:064x}")).collect())
+            .unwrap();
+        store.record_cutoff(&["f".repeat(64)].into()).unwrap();
+        let keys = store.cutoff_keys().unwrap();
+        assert_eq!(keys.len(), 4096);
+        assert_eq!(keys[0], format!("{:064x}", 1));
+        fs::remove_dir_all(root).unwrap();
+        fs::remove_dir_all(cache).unwrap();
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-CUTOFF-013"))]
+    fn cutoff_only_touches_the_user_cache() {
+        let (root, cache) = paths();
+        let config = root.join(".bloomery/config.toml");
+        fs::create_dir(root.join(".bloomery")).unwrap();
+        fs::write(&config, "version = 4").unwrap();
+        let snapshot = || {
+            let mut files = std::collections::BTreeMap::new();
+            for dir in [root.clone(), root.join(".bloomery")] {
+                files.insert(
+                    dir.clone(),
+                    (dir.metadata().unwrap().modified().unwrap(), vec![]),
+                );
+                for path in fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()) {
+                    if !path.is_dir() {
+                        files.insert(
+                            path.clone(),
+                            (
+                                path.metadata().unwrap().modified().unwrap(),
+                                fs::read(path).unwrap(),
+                            ),
+                        );
+                    }
+                }
+            }
+            files
+        };
+        let before = snapshot();
+        let store = RunStore::open(&root, Some(&cache)).unwrap();
+        let file = cache
+            .join("bloomery/check")
+            .join(super::workspace_key(&root.canonicalize().unwrap()))
+            .join("cutoff-v1");
+        assert!(store.cutoff_keys().unwrap().is_empty());
+        assert!(!file.exists());
+        assert_eq!(snapshot(), before);
+        let key = "a".repeat(64);
+        store.record_cutoff(&[key.clone()].into()).unwrap();
+        assert_eq!(fs::read_to_string(file).unwrap(), key);
+        assert_eq!(snapshot(), before);
+        assert_eq!(store.cutoff_keys().unwrap(), [key]);
+        assert_eq!(snapshot(), before);
+        fs::remove_dir_all(root).unwrap();
+        fs::remove_dir_all(cache).unwrap();
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-CUTOFF-015"))]
+    fn concurrent_cutoff_writers_merge_records() {
+        let (root, cache) = paths();
+        let store = RunStore::open(&root, Some(&cache)).unwrap();
+        let barrier = std::sync::Barrier::new(8);
+        std::thread::scope(|scope| {
+            for i in 0..8 {
+                let key = format!("{i:064x}");
+                let (store, barrier) = (&store, &barrier);
+                scope.spawn(move || {
+                    barrier.wait();
+                    store.record_cutoff(&[key].into()).unwrap();
+                });
+            }
+        });
+        let mut keys = store.cutoff_keys().unwrap();
+        keys.sort();
+        assert_eq!(
+            keys,
+            (0..8).map(|i| format!("{i:064x}")).collect::<Vec<_>>()
+        );
+        fs::remove_dir_all(root).unwrap();
+        fs::remove_dir_all(cache).unwrap();
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-CUTOFF-020"))]
+    fn cutoff_manifest_preserves_pass_for_legacy_readers() {
+        let (root, cache) = paths();
+        let store = RunStore::open(&root, Some(&cache)).unwrap();
+        let mut run = sample_record(&store, "r1".into());
+        run.outcomes[0].outcome = Outcome::CachedByOutput;
+        let mut doc = super::record_to_value(&run);
+        assert_eq!(doc["outcomes"][0]["outcome"], "passed");
+        assert_eq!(super::record_from_value(&doc).unwrap(), run);
+        doc["outcomes"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("cached_by_output");
+        assert_eq!(
+            super::record_from_value(&doc).unwrap().outcomes[0].outcome,
+            Outcome::Passed
+        );
+        fs::remove_dir_all(root).unwrap();
+        fs::remove_dir_all(cache).unwrap();
+    }
 
     fn paths() -> (PathBuf, PathBuf) {
         let id = FIXTURE.fetch_add(1, Ordering::Relaxed);

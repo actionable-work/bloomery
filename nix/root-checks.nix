@@ -34,6 +34,7 @@ in
     inherit lib pkgs;
     inherit (self) mkFlake;
   })
+  // (import ../lib/check-cutoff.test.nix {inherit lib pkgs;})
   // (import ../lib/check-catalog.test.nix {
     inherit lib pkgs;
     inherit (self) mkFlake;

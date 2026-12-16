@@ -1,0 +1,254 @@
+group = "CUTOFF"
+
+[[requirements]]
+id = "CLI-CHECK-CUTOFF-001"
+title = "Plan cutoff inputs"
+manual = false
+design = "design/execution.md#output-cutoff"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "the check runner"
+action = "include declared bloomeryCutoff inputs in the check plan without separate evaluations"
+
+[[requirements]]
+id = "CLI-CHECK-CUTOFF-002"
+title = "Reuse identical packages"
+manual = false
+design = "design/execution.md#output-cutoff"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "the check runner"
+action = "preserve the cutoff key across upstream edits with identical realized NAR hashes"
+
+[[requirements]]
+id = "CLI-CHECK-CUTOFF-003"
+title = "Detect package changes"
+manual = false
+design = "design/execution.md#output-cutoff"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "the check runner"
+action = "invalidate the cutoff key when a declared output NAR hash changes"
+
+[[requirements]]
+id = "CLI-CHECK-CUTOFF-004"
+title = "Preserve other dependencies"
+manual = false
+design = "design/execution.md#output-cutoff"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "the check runner"
+action = "invalidate the cutoff key when an independent check input changes"
+
+[[requirements]]
+id = "CLI-CHECK-CUTOFF-005"
+title = "Normalize intermediate outputs"
+manual = false
+design = "design/execution.md#output-cutoff"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "the check runner"
+action = "preserve the cutoff key through intermediate derivations embedding identical declared outputs"
+
+[[requirements]]
+id = "CLI-CHECK-CUTOFF-006"
+title = "Separate systems"
+manual = false
+design = "design/execution.md#output-cutoff"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "the check runner"
+action = "isolate cutoff keys by target system"
+
+[[requirements]]
+id = "CLI-CHECK-CUTOFF-007"
+title = "Report reuse"
+manual = false
+design = "design/execution.md#output-cutoff"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "the check runner"
+action = "report selected cutoff hits as cached by output with a reuse count in human and JSON summaries"
+
+[[requirements]]
+id = "CLI-CHECK-CUTOFF-008"
+title = "Skip matching checks"
+manual = false
+design = "design/execution.md#output-cutoff"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "the check runner"
+action = "count matching checks as passed without realizing them"
+
+[[requirements]]
+id = "CLI-CHECK-CUTOFF-009"
+title = "Bypass cutoff"
+manual = false
+design = "design/execution.md#output-cutoff"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "the check runner"
+action = "run selected checks without cutoff lookup for --no-cutoff"
+
+[[requirements]]
+id = "CLI-CHECK-CUTOFF-010"
+title = "Retain successes only"
+manual = false
+design = "design/execution.md#output-cutoff"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "the check runner"
+action = "record cutoff keys only after successful uninterrupted execution"
+
+[[requirements]]
+id = "CLI-CHECK-CUTOFF-011"
+title = "Recover from lookup errors"
+manual = false
+design = "design/execution.md#output-cutoff"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "the check runner"
+action = "warn and run the check when cutoff key computation fails"
+
+[[requirements]]
+id = "CLI-CHECK-CUTOFF-012"
+title = "Bound workspace storage"
+manual = false
+design = "design/execution.md#output-cutoff"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "the check runner"
+action = "retain at most the 4096 most recently used passing keys per workspace"
+
+[[requirements]]
+id = "CLI-CHECK-CUTOFF-013"
+title = "Isolate storage"
+manual = false
+design = "design/execution.md#output-cutoff"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "the check runner"
+action = "confine cutoff writes to the user cache without modifying the workspace"
+
+[[requirements]]
+id = "CLI-CHECK-CUTOFF-014"
+title = "Repair invalid caches"
+manual = false
+design = "design/execution.md#output-cutoff"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "the check runner"
+action = "warn once for a corrupt or oversized cache and replace it on the next record"
+
+[[requirements]]
+id = "CLI-CHECK-CUTOFF-015"
+title = "Serialize updates"
+manual = false
+design = "design/execution.md#output-cutoff"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "the check runner"
+action = "merge concurrent records under an exclusive lock"
+
+[[requirements]]
+id = "CLI-CHECK-CUTOFF-016"
+title = "Require sandboxing"
+manual = false
+design = "design/execution.md#output-cutoff"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "the check runner"
+action = "warn and run without cutoff for any impure or unsandboxed graph node"
+
+[[requirements]]
+id = "CLI-CHECK-CUTOFF-017"
+title = "Root outputs"
+manual = false
+design = "design/execution.md#output-cutoff"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "the check runner"
+action = "keep temporary run GC roots for realized packages through batch realization"
+
+[[requirements]]
+id = "CLI-CHECK-CUTOFF-018"
+title = "Parallelize lookups"
+manual = false
+design = "design/execution.md#output-cutoff"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "the check runner"
+action = "perform independent lookups concurrently within the jobs limit"
+
+[[requirements]]
+id = "CLI-CHECK-CUTOFF-019"
+title = "Retain warnings"
+manual = false
+design = "design/execution.md#output-cutoff"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "the check runner"
+action = "include cutoff save errors in retained run notices"
+
+[[requirements]]
+id = "CLI-CHECK-CUTOFF-020"
+title = "Preserve manifest compatibility"
+manual = false
+design = "design/execution.md#output-cutoff"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "the check runner"
+action = "store hits as passed with an optional reuse marker in version 1 manifests"
+
+[[requirements]]
+id = "CLI-CHECK-CUTOFF-021"
+title = "Show hit progress"
+manual = false
+design = "design/execution.md#output-cutoff"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "the check runner"
+action = "emit completion progress on hits before batch realization"
+
+[[requirements]]
+id = "CLI-CHECK-CUTOFF-022"
+title = "Track nested inputs"
+manual = false
+design = "design/execution.md#output-cutoff"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "the check runner"
+action = "include hashes of declared packages nested beneath other cutoff inputs"
+
+[[requirements]]
+id = "CLI-CHECK-CUTOFF-023"
+title = "Track multiple outputs"
+manual = false
+design = "design/execution.md#output-cutoff"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "the check runner"
+action = "include every named output of a declared package"

@@ -289,3 +289,25 @@ flake history as private TOML with a data field. Encode null as a single
 tilde and double the first tilde of strings starting with one. Read legacy
 JSON when TOML is absent. Preserve immutable historical runs and migrate
 mutable history on publication.
+
+## Output cutoff
+
+The check plan carries optional `passthru.bloomeryCutoff.inputs` derivations.
+For selected checks, realize those packages and read their output NAR hashes.
+Hash the recursive derivation graph bottom up, substituting content identities
+at declared outputs and normalized identities at intermediate outputs.
+Preserve all other inputs and output names. Scope keys by format, system and
+check ID. Include every named output, even for nested declarations. Reject
+graphs containing an impure or unsandboxed node, including below a boundary.
+Run independent lookups concurrently within `--jobs`. Root realized inputs
+in temporary run storage until batch realization ends.
+
+Store only the 4096 most recently used passing keys in
+`<XDG cache>/bloomery/check/<workspace key>/cutoff-v1`. Leave workspace
+files untouched. Merge records under an exclusive lock, refreshing hits.
+Warn once on corrupt or oversized data, treat it as empty and replace it on
+the next record. Retain save warnings with the run. Emit completion progress
+for hits before building misses. Encode hits as `passed` with an optional
+`cached_by_output` boolean in version 1 run manifests.
+Report hits as cached by output and count them as passes. Warn and run on
+lookup errors. Bypass reuse with `--no-cutoff` or duration initialization.

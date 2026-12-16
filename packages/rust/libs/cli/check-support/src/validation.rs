@@ -7,13 +7,14 @@ pub fn validate_args(args: &CheckArgs) -> Result<(), CheckError> {
         && (!args.selectors.is_empty()
             || !args.systems.is_empty()
             || args.jobs.is_some()
+            || args.no_cutoff
             || args.init_durations
             || args.eval_costs.is_some()
             || args.init_eval_costs
             || args.fail_fast)
     {
         return Err(CheckError::usage(
-            "execution options --check, --system, --jobs, --init-durations, --init-eval-costs, --eval-costs, and --fail-fast are not accepted before retrieval subcommands",
+            "execution options --check, --system, --jobs, --no-cutoff, --init-durations, --init-eval-costs, --eval-costs, and --fail-fast are not accepted before retrieval subcommands",
         ));
     }
     if args.jobs == Some(0) {

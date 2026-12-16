@@ -48,6 +48,10 @@ pub(super) struct FakeNix {
     pub(super) planned_attributes: Mutex<Vec<Vec<String>>>,
     /// Formatter passed to each formatter gate run.
     pub(super) formatters: Mutex<Vec<Option<RecordedFormatter>>>,
+    pub(super) interrupt_after_build: Option<InterruptFlag>,
+    pub(super) cutoff_overlap: bool,
+    pub(super) cutoff_links: Mutex<Vec<PathBuf>>,
+    pub(super) cutoff: Option<Result<String, String>>,
     pub(super) unique_derivations: bool,
     /// Attributes whose derivation fails during `plan_checks` evaluation.
     pub(super) plan_eval_failures: Vec<String>,
@@ -302,6 +306,7 @@ impl NixBackend for FakeNix {
             };
             if self.plan_eval_failures.contains(attribute) {
                 plans.push(CheckPlan {
+                    cutoff: None,
                     attribute: attribute.clone(),
                     derivation: None,
                     eval_error: Some(PlanError {
@@ -318,6 +323,7 @@ impl NixBackend for FakeNix {
                 "/nix/store/check-out".to_owned()
             };
             plans.push(CheckPlan {
+                cutoff: self.cutoff.as_ref().map(|_| vec![]),
                 attribute: attribute.clone(),
                 derivation: Some(derivation),
                 eval_error: None,
@@ -359,6 +365,28 @@ impl NixBackend for FakeNix {
         })
     }
 
+    fn cutoff_key(
+        &self,
+        _root: &Path,
+        link: &Path,
+        _id: &str,
+        _plan: &CheckPlan,
+        _cancel: &CancellationToken,
+    ) -> Result<String, String> {
+        fs::write(link, "root").unwrap();
+        self.cutoff_links.lock().unwrap().push(link.to_owned());
+        if self.cutoff_overlap {
+            let count = self.active.fetch_add(1, Ordering::SeqCst) + 1;
+            self.maximum_active.fetch_max(count, Ordering::SeqCst);
+            let deadline = std::time::Instant::now() + Duration::from_secs(3);
+            while self.maximum_active.load(Ordering::SeqCst) < 2 {
+                assert!(std::time::Instant::now() < deadline);
+                std::thread::yield_now();
+            }
+            self.active.fetch_sub(1, Ordering::SeqCst);
+        }
+        self.cutoff.clone().unwrap()
+    }
     fn realize_batch(
         &self,
         _root: &Path,
@@ -516,6 +544,14 @@ impl NixBackend for FakeNix {
                     progress.work(DerivationEvent::BuildSucceeded { drv: drv.clone() });
                 }
             }
+        }
+        if self.cutoff_overlap {
+            let links = self.cutoff_links.lock().unwrap();
+            assert_eq!(links.len(), plans.len());
+            assert!(links.iter().all(|path| path.is_file()));
+        }
+        if let Some(flag) = &self.interrupt_after_build {
+            flag.interrupt();
         }
         BatchRealization {
             failures,
