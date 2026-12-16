@@ -38,6 +38,12 @@
       ${pkgs.system} = pkgs // {bloomeryTestTools = tools;};
     };
   };
+  repositoryOutputs = mkFlake {
+    nixpkgs = mockNixpkgs;
+    systems = [pkgs.system];
+    root = ../.;
+    self = compositionSelf;
+  };
   mockNixpkgsTwoSystems = {
     inherit lib;
     legacyPackages = {
@@ -137,17 +143,11 @@ in
 
     testMkFlakeExplicitMainBinary = {
       expr = let
-        flakeOutputs = mkFlake {
-          nixpkgs = mockNixpkgs;
-          systems = [pkgs.system];
-          root = ../.;
-          self = compositionSelf;
-        };
-        packages = flakeOutputs.packages.${pkgs.system};
+        packages = repositoryOutputs.packages.${pkgs.system};
       in {
         hasExplicitBinary = builtins.hasAttr "bloomery" packages;
         hasDuplicateImplicitBinary = builtins.hasAttr "bloomery-cli" packages;
-        hasBloomeryCheck = builtins.hasAttr "bloomery:check" flakeOutputs.checks.${pkgs.system};
+        hasBloomeryCheck = builtins.hasAttr "bloomery:check" repositoryOutputs.checks.${pkgs.system};
       };
       expected = {
         hasExplicitBinary = true;
@@ -518,13 +518,7 @@ in
 
     testMkFlakeRepositoryComposition = {
       expr = let
-        flakeOutputs = mkFlake {
-          nixpkgs = mockNixpkgs;
-          systems = [pkgs.system];
-          root = ../.;
-          self = compositionSelf;
-        };
-        checks = flakeOutputs.checks.${pkgs.system};
+        checks = repositoryOutputs.checks.${pkgs.system};
         names = builtins.attrNames checks;
       in {
         hasBasicCheck = lib.any (name: lib.hasPrefix "basic-workspace:" name) names;

@@ -176,13 +176,6 @@ design = "design/code-health.md#baseline-snapshots"
 ears = { type = "ubiquitous", system = "Bloomery", action = "verify export freshness through reads and discovery without AST parsing, formatting, or builds" }
 
 [[requirements]]
-id = "CLI-CHECK-HEALTH-026"
-title = "The summary retains comparison inputs"
-manual = false
-design = "design/code-health.md#baseline-snapshots"
-ears = { type = "ubiquitous", system = "Bloomery", action = "export one high-level summary and comparison baseline with schema and algorithm versions, scoring and selection policy, input digest, workspace and per-crate SLOC, scores, and category subscores while omitting detailed metrics" }
-
-[[requirements]]
 id = "CLI-CHECK-HEALTH-027"
 title = "Health JSON exports are readable and reproducible"
 manual = false
@@ -204,34 +197,6 @@ design = "design/code-health.md#baseline-snapshots"
 ears = { type = "ubiquitous", system = "Bloomery health report retrieval", action = "leave the configured baseline unchanged" }
 
 [[requirements]]
-id = "CLI-CHECK-HEALTH-030"
-title = "Malformed snapshot records are rejected"
-manual = false
-design = "design/code-health.md#baseline-snapshots"
-ears = { type = "ubiquitous", system = "Bloomery", action = "reject summary baselines containing duplicate crate identities, invalid digests, unsupported values, or inconsistent crate and workspace scores" }
-
-[[requirements]]
-id = "CLI-CHECK-HEALTH-031"
-title = "Health summary contains high-level metrics"
-manual = false
-design = "design/code-health.md#baseline-snapshots"
-ears = { type = "ubiquitous", system = "Bloomery", action = "write one compact PR summary and comparison baseline with workspace and per-crate scores, SLOC, and category subscores, and no source locations or run-specific metadata" }
-
-[[requirements]]
-id = "CLI-CHECK-HEALTH-032"
-title = "Write-mode checks refresh selected health baselines"
-manual = false
-design = "design/code-health.md#baseline-snapshots"
-ears = { type = "event", trigger = "a write-mode check completes a selected enabled code-health measurement after formatting passes", system = "bloomery check", action = "compare the measurement with the existing baseline and replace the configured baseline from the complete current health report" }
-
-[[requirements]]
-id = "CLI-CHECK-HEALTH-033"
-title = "Health and unrelated failures do not block baseline refresh"
-manual = false
-design = "design/code-health.md#baseline-snapshots"
-ears = { type = "event", trigger = "a selected health measurement is complete despite health policy failures or failures in other checks", system = "bloomery check in write mode", action = "refresh the configured health baseline from the complete measurement" }
-
-[[requirements]]
 id = "CLI-CHECK-HEALTH-034"
 title = "Baseline refresh follows health selection"
 manual = false
@@ -244,13 +209,6 @@ title = "No-write health compares without replacing its baseline"
 manual = false
 design = "design/code-health.md#baseline-snapshots"
 ears = { type = "event", trigger = "a no-write check completes a selected health measurement", system = "bloomery check", action = "compare with the configured baseline and leave that baseline unchanged" }
-
-[[requirements]]
-id = "CLI-CHECK-HEALTH-036"
-title = "Complete measurements seed invalid baselines"
-manual = false
-design = "design/code-health.md#baseline-snapshots"
-ears = { type = "event", trigger = "a complete write-mode health measurement has a malformed, unsupported, or policy-incompatible baseline", system = "bloomery check", action = "retain the baseline diagnostic and seed the configured baseline from the complete current measurement" }
 
 [[requirements]]
 id = "CLI-CHECK-HEALTH-037"
@@ -267,13 +225,6 @@ design = "design/code-health.md#baseline-snapshots"
 ears = { type = "event", trigger = "check health update is invoked with --no-write", system = "bloomery check health update", action = "return a usage error before reading the retained measurement or changing the baseline" }
 
 [[requirements]]
-id = "CLI-CHECK-HEALTH-039"
-title = "Baseline write failure preserves data and fails health"
-manual = false
-design = "design/code-health.md#baseline-snapshots"
-ears = { type = "event", trigger = "automatic baseline replacement fails after a complete write-mode health measurement", system = "bloomery check", action = "report HealthBaselineWriteFailed with exit code 1, retain the complete measurement, and preserve the previous baseline" }
-
-[[requirements]]
 id = "CLI-CHECK-HEALTH-040"
 title = "Component weights govern all code health scores"
 manual = false
@@ -286,13 +237,6 @@ title = "Crate SLOC hard limit prevents score dilution"
 manual = false
 design = "design/code-health.md#policy-gates"
 ears = { type = "ubiquitous", system = "Bloomery", action = "fail any crate whose production SLOC exceeds maxCrateSloc even when crate and workspace score floors pass" }
-
-[[requirements]]
-id = "CLI-CHECK-HEALTH-042"
-title = "First write-mode check initializes a missing baseline"
-manual = false
-design = "design/code-health.md#baseline-snapshots"
-ears = { type = "event", trigger = "a complete write-mode code health measurement has an applicable workspace and no configured baseline file", system = "bloomery check", action = "initialize the baseline from the complete measurement without a missing-baseline failure, record baseline_status as initialized, and continue enforcing absolute health gates" }
 
 [[requirements]]
 id = "CLI-CHECK-HEALTH-043"
@@ -314,3 +258,59 @@ title = "Crate exceptions name selected manifests"
 manual = false
 design = "design/code-health.md#policy-gates"
 ears = { type = "event", trigger = "a configured crate hard-limit exception does not match a selected workspace Cargo.toml", system = "bloomery check", action = "fail with a configuration error before health policy gates are applied" }
+
+[[requirements]]
+id = "CLI-CHECK-HEALTH-046"
+title = "Keep comparable floors"
+manual = false
+design = "design/code-health.md#baseline-snapshots"
+ears = { type = "ubiquitous", system = "Bloomery", action = "retain algorithm version and scoring and selection policy with reviewed floors" }
+
+[[requirements]]
+id = "CLI-CHECK-HEALTH-047"
+title = "Reject invalid floor records"
+manual = false
+design = "design/code-health.md#baseline-snapshots"
+ears = { type = "ubiquitous", system = "Bloomery", action = "reject duplicate manifest paths and out-of-range floor values" }
+
+[[requirements]]
+id = "CLI-CHECK-HEALTH-048"
+title = "Store only health decisions"
+manual = false
+design = "design/code-health.md#baseline-snapshots"
+ears = { type = "ubiquitous", system = "Bloomery", action = "restrict health schema 5 to version and policy metadata and nullable workspace and manifest reference floors in hundredths" }
+
+[[requirements]]
+id = "CLI-CHECK-HEALTH-049"
+title = "Keep existing floors stable"
+manual = false
+design = "design/code-health.md#baseline-snapshots"
+ears = { type = "ubiquitous", system = "Bloomery", action = "compare with existing floors without refreshing them during ordinary checks" }
+
+[[requirements]]
+id = "CLI-CHECK-HEALTH-050"
+title = "Avoid initializing failed health"
+manual = false
+design = "design/code-health.md#baseline-snapshots"
+ears = { type = "ubiquitous", system = "Bloomery", action = "leave missing floors absent when an absolute health gate fails" }
+
+[[requirements]]
+id = "CLI-CHECK-HEALTH-051"
+title = "Protect invalid baselines"
+manual = false
+design = "design/code-health.md#baseline-snapshots"
+ears = { type = "ubiquitous", system = "Bloomery", action = "preserve an invalid or incompatible health file after reporting the error" }
+
+[[requirements]]
+id = "CLI-CHECK-HEALTH-052"
+title = "Baseline write failure preserves data and fails health"
+manual = false
+design = "design/code-health.md#baseline-snapshots"
+ears = { type = "unwanted_behavior", trigger = "automatic health initialization fails", system = "Bloomery", action = "report HealthBaselineWriteFailed with exit 1 and retain the measurement" }
+
+[[requirements]]
+id = "CLI-CHECK-HEALTH-053"
+title = "Initialize floors after passing health"
+manual = false
+design = "design/code-health.md#baseline-snapshots"
+ears = { type = "event", trigger = "a complete applicable write-mode health measurement passes absolute gates after formatting", system = "Bloomery", action = "initialize absent floors and record initialized status" }

@@ -38,10 +38,10 @@ ears = { type = "ubiquitous", system = "Bloomery", action = "retain test measure
 
 [[requirements]]
 id = "CLI-CHECK-TIMING-006"
-title = "Tolerate invalid measurements"
+title = "Tolerate malformed diagnostic samples"
 manual = false
 design = "design/execution.md#test-timings"
-ears = { type = "ubiquitous", system = "Bloomery", action = "skip malformed or oversized test measurements with one notice per run without failing checks" }
+ears = { type = "ubiquitous", system = "Bloomery", action = "skip malformed or oversized diagnostic samples with one notice per run outside required budget evidence" }
 
 [[requirements]]
 id = "CLI-CHECK-TIMING-007"

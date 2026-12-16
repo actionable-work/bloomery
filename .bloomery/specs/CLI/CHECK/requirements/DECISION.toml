@@ -1,0 +1,79 @@
+schema_version = 1
+group = "DECISION"
+
+[[requirements]]
+id = "CLI-CHECK-DECISION-001"
+title = "Restrict duration decisions"
+manual = false
+design = "design/decisions.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "store only schema version 1 and accepted_ms in duration decisions" }
+
+[[requirements]]
+id = "CLI-CHECK-DECISION-002"
+title = "Restrict evaluation decisions"
+manual = false
+design = "design/decisions.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "store only schema version 2 and nonempty per-check accepted metric maps in evaluation decision files" }
+
+[[requirements]]
+id = "CLI-CHECK-DECISION-003"
+title = "Avoid identical writes"
+manual = false
+design = "design/decisions.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "skip filesystem replacement when typed decisions are unchanged" }
+
+[[requirements]]
+id = "CLI-CHECK-DECISION-004"
+title = "Serialize deterministically"
+manual = false
+design = "design/decisions.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "produce byte-identical recursively sorted two-space JSON with one final LF for equivalent decisions" }
+
+[[requirements]]
+id = "CLI-CHECK-DECISION-005"
+title = "Protect invalid decisions"
+manual = false
+design = "design/decisions.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "fail without replacing any invalid or unsupported decision file" }
+
+[[requirements]]
+id = "CLI-CHECK-DECISION-006"
+title = "Preserve duration decisions on import"
+manual = false
+design = "design/decisions.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "project every supported legacy accepted_ms entry unchanged as wall time only" }
+
+[[requirements]]
+id = "CLI-CHECK-DECISION-007"
+title = "Preserve evaluation decisions on import"
+manual = false
+design = "design/decisions.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "project only explicit legacy accepted metric ceilings" }
+
+[[requirements]]
+id = "CLI-CHECK-DECISION-008"
+title = "Preserve health decisions on import"
+manual = false
+design = "design/decisions.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "project legacy overall scores into equivalent reference floors without subtracting the regression tolerance" }
+
+[[requirements]]
+id = "CLI-CHECK-DECISION-009"
+title = "Keep migration explicit"
+manual = false
+design = "design/decisions.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "convert legacy decisions deterministically in place during writing config upgrade" }
+
+[[requirements]]
+id = "CLI-CHECK-DECISION-010"
+title = "Explain initialization after upgrade"
+manual = false
+design = "design/decisions.md"
+ears = { type = "event", trigger = "configuration or decision files are upgraded", system = "Bloomery", action = "recommend bloomery check --init-durations and bloomery check --init-eval-costs for enabled budgets" }
+
+[[requirements]]
+id = "CLI-CHECK-DECISION-011"
+title = "Explain decision recovery"
+manual = false
+design = "design/decisions.md"
+ears = { type = "unwanted_behavior", trigger = "a decision file fails validation during config upgrade", system = "Bloomery", action = "identify the file and recommend repair or restoration before retrying without changing configuration" }

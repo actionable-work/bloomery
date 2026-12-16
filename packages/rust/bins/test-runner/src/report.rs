@@ -95,11 +95,13 @@ impl Run {
                 "timeout"
             }
         };
+        let plain = std::env::var_os("BLOOMERY_SCHEDULE").is_none();
+        let cpu = self.cpu.as_micros().div_ceil(1000);
         let ms = self.elapsed.as_millis();
         let fraction = self.elapsed.subsec_micros() % 1000;
         writeln!(
             out,
-            r#"@bloomery-test-binary {{"kind":"{kind}","binary":{binary},"status":"{status}","wall_time_ms":{ms}.{fraction:03}}}"#
+            r#"@bloomery-test-binary {{"kind":"{kind}","binary":{binary},"plain_runner":{plain},"status":"{status}","cpu_time_ms":{cpu},"wall_time_ms":{ms}.{fraction:03}}}"#
         )
     }
 }

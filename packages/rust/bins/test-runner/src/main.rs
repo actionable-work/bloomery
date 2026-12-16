@@ -17,7 +17,7 @@ fn main() -> io::Result<ExitCode> {
     let mut args = env::args().skip(1);
     let limit = Duration::from_secs(args.next().unwrap().parse().expect("timeout seconds"));
     let parallel = args.next().unwrap() == "parallel";
-    let files: Vec<_> = args.by_ref().take_while(|arg| arg != "--").collect();
+    let mut files: Vec<_> = args.by_ref().take_while(|arg| arg != "--").collect();
     let flags: Vec<_> = args.collect();
     let cores = env::var("NIX_BUILD_CORES")
         .ok()
@@ -25,7 +25,15 @@ fn main() -> io::Result<ExitCode> {
         .unwrap_or(1);
     let mut out = io::stdout().lock();
 
-    if Path::new("_unit_test_runner").is_file() {
+    let replay = env::var("BLOOMERY_REPLAY").ok();
+    if let Some(selector) = &replay {
+        files.retain(|file| selector == &format!("integration:{}", integration_name(file)));
+    }
+    if Path::new("_unit_test_runner").is_file()
+        && replay
+            .as_ref()
+            .is_none_or(|s| s == &format!("unit:{}", env::var("CRATE_NAME").unwrap_or_default()))
+    {
         let name = env::var("CRATE_NAME").expect("CRATE_NAME");
         writeln!(out, "Running unit tests for {name}...")?;
         let run = process::test("./_unit_test_runner", limit)?;

@@ -53,7 +53,7 @@ pub fn rust_targets(
 }
 
 use bloomery_model::slow_tests::TimedTest;
-pub use bloomery_test_syntax::playwright::slow_tag;
+pub use bloomery_test_syntax::playwright::{slow_cases, slow_tag};
 pub fn timed_tests(
     root: &Path,
     entry: &Path,

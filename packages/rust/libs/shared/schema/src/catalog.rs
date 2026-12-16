@@ -101,7 +101,7 @@ impl KeySpec {
 }
 
 /// Increment when the catalog changes.
-pub const CATALOG_VERSION: u32 = 24;
+pub const CATALOG_VERSION: u32 = 25;
 
 fn is_check_control(path: &[&str]) -> bool {
     matches!(
@@ -724,7 +724,7 @@ pub const CATALOG: &[CatalogEntry] = &[
         path: &["checks", "testDuration", "binaryMs"],
         value_type: ValueType::PositiveInteger,
         recommended: Some(DefaultValue::Integer(15000)),
-        documentation: "Rust binary budget in ms.",
+        documentation: "Rust binary wall base in ms. CPU base is four times this value.",
     },
     CatalogEntry {
         path: &["checks", "testDuration", "playwrightTestMs"],
@@ -736,7 +736,7 @@ pub const CATALOG: &[CatalogEntry] = &[
         path: &["checks", "testDuration", "checkMs"],
         value_type: ValueType::PositiveInteger,
         recommended: Some(DefaultValue::Integer(180000)),
-        documentation: "Check derivation budget in ms.",
+        documentation: "Advisory build duration in ms.",
     },
     CatalogEntry {
         path: &["checks", "testDuration", "regressionPercent"],
@@ -754,7 +754,19 @@ pub const CATALOG: &[CatalogEntry] = &[
         path: &["checks", "testDuration", "maxExceptionsPerCrate"],
         value_type: ValueType::UnsignedUpTo(u32::MAX as u64),
         recommended: Some(DefaultValue::Integer(5)),
-        documentation: "Maximum slow test exceptions per crate.",
+        documentation: "Maximum static exceptions per crate or standalone suite.",
+    },
+    CatalogEntry {
+        path: &["checks", "testDuration", "wallMultiplier"],
+        value_type: ValueType::PositiveInteger,
+        recommended: None,
+        documentation: "Wall ceiling multiplier (default 3).",
+    },
+    CatalogEntry {
+        path: &["checks", "testDuration", "maxReplays"],
+        value_type: ValueType::UnsignedUpTo(u32::MAX as u64),
+        recommended: None,
+        documentation: "Maximum serial binary confirmations per run (default 3).",
     },
     recommended_check!("slowTests", "Fail on long literal waits in tests."),
     CatalogEntry {

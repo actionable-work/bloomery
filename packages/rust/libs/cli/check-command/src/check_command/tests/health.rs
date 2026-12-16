@@ -49,9 +49,9 @@ fn health_fixture() -> (std::path::PathBuf, std::path::PathBuf, FakeNix) {
 #[cfg_attr(any(), bloomery("CLI-CHECK-HEALTH-021"))]
 #[cfg_attr(any(), bloomery("CLI-CHECK-HEALTH-018"))]
 #[cfg_attr(any(), bloomery("CLI-CHECK-HEALTH-003"))]
-#[cfg_attr(any(), bloomery("CLI-CHECK-HEALTH-032"))]
-#[cfg_attr(any(), bloomery("CLI-CHECK-HEALTH-033"))]
-#[cfg_attr(any(), bloomery("CLI-CHECK-HEALTH-042"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-HEALTH-049"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-HEALTH-050"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-HEALTH-053"))]
 #[cfg_attr(any(), bloomery("PARSER-SCANNING-HEALTH-009"))]
 #[cfg_attr(any(), bloomery("PARSER-SCANNING-HEALTH-013"))]
 #[cfg_attr(any(), bloomery("CLI-CHECK-OUTPUT-013"))]
@@ -88,7 +88,7 @@ fn first_write_health_run_initializes_a_missing_baseline_without_failure() {
         &fs::read(root.join(".bloomery/code-health-summary.json")).expect("seeded baseline"),
     )
     .expect("seeded baseline JSON");
-    assert_eq!(baseline["schema_version"], 4);
+    assert_eq!(baseline["schema_version"], 5);
     assert_eq!(baseline["algorithm_version"], 2);
     assert!(
         record
@@ -204,8 +204,8 @@ fn crate_exception_is_retained_and_stale_manifest_paths_are_rejected() {
 }
 
 #[test]
-#[cfg_attr(any(), bloomery("CLI-CHECK-HEALTH-042"))]
-fn first_write_initializes_baseline_while_enforcing_absolute_health_gates() {
+#[cfg_attr(any(), bloomery("CLI-CHECK-HEALTH-053"))]
+fn failed_absolute_health_does_not_initialize() {
     let (root, cache, backend) = health_fixture();
     fs::write(
         root.join(".bloomery/config.toml"),
@@ -236,16 +236,16 @@ fn first_write_initializes_baseline_while_enforcing_absolute_health_gates() {
         &fs::read(directory.join("health-report.json")).expect("health report"),
     )
     .expect("report JSON");
-    assert_eq!(report["baseline_status"], "initialized");
-    assert!(root.join(".bloomery/code-health-summary.json").is_file());
+    assert_eq!(report["baseline_status"], "missing");
+    assert!(!root.join(".bloomery/code-health-summary.json").exists());
     let _ = fs::remove_dir_all(root);
     let _ = fs::remove_dir_all(cache);
 }
 
 #[test]
 #[cfg_attr(any(), bloomery("CLI-CHECK-HEALTH-015"))]
-#[cfg_attr(any(), bloomery("CLI-CHECK-HEALTH-036"))]
-fn write_mode_fails_and_reseeds_an_incompatible_baseline() {
+#[cfg_attr(any(), bloomery("CLI-CHECK-HEALTH-051"))]
+fn write_mode_preserves_an_incompatible_baseline() {
     let (root, cache, backend) = health_fixture();
     fs::write(
         root.join(".bloomery/code-health-summary.json"),
@@ -266,11 +266,11 @@ fn write_mode_fails_and_reseeds_an_incompatible_baseline() {
     .expect("report JSON");
     assert_eq!(report["baseline_status"], "incompatible");
     let baseline: Value = serde_json::from_slice(
-        &fs::read(root.join(".bloomery/code-health-summary.json")).expect("reseeded baseline"),
+        &fs::read(root.join(".bloomery/code-health-summary.json")).expect("original baseline"),
     )
     .expect("baseline JSON");
-    assert_eq!(baseline["schema_version"], 4);
-    assert_eq!(baseline["algorithm_version"], 2);
+    assert_eq!(baseline["schema_version"], 3);
+    assert_eq!(baseline["algorithm_version"], 1);
     let _ = fs::remove_dir_all(root);
     let _ = fs::remove_dir_all(cache);
 }
@@ -364,7 +364,7 @@ fn no_write_health_gives_initialization_guidance_for_a_missing_baseline() {
 }
 
 #[test]
-#[cfg_attr(any(), bloomery("CLI-CHECK-HEALTH-033"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-HEALTH-050"))]
 fn selected_health_refreshes_even_when_an_unrelated_nix_check_fails() {
     let (root, cache, health_backend) = health_fixture();
     let backend = FakeNix {
@@ -420,13 +420,12 @@ fn unselected_health_does_not_refresh_the_configured_baseline() {
 }
 
 #[test]
-#[cfg_attr(any(), bloomery("CLI-CHECK-HEALTH-039"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-HEALTH-052"))]
 #[cfg_attr(any(), bloomery("CLI-CHECK-HEALTH-028"))]
 fn automatic_baseline_write_failure_retains_measurement_and_preserves_files() {
     let (root, cache, backend) = health_fixture();
     let baseline = root.join(".bloomery/code-health-summary.json");
-    let previous = b"previous baseline contents\n";
-    fs::write(&baseline, previous).expect("previous baseline");
+
     let collision = root.join(format!(
         ".bloomery/.code-health-summary.json.{}.tmp",
         std::process::id()
@@ -444,10 +443,7 @@ fn automatic_baseline_write_failure_retains_measurement_and_preserves_files() {
             .iter()
             .any(|failure| failure["code"] == "HealthBaselineWriteFailed")
     );
-    assert_eq!(
-        fs::read(&baseline).expect("previous baseline preserved"),
-        previous
-    );
+    assert!(!baseline.exists());
     assert_eq!(
         fs::read(&collision).expect("foreign temp preserved"),
         b"do not remove\n"
@@ -544,10 +540,10 @@ fn no_write_rejects_explicit_health_update_before_loading_the_run() {
 #[cfg_attr(any(), bloomery("CLI-CHECK-HEALTH-023"))]
 #[cfg_attr(any(), bloomery("CLI-CHECK-HEALTH-024"))]
 #[cfg_attr(any(), bloomery("CLI-CHECK-HEALTH-025"))]
-#[cfg_attr(any(), bloomery("CLI-CHECK-HEALTH-026"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-HEALTH-046"))]
 #[cfg_attr(any(), bloomery("CLI-CHECK-HEALTH-027"))]
 #[cfg_attr(any(), bloomery("CLI-CHECK-HEALTH-028"))]
-#[cfg_attr(any(), bloomery("CLI-CHECK-HEALTH-031"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-HEALTH-048"))]
 #[cfg_attr(any(), bloomery("CLI-CHECK-HEALTH-029"))]
 fn health_update_exports_current_snapshot_and_rejects_stale_sources() {
     let (root, cache, backend) = health_fixture();
@@ -572,19 +568,12 @@ fn health_update_exports_current_snapshot_and_rejects_stale_sources() {
     assert!(before.starts_with(b"{\n"));
     assert!(!root.join(".bloomery/code-health.json").exists());
     let summary: Value = serde_json::from_slice(&before).expect("PR summary baseline");
-    assert_eq!(summary["schema_version"], 4);
+    assert_eq!(summary["schema_version"], 5);
     assert_eq!(summary["algorithm_version"], 2);
-    assert!(summary["workspace"]["overall_score"].is_number());
-    assert!(summary["workspace"]["sloc"].is_number());
-    assert!(summary["workspace"]["subscores"]["complexity"].is_number());
-    assert!(summary["crates"][0]["overall_score"].is_number());
-    assert!(summary["crates"][0]["subscores"]["duplication"].is_number());
-    assert!(summary["crates"][0]["subscores"]["crateSize"].is_number());
+    assert!(summary["workspace"].is_u64());
+    assert!(summary["crates"]["crates/demo/Cargo.toml"].is_u64());
     assert!(summary["policy"]["scoring"]["weights"]["crateSize"].is_number());
-    assert!(summary["crates"][0].get("callables").is_none());
-    assert!(summary["crates"][0].get("sources").is_none());
-    assert!(summary["input_digest"].is_string());
-
+    assert!(summary.get("input_digest").is_none());
     let (status, _, _) = invoke(update.clone(), &root, &cache, &backend, true);
     assert_eq!(status, std::process::ExitCode::SUCCESS);
     assert_eq!(

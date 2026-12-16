@@ -212,8 +212,8 @@
   checkSpecifications = import ./specification-policy.nix {inherit lib;};
 
   checkDuration = healthBaseline: value: let
-    limits = ["rustTestMs" "binaryMs" "playwrightTestMs" "checkMs"];
-    margins = ["regressionPercent" "regressionMs" "maxExceptionsPerCrate"];
+    limits = ["rustTestMs" "binaryMs" "playwrightTestMs" "checkMs" "wallMultiplier"];
+    margins = ["regressionPercent" "regressionMs" "maxExceptionsPerCrate" "maxReplays"];
     config = checkTable "checks.testDuration" (["enable" "baseline"] ++ limits ++ margins) value;
     baseline = config.baseline or ".bloomery/test-duration-summary.json";
     positive = key: let n = config.${key} or 1; in isInt n && n > 0;

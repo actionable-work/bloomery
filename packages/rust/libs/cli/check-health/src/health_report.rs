@@ -9,7 +9,8 @@ use std::path::Path;
 /// Schema version of the retained per-run health report.
 pub const HEALTH_REPORT_SCHEMA_VERSION: u64 = 1;
 /// Schema version of the committed health baseline summary.
-pub const HEALTH_SUMMARY_SCHEMA_VERSION: u64 = 4;
+pub const HEALTH_SUMMARY_SCHEMA_VERSION: u64 = 5;
+use bloomery_check_storage::decisions::validate_health_baseline;
 /// Version of the health scoring algorithm shared by reports and baselines.
 pub const HEALTH_ALGORITHM_VERSION: u64 = 2;
 
@@ -124,6 +125,9 @@ pub fn collect_health_report(
         },
         &mut report,
     ));
+    if !failures.is_empty() && report["baseline_status"] == "initialized" {
+        report["baseline_status"] = json!("missing");
+    }
     failures.sort_by(|left, right| {
         (
             &left.code,
@@ -213,7 +217,7 @@ fn read_health_baseline(
 ) -> (&'static str, Option<Value>, Vec<FailureDraft>) {
     let result = std::fs::read(root.join(&config.baseline));
     match result {
-        Ok(bytes) => match serde_json::from_slice::<Value>(&bytes) {
+        Ok(bytes) => match bloomery_check_storage::decisions::parse(&bytes) {
             Ok(value) => ("loaded", Some(value), Vec::new()),
             Err(error) => (
                 "malformed",
@@ -736,191 +740,4 @@ fn health_snapshot(
             "score_hundredths": workspace,
         }
     })
-}
-
-#[derive(Debug)]
-struct ValidatedHealthBaseline {
-    crates: BTreeMap<String, Option<u16>>,
-    workspace_score_hundredths: Option<u16>,
-}
-
-fn validate_health_baseline(
-    baseline: &Value,
-    current: &Value,
-) -> Result<ValidatedHealthBaseline, String> {
-    if baseline.get("schema_version").and_then(Value::as_u64) != Some(HEALTH_SUMMARY_SCHEMA_VERSION)
-    {
-        return Err("baseline has an unsupported schema version".to_owned());
-    }
-    if baseline.get("algorithm_version").and_then(Value::as_u64) != Some(HEALTH_ALGORITHM_VERSION) {
-        return Err("baseline has an unsupported health algorithm version".to_owned());
-    }
-    if baseline.pointer("/policy/scoring") != current.pointer("/policy/scoring")
-        || baseline.pointer("/policy/selection") != current.pointer("/policy/selection")
-    {
-        return Err("baseline scoring limits or source-selection policy do not match".to_owned());
-    }
-    let digest = baseline
-        .get("input_digest")
-        .and_then(Value::as_str)
-        .unwrap_or("");
-    if digest.len() != 64 || !digest.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        return Err("baseline has an invalid input digest".to_owned());
-    }
-    let crate_records = baseline
-        .get("crates")
-        .and_then(Value::as_array)
-        .ok_or_else(|| "baseline has no crate array".to_owned())?;
-    let mut scores = BTreeMap::new();
-    let mut total_sloc = 0_u128;
-    let mut weighted_score = 0_u128;
-    for crate_record in crate_records {
-        let manifest = crate_record
-            .get("manifest_path")
-            .and_then(Value::as_str)
-            .filter(|manifest| !manifest.is_empty())
-            .ok_or_else(|| "baseline crate is missing manifest_path".to_owned())?;
-        let sloc = crate_record
-            .get("sloc")
-            .and_then(Value::as_u64)
-            .ok_or_else(|| format!("baseline crate '{manifest}' has no valid SLOC"))?;
-        let raw_score = crate_record
-            .get("overall_score")
-            .ok_or_else(|| format!("baseline crate '{manifest}' has no overall score"))?;
-        let score = parse_baseline_score(raw_score)
-            .ok_or_else(|| format!("baseline crate '{manifest}' has an invalid overall score"))?;
-        if (sloc == 0) != score.is_none() {
-            return Err(format!(
-                "baseline crate '{manifest}' has inconsistent score applicability"
-            ));
-        }
-        total_sloc += u128::from(sloc);
-        if let Some(score) = score {
-            weighted_score += u128::from(score) * u128::from(sloc);
-        }
-        if scores.insert(manifest.to_owned(), score).is_some() {
-            return Err(format!(
-                "baseline has duplicate crate identity '{manifest}'"
-            ));
-        }
-    }
-    let derived_workspace_score = (weighted_score + total_sloc / 2)
-        .checked_div(total_sloc)
-        .map(|score| score as u16);
-    let workspace = baseline
-        .get("workspace")
-        .ok_or_else(|| "baseline has no workspace summary".to_owned())?;
-    if workspace.get("sloc").and_then(Value::as_u64) != u64::try_from(total_sloc).ok() {
-        return Err("baseline workspace SLOC is inconsistent with crate rows".to_owned());
-    }
-    let workspace_score = parse_baseline_score(
-        workspace
-            .get("overall_score")
-            .ok_or_else(|| "baseline workspace has no overall score".to_owned())?,
-    )
-    .ok_or_else(|| "baseline workspace score is invalid".to_owned())?;
-    if workspace_score != derived_workspace_score {
-        return Err("baseline workspace score is inconsistent with crate rows".to_owned());
-    }
-    Ok(ValidatedHealthBaseline {
-        crates: scores,
-        workspace_score_hundredths: workspace_score,
-    })
-}
-
-fn parse_baseline_score(value: &Value) -> Option<Option<u16>> {
-    if value.is_null() {
-        return Some(None);
-    }
-    let score = value.as_f64()?;
-    let hundredths = (score * 100.0).round();
-    if !score.is_finite()
-        || !(0.0..=100.0).contains(&score)
-        || (score * 100.0 - hundredths).abs() > 1e-7
-    {
-        return None;
-    }
-    Some(Some(hundredths as u16))
-}
-
-#[cfg(test)]
-mod health_baseline_tests {
-    use super::validate_health_baseline;
-    use serde_json::{Value, json};
-
-    fn valid_snapshot() -> Value {
-        json!({
-            "schema_version": 4,
-            "algorithm_version": 2,
-            "input_digest": "a".repeat(64),
-            "policy": {
-                "scoring": {
-                    "cyclomaticLimit": 10,
-                    "crateSlocLimit": 1500,
-                    "weights": {
-                        "complexity": 25,
-                        "size": 20,
-                        "nesting": 10,
-                        "duplication": 15,
-                        "crateSize": 30
-                    }
-                },
-                "selection": {"include": "production"}
-            },
-            "crates": [{
-                "manifest_path": "crates/demo/Cargo.toml",
-                "sloc": 10,
-                "overall_score": 100.0
-            }],
-            "workspace": {
-                "sloc": 10,
-                "overall_score": 100.0
-            }
-        })
-    }
-
-    #[test]
-    #[cfg_attr(any(), bloomery("CLI-CHECK-HEALTH-030"))]
-    fn baseline_validation_rejects_duplicate_and_inconsistent_records() {
-        let valid = valid_snapshot();
-        let baseline = validate_health_baseline(&valid, &valid).expect("valid baseline");
-        assert_eq!(baseline.crates.len(), 1);
-        assert_eq!(baseline.workspace_score_hundredths, Some(10_000));
-
-        let mut duplicate = valid.clone();
-        let original = duplicate["crates"][0].clone();
-        duplicate["crates"]
-            .as_array_mut()
-            .expect("crate array")
-            .push(original);
-        assert!(
-            validate_health_baseline(&duplicate, &valid)
-                .expect_err("duplicate identity")
-                .contains("duplicate crate identity")
-        );
-
-        let mut invalid_score = valid.clone();
-        invalid_score["crates"][0]["overall_score"] = json!(100.01);
-        assert!(
-            validate_health_baseline(&invalid_score, &valid)
-                .expect_err("out-of-range score")
-                .contains("invalid overall score")
-        );
-
-        let mut inconsistent_crate = valid.clone();
-        inconsistent_crate["crates"][0]["sloc"] = json!(0);
-        assert!(
-            validate_health_baseline(&inconsistent_crate, &valid)
-                .expect_err("inconsistent score applicability")
-                .contains("inconsistent score applicability")
-        );
-
-        let mut inconsistent_workspace = valid.clone();
-        inconsistent_workspace["workspace"]["overall_score"] = json!(99.99);
-        assert!(
-            validate_health_baseline(&inconsistent_workspace, &valid)
-                .expect_err("inconsistent workspace score")
-                .contains("workspace score is inconsistent")
-        );
-    }
 }

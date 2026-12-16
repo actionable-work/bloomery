@@ -52,6 +52,7 @@ fn render_config_warnings(
     let styled = output::color_enabled(output::Stream::Stderr, false, color);
     for warning in warnings {
         let message = match warning {
+            ConfigWarning::Decisions(message) => message.clone(),
             ConfigWarning::MissingFlake => {
                 "warning: no Bloomery flake.nix in the current directory".to_owned()
             }
@@ -259,6 +260,9 @@ fn config_warnings(warnings: &[bloomery_config::ConfigWarning]) -> Vec<Warning> 
     warnings
         .iter()
         .map(|warning| match warning {
+            bloomery_config::ConfigWarning::Decisions(message) => {
+                Warning::new("decision_migration", message.clone())
+            }
             bloomery_config::ConfigWarning::MissingFlake => Warning::new(
                 "missing_flake",
                 "no Bloomery flake.nix in the current directory",

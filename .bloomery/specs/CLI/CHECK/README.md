@@ -11,8 +11,7 @@ description: |
   batched Nix realization run concurrently, with terminal work metrics and
   seekable retained failures.
   Code health shares Rust parsing with evidence scanning, reports crate and
-  workspace scores, compares the prior baseline, and refreshes it after a
-  complete selected health measurement in write mode.
+  workspace scores, and compares reviewed floors.
   Clippy suppression policy checks inline Rust attributes and rejects disabled
   Clippy lints unless their exact lint names are configured as exceptions.
   Unused dependency policy rejects Cargo dependency declarations that no
@@ -53,6 +52,7 @@ without specification passes.
 - [Untied tests and crate ownership](design/spec-quality.md)
 - [Selection and parallel execution](design/execution.md)
 - [Slow waits and exceptions](design/slow-tests.md)
+- [Decision files](design/decisions.md)
 - [Evaluation budgets](design/evaluation.md)
 - [Test duration budgets](design/duration.md)
 - [Terminal progress and work metrics](design/progress.md)
@@ -102,9 +102,8 @@ without specification passes.
   SLOC-weighted workspace score.
 - Apply configurable health component weights, limits, and baseline regression
   gates.
-- Refresh the health baseline after each complete selected health measurement
-  in write mode, including after check failures; preserve it in no-write mode
-  and retrieval commands.
+- Initialize missing floors on passing write-mode health checks and reserve
+  changes for explicit health updates.
 - Exercise runner behavior, the Nix subprocess adapter, and shared Nix catalog
   expressions through unconditional checks in the default workspace suite.
 
@@ -115,9 +114,9 @@ The shared CLI preflight requires a root `flake.nix` for every command. Check
 writes a private workspace-scoped user cache. Write-mode formatting may modify
 source files; those edits are not rolled back if formatting fails. Retained logs
 can contain sensitive build output and are not removed automatically; delete
-the workspace cache to remove them. A write-mode health check refreshes its
-configured baseline after a complete measurement; `--no-write` check execution
-and retrieval leave it unchanged. No-write still permits private run-cache and
+the workspace cache to remove them. A passing write-mode health check may initialize
+missing floors. `--no-write` check execution
+and retrieval preserve all floors. No-write still permits private run-cache and
 Nix store writes.
 Health uses source facts without compiler, coverage, or artifact measurements.
 Check may use the network through Nix but leaves lockfiles unchanged. It

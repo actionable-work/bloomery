@@ -67,13 +67,13 @@ when health is disabled.
 The 2-point regression default allows ordinary score movement in small crates
 while absolute score floors and hard limits remain in force.
 
-The baseline is a portable measurement artifact, separate from the immutable
+The baseline is a set of reviewed reference floors, separate from the immutable
 configuration and specification tree. Its parent may be created by the explicit
 update command. Relative paths must remain within the repository, cannot
 overlap analysis inputs or managed config/lock/spec files, and must not escape
 through symlinks. The default filename makes the reviewed artifact suitable
-for version control. Complete write-mode health checks refresh it; no-write
-checks read it without replacement, and retrieval commands never modify it.
+for version control. Passing write-mode health checks initialize absent floors.
+Only explicit health update changes existing floors.
 
 Enablement is independent of `specs.enable`, evidence-scanner switches, and
 `checks.enable`. An omitted table applies the effective defaults. The check is

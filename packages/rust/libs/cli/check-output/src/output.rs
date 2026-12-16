@@ -190,7 +190,9 @@ pub fn test_timings(
         .iter()
         .filter(|check| check.id.starts_with("nix:") && check.timing.is_none())
         .count();
-    rows.retain(|row| row["test"].is_string() == tests && row["duration_ms"].is_number());
+    rows.retain(|row| {
+        row["attempt"] != 2 && row["test"].is_string() == tests && row["duration_ms"].is_number()
+    });
     rows.sort_by(|a, b| {
         b["duration_ms"]
             .as_f64()
@@ -215,8 +217,12 @@ pub fn test_timings(
     for row in rows {
         let (check, source, name) = timing_identity(&row);
         let line = format!(
-            "{:>8} ms  {}  {}  {}  {}\n",
+            "{:>8} ms{}  {}  {}  {}  {}\n",
             row["duration_ms"].as_f64().unwrap_or_default(),
+            row["cpu_time_ms"]
+                .as_u64()
+                .map(|ms| format!("  CPU {ms} ms"))
+                .unwrap_or_default(),
             safe_field(row["status"].as_str().unwrap_or_default(), 128),
             safe_field(check, 2048),
             safe_field(source, 2048),

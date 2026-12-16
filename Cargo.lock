@@ -312,6 +312,7 @@ name = "bloomery-check-storage"
 version = "0.1.0"
 dependencies = [
  "bloomery-check-support",
+ "serde",
  "serde_json",
 ]
 
@@ -378,6 +379,7 @@ version = "0.1.0"
 name = "bloomery-config"
 version = "0.1.0"
 dependencies = [
+ "bloomery-check-storage",
  "bloomery-cli-types",
  "bloomery-model",
  "serde",
