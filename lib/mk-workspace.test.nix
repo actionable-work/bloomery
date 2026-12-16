@@ -153,6 +153,8 @@
   };
   customDevShellWorkspace = mkWorkspace {
     root = ../tests/basic-workspace;
+    toolchain.linker = "system";
+    devShell.packages = [pkgs.hello];
     devShell.shellHook = "echo custom-hook";
   };
   cliDevShellWorkspace = mkWorkspace {
@@ -715,23 +717,16 @@ in {
     expr = let
       shell = customDevShellWorkspace.devShell;
       inputs = shell.nativeBuildInputs or [];
-      has = needle: lib.any (p: lib.hasInfix needle (toString p)) inputs;
     in {
       isDerivation = shell.type or null == "derivation";
       shellHook = lib.hasInfix "echo custom-hook" (shell.shellHook or "");
-      hasRustc = has "rustc";
-      hasClippy = has "clippy";
-      hasCargo = has "cargo";
-      hasNixFastBuild = has "nix-fast-build";
+      packages = lib.sort builtins.lessThan (map lib.getName inputs);
       disabledIsNull = disabledDevShellWorkspace.devShell == null;
     };
     expected = {
       isDerivation = true;
       shellHook = true;
-      hasRustc = true;
-      hasClippy = true;
-      hasCargo = true;
-      hasNixFastBuild = true;
+      packages = ["cargo" "clippy" "hello" "rustc"];
       disabledIsNull = true;
     };
   };

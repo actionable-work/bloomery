@@ -25,7 +25,7 @@ For standard workspaces, `bloomery.mkFlake` sets up complete packages, runnable 
 > - `packages.${system}.<name>`, optional `packages.${system}.<crate>:lib`, and `packages.${system}.default` when a binary exists
 > - `apps.${system}.<name>`, `apps.${system}.<name>:dev`, `apps.${system}.<crate>:doc`, and `apps.${system}.default` when a binary exists
 > - `checks.${system}.<name>:<test|clippy|doc|doctest>` and `checks.${system}.workspace:lock`; run `bloomery check` directly to combine static specification validation and selected Nix checks.
-> - `devShells.${system}.default` (with `rustc`, `clippy`, `cargo`, and fast-build tools)
+> - `devShells.${system}.default` (with `rustc`, `clippy`, `cargo`, and the Bloomery CLI)
 
 > [!IMPORTANT]
 > `mkFlake` requires `.bloomery/config.toml`. Create it next to `flake.nix`:

@@ -432,7 +432,7 @@
         enable = lib.mkOption {
           type = types.bool;
           default = true;
-          description = "Generate a preconfigured devShell with rustc, cargo, clippy, nix-fast-build, and direnv support.";
+          description = "Generate a preconfigured devShell with rustc, cargo, clippy, and direnv support.";
         };
         packages = lib.mkOption {
           type = types.listOf types.package;
