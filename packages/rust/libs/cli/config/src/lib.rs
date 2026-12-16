@@ -80,6 +80,8 @@ pub enum ConfigOutcome {
         #[serde(skip_serializing_if = "Option::is_none")]
         target_version: Option<u32>,
         added: Vec<String>,
+        upgraded_files: Vec<String>,
+        needs_sync: bool,
         written: bool,
         differences: Vec<DiffRecord>,
     },
@@ -219,6 +221,8 @@ fn config_upgrade_outcome(
             source_version: migration.map(|migration| migration.source_version),
             target_version: migration.map(|migration| migration.target_version),
             added: Vec::new(),
+            upgraded_files: Vec::new(),
+            needs_sync: false,
             written: false,
             differences: upgrade::diff(migrated_raw.as_ref()),
         });
@@ -244,6 +248,8 @@ fn config_upgrade_outcome(
         source_version: migration.map(|migration| migration.source_version),
         target_version: migration.map(|migration| migration.target_version),
         added,
+        upgraded_files: Vec::new(),
+        needs_sync: false,
         written,
         differences: Vec::new(),
     })
@@ -286,7 +292,6 @@ fn upgrade_workspace(
                 .into(),
         ));
     }
-    let changes = preview.files;
     let mut result = config_upgrade_outcome(
         &root.join(CONFIG_RELATIVE_PATH),
         contents,
@@ -295,19 +300,22 @@ fn upgrade_workspace(
         dry_run,
         diff,
     )?;
-    if !changes.is_empty() && !dry_run && !diff {
-        migrate(true)?;
-        if let ConfigOutcome::Upgrade { written, .. } = &mut result {
+    if let ConfigOutcome::Upgrade {
+        written,
+        upgraded_files,
+        needs_sync,
+        ..
+    } = &mut result
+    {
+        if !preview.files.is_empty() && !dry_run && !diff {
+            migrate(true)?;
             *written = true;
         }
+        *upgraded_files = preview.files;
+        *needs_sync = preview.needs_sync;
     }
-    if !changes.is_empty() || matches!(result, ConfigOutcome::Upgrade { written: true, .. }) {
-        let files = if changes.is_empty() {
-            String::new()
-        } else {
-            format!("Decision migration for {}. ", changes.join(", "))
-        };
-        warnings.push(ConfigWarning::Decisions(format!("{files}Wall multiplier defaults to 3, binary CPU base is 4 × binaryMs, checkMs warns, and static exceptions include recorded keys. First measurements enforce limits immediately. After upgrading, run bloomery check --init-durations and bloomery check --init-eval-costs for enabled budgets. Review the version control diff.")));
+    if matches!(result, ConfigOutcome::Upgrade { written: true, .. }) {
+        warnings.push(ConfigWarning::Decisions("Wall multiplier defaults to 3, binary CPU base is 4 × binaryMs, checkMs warns, and static exceptions include recorded keys. First measurements enforce limits immediately. After upgrading, run bloomery check --init-durations and bloomery check --init-eval-costs for enabled budgets. Review the version control diff.".into()));
     }
     Ok(result)
 }

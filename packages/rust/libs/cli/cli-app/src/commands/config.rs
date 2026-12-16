@@ -143,11 +143,21 @@ pub(crate) fn render_config_outcome(
             source_version,
             target_version,
             added,
+            upgraded_files,
+            needs_sync,
             written,
             differences,
         } => {
             if let (Some(source), Some(target)) = (source_version, target_version) {
                 let _ = writeln!(stdout, "format migration: {source} -> {target}");
+            }
+            for file in upgraded_files {
+                let action = if *written {
+                    "upgraded"
+                } else {
+                    "would upgrade"
+                };
+                let _ = writeln!(stdout, "{action} {file}");
             }
             if !differences.is_empty() {
                 for record in differences {
@@ -165,15 +175,19 @@ pub(crate) fn render_config_outcome(
                         render_config_value(record.current.as_ref())
                     );
                 }
-            } else if added.is_empty() {
-                let _ = writeln!(stdout, "configuration already current");
-            } else {
+            } else if *written
+                || source_version.is_some()
+                || !added.is_empty()
+                || !upgraded_files.is_empty()
+            {
                 for key in added {
                     let _ = writeln!(stdout, "added {key}");
                 }
                 if !written {
                     let _ = writeln!(stdout, "(dry run; not written)");
                 }
+            } else if !needs_sync {
+                let _ = writeln!(stdout, "configuration already current");
             }
         }
         ConfigOutcome::Document {

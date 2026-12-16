@@ -8,6 +8,9 @@
   packageSelectorPattern = "[A-Za-z0-9][A-Za-z0-9_-]*(@[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?)?";
   advisoryIdPattern = "RUSTSEC-[0-9]{4}-[0-9]{4}";
 
+  canUpgrade = config:
+    isInt (config.version or null) && config.version > 0 && config.version < currentConfigVersion;
+
   validateConfigVersion = config:
     if !(isAttrs config)
     then throw "bloomery: .bloomery/config.toml must contain a top-level version = ${toString currentConfigVersion}"
@@ -15,7 +18,7 @@
     then throw "bloomery: .bloomery/config.toml has no top-level version; set version = ${toString currentConfigVersion}"
     else if isInt config.version && config.version == currentConfigVersion
     then config
-    else if isInt config.version && config.version > 0 && config.version < currentConfigVersion
+    else if canUpgrade config
     then throw "bloomery: config format version ${toString config.version} must be migrated with bloomery config upgrade"
     else throw "bloomery: unsupported or malformed config format version; expected integer ${toString currentConfigVersion}";
 
@@ -515,12 +518,14 @@
     then root + "/${name}"
     else throw "bloomery: path values must be strings relative to the workspace root";
 
-  readConfig = root: let
+  readRawConfig = root: let
     path = root + "/.bloomery/config.toml";
   in
     if !(builtins.pathExists path)
     then throw "bloomery: .bloomery/config.toml is required; create ${toString path} to configure Bloomery"
-    else validateConfigVersion (builtins.fromTOML (builtins.readFile path));
+    else builtins.fromTOML (builtins.readFile path);
+
+  readConfig = root: validateConfigVersion (readRawConfig root);
 
   toWorkspaceArgs = {
     root,
@@ -668,7 +673,7 @@
       // (lib.optionalAttrs (build ? devPackages) {createDevPackages = build.devPackages;})
     );
 in rec {
-  inherit readConfig resolvePackage resolvePath checkTable checkFormatters checkFlakes checkOptimize checkOptimizePgo checkOptimizeBolt checkOptimizeSystems;
+  inherit canUpgrade readRawConfig readConfig resolvePackage resolvePath checkTable checkFormatters checkFlakes checkOptimize checkOptimizePgo checkOptimizeBolt checkOptimizeSystems;
   load = toWorkspaceArgs;
   inherit toWorkspaceArgs;
 
