@@ -165,9 +165,16 @@ Report HealthBaselineWriteFailed with exit 1 on failed initialization and
 retain the measurement.
 
 Only `bloomery check health update [--run RUN] [--json]` publishes changed
-floors from a retained report. Require a complete, finalized uninterrupted
-run with passed format:workspace or passed native treefmt checks on every
-selected system in no-write mode. Allow policy and unrelated check failures.
+floors from a retained report. For matching scoring and selection policies,
+retain each numeric crate and workspace reference when its absolute difference
+from the measured score is at most maxRegression. Publish larger changes,
+membership changes and applicability transitions. Compare future reports
+against the retained references. A crate that improves by up to maxRegression
+without publishing that gain can later fall to maxRegression below the kept
+reference without triggering a regression. Require a complete, finalized
+uninterrupted run with passed format:workspace or passed native treefmt
+checks on every selected system in no-write mode. Allow policy and unrelated
+check failures.
 Reject update with --no-write before reading the run. Verify the retained
 input digest against current discovery, source inventory, bytes and effective
 configuration using the retained module graph without parsing, formatting

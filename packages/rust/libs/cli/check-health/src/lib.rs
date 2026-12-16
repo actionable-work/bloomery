@@ -89,7 +89,7 @@ pub fn duration_findings(
         &mut failures,
     )?;
     if run.adopt && previous.accepted != budget.accepted && failures.is_empty() {
-        write_summary(
+        bloomery_check_storage::decisions::write(
             &destination,
             &json!({"schema_version":1,"accepted_ms":budget.accepted}),
         )?;

@@ -314,3 +314,10 @@ title = "Initialize floors after passing health"
 manual = false
 design = "design/code-health.md#baseline-snapshots"
 ears = { type = "event", trigger = "a complete applicable write-mode health measurement passes absolute gates after formatting", system = "Bloomery", action = "initialize absent floors and record initialized status" }
+
+[[requirements]]
+id = "CLI-CHECK-HEALTH-054"
+title = "Keep stable health references"
+manual = false
+design = "design/code-health.md#baseline-snapshots"
+ears = { type = "event", trigger = "a health update publishes compatible floors", system = "Bloomery", action = "retain each numeric crate and workspace reference within maxRegression of its measured score" }

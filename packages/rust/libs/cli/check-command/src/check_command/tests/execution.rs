@@ -2098,3 +2098,114 @@ fn local_review_enforces_fresh_and_cached_excesses_with_an_unfinished_sibling() 
     fs::remove_dir_all(root).unwrap();
     fs::remove_dir_all(cache).unwrap();
 }
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DECISION-012"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-HEALTH-054"))]
+fn disjoint_decisions_merge_despite_measurement_noise() {
+    use bloomery_check_storage::decisions;
+    use bloomery_check_support::model::{DurationMeasurement, DurationReview};
+    use serde_json::json;
+    use std::collections::BTreeMap;
+
+    // Simulate reviewed edits to adjacent decisions alongside varying observations.
+    let baseline = json!({"schema_version":5,"algorithm_version":2,
+        "policy":{"selection":{},"scoring":{}},"workspace":9000,"crates":{"a":9000,"b":9000}});
+    let run = |a: u64, b: u64, noise: u64| {
+        let mut health = baseline.clone();
+        health["workspace"] = json!(9000 + noise);
+        let measured = |score| if score == 9000 { score + noise } else { score };
+        health["crates"] = json!({"a":measured(a),"b":measured(b)});
+        decisions::retain_close_floors(&mut health, &baseline, 200).unwrap();
+        let mut eval = json!({"schema_version":1,"plans":{},"checks":{}});
+        let mut accepted = BTreeMap::new();
+        let mut failures = Vec::new();
+        for (id, allowance) in [("nix:s:a", a), ("nix:s:b", b)] {
+            eval["checks"][id] = json!({"accepted":{"thunks":allowance},
+                "cpu_ms":noise,"inputs":noise.to_string(),"thunks":allowance+noise,"allocated_bytes":noise});
+            accepted.insert(format!("{id} binary cpu"), allowance);
+            DurationReview {
+                percent: 10,
+                margin: 0,
+                multiplier: 3,
+                adopt: true,
+                accepted: &mut accepted,
+                failures: &mut failures,
+            }
+            .measure(
+                id,
+                DurationMeasurement {
+                    subject: "binary cpu".into(),
+                    ms: allowance + noise,
+                    limit: 5000,
+                    location: None,
+                    exempt: false,
+                },
+            );
+        }
+        assert!(failures.is_empty());
+        [
+            health,
+            decisions::evaluation(&eval).unwrap(),
+            json!({"schema_version":1,"accepted_ms":accepted}),
+        ]
+    };
+    let (root, _) = fixture_without_specs(false, "");
+    let git = std::env::var_os("BLOOMERY_TEST_GIT").unwrap_or_else(|| "git".into());
+    let merge = || {
+        Command::new(&git)
+            .current_dir(&root)
+            .args(["merge-file", "-p", "left", "base", "right"])
+            .output()
+            .unwrap()
+    };
+    for (index, base) in run(9000, 9000, 0).iter().enumerate() {
+        let write = |name: &str, value: &Value| {
+            let path = root.join(name);
+            decisions::write(&path, value).unwrap();
+            fs::read(path).unwrap()
+        };
+        let original = write("base", base);
+        assert_eq!(write("base", &run(9000, 9000, 3)[index]), original);
+        write("left", &run(8500, 9000, 5)[index]);
+        write("right", &run(9000, 9400, 7)[index]);
+        let merged = merge();
+        assert!(
+            merged.status.success(),
+            "{}",
+            String::from_utf8_lossy(&merged.stdout)
+        );
+        assert_eq!(
+            merged.stdout,
+            decisions::encode(&run(8500, 9400, 0)[index]).unwrap()
+        );
+    }
+
+    // Appending changes the last comma, removal changes the preceding one,
+    // and a middle insertion can align the blank line before the new entry.
+    let duration = |entries: Value| json!({"schema_version":1,"accepted_ms":entries});
+    decisions::write(&root.join("base"), &duration(json!({"a":10,"c":30}))).unwrap();
+    for (case, left, right) in [
+        (
+            "append",
+            json!({"a":10,"c":31}),
+            json!({"a":10,"c":30,"d":40}),
+        ),
+        ("remove last", json!({"a":11,"c":30}), json!({"a":10})),
+        (
+            "insert middle",
+            json!({"a":10,"c":31}),
+            json!({"a":10,"b":20,"c":30}),
+        ),
+    ] {
+        decisions::write(&root.join("left"), &duration(left)).unwrap();
+        decisions::write(&root.join("right"), &duration(right)).unwrap();
+        let conflict = merge();
+        assert_eq!(conflict.status.code(), Some(1), "{case}");
+        assert!(
+            String::from_utf8_lossy(&conflict.stdout).contains("<<<<<<< left"),
+            "{case}"
+        );
+    }
+    fs::remove_dir_all(root).unwrap();
+}
