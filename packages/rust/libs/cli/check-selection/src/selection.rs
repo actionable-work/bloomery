@@ -1,4 +1,6 @@
-use bloomery_check_catalog::catalog::{self, CheckPlan, NixBackend, PlanRequest, SystemCatalog};
+use bloomery_check_catalog::catalog::{
+    self, BatchOptions, BatchRealization, CheckPlan, NixBackend, PlanRequest, SystemCatalog,
+};
 use bloomery_check_support::context::CheckError;
 use bloomery_check_support::interrupt::CancellationToken;
 use bloomery_check_support::model::{Notice, RunSelection, valid_system_name};
@@ -442,6 +444,65 @@ pub fn effective_systems(
         )));
     }
     Ok(systems)
+}
+
+/// Observe only selected check outputs while Nix owns dependency scheduling.
+/// Polling runs alongside realization and stops as soon as the batch returns.
+pub fn realize_observing_checks(
+    backend: &dyn NixBackend,
+    root: &Path,
+    plans: &[CheckPlan],
+    options: BatchOptions,
+    log_path: &Path,
+    cancellation: CancellationToken,
+    sink: &ProgressSink,
+) -> BatchRealization {
+    if options.rebuild {
+        // Nix requires valid outputs for --rebuild. Warm missing outputs first,
+        // then rerun only checks that were reused or substituted.
+        let warm = backend.realize_batch(
+            root,
+            plans,
+            BatchOptions {
+                rebuild: false,
+                ..options
+            },
+            log_path,
+            cancellation.clone(),
+            sink,
+        );
+        if warm.canceled || warm.operational_error.is_some() || !warm.failures.is_empty() {
+            return warm;
+        }
+        let cached = plans
+            .iter()
+            .filter(|plan| {
+                plan.derivation
+                    .as_ref()
+                    .is_some_and(|drv| sink.timing(drv).is_none())
+            })
+            .cloned()
+            .collect::<Vec<_>>();
+        if cached.is_empty() {
+            return warm;
+        }
+        return backend.realize_batch(root, &cached, options, log_path, cancellation, sink);
+    }
+    if !sink.is_enabled() {
+        return backend.realize_batch(root, plans, options, log_path, cancellation, sink);
+    }
+    std::thread::scope(|scope| {
+        let (stop, receiver) = mpsc::channel();
+        let poll = cancellation.child();
+        let token = poll.clone();
+        let observer = scope
+            .spawn(move || observe_pending_checks(backend, root, plans, sink, receiver, &token));
+        let mut batch = backend.realize_batch(root, plans, options, log_path, cancellation, sink);
+        poll.cancel();
+        drop(stop);
+        batch.observed_valid = observer.join().unwrap();
+        batch
+    })
 }
 
 #[cfg(test)]

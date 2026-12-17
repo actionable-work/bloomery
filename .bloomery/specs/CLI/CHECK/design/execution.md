@@ -314,3 +314,18 @@ for hits before building misses. Encode hits as `passed` with an optional
 `cached_by_output` boolean in version 1 run manifests.
 Report hits as cached by output and count them as passes. Warn and run on
 lookup errors. Bypass reuse with `--no-cutoff` or duration initialization.
+
+## Binary cache uploads
+
+Flush the summary and determine the exit code before discovery.
+After a passing or failing check batch, run the optional `cache.push` argv
+directly in the workspace. `BLOOMERY_PUSH` replaces argv with a JSON string
+array or disables the step with `0`. Send sorted unique locally valid outputs
+of batch derivations and recursive dependencies, if marked `ultimate` or unsigned.
+Exclude all paths signed by a key in `trusted-public-keys`. Skip empty root
+sets silently. Warn on configuration errors with an override.
+`cache.paths` selects newline-delimited `stdin` by default or `args` in
+batches of 128. Share a 120 second deadline across discovery and batches.
+On interrupt or timeout stop discovery or kill the client process group.
+Discard stdout and drain stderr with a bounded UTF-8 excerpt. Report success,
+skip or warning on stderr without changing check status.

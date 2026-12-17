@@ -66,7 +66,9 @@ impl CatalogEntry {
     /// Value applied when this key is omitted. Check controls are opt-in even
     /// though config upgrade recommends explicitly enabling them.
     pub fn effective_default(&self) -> Option<DefaultValue> {
-        if is_check_control(self.path) {
+        if self.path == ["cache", "paths"] {
+            Some(DefaultValue::String("stdin"))
+        } else if is_check_control(self.path) {
             Some(DefaultValue::Bool(false))
         } else {
             self.recommended
@@ -101,7 +103,7 @@ impl KeySpec {
 }
 
 /// Increment when the catalog changes.
-pub const CATALOG_VERSION: u32 = 25;
+pub const CATALOG_VERSION: u32 = 26;
 
 fn is_check_control(path: &[&str]) -> bool {
     matches!(
@@ -557,6 +559,18 @@ pub const CATALOG: &[CatalogEntry] = &[
         "noDefaultFeatures",
         "Require default features to be disabled on workspace dependencies."
     ),
+    CatalogEntry {
+        path: &["cache", "push"],
+        value_type: ValueType::StringList,
+        recommended: None,
+        documentation: "Optional executable and arguments for uploading local check outputs.",
+    },
+    CatalogEntry {
+        path: &["cache", "paths"],
+        value_type: ValueType::StringEnum(&["stdin", "args"]),
+        recommended: None,
+        documentation: "Send paths as lines on stdin (default) or append them as arguments.",
+    },
     CatalogEntry {
         path: &["sync", "cooldownDays"],
         value_type: ValueType::UnsignedUpTo(365000),

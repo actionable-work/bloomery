@@ -106,6 +106,8 @@ fn main() {
     if std::env::args().nth(1).as_deref() == Some("hold-pipes") {
         let call = PathBuf::from(std::env::args_os().nth(2).unwrap());
         let marker = call.join("block");
+        let lock = fs::File::create(call.join("holder-lock")).unwrap();
+        lock.lock().unwrap();
         fs::write(call.join("blocked"), b"").unwrap();
         let deadline = Instant::now() + Duration::from_secs(6);
         while marker.exists() && Instant::now() < deadline {

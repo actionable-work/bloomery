@@ -1,0 +1,58 @@
+schema_version = 1
+group = "PUSH"
+
+[[requirements]]
+id = "CLI-CHECK-PUSH-001"
+title = "Configure cache uploads"
+manual = false
+design = "design/execution.md#binary-cache-uploads"
+ears = { type = "ubiquitous", system = "the check runner", action = "accept an optional cache.push argv and default cache.paths to stdin" }
+
+[[requirements]]
+id = "CLI-CHECK-PUSH-002"
+title = "Override cache uploads"
+manual = false
+design = "design/execution.md#binary-cache-uploads"
+ears = { type = "ubiquitous", system = "the check runner", action = "honor BLOOMERY_PUSH as a JSON argv override or disable uploads for 0" }
+
+[[requirements]]
+id = "CLI-CHECK-PUSH-003"
+title = "Select local outputs"
+manual = false
+design = "design/execution.md#binary-cache-uploads"
+ears = { type = "ubiquitous", system = "the check runner", action = "select unique locally built or unsigned check and recursive dependency outputs excluding all paths signed by trusted cache keys after passing or failing checks" }
+
+[[requirements]]
+id = "CLI-CHECK-PUSH-004"
+title = "Deliver output paths"
+manual = false
+design = "design/execution.md#binary-cache-uploads"
+ears = { type = "ubiquitous", system = "the check runner", action = "deliver paths as newline-separated stdin or append at most 128 per invocation" }
+
+[[requirements]]
+id = "CLI-CHECK-PUSH-005"
+title = "Skip unavailable clients"
+manual = false
+design = "design/execution.md#binary-cache-uploads"
+ears = { type = "ubiquitous", system = "the check runner", action = "report a single informational skip for a missing executable" }
+
+[[requirements]]
+id = "CLI-CHECK-PUSH-006"
+title = "Preserve check results"
+manual = false
+design = "design/execution.md#binary-cache-uploads"
+ears = { type = "ubiquitous", system = "the check runner", action = "flush the summary and determine the exit code before discovery, then report client failure on stderr with exit status and a bounded stderr excerpt without changing the check result" }
+
+[[requirements]]
+id = "CLI-CHECK-PUSH-007"
+title = "Limit upload time"
+manual = false
+design = "design/execution.md#binary-cache-uploads"
+ears = { type = "ubiquitous", system = "the check runner", action = "limit discovery and all batches to 120 seconds, kill the timed out client process group and report a warning" }
+
+[[requirements]]
+id = "CLI-CHECK-PUSH-008"
+title = "Cancel cache uploads"
+manual = false
+design = "design/execution.md#binary-cache-uploads"
+ears = { type = "event", trigger = "the user interrupts a cache push", system = "the check runner", action = "stop discovery or kill the active client process group promptly without changing the check result" }

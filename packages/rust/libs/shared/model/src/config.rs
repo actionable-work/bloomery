@@ -9,6 +9,8 @@ pub struct Config {
     /// Structural format version. This field is metadata rather than a catalogued option.
     pub version: u32,
     #[serde(default)]
+    pub cache: CacheConfig,
+    #[serde(default)]
     pub specs: SpecsConfig,
     #[serde(default)]
     pub scanners: ScannersConfig,
@@ -37,12 +39,43 @@ pub struct Config {
     pub flakes: Option<toml::Value>,
 }
 
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct CacheConfig {
+    pub push: Option<Vec<String>>,
+    pub paths: CachePaths,
+}
+
+#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum CachePaths {
+    #[default]
+    Stdin,
+    Args,
+}
+
+impl CacheConfig {
+    pub fn validate(&self) -> Result<(), Diagnostic> {
+        if let Some(argv) = &self.push
+            && (argv.first().is_none_or(|name| name.trim().is_empty())
+                || argv.iter().any(|arg| arg.contains('\0')))
+        {
+            return Err(Diagnostic::new(
+                "ConfigurationError",
+                "cache.push requires an executable and optional arguments without NUL bytes",
+            ));
+        }
+        Ok(())
+    }
+}
+
 pub const CURRENT_CONFIG_VERSION: u32 = 4;
 
 impl Default for Config {
     fn default() -> Self {
         Self {
             version: CURRENT_CONFIG_VERSION,
+            cache: CacheConfig::default(),
             specs: SpecsConfig::default(),
             scanners: ScannersConfig::default(),
             build: None,
@@ -312,6 +345,7 @@ impl Config {
                 ),
             ));
         }
+        self.cache.validate()?;
         self.validate_specs_dir()?;
         crate::specifications::from_config(self)?;
         self.scanners.validate()
