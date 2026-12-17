@@ -83,7 +83,7 @@
     else checks;
 
   checkRootKeys = config: let
-    known = ["version" "sync" "specs" "scanners" "build" "devShell" "checks" "features" "formatters" "optimize" "flakes"];
+    known = ["version" "cache" "sync" "specs" "scanners" "build" "devShell" "checks" "features" "formatters" "optimize" "flakes"];
     unknown = filter (key: !(elem key known)) (attrNames config);
   in
     if unknown != []

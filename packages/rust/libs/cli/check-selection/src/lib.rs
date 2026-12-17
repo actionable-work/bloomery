@@ -784,3 +784,260 @@ pub mod generated {
         }
     }
 }
+
+pub mod push {
+    use bloomery_check_catalog::catalog::NixBackend;
+    use bloomery_check_support::{client::PushBudget, interrupt::CancellationToken, model::Notice};
+    use bloomery_model::config::{self, CacheConfig, CachePaths};
+    use std::path::Path;
+    use std::process::Command;
+    use std::time::Duration;
+
+    const PUSH_TIMEOUT: Duration = Duration::from_secs(120);
+    const ARG_BATCH: usize = 128;
+
+    pub fn after_check(
+        root: &Path,
+        backend: &dyn NixBackend,
+        roots: &[String],
+        cancel: CancellationToken,
+    ) -> Option<Notice> {
+        if cancel.is_canceled() {
+            return None;
+        }
+        let setting = std::env::var("BLOOMERY_PUSH").ok();
+
+        let project = match config::load(root) {
+            Ok(config) => config.cache,
+            Err(error) if setting.is_some() => return Some(notice(Err(error.message))),
+            Err(_) => return None,
+        };
+        if roots.is_empty() {
+            return None;
+        }
+        let budget = PushBudget::new(PUSH_TIMEOUT, cancel);
+        let result = match resolve(project, setting.as_deref()) {
+            Ok(CacheConfig { push: None, .. }) => return None,
+            Ok(CacheConfig {
+                push: Some(argv),
+                paths,
+            }) => backend
+                .local_check_outputs(root, roots, &budget)
+                .and_then(|outputs| {
+                    upload(
+                        root,
+                        &argv,
+                        paths,
+                        &outputs.into_iter().collect::<Vec<_>>(),
+                        &budget,
+                    )
+                }),
+            Err(error) => Err(error),
+        };
+        Some(notice(result))
+    }
+
+    fn resolve(mut project: CacheConfig, setting: Option<&str>) -> Result<CacheConfig, String> {
+        match setting {
+            None => (),
+            Some("0") => project.push = None,
+            Some(value) => {
+                project.push = Some(serde_json::from_str(value).map_err(|_| {
+                    "expected BLOOMERY_PUSH=0 or a JSON array of strings".to_owned()
+                })?)
+            }
+        }
+        project.validate().map_err(|error| error.message)?;
+        Ok(project)
+    }
+
+    fn notice(result: Result<String, String>) -> Notice {
+        let (code, message) = match result {
+            Ok(info) => ("CachePush", format!("cache push {info}")),
+            Err(reason) => (
+                "CachePushFailed",
+                format!("warning: cache push failed: {reason}"),
+            ),
+        };
+        Notice {
+            code: code.into(),
+            message: message
+                .chars()
+                .take(480)
+                .map(|ch| if ch.is_control() { ' ' } else { ch })
+                .collect(),
+        }
+    }
+
+    pub fn upload(
+        root: &Path,
+        argv: &[String],
+        mode: CachePaths,
+        paths: &[String],
+        budget: &PushBudget,
+    ) -> Result<String, String> {
+        if argv.is_empty() {
+            return Err("missing cache client".into());
+        }
+        if paths.is_empty() {
+            return Ok("skipped (no local outputs)".into());
+        }
+
+        let size = if mode == CachePaths::Args {
+            ARG_BATCH
+        } else {
+            paths.len()
+        };
+        for batch in paths.chunks(size) {
+            let mut command = Command::new(&argv[0]);
+            command.current_dir(root).args(&argv[1..]);
+            let input = match mode {
+                CachePaths::Args => {
+                    command.args(batch);
+                    None
+                }
+                CachePaths::Stdin => Some(batch.join("\n") + "\n"),
+            };
+            if !crate::client::run_client(&mut command, input, budget)? {
+                return Ok(format!("skipped ({} not found)", argv[0]));
+            }
+        }
+        Ok(format!("succeeded ({} paths)", paths.len()))
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        fn parse(body: &str) -> Result<CacheConfig, bloomery_model::Diagnostic> {
+            config::parse_contents(
+                &format!("version = 4\n[cache]\n{body}"),
+                Path::new("config.toml"),
+            )
+            .map(|loaded| loaded.config.cache)
+        }
+
+        #[test]
+        #[cfg_attr(any(), bloomery("CLI-CHECK-PUSH-001"))]
+        fn config_requires_literal_argv_and_known_delivery_mode() {
+            assert!(parse("").unwrap().push.is_none());
+            let cfg = parse(r#"push = ["client", "two words"]"#).unwrap();
+            assert_eq!(cfg.paths, CachePaths::Stdin);
+            assert_eq!(cfg.push.unwrap(), ["client", "two words"]);
+            for invalid in [
+                "push = []",
+                "push = ['']",
+                "push = 'client'",
+                "paths = 'file'",
+            ] {
+                assert!(parse(invalid).is_err());
+            }
+        }
+
+        #[test]
+        #[cfg_attr(any(), bloomery("CLI-CHECK-PUSH-002"))]
+        fn override_replaces_argv_or_disables_without_shell_parsing() {
+            let project = parse("push = ['client']\npaths = 'args'").unwrap();
+            assert!(resolve(project.clone(), Some("0")).unwrap().push.is_none());
+            assert!(resolve(project.clone(), Some("[]")).is_err());
+            let user = resolve(project, Some(r#"["other","$literal"]"#)).unwrap();
+            assert_eq!(user.paths, CachePaths::Args);
+            assert_eq!(user.push.unwrap(), ["other", "$literal"]);
+        }
+    }
+}
+
+mod client {
+    use bloomery_check_support::client::PushBudget;
+    use std::io::{self, Read, Write};
+    use std::process::{Child, Command, ExitStatus, Stdio};
+    use std::time::Duration;
+    const STDERR_LIMIT: u64 = 320;
+    /// Returns false when the requested executable is absent.
+    pub fn run_client(
+        command: &mut Command,
+        input: Option<String>,
+        budget: &PushBudget,
+    ) -> Result<bool, String> {
+        budget.check()?;
+        command
+            .stdin(if input.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped());
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(command, 0);
+        match command.spawn() {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(e.to_string()),
+            Ok(child) => supervise(child, input, budget).map(|()| true),
+        }
+    }
+
+    // Drain concurrently even when the client fills stderr before reading stdin.
+    // A descendant holding either pipe open must not extend the deadline.
+    fn supervise(
+        mut child: Child,
+        input: Option<String>,
+        budget: &PushBudget,
+    ) -> Result<(), String> {
+        let writer =
+            child.stdin.take().zip(input).map(|(mut stdin, data)| {
+                std::thread::spawn(move || stdin.write_all(data.as_bytes()))
+            });
+        let mut stderr = child.stderr.take().expect("piped stderr");
+        let reader = std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            let _ = stderr.by_ref().take(STDERR_LIMIT).read_to_end(&mut bytes);
+            let _ = io::copy(&mut stderr, &mut io::sink());
+            let text = String::from_utf8_lossy(&bytes);
+            text[..text.floor_char_boundary(bytes.len().min(text.len()))].to_owned()
+        });
+        let status = wait(&mut child, budget, || {
+            reader.is_finished() && writer.as_ref().is_none_or(|w| w.is_finished())
+        })
+        .inspect_err(|_| terminate(&mut child))?;
+        if !status.success() {
+            return Err(format!("{status} {}", reader.join().unwrap()));
+        }
+        if let Some(writer) = writer {
+            writer.join().unwrap().map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
+    // Keep the leader unreaped until both pipes close so its group ID cannot be reused.
+    fn wait(
+        child: &mut Child,
+        budget: &PushBudget,
+        pipes_closed: impl Fn() -> bool,
+    ) -> Result<ExitStatus, String> {
+        loop {
+            budget.check()?;
+            if pipes_closed()
+                && let Some(status) = child.try_wait().map_err(|error| error.to_string())?
+            {
+                return Ok(status);
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn terminate(child: &mut Child) {
+        #[cfg(unix)]
+        {
+            unsafe extern "C" {
+                fn kill(pid: i32, signal: i32) -> i32;
+            }
+            // SAFETY: the unreaped child leads its own process group.
+            unsafe {
+                kill(-(child.id() as i32), 9);
+            }
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+}

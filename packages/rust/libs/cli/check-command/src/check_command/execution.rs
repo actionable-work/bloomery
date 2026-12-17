@@ -27,8 +27,8 @@ use bloomery_check_selection::generated::{
     Inventory, prune_evaluation_decisions, read_evaluation_decisions,
 };
 use bloomery_check_selection::selection::{
-    formatted_plan, host_catalog, observe_pending_checks, prepare_selection, publish_valid_checks,
-    validate_selected_outputs,
+    formatted_plan, host_catalog, prepare_selection, publish_valid_checks,
+    realize_observing_checks, validate_selected_outputs,
 };
 use bloomery_cli_types::EvalCosts;
 use bloomery_model::{Diagnostic, sort_diagnostics as sort_model_diagnostics};
@@ -58,8 +58,17 @@ pub(super) fn run_checks(
         execute(&args, context, stderr, None)
     };
     match result {
-        Ok((record, metrics)) => {
-            write_run_summary(context, &record, metrics.as_deref(), stdout, stderr)
+        Ok((record, metrics, roots)) => {
+            let code = write_run_summary(context, &record, metrics.as_deref(), stdout, stderr);
+            if let Some(notice) = bloomery_check_selection::push::after_check(
+                context.root,
+                context.backend,
+                &roots,
+                CancellationToken::new(context.interrupt.clone()),
+            ) {
+                let _ = writeln!(stderr, "{}", notice.message);
+            }
+            code
         }
         Err((error, run)) => {
             report_error(context.json_mode, &error, run.as_deref(), stdout, stderr)
@@ -67,7 +76,7 @@ pub(super) fn run_checks(
     }
 }
 
-type CheckResult = Result<(RunRecord, Option<String>), (CheckError, Option<String>)>;
+type CheckResult = Result<(RunRecord, Option<String>, Vec<String>), (CheckError, Option<String>)>;
 
 fn execute(
     args: &CheckArgs,
@@ -84,6 +93,7 @@ fn execute(
 use bloomery_check_selection::cutoff::Cutoff;
 
 struct PreparedCheckRun {
+    push_roots: std::sync::OnceLock<Vec<String>>,
     cutoff: std::sync::OnceLock<Cutoff>,
     bypass_cutoff: bool,
     catalog: Catalog,
@@ -208,6 +218,7 @@ fn prepare_check_run(
         store::RunStore::open(context.root, context.cache_base).map_err(CheckError::operational)?;
     let allocation = store.allocate().map_err(CheckError::operational)?;
     Ok(PreparedCheckRun {
+        push_roots: Default::default(),
         cutoff: Default::default(),
         bypass_cutoff: args.no_cutoff || args.init_durations,
         catalog,
@@ -391,7 +402,11 @@ fn complete_check_run(
         });
         return Err((CheckError::operational(message), Some(record.id)));
     }
-    Ok((record, final_metrics))
+    Ok((
+        record,
+        final_metrics,
+        prepared.push_roots.into_inner().unwrap_or_default(),
+    ))
 }
 
 fn assemble_run_record(
@@ -1225,6 +1240,9 @@ fn run_batch(
     });
     cutoff.emit_hits(sink);
     let (batch_plans, checks) = cutoff.batch(planned);
+    prepared
+        .push_roots
+        .get_or_init(|| checks.keys().cloned().collect());
     let output_metadata = planned
         .outputs_by_derivation
         .iter()
@@ -1272,65 +1290,6 @@ fn run_batch(
             result,
         },
     }
-}
-
-/// Observe only selected check outputs while Nix owns dependency scheduling.
-/// Polling runs alongside realization and stops as soon as the batch returns.
-fn realize_observing_checks(
-    backend: &dyn NixBackend,
-    root: &Path,
-    plans: &[CheckPlan],
-    options: BatchOptions,
-    log_path: &Path,
-    cancellation: CancellationToken,
-    sink: &ProgressSink,
-) -> BatchRealization {
-    if options.rebuild {
-        // Nix requires valid outputs for --rebuild. Warm missing outputs first,
-        // then rerun only checks that were reused or substituted.
-        let warm = backend.realize_batch(
-            root,
-            plans,
-            BatchOptions {
-                rebuild: false,
-                ..options
-            },
-            log_path,
-            cancellation.clone(),
-            sink,
-        );
-        if warm.canceled || warm.operational_error.is_some() || !warm.failures.is_empty() {
-            return warm;
-        }
-        let cached = plans
-            .iter()
-            .filter(|plan| {
-                plan.derivation
-                    .as_ref()
-                    .is_some_and(|drv| sink.timing(drv).is_none())
-            })
-            .cloned()
-            .collect::<Vec<_>>();
-        if cached.is_empty() {
-            return warm;
-        }
-        return backend.realize_batch(root, &cached, options, log_path, cancellation, sink);
-    }
-    if !sink.is_enabled() {
-        return backend.realize_batch(root, plans, options, log_path, cancellation, sink);
-    }
-    std::thread::scope(|scope| {
-        let (stop, receiver) = mpsc::channel();
-        let poll = cancellation.child();
-        let token = poll.clone();
-        let observer = scope
-            .spawn(move || observe_pending_checks(backend, root, plans, sink, receiver, &token));
-        let mut batch = backend.realize_batch(root, plans, options, log_path, cancellation, sink);
-        poll.cancel();
-        drop(stop);
-        batch.observed_valid = observer.join().unwrap();
-        batch
-    })
 }
 
 fn collect_timings(

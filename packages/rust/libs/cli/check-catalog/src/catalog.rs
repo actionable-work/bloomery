@@ -1,9 +1,10 @@
+use bloomery_check_support::client::PushBudget;
 use bloomery_check_support::interrupt::{CancellationToken, InterruptFlag};
 use bloomery_check_support::model::{Notice, valid_system_name};
 use bloomery_check_support::private_file::{private_open_options, restrict_to_owner};
 use bloomery_check_support::progress::ProgressSink;
 use bloomery_nix::{
-    batch_build_args, eval_base_args, evaluated_derivation, full_store_path, parse_cannot_build,
+    batch_build_args, eval_base_args, evaluated_derivation, group_output_paths, parse_cannot_build,
     valid_derivation_path,
 };
 use bloomery_nix_progress::NixProgressCollector;
@@ -248,7 +249,26 @@ pub use bloomery_nix::{EvalCost, EvalSamples, Projection};
 
 pub use bloomery_check_support::model::HuntVariant;
 
+fn discovery_output(
+    command: &mut Command,
+    input: Option<String>,
+    budget: &PushBudget,
+) -> Result<Output, String> {
+    let result = bloomery_nix::cancellable_input_output(command, input, || budget.check().is_err());
+    budget.check()?;
+    result.map_err(|error| nix_start_error("cache output discovery", error))
+}
+
 pub trait NixBackend: Send + Sync {
+    fn local_check_outputs(
+        &self,
+        _root: &Path,
+        _derivations: &[String],
+        _budget: &PushBudget,
+    ) -> Result<BTreeSet<String>, String> {
+        Err("recursive output discovery unavailable".into())
+    }
+
     fn cutoff_key(
         &self,
         _root: &Path,
@@ -722,6 +742,42 @@ fn profile_output(command: &mut Command, cancel: &CancellationToken) -> Result<V
 }
 
 impl NixBackend for NixCli {
+    fn local_check_outputs(
+        &self,
+        root: &Path,
+        derivations: &[String],
+        budget: &PushBudget,
+    ) -> Result<BTreeSet<String>, String> {
+        let (outputs, _) = self.load_plan_metadata(root, derivations, true, Some(budget))?;
+        let paths = outputs.into_values().flatten().collect::<Vec<_>>();
+        budget.check()?;
+        if paths.is_empty() {
+            return Ok(BTreeSet::new());
+        }
+        let response = discovery_output(
+            Command::new(&self.executable)
+                .args(validity_args())
+                .current_dir(root),
+            Some(paths.join("\n") + "\n"),
+            budget,
+        )?;
+        // Missing outputs can make path-info exit nonzero after a failed batch.
+        let info = bloomery_nix::parse_path_info(&response.stdout)?;
+        info.push_outputs(paths, || {
+            let keys = discovery_output(
+                Command::new(&self.executable)
+                    .args(["config", "show", "trusted-public-keys"])
+                    .current_dir(root),
+                None,
+                budget,
+            )?;
+            if !keys.status.success() {
+                return Err(catalog_failure("trusted public keys", &keys));
+            }
+            Ok(keys.stdout)
+        })
+    }
+
     fn cutoff_key(
         &self,
         root: &Path,
@@ -995,7 +1051,7 @@ impl NixBackend for NixCli {
             .iter()
             .filter_map(|plan| plan.derivation.clone())
             .collect::<Vec<_>>();
-        let (outputs, dependencies) = self.load_plan_metadata(root, &relevant, false)?;
+        let (outputs, dependencies) = self.load_plan_metadata(root, &relevant, false, None)?;
         for plan in &mut plans {
             if let Some(derivation) = &plan.derivation
                 && let Some(paths) = outputs.get(derivation)
@@ -1163,7 +1219,8 @@ impl NixCli {
         if !needed {
             return BTreeMap::new();
         }
-        let Ok((outputs, dependencies)) = self.load_plan_metadata(root, derivations, true) else {
+        let Ok((outputs, dependencies)) = self.load_plan_metadata(root, derivations, true, None)
+        else {
             return BTreeMap::new();
         };
         let metadata = outputs
@@ -1181,6 +1238,7 @@ impl NixCli {
         root: &Path,
         derivations: &[String],
         recursive: bool,
+        budget: Option<&PushBudget>,
     ) -> Result<PlanMetadata, String> {
         if derivations.is_empty() {
             return Ok((BTreeMap::new(), BTreeMap::new()));
@@ -1190,52 +1248,25 @@ impl NixCli {
             args.push(OsString::from("--recursive"));
         }
         args.extend(derivations.iter().map(OsString::from));
-        let output = self.run_catalog_command(root, &args, "derivation metadata")?;
-        let value: Value = serde_json::from_slice(&output)
-            .map_err(|error| format!("Nix derivation metadata is not JSON: {error}"))?;
-        let entries = value
-            .get("derivations")
-            .and_then(Value::as_object)
-            .ok_or_else(|| "Nix derivation metadata has no derivations map".to_owned())?;
-        let mut outputs = BTreeMap::new();
-        let mut dependencies = BTreeMap::new();
-        let mut unresolved_outputs = Vec::new();
-        for (drv_name, derivation) in entries {
-            let drv = full_store_path(drv_name);
-            let output_map = derivation.get("outputs").and_then(Value::as_object);
-            let mut paths = Vec::new();
-            if let Some(output_map) = output_map {
-                for output in output_map.values() {
-                    if let Some(path) = output.get("path").and_then(Value::as_str) {
-                        paths.push(full_store_path(path));
-                    }
-                }
-                if paths.len() != output_map.len() {
-                    unresolved_outputs.push((drv.clone(), output_map.len()));
-                }
+        let output = if let Some(budget) = budget {
+            let result = discovery_output(
+                Command::new(&self.executable).args(&args).current_dir(root),
+                None,
+                budget,
+            )?;
+            if !result.status.success() {
+                return Err(catalog_failure("derivation metadata", &result));
             }
-            paths.sort();
-            outputs.insert(drv.clone(), paths);
-            let input_map = derivation
-                .get("inputDrvs")
-                .or_else(|| {
-                    derivation
-                        .get("inputs")
-                        .and_then(|inputs| inputs.get("drvs"))
-                })
-                .and_then(Value::as_object);
-            let mut inputs = input_map
-                .map(|input_map| {
-                    input_map
-                        .keys()
-                        .map(|key| full_store_path(key))
-                        .collect::<Vec<_>>()
-                })
-                .unwrap_or_default();
-            inputs.sort();
-            dependencies.insert(drv, inputs);
-        }
-        if let Ok(resolved) = self.resolve_output_paths(root, &unresolved_outputs) {
+            result.stdout
+        } else {
+            self.run_catalog_command(root, &args, "derivation metadata")?
+        };
+        let bloomery_nix::DerivationMetadata {
+            mut outputs,
+            dependencies,
+            unresolved_outputs,
+        } = bloomery_nix::parse_plan_metadata(&output)?;
+        if let Ok(resolved) = self.resolve_output_paths(root, &unresolved_outputs, budget) {
             outputs.extend(resolved);
         }
         Ok((outputs, dependencies))
@@ -1248,17 +1279,23 @@ impl NixCli {
         &self,
         root: &Path,
         derivations: &[(String, usize)],
+        budget: Option<&PushBudget>,
     ) -> Result<BTreeMap<String, Vec<String>>, String> {
         if derivations.is_empty() {
             return Ok(BTreeMap::new());
         }
-        let result = Command::new(&self.store_executable)
+        let mut command = Command::new(&self.store_executable);
+        command
             .arg("--query")
             .arg("--outputs")
             .args(derivations.iter().map(|(drv, _)| drv))
-            .current_dir(root)
-            .output()
-            .map_err(|error| nix_start_error("derivation output paths", error))?;
+            .current_dir(root);
+        let result = match budget {
+            Some(budget) => discovery_output(&mut command, None, budget)?,
+            None => command
+                .output()
+                .map_err(|error| nix_start_error("derivation output paths", error))?,
+        };
         if !result.status.success() {
             return Err(format!(
                 "Nix could not resolve derivation output paths: {}",
@@ -1271,28 +1308,6 @@ impl NixCli {
             .collect::<Vec<_>>();
         group_output_paths(derivations, &paths)
     }
-}
-
-fn group_output_paths(
-    derivations: &[(String, usize)],
-    paths: &[String],
-) -> Result<BTreeMap<String, Vec<String>>, String> {
-    let expected = derivations.iter().map(|(_, count)| count).sum::<usize>();
-    if paths.len() != expected {
-        return Err(format!(
-            "Nix resolved {} output paths for {expected} declared outputs",
-            paths.len()
-        ));
-    }
-    let mut resolved = BTreeMap::new();
-    let mut offset = 0;
-    for (drv, count) in derivations {
-        let mut outputs = paths[offset..offset + count].to_vec();
-        outputs.sort();
-        resolved.insert(drv.clone(), outputs);
-        offset += count;
-    }
-    Ok(resolved)
 }
 
 /// A catalog record read from a flake attribute with `nix derivation show`.

@@ -360,3 +360,9 @@ materialized by upgrade, always take precedence and suppress advisory
 recommendations. Catalog additions are independent of the configuration format
 version: a new key uses its documented default when absent and does not require
 a format migration.
+
+## Binary cache
+
+`cache.push` is an optional argv list with a nonempty executable.
+`cache.paths` accepts `stdin` (default) or `args`. Neither key has an
+upgrade recommendation. See [binary cache uploads](../../../CLI/CHECK/design/execution.md#binary-cache-uploads).

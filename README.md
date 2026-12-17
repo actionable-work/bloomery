@@ -59,6 +59,47 @@ plain progress to stderr at each stage, every 30 seconds and at completion.
 Set `BLOOMERY_PROGRESS_INTERVAL` to whole seconds or `0` to silence these lines.
 Interactive terminals keep the live status line. `--json` suppresses both modes.
 
+## Uploading check outputs to a binary cache
+
+To enable uploads, set the client command in `.bloomery/config.toml` and
+configure credentials on the machine. For example, with a client that reads
+one store path per line from standard input, use
+
+```toml
+[cache]
+push = ["cache-client", "push", "--stdin"]
+```
+
+For a client that takes paths as arguments, use
+
+```toml
+[cache]
+push = ["nix", "copy", "--to", "file:///var/cache/nix-exports"]
+paths = "args"
+```
+
+Bloomery runs the argv directly in the workspace without a shell.
+`paths = "stdin"` is the default. Argument mode appends up to 128 paths per
+invocation. Set `BLOOMERY_PUSH=0` to disable uploads on your machine or in CI.
+Use `BLOOMERY_PUSH='["other-client","upload"]'` to replace the command while
+keeping the delivery mode. Review project commands and cache destinations
+before running checks with upload credentials.
+
+After a passing or failing check, including `--no-write`, Bloomery prints
+the summary and sets the exit code before starting the upload. It sends
+each available check and recursive build dependency output once if Nix
+marks it locally built (`ultimate`) or it has no signatures. This includes
+unsigned remote builds. A signature from any key in Nix’s
+`trusted-public-keys` always excludes the path. Checks skipped by output
+cutoff contribute no roots. Static-only runs skip uploads silently.
+
+Discovery and all client invocations share a two-minute deadline. Timeout
+or interruption stops discovery or kills the client process group.
+Bloomery reports upload results on stderr, including a skip notice for
+a missing client or the exit status and up to 320 bytes of client stderr
+on failure. It discards client stdout. Upload failures leave the check
+result unchanged.
+
 ## Upgrading to the unreleased version
 
 **New check for committed files.** Full `bloomery check` runs now gate

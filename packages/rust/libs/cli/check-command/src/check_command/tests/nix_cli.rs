@@ -2262,3 +2262,195 @@ fn cutoff_adapter_realizes_inputs_and_reads_their_nar_hashes() {
     fs::remove_dir_all(root.with_extension("nix-fixture")).unwrap();
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-PUSH-005"))]
+fn absent_executable_emits_one_informational_notice() {
+    let (root, _) = fixture(true);
+    fs::write(
+        root.join(".bloomery/config.toml"),
+        "version = 4\ncache.push = ['/missing/cache-client']\n",
+    )
+    .unwrap();
+    let mut script = NixFixture::new(&root);
+    script.expect(
+        &strings(&["derivation", "show", "--recursive", SHARED]),
+        &metadata(&[(SHARED, OUTPUT, &[])]).to_string(),
+    );
+    validity(&mut script, &[(OUTPUT, true)]);
+    let notices: Vec<_> = bloomery_check_selection::push::after_check(
+        &root,
+        &script.backend(),
+        &strings(&[SHARED]),
+        CancellationToken::new(InterruptFlag::new()),
+    )
+    .into_iter()
+    .collect();
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].code, "CachePush");
+    assert_eq!(
+        notices[0].message,
+        "cache push skipped (/missing/cache-client not found)"
+    );
+    script.verify().unwrap();
+}
+
+fn dependency_selection(entry: Value) -> bool {
+    let (root, _) = fixture(true);
+    let mut script = NixFixture::new(&root);
+    let dep = "/nix/store/crate.drv";
+    let path = "/nix/store/crate-out";
+    script.expect(
+        &strings(&["derivation", "show", "--recursive", SHARED]),
+        &metadata(&[(SHARED, OUTPUT, &[dep]), (dep, path, &[])]).to_string(),
+    );
+    let call = script.expect(
+        &strings(&["path-info", "--json", "--stdin", "--offline"]),
+        &json!({(path):entry,(OUTPUT):{"ultimate":true,"signatures":["builder:sig"]}}).to_string(),
+    );
+    fs::write(call.join("stdin"), format!("{path}\n{OUTPUT}\n")).unwrap();
+    script.expect(
+        &strings(&["config", "show", "trusted-public-keys"]),
+        "cache:key",
+    );
+    let budget = bloomery_check_support::client::PushBudget::new(
+        Duration::from_secs(5),
+        CancellationToken::new(InterruptFlag::new()),
+    );
+    let outputs = script
+        .backend()
+        .local_check_outputs(&root, &strings(&[SHARED]), &budget)
+        .unwrap();
+    script.verify().unwrap();
+    assert!(outputs.contains(OUTPUT));
+    outputs.contains(path)
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-PUSH-003"))]
+fn substituted_dependency_is_excluded_even_with_a_local_signature() {
+    for ultimate in [false, true] {
+        assert!(!dependency_selection(
+            json!({"ultimate":ultimate,"signatures":["builder:sig","cache:sig"]})
+        ));
+    }
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-PUSH-003"))]
+fn unsigned_non_ultimate_dependency_is_included() {
+    assert!(dependency_selection(
+        json!({"ultimate":false,"signatures":[]})
+    ));
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-PUSH-003"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-PUSH-004"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-PUSH-006"))]
+fn cache_client_receives_built_graph_outputs_without_changing_check_status() {
+    for passed in [true, false] {
+        let (root, cache) = fixture(true);
+        fs::write(
+            root.join(".bloomery/config.toml"),
+            format!(
+                "version = 4\ncache.push = ['{}', 'two words']\n",
+                NixFixture::executable().display()
+            ),
+        )
+        .unwrap();
+        let mut script = NixFixture::new(&root);
+        let dependency = "/nix/store/crate.drv";
+        let local = "/nix/store/crate-out";
+        let graph = metadata(&[(SHARED, OUTPUT, &[dependency]), (dependency, local, &[])]);
+        discover_calls(&mut script, "x86_64-linux", &["web"]);
+        formatter(&mut script);
+        plan_calls(
+            &mut script,
+            &[("web", SHARED)],
+            metadata(&[(SHARED, OUTPUT, &[dependency])]),
+        );
+        let batch = build(&mut script, &[SHARED], false);
+        let recursive = strings(&["derivation", "show", "--recursive", SHARED]);
+        if !passed {
+            fs::write(batch.join("status"), "1").unwrap();
+            fs::write(
+                batch.join("stderr"),
+                format!("error: Cannot build '{SHARED}'.\n  Reason: builder failed\n"),
+            )
+            .unwrap();
+            script.expect(&recursive, &graph.to_string());
+        }
+        validity(&mut script, &[(OUTPUT, passed)]);
+        script.expect(&recursive, &graph.to_string());
+        let call = script.expect(
+            &strings(&["path-info", "--json", "--stdin", "--offline"]),
+            &json!({(local):{"ultimate":true},(OUTPUT):passed.then(|| json!({"ultimate":true}))})
+                .to_string(),
+        );
+        fs::write(call.join("stdin"), format!("{local}\n{OUTPUT}\n")).unwrap();
+        let push = script.expect(&strings(&["two words"]), "ignored");
+        let input = if passed {
+            format!("{local}\n{OUTPUT}\n")
+        } else {
+            format!("{local}\n")
+        };
+        fs::write(push.join("stdin"), input).unwrap();
+        fs::write(push.join("status"), "17").unwrap();
+        fs::write(
+            push.join("stderr"),
+            format!("denied\n{}tail", "界".repeat(100_000)),
+        )
+        .unwrap();
+        let (status, stdout, stderr) = invoke(selected(), &root, &cache, &script.backend(), passed);
+        script.verify().unwrap();
+        assert_eq!(
+            status,
+            if passed {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            }
+        );
+        let summary = String::from_utf8(stdout).unwrap();
+        assert!(!summary.contains("cache push"));
+        let notices = String::from_utf8(stderr).unwrap();
+        assert!(notices.contains("exit status: 17 denied"), "{notices}");
+        assert!(!notices.contains('�'));
+        assert!(!notices.contains("界tail"));
+        assert!(!summary.contains("ignored"));
+    }
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-PUSH-007"))]
+fn discovery_deadline_covers_derivations_and_path_info() {
+    for block_graph in [true, false] {
+        let (root, _) = fixture(true);
+        let mut script = NixFixture::new(&root);
+        let graph = script.expect(
+            &strings(&["derivation", "show", "--recursive", SHARED]),
+            &metadata(&[(SHARED, OUTPUT, &[])]).to_string(),
+        );
+        let call = if block_graph {
+            graph
+        } else {
+            script.expect(
+                &strings(&["path-info", "--json", "--stdin", "--offline"]),
+                "{}",
+            )
+        };
+        fs::write(call.join("block"), "").unwrap();
+        let start = Instant::now();
+        let budget = bloomery_check_support::client::PushBudget::new(
+            Duration::from_millis(250),
+            CancellationToken::new(InterruptFlag::new()),
+        );
+        let result = script
+            .backend()
+            .local_check_outputs(&root, &strings(&[SHARED]), &budget);
+        assert_eq!(result.unwrap_err(), "timed out");
+        assert!(start.elapsed() < Duration::from_secs(1));
+        script.verify().unwrap();
+    }
+}

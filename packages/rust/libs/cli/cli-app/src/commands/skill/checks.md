@@ -19,6 +19,15 @@ plain progress to stderr at each stage, every 30 seconds and at completion.
 Set `BLOOMERY_PROGRESS_INTERVAL` to whole seconds or `0` to silence these lines.
 Interactive terminals keep the live status line. `bloomery check --json` suppresses both modes.
 
+The optional `cache` table sets `cache.push` to a client argv. After a pass or
+failure, the client receives locally built or unsigned check and dependency
+outputs on stdin or,
+with `cache.paths = "args"`, as arguments. This includes no-write runs.
+Set `BLOOMERY_PUSH=0` to skip uploads or supply a JSON argv array to override
+the command. Bloomery excludes outputs signed by trusted cache keys.
+Discovery and uploads share two minutes. Look for upload warnings on stderr
+after the summary. Interrupting the upload preserves the check result.
+
 ## Reuse runtime checks
 
 For an expensive VM test driven by a server package, set

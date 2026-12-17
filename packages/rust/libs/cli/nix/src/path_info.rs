@@ -6,11 +6,15 @@
 //! same [`PathInfo`].
 
 use serde_json::Value;
+use std::collections::BTreeSet;
 
 /// One store path reported by `nix path-info`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PathEntry {
     pub path: String,
+    /// Nix marked this path as locally built.
+    pub ultimate: bool,
+    pub signatures: Vec<String>,
     /// Uncompressed NAR size, when Nix reported one for a valid path.
     pub nar_size: Option<u64>,
 }
@@ -47,10 +51,7 @@ pub fn parse_path_info(bytes: &[u8]) -> Result<PathInfo, String> {
                 if entry.is_null() {
                     info.invalid.push(path);
                 } else {
-                    info.valid.push(PathEntry {
-                        nar_size: nar_size(&entry),
-                        path,
-                    });
+                    info.valid.push(path_entry(path, &entry)?);
                 }
             }
         }
@@ -64,10 +65,7 @@ pub fn parse_path_info(bytes: &[u8]) -> Result<PathInfo, String> {
                 if item.get("valid").and_then(Value::as_bool) == Some(false) {
                     info.invalid.push(path);
                 } else {
-                    info.valid.push(PathEntry {
-                        nar_size: nar_size(&item),
-                        path,
-                    });
+                    info.valid.push(path_entry(path, &item)?);
                 }
             }
         }
@@ -76,8 +74,72 @@ pub fn parse_path_info(bytes: &[u8]) -> Result<PathInfo, String> {
     Ok(info)
 }
 
-fn nar_size(entry: &Value) -> Option<u64> {
-    entry.get("narSize").and_then(Value::as_u64)
+fn path_entry(path: String, entry: &Value) -> Result<PathEntry, String> {
+    let signatures = entry
+        .get("signatures")
+        .map(|value| serde_json::from_value(value.clone()))
+        .transpose()
+        .map_err(|error| format!("invalid signatures for {path}: {error}"))?
+        .unwrap_or_default();
+    Ok(PathEntry {
+        path,
+        ultimate: entry
+            .get("ultimate")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        signatures,
+        nar_size: entry.get("narSize").and_then(Value::as_u64),
+    })
+}
+
+fn eligible_for_push(entry: &PathEntry, trusted: &BTreeSet<String>) -> bool {
+    if entry.signatures.is_empty() {
+        return true;
+    }
+    entry.ultimate
+        && !entry.signatures.iter().any(|sig| {
+            sig.split_once(':')
+                .is_some_and(|(name, _)| trusted.contains(name))
+        })
+}
+
+impl PathInfo {
+    /// Query trusted-public-keys only for signed local builds. Signed substitutes
+    /// are already excluded regardless of which key signed them.
+    pub fn push_outputs(
+        self,
+        paths: Vec<String>,
+        trusted_keys: impl FnOnce() -> Result<Vec<u8>, String>,
+    ) -> Result<BTreeSet<String>, String> {
+        let requested: BTreeSet<_> = paths.into_iter().collect();
+        let reported: BTreeSet<_> = self
+            .valid
+            .iter()
+            .map(|e| &e.path)
+            .chain(&self.invalid)
+            .collect();
+        if let Some(path) = requested.iter().find(|p| !reported.contains(p)) {
+            return Err(format!("Nix output validity omitted '{path}'"));
+        }
+        let mut trusted = BTreeSet::new();
+        if self
+            .valid
+            .iter()
+            .any(|e| e.ultimate && !e.signatures.is_empty())
+        {
+            trusted.extend(
+                String::from_utf8_lossy(&trusted_keys()?)
+                    .split_whitespace()
+                    .filter_map(|key| key.split_once(':').map(|(name, _)| name.to_owned())),
+            );
+        }
+        Ok(self
+            .valid
+            .into_iter()
+            .filter(|entry| requested.contains(&entry.path) && eligible_for_push(entry, &trusted))
+            .map(|entry| entry.path)
+            .collect())
+    }
 }
 
 #[cfg(test)]
@@ -87,7 +149,7 @@ mod tests {
     #[test]
     fn object_responses_separate_valid_and_null_paths() {
         let info = parse_path_info(
-            br#"{"/nix/store/a": {"narSize": 10}, "/nix/store/b": null, "/nix/store/c": {}}"#,
+            br#"{"/nix/store/a": {"narSize": 10, "ultimate": true, "signatures":["local:abc"]}, "/nix/store/b": null, "/nix/store/c": {}}"#,
         )
         .expect("object");
         assert_eq!(
@@ -95,10 +157,14 @@ mod tests {
             vec![
                 PathEntry {
                     path: "/nix/store/a".to_owned(),
+                    ultimate: true,
+                    signatures: vec!["local:abc".into()],
                     nar_size: Some(10),
                 },
                 PathEntry {
                     path: "/nix/store/c".to_owned(),
+                    ultimate: false,
+                    signatures: vec![],
                     nar_size: None,
                 },
             ]
@@ -113,10 +179,11 @@ mod tests {
     #[test]
     fn array_responses_honor_the_valid_flag() {
         let info = parse_path_info(
-            br#"[{"path": "/nix/store/a", "narSize": 3}, {"path": "/nix/store/b", "valid": false}]"#,
+            br#"[{"path": "/nix/store/a", "narSize": 3, "signatures":["cache:sig"]}, {"path": "/nix/store/b", "valid": false}]"#,
         )
         .expect("array");
         assert!(info.is_valid("/nix/store/a"));
+        assert_eq!(info.valid[0].signatures, ["cache:sig"]);
         assert_eq!(info.valid[0].nar_size, Some(3));
         assert_eq!(info.invalid, vec!["/nix/store/b".to_owned()]);
     }

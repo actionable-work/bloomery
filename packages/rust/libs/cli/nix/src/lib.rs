@@ -210,3 +210,85 @@ impl EvalSamples {
         Ok(())
     }
 }
+
+pub struct DerivationMetadata {
+    pub outputs: std::collections::BTreeMap<String, Vec<String>>,
+    pub dependencies: std::collections::BTreeMap<String, Vec<String>>,
+    pub unresolved_outputs: Vec<(String, usize)>,
+}
+
+pub fn parse_plan_metadata(output: &[u8]) -> Result<DerivationMetadata, String> {
+    use serde_json::Value;
+    use std::collections::BTreeMap;
+    let value: Value = serde_json::from_slice(output)
+        .map_err(|error| format!("Nix derivation metadata is not JSON: {error}"))?;
+    let entries = value
+        .get("derivations")
+        .and_then(Value::as_object)
+        .ok_or_else(|| "Nix derivation metadata has no derivations map".to_owned())?;
+    let mut outputs = BTreeMap::new();
+    let mut dependencies = BTreeMap::new();
+    let mut unresolved_outputs = Vec::new();
+    for (drv_name, derivation) in entries {
+        let drv = full_store_path(drv_name);
+        let output_map = derivation.get("outputs").and_then(Value::as_object);
+        let mut paths = output_map
+            .into_iter()
+            .flat_map(|map| map.values())
+            .filter_map(|output| output.get("path")?.as_str())
+            .map(full_store_path)
+            .collect::<Vec<_>>();
+        if let Some(map) = output_map
+            && paths.len() != map.len()
+        {
+            unresolved_outputs.push((drv.clone(), map.len()));
+        }
+        paths.sort();
+        outputs.insert(drv.clone(), paths);
+        let input_map = derivation
+            .get("inputDrvs")
+            .or_else(|| {
+                derivation
+                    .get("inputs")
+                    .and_then(|inputs| inputs.get("drvs"))
+            })
+            .and_then(Value::as_object);
+        let mut inputs = input_map
+            .map(|input_map| {
+                input_map
+                    .keys()
+                    .map(|key| full_store_path(key))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        inputs.sort();
+        dependencies.insert(drv, inputs);
+    }
+    Ok(DerivationMetadata {
+        outputs,
+        dependencies,
+        unresolved_outputs,
+    })
+}
+
+pub fn group_output_paths(
+    derivations: &[(String, usize)],
+    paths: &[String],
+) -> Result<std::collections::BTreeMap<String, Vec<String>>, String> {
+    let expected = derivations.iter().map(|(_, count)| count).sum::<usize>();
+    if paths.len() != expected {
+        return Err(format!(
+            "Nix resolved {} output paths for {expected} declared outputs",
+            paths.len()
+        ));
+    }
+    let mut resolved = std::collections::BTreeMap::new();
+    let mut offset = 0;
+    for (drv, count) in derivations {
+        let mut outputs = paths[offset..offset + count].to_vec();
+        outputs.sort();
+        resolved.insert(drv.clone(), outputs);
+        offset += count;
+    }
+    Ok(resolved)
+}
