@@ -445,14 +445,13 @@ fn report_buckets(
 pub mod evaluation {
     use super::*;
     use bloomery_check_catalog::catalog::{
-        EvalBaseline, EvalSamples, NixBackend, Projection, SystemCatalog, TREEFMT_CHECK_ATTRIBUTE,
-        nix_check_id,
+        NixBackend, SystemCatalog, TREEFMT_CHECK_ATTRIBUTE, nix_check_id,
     };
+    use bloomery_check_catalog::catalog::{Sample, SampleRequests, broad_inputs};
     use bloomery_check_support::interrupt::CancellationToken;
     use bloomery_check_support::model::{BudgetDecision, budget_decision};
     use bloomery_model::slow_tests::EvalPolicy;
     use sha2::{Digest, Sha256};
-    use std::fs;
 
     use bloomery_check_support::model::evaluation_finding;
 
@@ -529,45 +528,24 @@ pub mod evaluation {
                 force: self.force,
             };
             let (project, baseline) = catalog.evaluation_targets(names)?;
+            let reads = self.backend.read_cache(self.root, system);
             let key = |kind: &str, attrs: &[String]| {
-                let bytes = serde_json::to_vec(&(inputs, system, kind, attrs)).unwrap();
-                format!("{:x}", Sha256::digest(bytes))
-            };
-            let mut requests = Vec::new();
-            let mut samples = EvalSamples::default();
-            let plan_key = key("plan", names);
-            if let Some(row) = cache.read(&plan_key)? {
-                samples.rows.insert(plan_key.clone(), row);
-            } else {
-                requests.push((
-                    plan_key.clone(),
-                    Projection::Plan,
-                    names,
-                    EvalBaseline::Discovery,
-                ));
-            }
-            let anchor = match baseline {
-                EvalBaseline::Workspace => "workspace",
-                EvalBaseline::Discovery => "discovery",
-            };
-            let anchor_key = key(anchor, &[]);
-            let mut checks = Vec::new();
-            let mut misses = Vec::new();
-            for name in project {
-                let attrs = std::slice::from_ref(name);
-                let key = key(anchor, attrs);
-                if let Some(row) = cache.read(&key)? {
-                    samples.rows.insert(key.clone(), row);
-                } else {
-                    misses.push((key.clone(), Projection::Check, attrs, baseline));
+                if let Some(reads) = &reads {
+                    return reads.sample(kind, attrs, self.directory, self.force);
                 }
-                checks.push((nix_check_id(system, name), key));
-            }
-            samples.anchor = cache.read(&anchor_key)?;
-            if samples.anchor.is_none() && !misses.is_empty() {
-                requests.push((anchor_key, Projection::Anchor, &[], baseline));
-            }
-            requests.extend(misses);
+                let bytes = serde_json::to_vec(&(inputs, system, kind, attrs)).unwrap();
+                (format!("{:x}", Sha256::digest(bytes)), true)
+            };
+            let SampleRequests {
+                mut requests,
+                samples,
+                checks,
+                plan_key,
+                anchor,
+                marginal,
+            } = SampleRequests::prepare(names, project, baseline, reads.is_some(), key, |id| {
+                cache.read(id)
+            })?;
             let incomplete = requests.len() > *remaining;
             requests.truncate(*remaining);
             *remaining -= requests.len();
@@ -582,9 +560,23 @@ pub mod evaluation {
                         return Err("evaluation profiling interrupted".to_string());
                     }
                     let stats = self.directory.join(format!("eval-stats-{index}.json"));
-                    let cost = self
+                    let trace = reads.as_ref().and_then(|r| r.start());
+                    let (cost, plan_entry) = self
                         .backend
                         .eval_cost(self.root, system, names, *baseline, &stats, pool)?;
+                    if let Some(cache) = &reads {
+                        cache.record_sample(
+                            trace,
+                            Sample {
+                                id: key,
+                                names,
+                                anchor,
+                                marginal: &marginal,
+                                kind,
+                                plan_entry: plan_entry.as_deref(),
+                            },
+                        );
+                    }
                     samples
                         .lock()
                         .unwrap()
@@ -600,30 +592,23 @@ pub mod evaluation {
                 total: rows.remove(&plan_key).map(|cost| cost.metrics()),
                 checks: checks
                     .into_iter()
-                    .filter_map(|(id, key)| rows.remove(&key).map(|cost| (id, cost.metrics())))
+                    .filter_map(|(id, key)| {
+                        rows.remove(&key)
+                            .map(|cost| (nix_check_id(system, &id), cost.metrics()))
+                    })
                     .collect(),
             })
         }
 
         fn input_digest(&self) -> Result<String, String> {
-            let mut hash = Sha256::new();
-            hash.update(self.root.as_os_str().as_encoded_bytes());
-            hash.update([0]);
-            hash.update(self.backend.nix_version(self.root, self.cancellation)?);
-            hash.update([0]);
-            hash.update(b"fixed-evaluation-baseline-v1\0");
-            bloomery_check_support::model::visit_evaluation_inputs(self.root, &mut |path| {
-                if self.cancellation.is_canceled() {
-                    return Err(std::io::Error::other("evaluation profiling canceled"));
-                }
-                let relative = path.strip_prefix(self.root).unwrap();
-                hash.update(relative.as_os_str().as_encoded_bytes());
-                hash.update([0]);
-                hash.update(Sha256::digest(fs::read(path)?));
-                Ok(())
-            })
-            .map_err(|e| e.to_string())?;
-            Ok(format!("{:x}", hash.finalize()))
+            let version = self.backend.nix_version(self.root, self.cancellation)?;
+            let inputs = broad_inputs(
+                self.root,
+                &version,
+                || self.cancellation.is_canceled(),
+                |bytes| Sha256::digest(bytes).into(),
+            )?;
+            Ok(format!("{:x}", Sha256::digest(inputs)))
         }
 
         pub fn run(
@@ -632,7 +617,14 @@ pub mod evaluation {
             selected: &BTreeSet<String>,
             decisions: &mut Value,
         ) -> Result<ReviewResult, String> {
-            let inputs = self.input_digest()?;
+            let inputs = if catalogs
+                .keys()
+                .all(|system| self.backend.read_cache(self.root, system).is_some())
+            {
+                String::new()
+            } else {
+                self.input_digest()?
+            };
             let mut remaining = if self.single_projection {
                 1
             } else {

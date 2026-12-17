@@ -72,9 +72,10 @@ attribute names, `nix fmt` for formatting, and `healthSources.<system>` for
 code health. Any other catalog failure is operational. The host system's
 catalog also supplies the formatter and health sources.
 
-Planning evaluates derivation paths once per system, after write-mode
+Planning validates cached derivation paths against [read manifests](evaluation.md#read-manifests).
+Reevaluate collected store paths and batch all misses once per system, after write-mode
 formatting or from the workspace as found in no-write mode. When a system's
-selection contains every catalog check except the native formatter check and
+remaining selection contains every catalog check except the native formatter check and
 the flake exposes `bloomeryPlan.<system>`, read that output with
 `nix derivation show`. Otherwise one `nix eval` per system forces derivation
 paths only for selected attributes. Either way, a recorded catalog supplies the

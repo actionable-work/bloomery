@@ -370,6 +370,7 @@ fn complete_check_run(
     let completed_at = store::timestamp_millis();
     let (mut record, operational_error, final_metrics) =
         assemble_run_record(context, &prepared, execution, completed_at);
+    record.notices.splice(..0, context.backend.trace_warning());
     if record.status == RunStatus::Passed
         && !context.interrupt.is_set()
         && let Some(cutoff) = prepared.cutoff.get()

@@ -94,6 +94,10 @@ pub fn timings(
     json_mode: bool,
     mut evaluation: Option<Value>,
 ) -> Vec<u8> {
+    let trace_warning = record
+        .notices
+        .iter()
+        .find(|n| n.code == "EvalTraceUnavailable");
     // Reserve room for build timings even with unusually long attribute names.
     if let Some(costs) = &mut evaluation {
         let mut remaining = OUTPUT_BYTE_LIMIT / 2;
@@ -138,6 +142,9 @@ pub fn timings(
                 })
                 .collect::<Vec<_>>();
             let mut page = json!({"run": record.id, "total_ms": record.total_ms, "timings": rows});
+            if let Some(warning) = trace_warning {
+                page["trace_warning"] = json!(warning.message);
+            }
             if let Some(costs) = &evaluation {
                 page["evaluation"] = costs.clone();
             }
@@ -148,6 +155,10 @@ pub fn timings(
         return envelope_bytes("timings", Status::Succeeded, &value);
     }
     let mut text = format!("Run {}  total {} ms\n", record.id, record.total_ms);
+    if let Some(warning) = trace_warning {
+        text.push_str(&warning.message);
+        text.push('\n');
+    }
     if let Some(costs) = evaluation {
         for (group, key, label) in [
             ("plans", "system", "Plan evaluation"),
@@ -1275,6 +1286,20 @@ mod tests {
         );
         let human = String::from_utf8(super::timings(&run, 1, false, None)).unwrap();
         assert_eq!(human, "Run r123  total 10 ms\n       8 ms  a\n");
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-045"))]
+    fn timings_retain_one_trace_warning() {
+        let mut run = record(0);
+        run.notices.push(Notice {
+            code: "EvalTraceUnavailable".into(),
+            message: "inotify exhausted".into(),
+        });
+        for json in [true, false] {
+            let report = String::from_utf8(super::timings(&run, 1, json, None)).unwrap();
+            assert_eq!(report.matches("inotify exhausted").count(), 1);
+        }
     }
 
     #[test]

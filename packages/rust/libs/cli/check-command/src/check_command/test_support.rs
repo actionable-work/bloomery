@@ -155,7 +155,7 @@ impl NixBackend for FakeNix {
         baseline: EvalBaseline,
         _stats: &Path,
         cancel: &CancellationToken,
-    ) -> Result<EvalCost, String> {
+    ) -> Result<(EvalCost, Option<String>), String> {
         if let Some(gate) = &self.overlap {
             gate.arrive(Some(_stats));
         }
@@ -190,11 +190,14 @@ impl NixBackend for FakeNix {
         } else {
             0
         };
-        Ok(EvalCost {
-            thunks: shared + 7 * names.len() as u64,
-            bytes: shared + 11 * names.len() as u64,
-            cpu_ms: 1,
-        })
+        Ok((
+            EvalCost {
+                thunks: shared + 7 * names.len() as u64,
+                bytes: shared + 11 * names.len() as u64,
+                cpu_ms: 1,
+            },
+            None,
+        ))
     }
 
     fn host_system(&self, _root: &Path) -> Result<String, String> {

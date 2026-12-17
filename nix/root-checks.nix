@@ -12,6 +12,25 @@
     manifest-policy-workspace = 555000;
     topcoat-assets-workspace = 723000;
   };
+  # The nested evaluator imports the build-platform tools from this workspace.
+  toolSources = [
+    ../lib
+    ../Cargo.toml
+    ../Cargo.lock
+    ../bloomery.lock
+    (lib.fileset.fileFilter (file: file.name == "Cargo.toml") ../packages/rust)
+    ../packages/rust/bins/build-script
+    ../packages/rust/bins/dependency-policy
+    ../packages/rust/bins/test-runner
+    ../packages/rust/bins/topcoat-bundler
+    ../packages/rust/bins/unused-analyzer
+    ../packages/rust/libs/shared/semver
+  ];
+  checkSource = paths:
+    lib.fileset.toSource {
+      root = ../.;
+      fileset = lib.fileset.unions (toolSources ++ paths);
+    };
   rootWorkspace = perSystemWorkspace.${system};
   docsPackage = rootWorkspace.packages."bloomery-docs";
   templateWorkspaceChecks = map (name: self.checks.${system}.${name}) [
@@ -52,7 +71,10 @@ in
   }
   // lib.optionalAttrs (system == "x86_64-linux") (import ./checks/source-isolation {
     inherit pkgs;
-    source = self.outPath;
+    source = checkSource [
+      ./checks/source-isolation.py
+      ../tests/source-isolation-workspace/fixtures/base
+    ];
     cli = self.apps.${system}."bloomery:dev".program;
     treefmtNix = self.inputs.treefmt-nix;
   })
@@ -67,7 +89,7 @@ in
     "check-catalog:budget" = import ../lib/check-catalog-budget.test.nix {
       budgets = catalogBudgets.${system};
       inherit lib pkgs;
-      source = self.outPath;
+      source = checkSource [];
       treefmtNix = self.inputs.treefmt-nix;
     };
   }

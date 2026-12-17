@@ -20,6 +20,7 @@ mod facts;
 mod harness_tests;
 pub use cfg::{ConditionRecord, ConditionState, RustCfg};
 mod identity;
+pub use identity::digest;
 mod modules;
 pub use modules::RustModuleRecord;
 #[cfg(test)]

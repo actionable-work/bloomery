@@ -22,7 +22,7 @@ Only --init-eval-costs adopts missing excesses. Preserve existing allowances. Ke
 Use the catalog's project additions including overrides. Treat plain flakes
 as project checks. Partition raw samples under the user cache at evaluation/v1
 by canonical workspace root, Nix version, system, projection and check or plan.
-Hash Nix sources, flake locks, .bloomery/config.toml, Cargo.lock, bloomery.lock
+For broad invalidation hash Nix sources, flake locks, .bloomery/config.toml, Cargo.lock, bloomery.lock
 and all workspace Cargo.toml files. Remove the old workspace evaluation-cache.json
 on first use. Publish the total and anchor atomically on completion. Publish each completed
 marginal as soon as its anchor is available. Resume only missing projections.
@@ -73,3 +73,21 @@ advice to isolate modules, share evaluations, defer assertions to builders,
 opt out of default selection and finally accept reviewed excesses.
 
 On `--init-eval-costs`, prune allowances absent from discovered system catalogs. Preserve deselected checks and systems outside discovery.
+
+## Read manifests
+
+Validate each pure projection against its previous reads before reuse. Include
+shared discovery and baseline work, the evaluator and settings, workspace,
+system, locked inputs and projection identity. Track opened files including
+source copies and filtered trees. Cover negative lookups, directory membership,
+file types, executable bits and symlink targets conservatively across the tree.
+Reject unknown inputs and incomplete traces. Treat a batch as a shared read
+set until an isolated projection supplies a narrower one. Keep plan totals
+separate from marginal measurements. Forced refresh bypasses sample reuse.
+
+Enable tracing only with `BLOOMERY_TRACE_READS=1`. Share one snapshot across
+systems and profiling. For Git flakes enumerate index entries and their
+parents. Require a successful warm source-copy probe and reads of the
+flake and lock. Rehash opened files before publication. Report unavailable
+tracing once per run and retain the warning in timings. Restrict repository
+check sources to their library, fixture and documentation inputs.

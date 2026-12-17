@@ -27,7 +27,7 @@ id = "CLI-CHECK-EVAL-004"
 title = "Reuse measurements"
 manual = false
 design = "design/evaluation.md"
-ears = { type = "ubiquitous", system = "Bloomery", action = "invalidate measurements when Nix sources, flake locks, .bloomery/config.toml, Cargo.lock, bloomery.lock, any workspace Cargo.toml or the Nix version changes" }
+ears = { type = "ubiquitous", system = "Bloomery", action = "without a validated read manifest, invalidate measurements when Nix sources, flake locks, .bloomery/config.toml, Cargo.lock, bloomery.lock, any workspace Cargo.toml or the Nix version changes" }
 
 [[requirements]]
 id = "CLI-CHECK-EVAL-007"
@@ -252,3 +252,45 @@ title = "Enforce measured local evaluation costs"
 manual = false
 design = "design/evaluation.md"
 ears = { type = "event", trigger = "a default local run reduces evaluation results", system = "bloomery check", action = "enforce every valid fresh or cached check measurement and only note incomplete coverage for unmeasured checks" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-040"
+title = "Validate evaluation reads"
+manual = false
+design = "design/evaluation.md"
+ears = { type = "ubiquitous", system = "bloomery check", action = "invalidate a traced check on changed file content or directory membership including previously absent entries" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-041"
+title = "Reuse independent evaluations"
+manual = false
+design = "design/evaluation.md"
+ears = { type = "ubiquitous", system = "bloomery check", action = "reuse a validated check derivation and evaluation sample across edits outside their read sets" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-042"
+title = "Reject uncertain reads"
+manual = false
+design = "design/evaluation.md"
+ears = { type = "ubiquitous", system = "bloomery check", action = "reject narrow reuse for impure evaluation, unknown reads and incomplete traces" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-043"
+title = "Preserve source dependencies"
+manual = false
+design = "design/evaluation.md"
+ears = { type = "ubiquitous", system = "bloomery check", action = "include shared reads, symlink targets and copied or filtered source contents in traced keys" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-044"
+title = "Reject stale snapshots"
+manual = false
+design = "design/evaluation.md"
+ears = { type = "event", trigger = "an opened file changed between snapshot and tracing", system = "bloomery check", action = "discard the trace" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-045"
+title = "Report unavailable tracing"
+manual = false
+design = "design/evaluation.md"
+ears = { type = "event", trigger = "requested read tracing is unavailable", system = "bloomery check", action = "retain one warning in run timings" }
