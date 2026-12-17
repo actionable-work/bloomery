@@ -148,7 +148,8 @@ with valid empty check sets are distinct from missing system outputs.
 
 After the write-mode formatter gate passes, run independent specification
 static checks, health, Clippy suppression and unused dependency policies, and
-Nix planning concurrently. Launch the batch and evaluation review together after successful planning.
+Nix planning concurrently. Launch builds as paths arrive. Start evaluation
+review once the complete selection is known.
 In no-write mode, the native formatter check shares the batched Nix realization
 with selected Nix checks while static checks run concurrently. Admit
 traceability as soon as structure passes and a task slot is available, ahead of

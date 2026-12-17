@@ -3,6 +3,7 @@ bloomery-check = { workspace = true }
 bloomery-check-catalog = { workspace = true }
 bloomery-check-health = { workspace = true }
 bloomery-check-output = { workspace = true }
+bloomery-check-realization = { workspace = true }
 bloomery-check-retrieval = { workspace = true }
 bloomery-check-selection = { workspace = true }
 bloomery-check-storage = { workspace = true }

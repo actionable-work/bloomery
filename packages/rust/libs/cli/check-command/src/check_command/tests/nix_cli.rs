@@ -154,7 +154,7 @@ fn build_mode(script: &mut NixFixture, drvs: &[&str], fail_fast: bool, rebuild: 
     script.expect(&args, "")
 }
 
-fn validity(script: &mut NixFixture, paths: &[(&str, bool)]) {
+fn validity(script: &mut NixFixture, paths: &[(&str, bool)]) -> PathBuf {
     let result = paths
         .iter()
         .map(|(path, valid)| {
@@ -180,6 +180,7 @@ fn validity(script: &mut NixFixture, paths: &[(&str, bool)]) {
         ),
     )
     .unwrap();
+    call
 }
 
 fn selected() -> CheckArgs {
@@ -855,11 +856,13 @@ fn independent_fixture_scenarios_can_run_concurrently() {
 
 #[test]
 #[cfg_attr(any(), bloomery("CLI-CHECK-NIX-022"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-NIX-043"))]
 fn fail_fast_batch_omits_keep_going_and_cancels_its_owned_process() {
     let (root, _) = fixture(true);
     let mut script = NixFixture::new(&root);
     let call = build(&mut script, &[SHARED], true);
     fs::write(call.join("block"), "").unwrap();
+    fs::write(call.join("hold-pipes"), "").unwrap();
     let backend = script.backend();
     let cancellation = CancellationToken::new(InterruptFlag::new());
     let (sender, _receiver) = std::sync::mpsc::channel();
@@ -898,6 +901,7 @@ fn fail_fast_batch_omits_keep_going_and_cancels_its_owned_process() {
         assert!(result.canceled);
         assert!(result.operational_error.is_none());
     });
+    assert_group_reaped(&call);
     assert!(!call.join("finished").exists());
     script.verify().unwrap();
 }
@@ -1964,6 +1968,7 @@ ms = 7
 #[test]
 #[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-026"))]
 #[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-030"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-NIX-043"))]
 fn canceled_profile_reaps_its_child_and_removes_partial_stats() {
     use crate::check_command::catalog::EvalBaseline;
     let (root, _) = fixture(true);
@@ -2001,8 +2006,7 @@ fn canceled_profile_reaps_its_child_and_removes_partial_stats() {
         );
         assert!(canceled.elapsed() < Duration::from_secs(3));
     });
-    assert!(call.join("block").exists());
-    fs::remove_file(call.join("block")).unwrap();
+    assert_group_reaped(&call);
     assert!(!stats.exists());
     script.verify().unwrap();
     fs::remove_dir_all(call.parent().unwrap()).unwrap();
@@ -2011,31 +2015,85 @@ fn canceled_profile_reaps_its_child_and_removes_partial_stats() {
 
 #[test]
 #[cfg_attr(any(), bloomery("CLI-CHECK-NIX-027"))]
-fn observed_outputs_require_no_final_query() {
+fn collected_output_does_not_pass_on_stale_poll_evidence() {
+    use crate::check_command::test_support::invoke_with_terminal;
     let (root, cache) = fixture(true);
-    let script = NixFixture::new(&root);
-    let plan = CheckPlan {
-        cutoff: None,
-        attribute: "web".into(),
-        derivation: Some(SHARED.into()),
-        eval_error: None,
-        outputs: vec![OUTPUT.into()],
-    };
-    let mut error = None;
-    let valid = bloomery_check_selection::selection::validate_selected_outputs(
-        &root,
-        &["web".into()],
-        &[("web".into(), plan)].into(),
-        &script.backend(),
-        [OUTPUT.into()].into(),
-        &mut error,
+    let mut script = NixFixture::new(&root);
+    discover_calls(&mut script, "x86_64-linux", &["web"]);
+    formatter(&mut script);
+    plan_calls(
+        &mut script,
+        &[("web", SHARED)],
+        metadata(&[(SHARED, OUTPUT, &[])]),
     );
-    assert!(error.is_none());
-    assert!(valid.contains(OUTPUT));
+    let batch = build(&mut script, &[SHARED], false);
+    let poll = validity(&mut script, &[(OUTPUT, true)]).join("finished");
+    fs::write(batch.join("wait-for"), poll.to_str().unwrap()).unwrap();
+    validity(&mut script, &[(OUTPUT, false)]);
+    let (status, _, _) = invoke_with_terminal(
+        selected(),
+        &root,
+        &cache,
+        &script.backend(),
+        false,
+        InterruptFlag::new(),
+        bloomery_cli_output::TerminalFacts {
+            stderr_is_terminal: true,
+            ..Default::default()
+        },
+    );
     script.verify().unwrap();
-    fs::remove_dir_all(root.with_extension("nix-fixture")).unwrap();
+    assert_eq!(status, ExitCode::FAILURE);
+    assert_eq!(
+        latest(&root, &cache)
+            .outcomes
+            .iter()
+            .find(|o| o.id.ends_with(":web"))
+            .unwrap()
+            .outcome,
+        Outcome::Failed
+    );
     fs::remove_dir_all(root).unwrap();
-    let _ = fs::remove_dir_all(cache);
+    fs::remove_dir_all(cache).unwrap();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-NIX-040"))]
+fn first_build_releases_a_blocked_plan() {
+    let (root, cache) = fixture(true);
+    let mut script = NixFixture::new(&root);
+    discover_calls(&mut script, "x86_64-linux", &["first", "last"]);
+    formatter(&mut script);
+    let last = "/nix/store/last.drv";
+    let output = "/nix/store/last";
+    let first = json!({"success":true,"drvPath":SHARED});
+    let plan = script.expect(
+        &plan_args("x86_64-linux", &["first", "last"]),
+        &json!({"plan":{"first":first, "last":{"success":true,"drvPath":last}}}).to_string(),
+    );
+    let line = json!({"name":"first","entry":first});
+    fs::write(
+        plan.join("stderr"),
+        format!("trace: bloomery-selected {line}\n"),
+    )
+    .unwrap();
+    let batch = build(&mut script, &[SHARED], false);
+    fs::write(
+        plan.join("wait-for"),
+        batch.join("started").to_str().unwrap(),
+    )
+    .unwrap();
+    script.expect(
+        &strings(&["derivation", "show", SHARED, last]),
+        &metadata(&[(SHARED, OUTPUT, &[]), (last, output, &[])]).to_string(),
+    );
+    build(&mut script, &[last], false);
+    validity(&mut script, &[(OUTPUT, true), (output, true)]);
+    let (status, _, _) = invoke(selected(), &root, &cache, &script.backend(), true);
+    script.verify().unwrap();
+    assert_eq!(status, ExitCode::SUCCESS);
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(cache).unwrap();
 }
 
 #[test]
@@ -2453,4 +2511,56 @@ fn discovery_deadline_covers_derivations_and_path_info() {
         assert!(start.elapsed() < Duration::from_secs(1));
         script.verify().unwrap();
     }
+}
+
+fn assert_group_reaped(call: &Path) {
+    // The grandchild holds this lock until exit, even if its parent dies.
+    let lock = fs::File::open(call.join("holder-lock")).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while lock.try_lock().is_err() {
+        assert!(
+            Instant::now() < deadline,
+            "grandchild survived cancellation"
+        );
+        std::thread::yield_now();
+    }
+    fs::remove_file(call.join("block")).unwrap();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-NIX-043"))]
+fn canceled_streaming_plan_reaps_pipe_holders() {
+    let (root, _) = fixture(true);
+    let mut script = NixFixture::new(&root);
+    let call = script.expect(&plan_args("x86_64-linux", &["web"]), "");
+    fs::write(call.join("block"), "").unwrap();
+    fs::write(call.join("hold-pipes"), "").unwrap();
+    let token = CancellationToken::new(InterruptFlag::new());
+    let backend = script
+        .backend()
+        .streaming(std::sync::Arc::new(|_, _| {}), token.clone())
+        .unwrap();
+    std::thread::scope(|scope| {
+        let worker = scope.spawn(|| {
+            backend.plan_checks(
+                &root,
+                "x86_64-linux",
+                &PlanRequest {
+                    catalog: &SystemCatalog::default(),
+                    attributes: &["web".into()].into(),
+                },
+            )
+        });
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while !call.join("blocked").exists() {
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        token.cancel();
+        assert!(worker.join().unwrap().is_err());
+    });
+    assert_group_reaped(&call);
+    script.verify().unwrap();
+    fs::remove_dir_all(call.parent().unwrap()).unwrap();
+    fs::remove_dir_all(root).unwrap();
 }

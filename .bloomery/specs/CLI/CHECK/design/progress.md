@@ -103,7 +103,7 @@ Resolve required output paths for selected checks before checking local
 validity, including paths omitted from recursive derivation metadata. Probe
 selected outputs offline on a separate thread. Double the interval from 250 ms
 to two seconds and abandon active queries when the batch returns. Reuse observed
-valid paths and issue a final query only for unresolved outputs. Warm runs load metadata only for selected
+valid paths and recheck all outputs at completion. Warm runs load metadata only for selected
 derivations. Load recursive dependency metadata only when failure attribution
 or observed dependency substitutions require it, after Nix realization has
 started.

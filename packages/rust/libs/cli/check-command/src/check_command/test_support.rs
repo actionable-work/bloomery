@@ -40,6 +40,7 @@ pub(super) struct FakeNix {
     pub(super) interrupt_on_health_source: Option<InterruptFlag>,
     /// Number of `healthSources` projections requested.
     pub(super) health_source_calls: AtomicUsize,
+    pub(super) panic_worker: Option<&'static str>,
     pub(super) discovery_error: Option<String>,
     /// Recorded catalog facts returned with every system catalog; `None`
     /// models a generic flake.
@@ -261,6 +262,7 @@ impl NixBackend for FakeNix {
         system: &str,
         request: &PlanRequest<'_>,
     ) -> Result<PlannedSystem, String> {
+        assert_ne!(self.panic_worker, Some("planning"));
         if let Some(progress) = &self.planning_progress {
             let deadline = std::time::Instant::now() + Duration::from_secs(3);
             while !String::from_utf8_lossy(&progress.lock().unwrap()).contains("checks 2/3") {
@@ -396,6 +398,7 @@ impl NixBackend for FakeNix {
         cancellation: CancellationToken,
         progress: &ProgressSink,
     ) -> BatchRealization {
+        assert_ne!(self.panic_worker, Some("build"));
         if let Some(gate) = &self.overlap {
             assert_eq!(self.evaluations.load(Ordering::SeqCst), 1);
             assert_eq!(self.validity_queries.load(Ordering::SeqCst), 0);

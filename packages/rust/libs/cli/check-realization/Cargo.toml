@@ -1,0 +1,12 @@
+[dependencies]
+bloomery-check-catalog = { workspace = true }
+bloomery-check-selection = { workspace = true }
+bloomery-check-storage = { workspace = true }
+bloomery-check-support = { workspace = true }
+serde_json = { workspace = true }
+
+[package]
+edition = "2024"
+license.workspace = true
+name = "bloomery-check-realization"
+version = "0.1.0"

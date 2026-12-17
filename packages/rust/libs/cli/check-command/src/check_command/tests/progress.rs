@@ -554,13 +554,16 @@ fn completed_check_outputs_advance_progress_before_the_batch_returns() {
     );
     assert_eq!(status, std::process::ExitCode::SUCCESS);
     let queries = backend.queried_outputs.lock().unwrap();
-    assert_eq!(queries.last().unwrap(), &["/nix/store/second-out"]);
+    assert_eq!(
+        queries.last().unwrap(),
+        &["/nix/store/first-out", "/nix/store/second-out"]
+    );
     assert_eq!(
         queries
             .iter()
             .filter(|q| q.iter().any(|p| p.ends_with("/first-out")))
             .count(),
-        1
+        2
     );
     let _ = std::fs::remove_dir_all(root);
     let _ = std::fs::remove_dir_all(cache);

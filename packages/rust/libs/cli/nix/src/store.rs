@@ -4,6 +4,47 @@ use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::path::Path;
 
+/// `nix derivation show` of one catalog record attribute.
+pub fn record_args(output: &str, system: &str) -> Vec<OsString> {
+    vec![
+        OsString::from("derivation"),
+        OsString::from("show"),
+        OsString::from("--no-write-lock-file"),
+        OsString::from("--no-update-lock-file"),
+        OsString::from(format!(".#{output}.{system}")),
+    ]
+}
+
+/// Realize a recorded formatter from its derivation without flake evaluation.
+pub fn formatter_build_args(derivation: &str) -> Vec<OsString> {
+    vec![
+        OsString::from("build"),
+        OsString::from("--no-link"),
+        OsString::from(format!("{derivation}^out")),
+    ]
+}
+
+pub fn metadata_args() -> Vec<OsString> {
+    ["derivation", "show"]
+        .into_iter()
+        .map(OsString::from)
+        .collect()
+}
+
+pub fn validity_args() -> Vec<OsString> {
+    ["path-info", "--json", "--stdin", "--offline"]
+        .into_iter()
+        .map(OsString::from)
+        .collect()
+}
+
+pub fn format_args() -> Vec<OsString> {
+    ["fmt", "--no-write-lock-file", "--no-update-lock-file"]
+        .into_iter()
+        .map(OsString::from)
+        .collect()
+}
+
 /// Realize all named outputs, optionally keeping them rooted at a caller-owned link.
 pub fn batch_build_args(
     derivations: &[String],
@@ -22,11 +63,11 @@ pub fn batch_build_args(
     if !fail_fast {
         args.push(OsString::from("--keep-going"));
     }
+    let mut seen = BTreeSet::new();
     args.extend(
         derivations
             .iter()
-            .collect::<BTreeSet<_>>()
-            .into_iter()
+            .filter(|drv| seen.insert(*drv))
             .map(|derivation| OsString::from(format!("{derivation}^*"))),
     );
     args

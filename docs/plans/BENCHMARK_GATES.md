@@ -83,9 +83,9 @@ for weekly competitor comparisons.
 2. **Evaluation fork-server spike.** Load the flake and nixpkgs once through
    the Nix C API, fork per check and measure deltas. If successful, make
    full enforcement the default. Narrow evaluation cache keys per check.
-3. **Graph-aware scheduling.** Cache each check’s drvPath plan by its own
-   inputs and stream realization as plans arrive. Use recorded durations
-   to prioritize the critical path and reserve a slot for that work.
+3. **Graph-aware scheduling.** [Stream realization](CHECK_PARALLELISM.md#streaming-check-builds)
+   as plans arrive. Prioritize long chains and reserve a slot for short
+   work. Per-check drvPath caching depends on narrower evaluator keys.
 4. **Optional per-user Bloomery daemon.** Host the warm evaluator and a
    queue across runs. Prioritize interactive runs, give each run a fair
    share and build shared derivations once. Negotiate the protocol version

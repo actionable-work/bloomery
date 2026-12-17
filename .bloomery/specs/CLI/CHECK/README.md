@@ -7,8 +7,8 @@ description: |
   `flake.nix`. Write-mode check execution runs the flake's default formatter
   before static specification validation and Nix check derivations, in place
   of the native treefmt check. In no-write mode,
-  the native treefmt check runs as a Nix derivation. Static checks and one
-  batched Nix realization run concurrently, with terminal work metrics and
+  the native treefmt check runs as a Nix derivation. Static checks and
+  batched Nix realizations run concurrently, with terminal work metrics and
   seekable retained failures.
   Code health shares Rust parsing with evidence scanning, reports crate and
   workspace scores, and compares reviewed floors.
@@ -77,7 +77,7 @@ without specification passes.
 - Format before selected checks in write mode; include the native treefmt
   derivation in no-write Nix check work for every selected system.
 - Run independent static and Nix work concurrently with bounded scheduling,
-  realizing the selected Nix derivations in one batched invocation.
+  realizing the selected Nix derivations in bounded batches.
 - Keep catalog evaluation metadata-only; realize selected derivations only in
   the batched Nix build.
 - Include package checks only when `checks.packages.enable` enables them;

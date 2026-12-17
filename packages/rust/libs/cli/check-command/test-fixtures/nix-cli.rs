@@ -75,6 +75,15 @@ fn run(root: &Path) -> io::Result<i32> {
     }
     io::stdout().write_all(&fs::read(call.join("stdout"))?)?;
     io::stderr().write_all(&fs::read(call.join("stderr"))?)?;
+    if let Ok(target) = fs::read_to_string(call.join("wait-for")) {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !Path::new(&target).exists() {
+            if Instant::now() >= deadline {
+                return Err(io::Error::other("dependent invocation never arrived"));
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
     if call.join("block").exists() {
         if call.join("hold-pipes").exists() {
             let _holder = std::process::Command::new(std::env::current_exe()?)
