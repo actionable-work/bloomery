@@ -183,13 +183,10 @@ impl<R: CommandRunner> LockStage for SyncLockStage<R> {
         let mut runner = InitCommandRunner {
             runner: &mut self.runner,
         };
-        bloomery_sync::run(root, &UpdateSelection::All, &mut runner, stdout, stderr)
-            .map_err(|error| InitError::operational(format!("lock stage failed: {error}")))?;
-        Ok(vec![
-            "Cargo.lock".to_owned(),
-            "bloomery.lock".to_owned(),
-            "flake.lock".to_owned(),
-        ])
+        let report =
+            bloomery_sync::run(root, &UpdateSelection::All, &mut runner, stdout, stderr)
+                .map_err(|error| InitError::operational(format!("lock stage failed: {error}")))?;
+        Ok(report.reconciled_locks)
     }
 }
 
@@ -209,7 +206,12 @@ pub fn run<L: LockStage, O: Write, E: Write>(
         &project,
         stderr,
     )?;
-    let missing = lock.missing_tools();
+    let mut missing = lock.missing_tools();
+    if !template::files(template).any(|(path, _)| path == "Cargo.toml")
+        && !request.directory.join("Cargo.toml").is_file()
+    {
+        missing.retain(|tool| *tool != "cargo");
+    }
     if !missing.is_empty() {
         return Err(InitError::operational(format!(
             "required executable(s) not found on PATH: {}",
@@ -751,7 +753,7 @@ mod tests {
     #[cfg_attr(any(), bloomery("CLI-INIT-FILES-031"))]
     #[cfg_attr(any(), bloomery("CLI-INIT-TEMPLATES-004"))]
     fn every_template_carries_the_common_scaffolding() {
-        assert_eq!(TEMPLATE_NAMES, &["basic", "axum", "topcoat"]);
+        assert_eq!(TEMPLATE_NAMES, &["basic", "axum", "topcoat", "nix"]);
         for name in TEMPLATE_NAMES {
             let files = template_files(name);
             let flake = files.get("flake.nix").expect("flake");
@@ -772,6 +774,23 @@ mod tests {
                 !flake.contains("inputs.nixpkgs.follows = \"nixpkgs\""),
                 "{name} does not create a reverse follows edge"
             );
+            let config = files.get(".bloomery/config.toml").expect("config");
+            assert!(config.contains("version = 4"), "{name} config version");
+            assert!(files.contains_key(".gitignore"), "{name} gitignore");
+            let gitignore = files.get(".gitignore").expect("gitignore");
+            for entry in ["target/", "result", "result-*", ".direnv/"] {
+                assert!(gitignore.contains(entry), "{name} gitignore {entry}");
+            }
+            assert!(
+                files
+                    .get(".envrc")
+                    .is_some_and(|envrc| envrc.contains("use flake")),
+                "{name} direnv"
+            );
+            if *name == "nix" {
+                assert!(!files.contains_key("Cargo.toml"));
+                continue;
+            }
             let manifest = files.get("Cargo.toml").expect("manifest");
             assert!(manifest.contains("[workspace]"), "{name} workspace");
             assert!(manifest.contains("resolver = \"2\""), "{name} resolver");
@@ -806,19 +825,6 @@ mod tests {
                     "{name} library at {path} has stable package name {package_name}"
                 );
             }
-            let config = files.get(".bloomery/config.toml").expect("config");
-            assert!(config.contains("version = 4"), "{name} config version");
-            assert!(files.contains_key(".gitignore"), "{name} gitignore");
-            let gitignore = files.get(".gitignore").expect("gitignore");
-            for entry in ["target/", "result", "result-*", ".direnv/"] {
-                assert!(gitignore.contains(entry), "{name} gitignore {entry}");
-            }
-            assert!(
-                files
-                    .get(".envrc")
-                    .is_some_and(|envrc| envrc.contains("use flake")),
-                "{name} direnv"
-            );
             assert!(manifest.contains("packages/rust/"), "{name} multi-crate");
             assert!(
                 files.keys().any(|path| path.ends_with("src/lib.rs")),
@@ -858,6 +864,10 @@ mod tests {
             for (path, content) in &requirements {
                 assert!(content.contains("manual = false"), "{name} {path}");
             }
+            if *name == "nix" {
+                assert!(files["greeting.test.nix"].contains("passthru.bloomery"));
+                continue;
+            }
             let libraries: Vec<_> = files
                 .iter()
                 .filter(|(path, content)| {
@@ -880,11 +890,12 @@ mod tests {
     #[derive(Default)]
     struct FakeRunner {
         calls: Vec<RunnerCall>,
+        nix_only: bool,
     }
 
     impl CommandRunner for FakeRunner {
-        fn is_available(&self, _executable: &str) -> bool {
-            true
+        fn is_available(&self, executable: &str) -> bool {
+            !self.nix_only || executable == "nix"
         }
 
         fn run(
@@ -979,6 +990,32 @@ mod tests {
             ]
         );
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-INIT-TEMPLATES-013"))]
+    fn nix_template_locks_without_cargo() {
+        let root = temp_root("nix-only");
+        let mut stage = SyncLockStage {
+            runner: FakeRunner {
+                nix_only: true,
+                ..FakeRunner::default()
+            },
+        };
+        let report = run(
+            &request(&root, Some("nix"), false),
+            &mut stage,
+            &mut Vec::new(),
+            &mut Vec::new(),
+        )
+        .unwrap();
+        assert_eq!(report.lockfiles, ["flake.lock"]);
+        assert_eq!(stage.runner.calls.len(), 1);
+        assert_eq!(stage.runner.calls[0].executable, "nix");
+        for path in ["Cargo.toml", "Cargo.lock", "bloomery.lock"] {
+            assert!(!root.join(path).exists());
+        }
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     fn create_git_index_fixture(root: &Path) -> Vec<u8> {

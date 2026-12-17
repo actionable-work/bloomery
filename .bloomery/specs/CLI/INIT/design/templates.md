@@ -5,11 +5,11 @@
 Templates are seeded from the repository's top-level `templates/` directory.
 Each immediate child directory is a template whose directory name is the
 template name. Init bundles this catalog and resolves `--template NAME` by
-exact directory-name match. The catalog contains `basic`, `axum`, and
+exact directory-name match. The catalog contains `nix`, `basic`, `axum`, and
 `topcoat`, and `basic` is the default.
 
 Template sources are scaffolding inputs, not workspace members. They are
-outside the configured scanner targets and carry no requirement-evidence
+outside the configured scanner targets and carry seeded requirement-evidence
 metadata.
 
 ## Project substitution
@@ -28,22 +28,22 @@ Every template provides the same bootstrap files:
   The generated `nixpkgs` input follows the input declared by Bloomery, and
   `mkFlake` receives that shared input. The generated workspace inherits the
   default development shell, including the Bloomery CLI.
-- `Cargo.toml` declares a `[workspace]` with `resolver = "2"`, the template's
+- In Rust templates, `Cargo.toml` declares a `[workspace]` with `resolver = "2"`, the template's
   member crates, and shared dependencies under `[workspace.dependencies]`.
   Every shared dependency disables default features, and member manifests
   inherit dependencies with `workspace = true`.
 - `.bloomery/config.toml` declares the current configuration format version
-  and includes every key with a recommended default in Bloomery's
+  and for Rust templates includes every key with a recommended default in Bloomery's
   [configuration schema catalog](../../../PARSER/CONFIGURATION/design/schema-catalog.md),
   using each catalogued value. A new recommendation is included by every
-  template. Keys without a recommended default remain omitted. Recommended
+  Rust template. Keys without a recommended default remain omitted. Recommended
   scanner paths explicitly discover template crates under `packages/rust/`.
 - `.bloomery/specs/` contains a limited area, feature, design, and requirement
-  skeleton matching the template's crates.
+  skeleton matching the template.
 - `.gitignore` ignores `target/`, `result`, `result-*`, and `.direnv/`.
 - `.envrc` contains `use flake` for direnv.
 
-Every template is a multi-crate workspace. Binaries are thin entry points that
+Every Rust template is a multi-crate workspace. Binaries are thin entry points that
 delegate to library crates holding the application logic.
 
 ## Library crates
@@ -58,7 +58,7 @@ project name. Binary package names use the derived project name.
 Each template seeds a minimal specification tree: one area README, one or two
 feature READMEs, one design document per feature, and one grouped requirements
 file per feature. Seeded requirement records are `manual = false` and describe
-the generated library behavior. Each seeded requirement is backed by a unit
+the generated behavior. In Rust templates each seeded requirement is backed by a unit
 test in the matching library crate tagged with
 `#[cfg_attr(any(), bloomery("ID"))]`, so a fresh workspace passes structural
 validation and coverage with no proc-macro dependency. Seeded IDs follow the
@@ -111,3 +111,8 @@ It seeds `SITE/UI` and `SITE/SERVER` features with automated requirements for
 page registration and serving, backed by tagged unit tests in the UI and server
 libraries. `topcoat` and `tokio` dependencies use the
 features needed to render pages and serve the site.
+
+## Nix workspace
+
+The `nix` template seeds a flake with a traced Nix check and no Rust manifests.
+It needs only Nix for locking. Its configuration omits Rust-specific settings.

@@ -608,6 +608,10 @@ path = "tests/template-axum" # Repository-relative path to a sub-flake directory
 checks = "aggregate"          # Sub-flake check elevation: none, individual, or aggregate.
 path = "tests/template-basic" # Repository-relative path to a sub-flake directory.
 
+[flakes.template-nix]
+checks = "aggregate"
+path = "tests/template-nix"
+
 [flakes.template-topcoat]
 checks = "aggregate"            # Sub-flake check elevation: none, individual, or aggregate.
 path = "tests/template-topcoat" # Repository-relative path to a sub-flake directory.
@@ -664,10 +668,18 @@ paths = [
   "*.nix",
   "lib/**/*.nix",
   "nix/**/*.nix",
-  "tests/**/*.nix",
+  "tests/*-fixture/**/*.nix",
+  "tests/*-workspace/**/*.nix",
+  # Rendered templates own their seeded requirement IDs.
+  "tests/*.nix",
 ] # Repository-relative globs for Nix source files.
 testPaths = [
-  "**/*.test.nix",
+  "*.test.nix",
+  "lib/**/*.test.nix",
+  "nix/**/*.test.nix",
+  "tests/*-fixture/**/*.test.nix",
+  "tests/*-workspace/**/*.test.nix",
+  "tests/*.test.nix",
 ] # Repository-relative globs for Nix test files discovered as candidates.
 
 [scanners.playwright]

@@ -62,3 +62,10 @@ deduplication.
 The workspace pass requires every feature to provide architecture documents and
 at least one grouped requirement file before the requirement and relational
 passes run.
+
+## Nix workspaces
+
+Without a Cargo manifest the check pipeline retains formatting, specification
+validation, general static checks and Nix derivations. Rust-only checks are absent.
+The first root Cargo.toml activates configured Rust checks. Reject non-root
+`build.cargoToml` paths during check selection.

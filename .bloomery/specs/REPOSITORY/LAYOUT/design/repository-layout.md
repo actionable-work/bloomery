@@ -16,7 +16,7 @@ workspaces, and repository-local Bloomery metadata.
 | `templates/` | Bundled scaffolding templates copied by `bloomery init`; each immediate child is a template named by its directory. |
 | `nix/checks/` | Flake checks, including documentation asset validation and workspace checks. |
 | `nix/lib/` | Shared Nix helpers used by the flake. |
-| `tests/` | Isolated consumer workspaces, Nix integration fixtures, and test support. |
+| `tests/` | Isolated Rust and Nix-only consumer workspaces, integration fixtures, and test support. |
 | `benchmarks/` | Benchmark subflake: fixture groups, per-builder subflakes, and the hyperfine harness; outside root flake composition. |
 | `.bloomery/config.toml` | Required Bloomery configuration: scanner and spec targets plus the Nix build tables consumed by the flake interface. |
 | `.bloomery/specs/` | Bloomery area and feature specifications for this repository. |

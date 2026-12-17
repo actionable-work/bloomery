@@ -8,7 +8,7 @@ design = "design/init.md#locking"
 
 [requirements.ears]
 type = "event"
-trigger = "scaffolding succeeds"
+trigger = "Rust scaffolding succeeds"
 system = "bloomery init"
 action = "create Cargo.lock for the generated workspace"
 
@@ -20,7 +20,7 @@ design = "design/init.md#locking"
 
 [requirements.ears]
 type = "event"
-trigger = "scaffolding succeeds"
+trigger = "Rust scaffolding succeeds"
 system = "bloomery init"
 action = "generate bloomery.lock from the resolved Cargo metadata"
 

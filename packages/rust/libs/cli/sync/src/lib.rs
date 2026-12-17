@@ -188,7 +188,15 @@ fn run_with_lookup(
     stderr: &mut impl Write,
     lookup: impl cooldown::Lookup,
 ) -> Result<SyncReport, SyncError> {
-    let (plan, loaded_config) = preflight(root, selection, runner)?;
+    let (mut plan, loaded_config, flakes) = preflight(root, selection, runner)?;
+    let has_cargo = flakes.iter().any(|flake| flake.has_cargo);
+    let skipped_rust = plan.update_rust && !has_cargo;
+    plan.update_rust &= has_cargo;
+    let options = if has_cargo {
+        options
+    } else {
+        Overrides::default()
+    };
     if !plan.update_rust && (options.cooldown.is_some() || options.cutoff.is_some()) {
         return Err(SyncError::new(
             "preflight",
@@ -202,8 +210,12 @@ fn run_with_lookup(
         registry: cooldown::Registry::new(lookup),
         held_back: Vec::new(),
     };
-    let flakes = traversal::discover(root, &loaded_config)?;
-    let recommendations = collect_recommendations(&loaded_config);
+
+    let recommendations = if flakes[0].has_cargo {
+        collect_recommendations(&loaded_config)
+    } else {
+        Vec::new()
+    };
     emit_recommendations(&recommendations, stderr)?;
 
     let mut state = RunState::default();
@@ -238,7 +250,7 @@ fn run_with_lookup(
     }
 
     state.flake.clear();
-    write_completion(stdout, &plan, reconciled_nix_lock, &state)?;
+    write_completion(stdout, &plan, has_cargo, reconciled_nix_lock, &state)?;
     Ok(SyncReport {
         held_back: releases.held_back,
         reconciled_locks,
@@ -247,7 +259,11 @@ fn run_with_lookup(
             .into_iter()
             .map(str::to_owned)
             .collect(),
-        skipped_updates: Vec::new(),
+        skipped_updates: if skipped_rust {
+            vec!["rust".into()]
+        } else {
+            Vec::new()
+        },
         completed_stages: state.completed,
         warnings: Vec::new(),
         recommendations,
@@ -337,15 +353,8 @@ fn sync_flake(
     };
     write_progress(stdout, progress, state)?;
     state.may_be_partially_synchronized = true;
-    let output = execute(
-        runner,
-        OsStr::new("cargo"),
-        &arguments,
-        root,
-        stage,
-        stderr,
-        state,
-    );
+    let cargo = OsStr::new("cargo");
+    let output = execute(runner, cargo, &arguments, root, stage, stderr, state);
     // An exact yanked requirement can stop Cargo before it writes any lock.
     // Run the same precise repair against the original graph in that case.
     let rejection = match output {
@@ -374,16 +383,8 @@ fn sync_flake(
                     return Err(error.message);
                 }
                 // Repeat the broad update so unrelated dependencies are still updated.
-                execute(
-                    runner,
-                    OsStr::new("cargo"),
-                    &arguments,
-                    root,
-                    stage,
-                    stderr,
-                    state,
-                )
-                .map_err(|e| e.message)?;
+                execute(runner, cargo, &arguments, root, stage, stderr, state)
+                    .map_err(|e| e.message)?;
                 return cooldown::enforce(
                     root,
                     original.as_deref(),
@@ -416,7 +417,7 @@ fn sync_flake(
     let final_metadata_arguments = cargo_metadata_arguments(&cargo_manifest, true);
     let final_metadata = execute(
         runner,
-        OsStr::new("cargo"),
+        cargo,
         &final_metadata_arguments,
         root,
         "final Cargo metadata",
@@ -464,17 +465,7 @@ fn preflight(
     root: &Path,
     selection: &UpdateSelection,
     runner: &impl CommandRunner,
-) -> Result<(UpdatePlan, LoadedConfig), SyncError> {
-    let cargo_manifest = root.join("Cargo.toml");
-    if !cargo_manifest.is_file() {
-        return Err(SyncError::new(
-            "preflight",
-            format!(
-                "workspace root must contain Cargo.toml (not found at '{}')",
-                cargo_manifest.display()
-            ),
-        ));
-    }
+) -> Result<(UpdatePlan, LoadedConfig, Vec<traversal::Flake>), SyncError> {
     if !bloomery_cli_types::flake_present(root) {
         return Err(SyncError::new(
             "preflight",
@@ -488,23 +479,24 @@ fn preflight(
             format_diagnostic(root, &diagnostic),
         )
     })?;
+    let flakes = traversal::discover(root, &loaded_config)?;
+    let has_cargo = flakes.iter().any(|flake| flake.has_cargo);
     let plan = UpdatePlan::new(selection);
 
-    let tools: &[_] = if plan.update_nix {
-        &["cargo", "nix"]
-    } else {
-        &["cargo"]
-    };
-    for tool in tools {
-        if !runner.is_available(tool) {
+    for (tool, required) in [("cargo", has_cargo), ("nix", plan.update_nix)] {
+        if required && !runner.is_available(tool) {
             return Err(SyncError::new(
                 "tool preflight",
-                format!("required executable '{tool}' was not found on PATH"),
+                if tool == "cargo" {
+                    "required executable 'cargo' was not found on PATH. Stage Cargo.toml and re-enter the dev shell with nix develop.".to_owned()
+                } else {
+                    format!("required executable '{tool}' was not found on PATH")
+                },
             ));
         }
     }
 
-    Ok((plan, loaded_config))
+    Ok((plan, loaded_config, flakes))
 }
 
 fn format_diagnostic(root: &Path, diagnostic: &bloomery_model::Diagnostic) -> String {
@@ -627,13 +619,22 @@ fn write_progress(
 fn write_completion(
     stdout: &mut impl Write,
     plan: &UpdatePlan,
+    has_cargo: bool,
     reconciled_nix_lock: bool,
     state: &RunState,
 ) -> Result<(), SyncError> {
-    let lock_summary = if reconciled_nix_lock {
-        "Cargo.lock, bloomery.lock, and flake.lock"
-    } else {
-        "Cargo.lock and bloomery.lock"
+    if !has_cargo {
+        writeln!(stdout, "no Cargo.toml; Rust updates skipped")
+            .map_err(|error| state.failure("completion output", error.to_string()))?;
+        if !plan.update_nix {
+            return Ok(());
+        }
+    }
+    let lock_summary = match (has_cargo, reconciled_nix_lock) {
+        (true, true) => "Cargo.lock, bloomery.lock, and flake.lock",
+        (true, false) => "Cargo.lock and bloomery.lock",
+        (false, true) => "flake.lock",
+        (false, false) => "workspace (no applicable locks)",
     };
     let selected = plan.selected_names();
     let updates = if selected.is_empty() {
@@ -1046,7 +1047,6 @@ mod tests {
     #[cfg_attr(any(), bloomery("CLI-SYNC-LOCKS-027"))]
     #[cfg_attr(any(), bloomery("CLI-SYNC-LOCKS-028"))]
     #[cfg_attr(any(), bloomery("CLI-SYNC-LOCKS-029"))]
-    #[cfg_attr(any(), bloomery("CLI-SYNC-LOCKS-030"))]
     #[cfg_attr(any(), bloomery("CLI-SYNC-RECOMMENDATIONS-005"))]
     #[cfg_attr(any(), bloomery("CLI-SYNC-RECOMMENDATIONS-025"))]
     #[cfg_attr(any(), bloomery("CLI-SYNC-RECOMMENDATIONS-026"))]
@@ -1452,18 +1452,96 @@ source='registry+https://index.crates.io'
     }
 
     #[test]
+    #[cfg_attr(any(), bloomery("CLI-SYNC-LOCKS-069"))]
+    fn rejects_nested_manifests_before_mutation() {
+        let fixture = Fixture::new();
+        let child = fixture.child("child", false);
+        let nested = "[build]\ncargoToml = 'nested/Cargo.toml'\n";
+        let mut runner = FakeRunner::default();
+        fixture.write_config(nested);
+        for root in [true, false] {
+            if !root {
+                fixture.write_config("[flakes.child]\npath = 'child'\n");
+                child.write_config(nested);
+            }
+            let error = run_fixture(&fixture, &UpdateSelection::None, &mut runner)
+                .0
+                .unwrap_err();
+            assert!(error.to_string().contains("build.cargoToml"));
+            assert!(runner.calls.is_empty());
+        }
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-SYNC-LOCKS-064"))]
+    #[cfg_attr(any(), bloomery("CLI-SYNC-LOCKS-065"))]
+    fn rust_free_sync_reports_skipped_updates_once() {
+        let fixture = Fixture::new();
+        fixture.write_config("");
+        fs::remove_file(fixture.root.join("Cargo.toml")).unwrap();
+        let mut runner = FakeRunner::default();
+        for selection in [UpdateSelection::None, parse_update_list("rust").unwrap()] {
+            let mut stdout = Vec::new();
+            let mut stderr = Vec::new();
+            let options = super::Overrides {
+                cooldown: Some("1d"),
+                cutoff: Some("2026-01-01T00:00:00Z"),
+            };
+            let report = super::run_with_options(
+                &fixture.root,
+                &selection,
+                options,
+                &mut runner,
+                &mut stdout,
+                &mut stderr,
+            )
+            .unwrap();
+            assert_eq!(
+                report.skipped_updates.contains(&"rust".to_owned()),
+                selection != UpdateSelection::None
+            );
+            assert_eq!(stdout, b"no Cargo.toml; Rust updates skipped\n");
+            assert!(stderr.is_empty());
+            assert!(runner.calls.is_empty());
+        }
+    }
+
+    #[test]
     #[cfg_attr(any(), bloomery("CLI-SYNC-LOCKS-008"))]
     #[cfg_attr(any(), bloomery("CLI-SYNC-LOCKS-030"))]
-    fn absent_cargo_manifest_fails_preflight_without_invoking_tools() {
+    #[cfg_attr(any(), bloomery("CLI-SYNC-LOCKS-066"))]
+    #[cfg_attr(any(), bloomery("CLI-SYNC-LOCKS-067"))]
+    #[cfg_attr(any(), bloomery("CLI-SYNC-LOCKS-068"))]
+    fn first_manifest_activates_rust_lock_stages() {
         let fixture = Fixture::new();
-        fs::remove_file(fixture.root.join("Cargo.toml")).expect("remove manifest");
+        fixture.write_config("");
+        let path = fixture.root.join("Cargo.toml");
+        let manifest = fs::read(&path).unwrap();
+        fs::remove_file(&path).unwrap();
         let mut runner = FakeRunner::default();
-
-        let (result, _stdout, _stderr) = run_fixture(&fixture, &UpdateSelection::None, &mut runner);
-        let error = result.expect_err("missing manifest should fail");
-        assert_eq!(error.stage(), "preflight");
-        assert!(error.to_string().contains("Cargo.toml"));
+        runner.available.clear();
+        let (result, _, _) = run_fixture(&fixture, &UpdateSelection::None, &mut runner);
+        assert!(result.unwrap().reconciled_locks.is_empty());
         assert!(runner.calls.is_empty());
+        assert!(!fixture.root.join("Cargo.lock").exists());
+        assert!(!fixture.root.join("bloomery.lock").exists());
+
+        fs::write(path, manifest).unwrap();
+        let error = run_fixture(&fixture, &UpdateSelection::None, &mut runner)
+            .0
+            .unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("Stage Cargo.toml and re-enter the dev shell")
+        );
+        runner.available.insert("cargo".into());
+        let (result, _, _) = run_fixture(&fixture, &UpdateSelection::None, &mut runner);
+        assert_eq!(
+            result.unwrap().reconciled_locks,
+            ["Cargo.lock", "bloomery.lock"]
+        );
+        assert!(fixture.root.join("bloomery.lock").is_file());
     }
 
     #[test]

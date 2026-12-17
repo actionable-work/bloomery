@@ -15,6 +15,10 @@
       project = "template_basic";
       root = ../tests/template-basic;
     };
+    nix = {
+      project = "template_nix";
+      root = ../tests/template-nix;
+    };
     topcoat = {
       project = "template_topcoat";
       root = ../tests/template-topcoat;

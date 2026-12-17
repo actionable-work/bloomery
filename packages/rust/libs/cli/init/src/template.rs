@@ -3,7 +3,7 @@ include!(concat!(env!("OUT_DIR"), "/templates.rs"));
 use super::InitError;
 
 /// Catalog template names in their canonical order.
-pub const TEMPLATE_NAMES: &[&str] = &["basic", "axum", "topcoat"];
+pub const TEMPLATE_NAMES: &[&str] = &["basic", "axum", "topcoat", "nix"];
 
 /// Resolves a requested template name, defaulting to the basic workspace.
 pub fn resolve(name: Option<&str>) -> Result<&'static str, InitError> {

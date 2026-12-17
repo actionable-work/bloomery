@@ -27,10 +27,14 @@ pub(crate) fn discover(root: &Path, config: &LoadedConfig) -> Result<Vec<Flake>,
             ),
         )
     })?;
+    let has_cargo = config
+        .config
+        .has_root_manifest(&root)
+        .map_err(|message| SyncError::new("configuration preflight", message))?;
     let mut flakes = vec![Flake {
         root: root.clone(),
         relative: PathBuf::new(),
-        has_cargo: true,
+        has_cargo,
     }];
     visit_children(&root, &root, config, &mut BTreeSet::new(), &mut flakes)?;
     Ok(flakes)
@@ -60,12 +64,20 @@ fn visit_children(
             continue;
         }
         let relative = child.strip_prefix(root).expect("child is inside root");
+        let config = child_config(&child, relative)?;
+        let has_cargo = match &config {
+            Some(loaded) => loaded
+                .config
+                .has_root_manifest(&child)
+                .map_err(|message| SyncError::new("configuration preflight", message))?,
+            None => child.join("Cargo.toml").is_file(),
+        };
         flakes.push(Flake {
             root: child.clone(),
             relative: relative.to_path_buf(),
-            has_cargo: child.join("Cargo.toml").is_file(),
+            has_cargo,
         });
-        if let Some(config) = child_config(&child, relative)? {
+        if let Some(config) = config {
             visit_children(root, &child, &config, seen, flakes)?;
         }
     }

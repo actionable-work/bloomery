@@ -53,6 +53,26 @@
   };
 
   formatterTests = lib.optionalAttrs (treefmtNix != null) {
+    testNixWorkspace = {
+      passthru.bloomery = ["NIXLIB-FLAKE-OUTPUTS-037" "NIXLIB-FLAKE-OUTPUTS-038"];
+      expr = let
+        outputs = (import ../tests/template-nix/flake.nix).outputs {
+          nixpkgs = mockNixpkgs;
+          bloomery = bloomeryApi;
+        };
+        system = pkgs.system;
+      in
+        outputs.packages.${system}
+        == {}
+        && outputs.apps.${system} == {}
+        && outputs.healthSources.${system} == {}
+        && lib.isDerivation outputs.formatter.${system}
+        && lib.isDerivation outputs.devShells.${system}.default
+        && builtins.attrNames outputs.checks.${system} == ["core:treefmt-check" "greeting"]
+        && lib.all lib.isDerivation (lib.attrValues outputs.checks.${system});
+      expected = true;
+    };
+
     testMkFlakeExposesFormatter = {
       expr = let
         flakeOutputs = mkFlake {

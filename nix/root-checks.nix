@@ -16,6 +16,7 @@
   docsPackage = rootWorkspace.packages."bloomery-docs";
   templateWorkspaceChecks = map (name: self.checks.${system}.${name}) [
     "template-basic:checks"
+    "template-nix:checks"
     "template-axum:checks"
     "template-topcoat:checks"
   ];

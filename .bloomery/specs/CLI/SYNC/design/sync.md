@@ -13,8 +13,8 @@ running Cargo or Nix, even when the current lockfiles would remain unchanged.
 ## Invocation and update selection
 
 Run from the workspace root (the current working directory). There is no root
-argument or upward workspace search. The root requires `Cargo.toml`,
-`flake.nix`, and `.bloomery/config.toml`. Lockfiles and the spec tree may be absent.
+argument or upward workspace search. The root requires
+`flake.nix` and `.bloomery/config.toml`. Lockfiles and the spec tree may be absent.
 
 ```text
 bloomery sync
@@ -52,7 +52,7 @@ order, sorting siblings by entry name. Require a relative path without `..`
 components, resolving to a strict descendant with `flake.nix`. Process each
 canonical directory once even when several entries refer to it.
 
-A child with a `Cargo.toml` at its flake root owns a Cargo workspace and receives
+A flake with a `Cargo.toml` at its flake root owns a Cargo workspace and receives
 the Cargo and Bloomery lock stages. A Nix-only child participates in Nix input
 updates. A missing child `.bloomery/config.toml` ends descent at that child.
 Validate every present child configuration and all configured paths before
@@ -62,8 +62,11 @@ running mutating tools. Config recommendations apply to the invocation root.
 
 1. Parse CLI arguments and determine the root.
 2. Preflight the root, the configured sub-flake tree, and required executables.
-   Cargo is required. Nix is required for Nix updates.
-3. Emit the recommendation notices for the root configuration.
+   Cargo is required only if a visited flake has Cargo.toml. Nix is required for Nix updates.
+   Reject non-root `build.cargoToml` paths before mutation. If Cargo is missing,
+   suggest staging Cargo.toml and re-entering the development shell.
+3. Emit recommendations for a Rust root. If no flake has Cargo.toml, report
+   skipped Rust updates once and ignore release timing overrides.
 4. In each flake directory, perform selected Nix upgrades first via
    `nix flake update`. For GitHub inputs, append the first nonempty
    `GITHUB_TOKEN` or `GH_TOKEN` as `extra-access-tokens = github.com=<token>` to

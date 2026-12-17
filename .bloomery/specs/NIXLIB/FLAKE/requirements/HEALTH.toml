@@ -6,3 +6,10 @@ title = "Flake accepts CLI health configuration"
 manual = false
 design = "design/configuration.md#configuration-source"
 ears = { type = "ubiquitous", system = "mkFlake", action = "accept and validate the checks.codeHealth table without generating a health derivation or using checks.enable to control CLI health analysis" }
+
+[[requirements]]
+id = "NIXLIB-FLAKE-HEALTH-002"
+title = "Root crates use relative health paths"
+manual = false
+design = "design/output-contract.md#check-catalog"
+ears = { type = "event", trigger = "the first crate is a root package", system = "mkFlake", action = "project its health manifest as Cargo.toml relative to the flake root" }

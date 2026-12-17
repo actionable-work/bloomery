@@ -1,11 +1,11 @@
 ---
 id: INIT
 name: Workspace Initialization
-tagline: Scaffold a new Bloomery flake and Rust workspace from a bundled template.
+tagline: Scaffold a new Bloomery flake from a bundled template.
 description: |
   The init feature owns the bootstrap `bloomery init` command. It selects a
-  bundled template, derives the project name, writes a multi-crate Bloomery
-  flake using Bloomery's nixpkgs input, Rust workspace, configuration with all
+  bundled template, derives the project name, writes a Bloomery
+  flake using Bloomery's nixpkgs input, optional Rust workspace, configuration with all
   recommended defaults, specification skeleton, gitignore, and direnv files
   into a target directory, then locks the generated workspace.
 ---
@@ -31,14 +31,15 @@ skeleton, and then locks the generated workspace so it is immediately usable.
 - Resolve a template from Bloomery's bundled catalog named after each
   immediate child of the repository's `templates/` directory.
 - Derive and validate the project name used by the `{{project}}` placeholder.
-- Write the common scaffolding: `flake.nix`, a resolver-2 `Cargo.toml` with
+- Write the common scaffolding: `flake.nix`, an optional resolver-2 `Cargo.toml` with
   centralized dependencies, disabled default features, and member inheritance;
   `.bloomery/config.toml` with the current format version and every recommended
   configuration default; a seeded `.bloomery/specs` skeleton; `.gitignore`; and
   `.envrc`.
+- Provide the `nix` template for a workspace without Cargo.
 - Provide the `basic`, `axum`, and `topcoat` multi-crate templates with thin
   binaries over library crates.
-- Lock the generated workspace by creating `Cargo.lock`, `bloomery.lock`, and
+- Lock the generated workspace by creating Rust locks where applicable and
   `flake.lock` even when scaffold files are untracked in an enclosing Git
   worktree, without requiring direnv approval.
 - Report the target, template, created paths, lockfiles, and suggested next
@@ -50,7 +51,7 @@ Init owns filesystem scaffolding and the initial lock pass. It never builds
 crates and does not overwrite an existing template path without `--force`.
 Lock reconciliation reuses the [`bloomery sync`](../SYNC/README.md) workflow.
 Seeded specification requirements are automated and backed by tagged unit tests
-in the generated libraries. Dependency updates, spec authoring beyond the seed
+in the generated workspace. Dependency updates, spec authoring beyond the seed
 skeleton, and project publication are outside this feature.
 
 ## Verification
