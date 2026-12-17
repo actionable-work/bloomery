@@ -11,10 +11,10 @@ pub async fn sidebar(active_path: &str) -> Result<impl View> {
                 <div class="sidebar-group">
                     <div class="sidebar-group-header">
                         <span class="sidebar-group-title">
-                            <span class="material-symbols-outlined" style="font-size: 15px;">"terminal"</span>
+                            <span aria-hidden="true" style="font-size: 15px;">"›_"</span>
                             "Getting Started"
                         </span>
-                        <span class="material-symbols-outlined" style="font-size: 14px; opacity: 0.5;">"expand_more"</span>
+                        <span aria-hidden="true" style="font-size: 14px; opacity: 0.5;">"⌄"</span>
                     </div>
                     <div style="display: flex; flex-direction: column; gap: 0.2rem;">
                         <a href="/" class=(if active_path == "/" || active_path == "/overview" || active_path == "/docs/overview" { "sidebar-link active" } else { "sidebar-link" })>
@@ -32,10 +32,10 @@ pub async fn sidebar(active_path: &str) -> Result<impl View> {
                 <div class="sidebar-group">
                     <div class="sidebar-group-header">
                         <span class="sidebar-group-title">
-                            <span class="material-symbols-outlined" style="font-size: 15px;">"settings_input_component"</span>
+                            <span aria-hidden="true" style="font-size: 15px;">"⚙"</span>
                             "Configuration"
                         </span>
-                        <span class="material-symbols-outlined" style="font-size: 14px; opacity: 0.5;">"expand_more"</span>
+                        <span aria-hidden="true" style="font-size: 14px; opacity: 0.5;">"⌄"</span>
                     </div>
                     <div style="display: flex; flex-direction: column; gap: 0.2rem;">
                         <a href="/profiles" class=(if active_path == "/profiles" || active_path == "/docs/profiles" { "sidebar-link active" } else { "sidebar-link" })>
@@ -53,10 +53,10 @@ pub async fn sidebar(active_path: &str) -> Result<impl View> {
                 <div class="sidebar-group">
                     <div class="sidebar-group-header">
                         <span class="sidebar-group-title">
-                            <span class="material-symbols-outlined" style="font-size: 15px;">"analytics"</span>
+                            <span aria-hidden="true" style="font-size: 15px;">"▥"</span>
                             "Validation & Benchmarks"
                         </span>
-                        <span class="material-symbols-outlined" style="font-size: 14px; opacity: 0.5;">"expand_more"</span>
+                        <span aria-hidden="true" style="font-size: 14px; opacity: 0.5;">"⌄"</span>
                     </div>
                     <div style="display: flex; flex-direction: column; gap: 0.2rem;">
                         <a href="/matrix" class=(if active_path == "/matrix" || active_path == "/docs/matrix" { "sidebar-link active" } else { "sidebar-link" })>
@@ -191,15 +191,15 @@ pub async fn toc_sidebar(active_path: &str) -> Result<impl View> {
                 <div class="toc-title">"Community & Links"</div>
                 <div class="toc-list">
                     <a href="https://github.com/actionable-work/bloomery" target="_blank" rel="noopener noreferrer" class="community-link">
-                        <span class="material-symbols-outlined" style="font-size: 16px;">"code"</span>
+                        <span aria-hidden="true" style="font-size: 16px;">"‹/›"</span>
                         <span>"GitHub Repository"</span>
                     </a>
                     <a href="https://github.com/actionable-work/bloomery/issues/new" target="_blank" rel="noopener noreferrer" class="community-link">
-                        <span class="material-symbols-outlined" style="font-size: 16px;">"bug_report"</span>
+                        <span aria-hidden="true" style="font-size: 16px;">"⚑"</span>
                         <span>"Report docs issue"</span>
                     </a>
                     <a href="https://github.com/actionable-work/bloomery/discussions" target="_blank" rel="noopener noreferrer" class="community-link">
-                        <span class="material-symbols-outlined" style="font-size: 16px;">"forum"</span>
+                        <span aria-hidden="true" style="font-size: 16px;">"…"</span>
                         <span>"Ask on Discussions"</span>
                     </a>
                 </div>

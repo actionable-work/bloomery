@@ -295,3 +295,17 @@ title = "Script host dependencies"
 manual = false
 design = "design/identity.md#invalidation-boundaries"
 ears = { type = "ubiquitous", system = "Bloomery", action = "recompile build scripts on build dependency changes" }
+
+[[requirements]]
+id = "NIX-SOURCES-IDENTITY-035"
+title = "Scope pinned Git fetches"
+manual = false
+design = "design/identity.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "fetch the locked revision through the indicated branch, tag or implicit default branch" }
+
+[[requirements]]
+id = "NIX-SOURCES-IDENTITY-036"
+title = "Preserve revision-only pins"
+manual = false
+design = "design/identity.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "allow non-default refs for Git revision selectors with no known branch or tag" }

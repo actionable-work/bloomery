@@ -16,4 +16,5 @@ The sidebar opens the selected guide and marks its link active. Search filters
 the guide catalog and opens the selected result. Control/Command-K opens search
 and focuses its input; Escape dismisses it. Native stylesheets and the brand
 logo load through the asset routes in Chromium. The docs browser check launches
-the packaged docs server and blocks optional remote fonts and GitHub requests.
+the packaged docs server and blocks external requests. Pages use system
+fonts and text symbols. The repository link requires no GitHub API request.

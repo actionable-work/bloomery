@@ -610,3 +610,24 @@ title = "Validate legacy lock records"
 manual = false
 design = "design/sync.md#bloomery-lock-format-and-publication"
 ears = { type = "ubiquitous", system = "Bloomery", action = "require explicit version 5 and 6 records and reject version 7 shorthands in legacy locks" }
+
+[[requirements]]
+id = "CLI-SYNC-LOCKS-061"
+title = "Authenticate flake updates"
+manual = false
+design = "design/sync.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "merge GITHUB_TOKEN or fallback GH_TOKEN into the flake update child’s NIX_CONFIG while preserving configured tokens" }
+
+[[requirements]]
+id = "CLI-SYNC-LOCKS-062"
+title = "Protect GitHub credentials"
+manual = false
+design = "design/sync.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "redact GitHub tokens from flake update output before forwarding or recording it" }
+
+[[requirements]]
+id = "CLI-SYNC-LOCKS-063"
+title = "Identify invalid token variables"
+manual = false
+design = "design/sync.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "identify invalid tokens by variable name alone and warn when skipping non-UTF-8 tokens" }

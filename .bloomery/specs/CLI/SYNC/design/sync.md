@@ -65,7 +65,13 @@ running mutating tools. Config recommendations apply to the invocation root.
    Cargo is required. Nix is required for Nix updates.
 3. Emit the recommendation notices for the root configuration.
 4. In each flake directory, perform selected Nix upgrades first via
-   `nix flake update`. Nix can create a missing `flake.lock`; input-free flakes
+   `nix flake update`. For GitHub inputs, append the first nonempty
+   `GITHUB_TOKEN` or `GH_TOKEN` as `extra-access-tokens = github.com=<token>` to
+   the update child's `NIX_CONFIG`. Preserve configured tokens and their
+   precedence. Warn and skip non-UTF-8 variables. Identify invalid tokens
+   by variable name alone. Keep credentials off disk and command lines.
+   Redact tokens from both streams before reporting or recording diagnostics.
+   Nix can create a missing `flake.lock`; input-free flakes
    may have no lock to report. Plain sync leaves Nix locks untouched.
 5. For a Rust upgrade, run `cargo update --manifest-path <flake>/Cargo.toml`.
    Otherwise resolve via `cargo metadata --manifest-path <flake>/Cargo.toml

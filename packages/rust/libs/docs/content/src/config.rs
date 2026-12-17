@@ -6,7 +6,6 @@ pub struct BloomeryConfig {
     pub default_version: &'static str,
     pub issues_url: &'static str,
     pub discussions_url: &'static str,
-    pub api_repo_url: &'static str,
 }
 
 pub static CONFIG: BloomeryConfig = BloomeryConfig {
@@ -17,5 +16,4 @@ pub static CONFIG: BloomeryConfig = BloomeryConfig {
     default_version: "v0.1.0",
     issues_url: "https://github.com/actionable-work/bloomery/issues/new",
     discussions_url: "https://github.com/actionable-work/bloomery/discussions",
-    api_repo_url: "https://api.github.com/repos/actionable-work/bloomery",
 };

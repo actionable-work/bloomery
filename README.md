@@ -293,6 +293,26 @@ output is colorized automatically and honors `NO_COLOR`. `bloomery config
 document` annotates configured keys with the schema catalog documentation
 without changing values or adding absent keys.
 
+For CI jobs running `bloomery sync --update` or `--update=nix`, expose a
+GitHub token as a step environment variable, for example
+`GITHUB_TOKEN: ${{ github.token }}` in a GitHub Actions `env` block.
+Bloomery uses `GH_TOKEN` if `GITHUB_TOKEN` is empty or unset. It appends the
+GitHub access token to the existing `NIX_CONFIG` only for `nix flake update`
+using `extra-access-tokens` and redacts it from captured output. Existing
+Nix tokens take precedence. This lets Nix resolve `github:` inputs
+without sharing the runner IP's anonymous API quota.
+
+For Git dependencies, specify a branch or tag when possible. Bloomery fetches
+the locked commit through that ref or the default branch for unqualified
+sources. Branch and tag pins require the server to allow fetching the
+locked commit by SHA. GitHub and GitLab support this. For self-hosted
+servers that reject such fetches, replace `branch` or `tag` in Cargo.toml
+with `rev = "<full commit SHA>"` and run `bloomery sync`. Bloomery uses
+`allRefs = true` for these pins so Nix can find the commit on any ref.
+
+The docs use system fonts and link directly to GitHub. Loading a page
+requires no external font service or GitHub API access.
+
 The [public static discovery library](packages/rust/libs/shared/scanning/README.md)
 accepts virtual or filesystem source trees with explicit scanner configuration.
 It returns syntactic references and test bindings without executing checks.
