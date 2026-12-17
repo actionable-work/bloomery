@@ -252,3 +252,10 @@ design = "design/execution.md#output-cutoff"
 type = "ubiquitous"
 system = "the check runner"
 action = "include every named output of a declared package"
+
+[[requirements]]
+id = "CLI-CHECK-CUTOFF-024"
+title = "Normalize output references under any store prefix"
+manual = false
+design = "design/execution.md#output-cutoff"
+ears = { type = "ubiquitous", system = "the check runner", action = "normalize known cutoff and intermediate output basenames wherever they appear while preserving surrounding text" }

@@ -2195,6 +2195,7 @@ fn subprocess_invocation_budgets() {
 #[test]
 #[cfg_attr(any(), bloomery("CLI-CHECK-CUTOFF-002"))]
 #[cfg_attr(any(), bloomery("CLI-CHECK-CUTOFF-003"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-CUTOFF-024"))]
 fn cutoff_adapter_realizes_inputs_and_reads_their_nar_hashes() {
     let (root, cache) = fixture(true);
     let link = cache.join("cutoff-root");
@@ -2207,7 +2208,7 @@ fn cutoff_adapter_realizes_inputs_and_reads_their_nar_hashes() {
             format!("{edit}-check.drv"): {
                 "inputs":{"drvs":{format!("{edit}.drv"):{"outputs":["out"]}}},
                 "outputs":{"out":{"path":format!("{edit}-check")}},
-                "env":{"script":format!("run /nix/store/{edit}")}
+                "env":{"script":format!("run /nix/.ro-store/{edit}/bin/server")}
             }
         }});
         script.expect(
@@ -2248,9 +2249,15 @@ fn cutoff_adapter_realizes_inputs_and_reads_their_nar_hashes() {
             )
             .unwrap()
     };
-    let initial = compute("original", "sha256-a");
-    assert_eq!(initial, compute("comment", "sha256-a"));
-    assert_ne!(initial, compute("changed", "sha256-b"));
+    let initial = compute("00000000000000000000000000000000-server", "sha256-a");
+    assert_eq!(
+        initial,
+        compute("11111111111111111111111111111111-server", "sha256-a")
+    );
+    assert_ne!(
+        initial,
+        compute("22222222222222222222222222222222-server", "sha256-b")
+    );
     script.verify().unwrap();
     fs::remove_dir_all(root.with_extension("nix-fixture")).unwrap();
     fs::remove_dir_all(root).unwrap();
