@@ -4,8 +4,9 @@ use bloomery_check_support::model::{Notice, valid_system_name};
 use bloomery_check_support::private_file::{private_open_options, restrict_to_owner};
 use bloomery_check_support::progress::ProgressSink;
 use bloomery_nix::{
-    batch_build_args, eval_base_args, evaluated_derivation, group_output_paths, parse_cannot_build,
-    valid_derivation_path,
+    batch_build_args, eval_base_args, evaluated_derivation, format_args, formatter_build_args,
+    group_output_paths, metadata_args, nix_start_error, parse_cannot_build, parse_valid_outputs,
+    record_args, status_text, valid_derivation_path, validity_args,
 };
 use bloomery_nix_progress::NixProgressCollector;
 use serde_json::Value;
@@ -14,7 +15,7 @@ use std::ffi::{OsStr, OsString};
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::Path;
-use std::process::{Command, ExitStatus, Output, Stdio};
+use std::process::{Command, Output, Stdio};
 use std::thread;
 use std::time::Duration;
 
@@ -232,7 +233,8 @@ pub struct FailureBlock {
 /// Result of one batched realization invocation.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BatchRealization {
-    pub observed_valid: BTreeSet<String>,
+    /// Admission ended internally, without a user interrupt.
+    pub stopped: bool,
     pub failures: BTreeMap<String, FailureBlock>,
     pub dependencies: BTreeMap<String, Vec<String>>,
     pub canceled: bool,
@@ -259,6 +261,8 @@ fn discovery_output(
     result.map_err(|error| nix_start_error("cache output discovery", error))
 }
 
+pub type PlanListener = std::sync::Arc<dyn Fn(String, CheckPlan) + Send + Sync>;
+
 pub trait NixBackend: Send + Sync {
     fn local_check_outputs(
         &self,
@@ -278,6 +282,16 @@ pub trait NixBackend: Send + Sync {
         _cancel: &CancellationToken,
     ) -> Result<String, String> {
         Err("cutoff unavailable".into())
+    }
+
+    /// A run-local planning client. Backends without incremental results can
+    /// return the entire plan through the usual plan_checks call.
+    fn streaming(
+        &self,
+        _listener: PlanListener,
+        _cancel: CancellationToken,
+    ) -> Option<Box<dyn NixBackend>> {
+        None
     }
 
     fn confirm(
@@ -372,8 +386,9 @@ pub trait NixBackend: Send + Sync {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct NixCli {
+    stream: Option<(PlanListener, CancellationToken)>,
     executable: OsString,
     store_executable: OsString,
 }
@@ -381,6 +396,7 @@ pub struct NixCli {
 impl Default for NixCli {
     fn default() -> Self {
         Self {
+            stream: None,
             executable: OsString::from("nix"),
             store_executable: OsString::from("nix-store"),
         }
@@ -410,6 +426,7 @@ impl NixCli {
         store_executable: impl Into<OsString>,
     ) -> Self {
         Self {
+            stream: None,
             executable: executable.into(),
             store_executable: store_executable.into(),
         }
@@ -575,15 +592,15 @@ impl NixCli {
             }
         }
 
-        let mut child = match command.spawn() {
+        let mut child = match bloomery_nix::OwnedCommand::spawn(&mut command) {
             Ok(child) => child,
             Err(error) => {
-                return NixTaskResult::OperationalError(nix_start_error_message(error));
+                return NixTaskResult::OperationalError(nix_start_error("task", error));
             }
         };
 
         let stdout_reader = if capture_stdout {
-            child.stdout.take().map(|mut stdout| {
+            child.stdout().map(|mut stdout| {
                 thread::spawn(move || {
                     let mut bytes = Vec::new();
                     let result = stdout.read_to_end(&mut bytes);
@@ -594,14 +611,13 @@ impl NixCli {
             None
         };
 
-        let stderr_reader = match (collector, child.stderr.take()) {
+        let stderr_reader = match (collector, child.stderr()) {
             (Some(collector), Some(pipe)) => match log.try_clone() {
                 Ok(log_for_stderr) => Some(thread::spawn(move || {
                     drain_progress_stderr(pipe, log_for_stderr, &collector)
                 })),
                 Err(error) => {
-                    let _ = child.kill();
-                    let _ = child.wait();
+                    child.terminate();
                     return NixTaskResult::OperationalError(format!(
                         "unable to prepare retained task log: {error}"
                     ));
@@ -612,8 +628,7 @@ impl NixCli {
 
         let status = loop {
             if cancellation.is_canceled() {
-                let _ = child.kill();
-                let _ = child.wait();
+                child.terminate();
                 let stderr_result = join_progress_stderr(stderr_reader);
                 let captured = join_stdout(stdout_reader);
                 if let Some(bytes) = captured {
@@ -627,12 +642,19 @@ impl NixCli {
                 }
                 return NixTaskResult::Canceled;
             }
+            // A grandchild may still hold a pipe after its parent exits.
+            // Keep checking cancellation until both drains finish.
+            if stderr_reader.as_ref().is_some_and(|r| !r.is_finished())
+                || stdout_reader.as_ref().is_some_and(|r| !r.is_finished())
+            {
+                thread::sleep(Duration::from_millis(20));
+                continue;
+            }
             match child.try_wait() {
                 Ok(Some(status)) => break status,
                 Ok(None) => thread::sleep(Duration::from_millis(20)),
                 Err(error) => {
-                    let _ = child.kill();
-                    let _ = child.wait();
+                    child.terminate();
                     let _ = join_progress_stderr(stderr_reader);
                     return NixTaskResult::OperationalError(format!(
                         "unable to wait for Nix task: {error}"
@@ -787,6 +809,16 @@ impl NixBackend for NixCli {
         cancel: &CancellationToken,
     ) -> Result<String, String> {
         self.compute_cutoff(root, link, id, plan, cancel)
+    }
+
+    fn streaming(
+        &self,
+        listener: PlanListener,
+        cancel: CancellationToken,
+    ) -> Option<Box<dyn NixBackend>> {
+        let mut client = self.clone();
+        client.stream = Some((listener, cancel));
+        Some(Box::new(client))
     }
 
     fn confirm(
@@ -1011,14 +1043,15 @@ impl NixBackend for NixCli {
         let format_check = recorded
             .and_then(|catalog| catalog.format_check.clone())
             .filter(|_| request.attributes.contains(TREEFMT_CHECK_ATTRIBUTE));
+        let evaluate = |args: &[OsString], operation: &str| {
+            self.evaluate_plan(root, system, request.attributes, args, operation)
+        };
         let (legacy, mut plans) = if recorded.is_some() && request.complete() {
-            let record = self
-                .read_record(root, system, &PLAN_RECORD)?
-                .ok_or_else(|| {
-                    format!(
-                        "the flake exposes bloomeryCatalog.{system} without bloomeryPlan.{system}"
-                    )
-                })?;
+            let bytes = evaluate(
+                &record_args(PLAN_RECORD.output, system),
+                PLAN_RECORD.operation,
+            )?;
+            let record = parse_record(&bytes, PLAN_RECORD.field)?;
             let (legacy, plans) = parse_plan(&record)?;
             let selected = plans
                 .into_iter()
@@ -1035,11 +1068,7 @@ impl NixBackend for NixCli {
             if evaluated.is_empty() {
                 (false, Vec::new())
             } else {
-                let output = self.run_catalog_command(
-                    root,
-                    &plan_args(system, &evaluated),
-                    "check catalog evaluation",
-                )?;
+                let output = evaluate(&plan_args(system, &evaluated), "check catalog evaluation")?;
                 let value: Value = serde_json::from_slice(&output)
                     .map_err(|error| format!("Nix returned invalid check catalog JSON: {error}"))?;
                 parse_plan(&value)?
@@ -1168,8 +1197,8 @@ impl NixBackend for NixCli {
                         .collect(),
                     dependencies,
                     canceled: false,
+                    stopped: false,
                     operational_error,
-                    ..Default::default()
                 }
             }
             NixTaskResult::Canceled => {
@@ -1194,21 +1223,43 @@ impl NixBackend for NixCli {
     }
 }
 
-fn parse_valid_outputs(outputs: &[String], response: &[u8]) -> Result<BTreeSet<String>, String> {
-    let info = bloomery_nix::parse_path_info(response)?;
-    let mut valid = BTreeSet::new();
-    for path in outputs {
-        if !info.reports(path) {
-            return Err(format!("Nix output validity omitted '{path}'"));
-        }
-        if info.is_valid(path) {
-            valid.insert(path.clone());
-        }
-    }
-    Ok(valid)
-}
-
 impl NixCli {
+    fn evaluate_plan(
+        &self,
+        root: &Path,
+        system: &str,
+        attributes: &BTreeSet<String>,
+        args: &[OsString],
+        operation: &str,
+    ) -> Result<Vec<u8>, String> {
+        let Some((listener, cancel)) = &self.stream else {
+            return self.run_catalog_command(root, args, operation);
+        };
+        let listener = listener.clone();
+        let selected = attributes.clone();
+        let system = system.to_owned();
+        let mut command = Command::new(&self.executable);
+        command.args(args).current_dir(root);
+        let output = bloomery_nix::plan_output(
+            &mut command,
+            operation == PLAN_RECORD.operation,
+            || cancel.is_canceled(),
+            move |name, entry| {
+                if selected.contains(name) {
+                    let plan = plan_entry(name, entry);
+                    if plan.derivation.is_some() {
+                        listener(nix_check_id(&system, name), plan);
+                    }
+                }
+            },
+        )
+        .map_err(|error| nix_start_error(operation, error))?;
+        if !output.status.success() {
+            return Err(catalog_failure(operation, &output));
+        }
+        Ok(output.stdout)
+    }
+
     fn reconcile_dependency_metadata(
         &self,
         root: &Path,
@@ -1739,47 +1790,6 @@ fn nix_string_literal(value: &str) -> String {
     literal
 }
 
-/// `nix derivation show` of one catalog record attribute.
-fn record_args(output: &str, system: &str) -> Vec<OsString> {
-    vec![
-        OsString::from("derivation"),
-        OsString::from("show"),
-        OsString::from("--no-write-lock-file"),
-        OsString::from("--no-update-lock-file"),
-        OsString::from(format!(".#{output}.{system}")),
-    ]
-}
-
-/// Realize a recorded formatter from its derivation without flake evaluation.
-fn formatter_build_args(derivation: &str) -> Vec<OsString> {
-    vec![
-        OsString::from("build"),
-        OsString::from("--no-link"),
-        OsString::from(format!("{derivation}^out")),
-    ]
-}
-
-fn metadata_args() -> Vec<OsString> {
-    ["derivation", "show"]
-        .into_iter()
-        .map(OsString::from)
-        .collect()
-}
-
-fn validity_args() -> Vec<OsString> {
-    ["path-info", "--json", "--stdin", "--offline"]
-        .into_iter()
-        .map(OsString::from)
-        .collect()
-}
-
-fn format_args() -> Vec<OsString> {
-    ["fmt", "--no-write-lock-file", "--no-update-lock-file"]
-        .into_iter()
-        .map(OsString::from)
-        .collect()
-}
-
 fn open_private_log(path: &Path) -> io::Result<File> {
     let file = private_open_options()
         .create(true)
@@ -1829,29 +1839,6 @@ fn join_progress_stderr(reader: Option<thread::JoinHandle<io::Result<()>>>) -> i
             ))
         }),
     }
-}
-
-fn nix_start_error(operation: &str, error: io::Error) -> String {
-    if error.kind() == io::ErrorKind::NotFound {
-        "Nix execution is selected but the 'nix' CLI is unavailable".to_owned()
-    } else {
-        format!("unable to start Nix for {operation}: {error}")
-    }
-}
-
-fn nix_start_error_message(error: io::Error) -> String {
-    if error.kind() == io::ErrorKind::NotFound {
-        "Nix execution is selected but the 'nix' CLI is unavailable".to_owned()
-    } else {
-        format!("unable to start Nix task: {error}")
-    }
-}
-
-fn status_text(status: ExitStatus) -> String {
-    status
-        .code()
-        .map(|code| format!("exit code {code}"))
-        .unwrap_or_else(|| "termination by signal".to_owned())
 }
 
 fn bounded_process_error(bytes: &[u8]) -> String {

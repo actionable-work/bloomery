@@ -56,7 +56,12 @@
       inherit name system;
       # Records are read, never realized.
       builder = "/bin/false";
-      ${field} = builtins.toJSON value;
+      ${field} = let
+        json = builtins.toJSON value;
+      in
+        if field == "plan"
+        then builtins.traceVerbose "bloomery-plan-begin" (builtins.seq json (builtins.traceVerbose "bloomery-plan-end" json))
+        else json;
     };
 in {
   catalog = {
@@ -104,7 +109,12 @@ in {
       field = "plan";
       value = {
         legacy = checks ? ${legacyAttribute};
-        plan = builtins.mapAttrs (_name: evaluatedDerivation) (builtins.removeAttrs checks [legacyAttribute formatCheckAttribute]);
+        plan =
+          builtins.mapAttrs (name: value: let
+            entry = evaluatedDerivation value;
+          in
+            builtins.traceVerbose ("bloomery-plan " + builtins.toJSON {inherit name entry;}) entry)
+          (builtins.removeAttrs checks [legacyAttribute formatCheckAttribute]);
       };
     };
 }

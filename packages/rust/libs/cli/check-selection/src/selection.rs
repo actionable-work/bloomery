@@ -497,10 +497,10 @@ pub fn realize_observing_checks(
         let token = poll.clone();
         let observer = scope
             .spawn(move || observe_pending_checks(backend, root, plans, sink, receiver, &token));
-        let mut batch = backend.realize_batch(root, plans, options, log_path, cancellation, sink);
+        let batch = backend.realize_batch(root, plans, options, log_path, cancellation, sink);
         poll.cancel();
         drop(stop);
-        batch.observed_valid = observer.join().unwrap();
+        observer.join().unwrap();
         batch
     })
 }

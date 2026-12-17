@@ -40,6 +40,23 @@ impl PathInfo {
     }
 }
 
+pub fn parse_valid_outputs(
+    outputs: &[String],
+    response: &[u8],
+) -> Result<BTreeSet<String>, String> {
+    let info = parse_path_info(response)?;
+    let mut valid = BTreeSet::new();
+    for path in outputs {
+        if !info.reports(path) {
+            return Err(format!("Nix output validity omitted '{path}'"));
+        }
+        if info.is_valid(path) {
+            valid.insert(path.clone());
+        }
+    }
+    Ok(valid)
+}
+
 /// Parse the stdout of `nix path-info --json`.
 pub fn parse_path_info(bytes: &[u8]) -> Result<PathInfo, String> {
     let value: Value = serde_json::from_slice(bytes)

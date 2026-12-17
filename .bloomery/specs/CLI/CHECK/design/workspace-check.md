@@ -104,12 +104,31 @@ selected check and a failing sub-check fails the aggregate.
 
 ## Batched realization
 
-Apply [output cutoff](execution.md#output-cutoff) before the batch. Realize
-the remaining plan, if any, with one `nix build --no-link` invocation,
-passing each remaining derivation as an output installable
+Apply [output cutoff](execution.md#output-cutoff) before admitting eligible checks.
+Use the median known estimate for unmeasured checks. Fill the primary
+batch with up to 512 ready chains, longest first. Reserve short work when
+long and short chains compete. During planning the short slot takes only
+chains of one second or less. After planning it admits up to eight shortest
+chains first, then fills the batch in descending priority order.
+Report worker panics as operational errors.
+Reserve canceled outcomes for user interrupts. Internal stops leave unfinished
+checks without failure evidence not run. Announce the build phase even for
+an empty queue and retain log references only for launched batches.
+On cancellation or drop, send TERM to the group before escalating to KILL.
+On Linux request termination when the parent dies.
+
+After formatting, admit selected paths as planning produces them. Keep
+no-write preflight intact. Deduplicate aliases across pending and active
+batches. Rank ready work by the longest known dependency chain using
+retained build timings, reviewed test durations and evaluation cost as
+a tie breaker. Reserve one parallel slot for short work. Leave dependency
+realization to Nix. Launch initial batches immediately. Coalesce subsequent
+arrivals for up to 250 ms and flush on planning completion. Cancel owned process groups including descendants.
+
+Realize batches with `nix build --no-link`, passing each evaluated derivation as an output installable
 (`<drv>^*`) so no flake attribute is re-evaluated. Nix owns the dependency graph
-and deduplicates shared derivations through its store locks; Bloomery submits the
-plan once and retains an outcome for each selected check.
+and deduplicates shared derivations through its store locks. Bloomery submits
+each derivation once and retains an outcome for each selected check.
 Only duration initialization rebuilds selected cached derivations without
 fresh timings. Fail a rebuild even if cached outputs remain valid.
 For [duration confirmation](duration.md#confirmation) run the existing runner in single-binary mode after the batch.
@@ -120,7 +139,7 @@ prerequisites permit realization, including siblings of a failing derivation.
 failed derivation is observed, leaving unstarted selected checks not_run.
 
 Resolve each selected check's outcome from per-derivation realization evidence
-and observed local validity. Query unresolved outputs once after realization.
+and observed local validity. Recheck every selected output after realization. Polling informs progress only.
 Preserve explicit derivation failures even for valid paths. A check whose derivation outputs are
 valid is passed; a check whose outputs are absent is failed, except where
 fail-fast left it unstarted. Aliases share the derivation outcome while retaining
@@ -151,7 +170,7 @@ Test derivations require no nested Nix invocation or host store access.
 
 The structured realization stream and the post-realization validity result feed
 run-scoped [derivation metrics](progress.md#derivation-metrics) and are not
-forwarded to terminal output. Never create per-attribute build requests. A failed check
+forwarded to terminal output. Coalesce pending paths into batches. A failed check
 retains its derivation path, and `check details` resolves that path with
 `nix log` on demand.
 
@@ -161,7 +180,7 @@ structured output. Do not build a heuristic universal test-output parser.
 
 ## Aggregate realization
 
-Aggregate realization is owned by the runner: one batched derivation-path build
-replaces a generated symlink or aggregate check output. The catalog therefore
+Aggregate realization is owned by the runner: batched derivation-path builds
+replace a generated symlink or aggregate check output. The catalog therefore
 exposes only real checks, and external flakes without an aggregate output are
 realized the same way.

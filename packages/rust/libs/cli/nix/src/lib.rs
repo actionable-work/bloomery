@@ -5,10 +5,11 @@ mod path_info;
 mod store;
 mod system;
 
-pub use path_info::{PathEntry, PathInfo, parse_path_info};
+pub use path_info::{PathEntry, PathInfo, parse_path_info, parse_valid_outputs};
 pub use store::{
-    batch_build_args, eval_base_args, evaluated_derivation, full_store_path, is_store_path,
-    parse_cannot_build, valid_derivation_path,
+    batch_build_args, eval_base_args, evaluated_derivation, format_args, formatter_build_args,
+    full_store_path, is_store_path, metadata_args, parse_cannot_build, record_args,
+    valid_derivation_path, validity_args,
 };
 pub use system::{deduplicate_systems, host_nix_system, valid_system_name};
 
@@ -44,6 +45,108 @@ pub fn visit_evaluation_inputs(
     Ok(())
 }
 
+pub fn nix_start_error(operation: &str, error: std::io::Error) -> String {
+    if error.kind() == std::io::ErrorKind::NotFound {
+        "Nix execution is selected but the 'nix' CLI is unavailable".to_owned()
+    } else {
+        format!("unable to start Nix for {operation}: {error}")
+    }
+}
+
+pub fn status_text(status: std::process::ExitStatus) -> String {
+    status
+        .code()
+        .map(|code| format!("exit code {code}"))
+        .unwrap_or_else(|| "termination by signal".to_owned())
+}
+
+/// Keep the group leader waitable until all inherited pipes close. This
+/// prevents PID reuse while cancellation can still target the group.
+pub struct OwnedCommand {
+    child: std::process::Child,
+    reaped: bool,
+}
+
+impl OwnedCommand {
+    pub fn spawn(command: &mut std::process::Command) -> std::io::Result<Self> {
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            command.process_group(0);
+            #[cfg(target_os = "linux")]
+            {
+                let parent = std::process::id();
+                // SAFETY: only raw system calls run between fork and exec.
+                unsafe {
+                    command.pre_exec(move || {
+                        unsafe extern "C" {
+                            fn prctl(option: i32, ...) -> i32;
+                            fn getppid() -> i32;
+                        }
+                        const PR_SET_PDEATHSIG: i32 = 1;
+                        if prctl(PR_SET_PDEATHSIG, 15usize, 0usize, 0usize, 0usize) != 0 {
+                            return Err(std::io::Error::last_os_error());
+                        }
+                        // Death before prctl would otherwise miss the signal.
+                        if getppid() as u32 != parent {
+                            return Err(std::io::ErrorKind::Interrupted.into());
+                        }
+                        Ok(())
+                    });
+                }
+            }
+        }
+        Ok(Self {
+            child: command.spawn()?,
+            reaped: false,
+        })
+    }
+
+    pub fn stdout(&mut self) -> Option<std::process::ChildStdout> {
+        self.child.stdout.take()
+    }
+
+    pub fn stderr(&mut self) -> Option<std::process::ChildStderr> {
+        self.child.stderr.take()
+    }
+
+    pub fn try_wait(&mut self) -> std::io::Result<Option<std::process::ExitStatus>> {
+        let status = self.child.try_wait()?;
+        self.reaped = status.is_some();
+        Ok(status)
+    }
+
+    pub fn terminate(&mut self) {
+        if self.reaped {
+            return;
+        }
+        #[cfg(unix)]
+        {
+            unsafe extern "C" {
+                fn kill(pid: i32, signal: i32) -> i32;
+            }
+            let group = -(self.child.id() as i32);
+            // SAFETY: the unreaped leader owns this private group. Allow Nix
+            // to stop builders in separate sessions before forcing exit.
+            unsafe {
+                kill(group, 15);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            unsafe {
+                kill(group, 9);
+            }
+        }
+        let _ = self.child.kill();
+        self.reaped = self.child.wait().is_ok();
+    }
+}
+
+impl Drop for OwnedCommand {
+    fn drop(&mut self) {
+        self.terminate();
+    }
+}
+
 /// Drain both pipes while monitoring an owned Nix process for cancellation.
 pub fn cancellable_output(
     command: &mut std::process::Command,
@@ -57,8 +160,72 @@ pub fn cancellable_input_output(
     input: Option<String>,
     canceled: impl Fn() -> bool,
 ) -> std::io::Result<std::process::Output> {
+    streaming_output(command, input, canceled, |_| {})
+}
+
+/// Deliver path hints from the outer plan while retaining the complete
+/// command output for authoritative metadata and errors.
+pub fn plan_output(
+    command: &mut std::process::Command,
+    recorded: bool,
+    canceled: impl Fn() -> bool,
+    mut entry: impl FnMut(&str, &serde_json::Value) + Send + 'static,
+) -> std::io::Result<std::process::Output> {
+    // Recorded plans must stay quiet for ordinary flake consumers.
+    if recorded {
+        let mut config = std::env::var_os("NIX_CONFIG").unwrap_or_default();
+        config.push("\ntrace-verbose = true");
+        command.env("NIX_CONFIG", config);
+    }
+    let mut depth = 0;
+    streaming_output(command, None, canceled, move |line| {
+        if let Some(bytes) = plan_message(line, recorded, &mut depth)
+            && let Ok(row) = serde_json::from_slice::<serde_json::Value>(bytes)
+            && let Some(name) = row["name"].as_str()
+        {
+            entry(name, &row["entry"]);
+        }
+    })
+}
+
+fn plan_message<'a>(line: &'a [u8], recorded_plan: bool, depth: &mut usize) -> Option<&'a [u8]> {
+    // A selected derivation may force another flake's plan.
+    // Only forward entries belonging to the outer projection.
+    if recorded_plan {
+        match line.trim_ascii() {
+            b"trace: bloomery-plan-begin" => *depth += 1,
+            b"trace: bloomery-plan-end" => *depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        if *depth != 1 {
+            return None;
+        }
+        line.strip_prefix(b"trace: bloomery-plan ")
+    } else {
+        line.strip_prefix(b"trace: bloomery-selected ")
+    }
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-NIX-040"))]
+fn nested_plan_entries_stay_out_of_the_outer_queue() {
+    let mut depth = 0;
+    let mut message = |line| plan_message(line, true, &mut depth);
+    assert_eq!(message(b"trace: bloomery-plan-begin"), None);
+    assert_eq!(message(b"trace: bloomery-plan-begin"), None);
+    assert_eq!(message(b"trace: bloomery-plan nested"), None);
+    assert_eq!(message(b"trace: bloomery-plan-end"), None);
+    assert_eq!(message(b"trace: bloomery-plan outer"), Some(&b"outer"[..]));
+}
+
+fn streaming_output(
+    command: &mut std::process::Command,
+    input: Option<String>,
+    canceled: impl Fn() -> bool,
+    mut line: impl FnMut(&[u8]) + Send + 'static,
+) -> std::io::Result<std::process::Output> {
     use std::{
-        io::{self, Read, Write},
+        io::{self, BufRead, BufReader, Read, Write},
         process::{Output, Stdio},
         thread,
         time::Duration,
@@ -71,30 +238,42 @@ pub fn cancellable_input_output(
     if canceled() {
         return Err(io::ErrorKind::Interrupted.into());
     }
-    let mut child = command
-        .stdin(if input.is_some() {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        })
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()?;
+    let mut child = OwnedCommand::spawn(
+        command
+            .stdin(if input.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+    )?;
     // Descendants may keep descriptors open even after the child exits.
     // Owned threads detach on cancellation, including a blocked stdin writer.
-    let stdout = child.stdout.take().unwrap();
-    let stderr = child.stderr.take().unwrap();
-    let stdin = child.stdin.take();
+    let stdout = child.stdout().unwrap();
+    let stderr = child.stderr().unwrap();
+    let stdin = child.child.stdin.take();
     let out = thread::spawn(move || drain(stdout));
-    let err = thread::spawn(move || drain(stderr));
+    let err = thread::spawn(move || -> io::Result<Vec<u8>> {
+        let mut reader = BufReader::new(stderr);
+        let mut bytes = Vec::new();
+        loop {
+            let start = bytes.len();
+            if reader.read_until(b'\n', &mut bytes)? == 0 {
+                return Ok(bytes);
+            }
+            line(&bytes[start..]);
+        }
+    });
     let writer = input.map(|data| thread::spawn(move || stdin.unwrap().write_all(data.as_bytes())));
     loop {
-        match child.try_wait() {
-            Ok(Some(status))
-                if out.is_finished()
-                    && err.is_finished()
-                    && writer.as_ref().is_none_or(|w| w.is_finished()) =>
-            {
+        // Keep the group leader waitable until all inherited pipes close,
+        // preventing PID reuse between leader exit and cancellation.
+        let drained = out.is_finished()
+            && err.is_finished()
+            && writer.as_ref().is_none_or(|w| w.is_finished());
+        match if drained { child.try_wait() } else { Ok(None) } {
+            Ok(Some(status)) => {
                 if let Some(writer) = writer {
                     writer.join().unwrap()?;
                 }
@@ -106,8 +285,7 @@ pub fn cancellable_input_output(
             }
             Ok(_) if !canceled() => thread::sleep(Duration::from_millis(10)),
             result => {
-                let _ = child.kill();
-                let _ = child.wait();
+                child.terminate();
                 result?;
                 return Err(io::ErrorKind::Interrupted.into());
             }

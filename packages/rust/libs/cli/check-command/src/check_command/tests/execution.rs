@@ -22,6 +22,7 @@ use std::sync::atomic::Ordering;
 #[cfg_attr(any(), bloomery("CLI-CHECK-RUN-007"))]
 #[cfg_attr(any(), bloomery("CLI-CHECK-RUN-008"))]
 #[cfg_attr(any(), bloomery("CLI-CHECK-RUN-018"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-NIX-047"))]
 fn traceability_failure_stops_nix_work_without_waiting_for_builds() {
     let (root, cache) = fixture(true);
     let requirement = root.join(".bloomery/specs/CLI/CHECK/requirements/CONTRACT.toml");
@@ -52,10 +53,8 @@ fn traceability_failure_stops_nix_work_without_waiting_for_builds() {
         .iter()
         .filter(|outcome| outcome.id.starts_with("nix:"))
         .collect::<Vec<_>>();
-    assert!(
-        nix.iter()
-            .all(|outcome| matches!(outcome.outcome, Outcome::Canceled | Outcome::NotRun))
-    );
+    assert_eq!(nix.len(), 2);
+    assert!(nix.iter().all(|outcome| outcome.outcome == Outcome::NotRun));
     assert!(backend.build_commands.load(Ordering::SeqCst) <= 1);
     let _ = fs::remove_dir_all(root);
     let _ = fs::remove_dir_all(cache);
@@ -185,6 +184,7 @@ fn default_jobs_are_positive_task_output_isolated_and_locks_are_unchanged() {
     let (root, cache) = fixture(true);
     let backend = FakeNix {
         names: vec!["one".to_owned(), "two".to_owned()],
+        unique_derivations: true,
         formatter_edits: vec![("formatted-source.rs".to_owned(), b"// formatted\n".to_vec())],
         ..FakeNix::default()
     };
@@ -312,6 +312,20 @@ fn fail_fast_retains_started_results_and_does_not_admit_queued_work() {
     assert_eq!(status, std::process::ExitCode::FAILURE);
     let result: Value = serde_json::from_slice(&stdout).expect("summary");
     assert!(result["result"]["counts"]["not_run"].as_u64().unwrap_or(0) > 0);
+    let record = RunStore::open(&root, Some(&cache))
+        .unwrap()
+        .latest()
+        .unwrap()
+        .0;
+    assert_eq!(
+        record
+            .outcomes
+            .iter()
+            .find(|o| o.id.ends_with(":queued"))
+            .unwrap()
+            .outcome,
+        Outcome::NotRun
+    );
     assert_eq!(backend.realizations.load(Ordering::SeqCst), 1);
     let _ = fs::remove_dir_all(root);
     let _ = fs::remove_dir_all(cache);
@@ -2513,6 +2527,7 @@ fn parallel_cutoff_lookups_hold_distinct_roots_through_batch() {
     let backend = FakeNix {
         names: vec!["one".into(), "two".into(), "three".into()],
         cutoff_overlap: true,
+        unique_derivations: true,
         ..cutoff_backend()
     };
     let mut args = request();
@@ -2541,4 +2556,54 @@ fn parallel_cutoff_lookups_hold_distinct_roots_through_batch() {
     );
     fs::remove_dir_all(root).unwrap();
     fs::remove_dir_all(cache).unwrap();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-NIX-047"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-NIX-048"))]
+fn plan_failure_stops_admission_without_canceling_siblings_or_claiming_a_log() {
+    let (root, cache) = fixture(true);
+    let backend = FakeNix {
+        names: vec!["bad".into(), "queued".into()],
+        plan_eval_failures: vec!["bad".into()],
+        ..Default::default()
+    };
+    let mut args = request();
+    args.fail_fast = true;
+    args.selectors = vec!["nix:*".into()];
+    let (status, _, _) = invoke(args, &root, &cache, &backend, true);
+    assert_eq!(status, std::process::ExitCode::FAILURE);
+    let record = RunStore::open(&root, Some(&cache))
+        .unwrap()
+        .latest()
+        .unwrap()
+        .0;
+    let queued = record
+        .outcomes
+        .iter()
+        .find(|o| o.id.ends_with(":queued"))
+        .unwrap();
+    assert_eq!(queued.outcome, Outcome::NotRun);
+    assert!(queued.logs.is_empty());
+    assert_eq!(backend.build_commands.load(Ordering::SeqCst), 0);
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(cache).unwrap();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-NIX-045"))]
+fn worker_panics_become_operational_errors() {
+    for worker in ["planning", "build"] {
+        let (root, cache) = fixture(true);
+        let backend = FakeNix {
+            names: vec!["web".into()],
+            panic_worker: Some(worker),
+            ..Default::default()
+        };
+        let (status, stdout, _) = invoke(request(), &root, &cache, &backend, true);
+        assert_eq!(status, std::process::ExitCode::from(2));
+        assert!(String::from_utf8_lossy(&stdout).contains(&format!("{worker} worker panicked")));
+        fs::remove_dir_all(root).unwrap();
+        fs::remove_dir_all(cache).unwrap();
+    }
 }

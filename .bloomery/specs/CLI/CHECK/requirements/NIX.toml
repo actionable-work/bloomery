@@ -165,7 +165,7 @@ design = "design/workspace-check.md#aggregate-realization"
 [requirements.ears]
 type = "ubiquitous"
 system = "bloomery check"
-action = "realize selected derivations in one batched invocation without requiring a generated aggregate or symlink check output"
+action = "realize selected derivations in bounded batches without requiring a generated aggregate or symlink check output"
 
 [[requirements]]
 id = "CLI-CHECK-NIX-020"
@@ -251,14 +251,14 @@ action = "associate the retained block with every selected check that resolves t
 
 [[requirements]]
 id = "CLI-CHECK-NIX-027"
-title = "Output validity is resolved once"
+title = "Final validity covers previously observed outputs"
 manual = false
 design = "design/workspace-check.md#batched-realization"
 
 [requirements.ears]
 type = "ubiquitous"
 system = "bloomery check"
-action = "query any selected outputs still missing validity evidence once after realization"
+action = "query all selected outputs after realization even when polling previously observed them as valid"
 
 [[requirements]]
 id = "CLI-CHECK-NIX-028"
@@ -353,3 +353,80 @@ title = "Native formatter check path comes from the catalog"
 manual = false
 design = "design/workspace-check.md#catalog-evaluation"
 ears = { type = "event", trigger = "no-write planning reads bloomeryPlan.<system>", system = "bloomery check", action = "take the core:treefmt-check derivation path from that system's catalog" }
+
+[[requirements]]
+id = "CLI-CHECK-NIX-040"
+title = "Realization overlaps planning"
+manual = false
+design = "design/workspace-check.md#batched-realization"
+ears = { type = "event", trigger = "a selected derivation path becomes available after formatting", system = "bloomery check", action = "admit it to realization without waiting for unrelated plan evaluations" }
+
+[[requirements]]
+id = "CLI-CHECK-NIX-041"
+title = "Long dependency chains lead admission"
+manual = false
+design = "design/workspace-check.md#batched-realization"
+ears = { type = "event", trigger = "multiple derivations await admission", system = "bloomery check", action = "prioritize the longest estimated dependency chains using retained build times and reviewed duration and evaluation costs" }
+
+[[requirements]]
+id = "CLI-CHECK-NIX-042"
+title = "Short work retains capacity"
+manual = false
+design = "design/workspace-check.md#batched-realization"
+ears = { type = "event", trigger = "parallel admission has competing short and long checks", system = "bloomery check", action = "reserve one admission slot for the shortest pending work" }
+
+[[requirements]]
+id = "CLI-CHECK-NIX-043"
+title = "Cancellation terminates descendants"
+manual = false
+design = "design/workspace-check.md#batched-realization"
+ears = { type = "event", trigger = "an owned Nix command is canceled", system = "bloomery check", action = "terminate its process group including grandchildren" }
+
+[[requirements]]
+id = "CLI-CHECK-NIX-044"
+title = "Coalesce bursts after initial admission"
+manual = false
+design = "design/workspace-check.md#batched-realization"
+ears = { type = "event", trigger = "additional paths arrive rapidly after the initial build slots have launched", system = "bloomery check", action = "coalesce pending paths for at most 250 milliseconds or until planning completes" }
+
+[[requirements]]
+id = "CLI-CHECK-NIX-045"
+title = "Worker panics end the run"
+manual = false
+design = "design/workspace-check.md#batched-realization"
+ears = { type = "unwanted_behavior", trigger = "a planning or realization worker panics", system = "bloomery check", action = "return an operational error without waiting for a missing completion event" }
+
+[[requirements]]
+id = "CLI-CHECK-NIX-046"
+title = "Unmeasured checks use a typical estimate"
+manual = false
+design = "design/workspace-check.md#batched-realization"
+ears = { type = "event", trigger = "a ready check lacks a cost estimate", system = "bloomery check", action = "use the median known cost when available" }
+
+[[requirements]]
+id = "CLI-CHECK-NIX-047"
+title = "Internal stops preserve unrun outcomes"
+manual = false
+design = "design/workspace-check.md#batched-realization"
+ears = { type = "event", trigger = "admission stops without a user interrupt", system = "bloomery check", action = "report unfinished checks without failure evidence as not run" }
+
+[[requirements]]
+id = "CLI-CHECK-NIX-048"
+title = "Empty realization has no batch log"
+manual = false
+design = "design/workspace-check.md#batched-realization"
+ears = { type = "event", trigger = "realization has no derivations to launch", system = "bloomery check", action = "announce the build phase without referencing a nonexistent log" }
+
+[[requirements]]
+id = "CLI-CHECK-NIX-049"
+title = "Batch ready long chains together"
+manual = false
+design = "design/workspace-check.md#batched-realization"
+ears = { type = "event", trigger = "multiple long chains await admission", system = "bloomery check", action = "fill the primary batch with ready long chains up to its capacity" }
+
+[[requirements]]
+id = "CLI-CHECK-NIX-050"
+title = "Release the short slot after planning"
+manual = false
+design = "design/workspace-check.md#batched-realization"
+ears = { type = "event", trigger = "planning has finished and the short slot is available", system = "bloomery check", action = "admit pending long chains in the same batch after the shortest chains" }

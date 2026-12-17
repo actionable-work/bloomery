@@ -1,6 +1,6 @@
 use super::catalog::{
-    BatchOptions, BatchRealization, CheckPlan, NixBackend, NixTaskResult, RecordedFormatter,
-    SystemCatalog, TREEFMT_CHECK_ATTRIBUTE, nix_check_id,
+    BatchRealization, CheckPlan, NixBackend, NixTaskResult, RecordedFormatter, SystemCatalog,
+    TREEFMT_CHECK_ATTRIBUTE, nix_check_id,
 };
 use super::command::{
     Catalog, CheckArgs, CheckContext, CheckError, PlannedCatalog, discover_for_selection,
@@ -27,8 +27,7 @@ use bloomery_check_selection::generated::{
     Inventory, prune_evaluation_decisions, read_evaluation_decisions,
 };
 use bloomery_check_selection::selection::{
-    formatted_plan, host_catalog, prepare_selection, publish_valid_checks,
-    realize_observing_checks, validate_selected_outputs,
+    host_catalog, prepare_selection, publish_valid_checks, validate_selected_outputs,
 };
 use bloomery_cli_types::EvalCosts;
 use bloomery_model::{Diagnostic, sort_diagnostics as sort_model_diagnostics};
@@ -864,7 +863,7 @@ enum InitialTaskResult {
     },
     Evaluation(Result<ReviewResult, String>),
     NixBatch {
-        log: String,
+        log: Option<String>,
         result: BatchRealization,
     },
 }
@@ -1093,52 +1092,33 @@ fn plan_and_build(
     ready: mpsc::Sender<ProfilePlan>,
     cancellation: CancellationToken,
 ) -> InitialTask {
-    let planned = if context.no_write {
-        &prepared.planned
-    } else {
-        match formatted_plan(
-            context.root,
-            &prepared.catalog,
-            &prepared.selected,
-            context.backend,
-        ) {
-            Ok(plan) => *refreshed = plan,
-            Err(error) => return batch_error(error),
-        }
-        refreshed
+    let run = bloomery_check_realization::Realization {
+        backend: context.backend,
+        store: &prepared.store,
+        allocation: &prepared.allocation,
+        selected: &prepared.selected,
+        catalog: &prepared.catalog,
+        preflight: context.no_write.then_some(&prepared.planned),
+        duration_path: &prepared.policies.duration_path,
+        jobs: prepared.jobs,
+        push_roots: &prepared.push_roots,
+        cutoff: (!prepared.bypass_cutoff).then_some(&prepared.cutoff),
+        background: prepared.policies.eval_mode.background(),
+        options: super::catalog::BatchOptions {
+            fail_fast,
+            rebuild: prepared.policies.init_durations,
+        },
     };
-    let profiling = cancellation.child();
-    sink.emit(ProgressEvent::BuildStarted);
-    let valid: BTreeSet<_> = planned
-        .plans
-        .iter()
-        .filter(|(_, plan)| plan.derivation.is_some())
-        .map(|(id, _)| id.clone())
-        .collect();
-    if !valid.is_empty() && (valid.len() == planned.plans.len() || !fail_fast) {
-        let _ = ready.send((profiling.clone(), valid));
-    }
-    drop(ready);
-    let batch = run_batch(context, prepared, planned, fail_fast, sink, cancellation);
-    if let InitialTaskResult::NixBatch { result, .. } = &batch.result
-        && (result.canceled
-            || result.operational_error.is_some()
-            || ((fail_fast || prepared.policies.eval_mode.background())
-                && !result.failures.is_empty()))
-    {
-        profiling.cancel();
-    }
-    batch
-}
-
-fn batch_error(error: String) -> InitialTask {
+    let result = run.execute(sink, refreshed, ready, cancellation);
     InitialTask {
         result: InitialTaskResult::NixBatch {
-            log: String::new(),
-            result: BatchRealization {
-                operational_error: Some(error),
-                ..Default::default()
-            },
+            log: prepared
+                .allocation
+                .directory
+                .join("logs/nix-batch.log")
+                .is_file()
+                .then(|| "logs/nix-batch.log".into()),
+            result,
         },
     }
 }
@@ -1212,84 +1192,6 @@ fn wait_for_plan(
         }
     }
     None
-}
-
-fn run_batch(
-    context: &CheckContext<'_>,
-    prepared: &PreparedCheckRun,
-    planned: &PlannedCatalog,
-    fail_fast: bool,
-    sink: &ProgressSink,
-    cancellation: CancellationToken,
-) -> InitialTask {
-    let roots = prepared.allocation.directory.join("cutoff-roots");
-    let cutoff = prepared.cutoff.get_or_init(|| {
-        if prepared.bypass_cutoff {
-            Cutoff::default()
-        } else {
-            Cutoff::lookup(
-                context.backend,
-                &prepared.store,
-                planned,
-                &prepared.selected,
-                &roots,
-                prepared.jobs,
-                &cancellation,
-            )
-        }
-    });
-    cutoff.emit_hits(sink);
-    let (batch_plans, checks) = cutoff.batch(planned);
-    prepared
-        .push_roots
-        .get_or_init(|| checks.keys().cloned().collect());
-    let output_metadata = planned
-        .outputs_by_derivation
-        .iter()
-        .flat_map(|(drv, paths)| paths.iter().map(move |path| (path.clone(), drv.clone())))
-        .collect();
-    sink.emit(ProgressEvent::DerivationMetadataAvailable);
-    for drv in checks.keys() {
-        sink.work(super::progress::DerivationEvent::Discovered { drv: drv.clone() });
-    }
-    if batch_plans
-        .iter()
-        .any(|p| p.derivation.is_some() && p.outputs.is_empty())
-    {
-        sink.emit(ProgressEvent::DerivationMetricsIncomplete);
-    }
-    let sink = sink.clone().with_metadata(checks, output_metadata);
-    let allocation = &prepared.allocation;
-    let backend = context.backend;
-    let root = context.root;
-    let init_durations = prepared.policies.init_durations;
-    let log_name = "nix-batch.log";
-    let result = match allocation.prepare_log(log_name) {
-        Ok(_) if batch_plans.is_empty() => BatchRealization::default(),
-        Ok(log_path) => realize_observing_checks(
-            backend,
-            root,
-            &batch_plans,
-            BatchOptions {
-                fail_fast,
-                rebuild: init_durations,
-            },
-            &log_path,
-            cancellation,
-            &sink,
-        ),
-        Err(message) => BatchRealization {
-            operational_error: Some(message),
-            ..BatchRealization::default()
-        },
-    };
-    let _ = std::fs::remove_dir_all(roots);
-    InitialTask {
-        result: InitialTaskResult::NixBatch {
-            log: format!("logs/{log_name}"),
-            result,
-        },
-    }
 }
 
 fn collect_timings(
@@ -1393,7 +1295,7 @@ fn execute_selected(
         &nix_checks,
         plans,
         backend,
-        std::mem::take(&mut reduction.batch.observed_valid),
+        BTreeSet::new(),
         &mut operational_error,
     );
     publish_valid_checks(plans.values(), &valid, &sink);
@@ -1867,7 +1769,7 @@ fn reduce_batch_result(state: ScheduledState<InitialTask>, reduction: &mut Initi
     match state {
         ScheduledState::Completed(task) => {
             if let InitialTaskResult::NixBatch { log, result } = task.result {
-                reduction.batch_log = Some(log);
+                reduction.batch_log = log;
                 reduction.batch = result;
             }
         }
@@ -2055,6 +1957,22 @@ fn apply_nix_plan(
         Outcome::Passed
     } else if inputs.batch_canceled {
         Outcome::Canceled
+    } else if inputs.batch.stopped {
+        Outcome::NotRun
+    } else if inputs.batch.failures.is_empty() && inputs.batch.operational_error.is_none() {
+        let error = super::catalog::PlanError {
+            code: "MissingCheckOutput".into(),
+            message: format!(
+                "Outputs of {derivation} are missing after realization. Run the check again."
+            ),
+        };
+        failures.push(nix_plan_failure(
+            id,
+            &error,
+            inputs.batch_log.clone(),
+            failures.len(),
+        ));
+        Outcome::Failed
     } else {
         Outcome::NotRun
     };

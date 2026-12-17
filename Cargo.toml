@@ -15,6 +15,7 @@ bloomery-check-catalog = { default-features = false, path = "packages/rust/libs/
 bloomery-check-command = { default-features = false, path = "packages/rust/libs/cli/check-command" }
 bloomery-check-health = { default-features = false, path = "packages/rust/libs/cli/check-health" }
 bloomery-check-output = { default-features = false, path = "packages/rust/libs/cli/check-output" }
+bloomery-check-realization = { default-features = false, path = "packages/rust/libs/cli/check-realization" }
 bloomery-check-retrieval = { default-features = false, path = "packages/rust/libs/cli/check-retrieval" }
 bloomery-check-selection = { default-features = false, path = "packages/rust/libs/cli/check-selection" }
 bloomery-check-storage = { default-features = false, path = "packages/rust/libs/cli/check-storage" }
