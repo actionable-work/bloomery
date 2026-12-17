@@ -466,20 +466,30 @@
     hasLibrary = libraryAvailable;
   };
 
-  # Normalize a Cargo.lock git source string into the fetch metadata used to
-  # obtain the crate. The result depends only on the locked URL and revision.
+  # Cargo pins the commit after #. Use its selector only to scope the fetch.
   parseGitSource = srcStr: let
-    noPrefix = lib.removePrefix "git+" srcStr;
-    parts = lib.splitString "#" noPrefix;
-    urlAndParams = builtins.elemAt parts 0;
-    rev =
-      if builtins.length parts > 1
-      then builtins.elemAt parts 1
-      else null;
-    url = builtins.head (lib.splitString "?" urlAndParams);
-  in {
-    inherit url rev;
-  };
+    parts = lib.splitString "#" (lib.removePrefix "git+" srcStr);
+    location = lib.splitString "?" (builtins.head parts);
+    url = builtins.head location;
+    rev = lib.concatStringsSep "#" (builtins.tail parts);
+    query = lib.concatStringsSep "?" (builtins.tail location);
+    # Cargo may encode slashes in hierarchical branch and tag names.
+    selector = builtins.replaceStrings ["%2F" "%2f"] ["/" "/"] query;
+    scope =
+      if query == ""
+      then {}
+      else if lib.hasInfix "%" selector || lib.hasInfix "&" selector
+      then {allRefs = true;}
+      else if lib.hasPrefix "branch=" selector
+      then {ref = "refs/heads/" + lib.removePrefix "branch=" selector;}
+      else if lib.hasPrefix "tag=" selector
+      then {ref = "refs/tags/" + lib.removePrefix "tag=" selector;}
+      else if lib.hasPrefix "rev=refs/" selector
+      then {ref = lib.removePrefix "rev=" selector;}
+      # An opaque rev can be reachable only from a non-default branch.
+      else {allRefs = true;};
+  in
+    {inherit url rev;} // scope;
 
   # Source selection and compilation must agree on the library entrypoint.
   libraryEntrypoints = manifest: let

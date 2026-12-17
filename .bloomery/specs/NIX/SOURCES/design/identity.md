@@ -85,3 +85,10 @@ Exercise the following boundaries through paired derivation graphs.
 - Limit registry lock updates to consumers.
 - Preserve existing derivations when adding an unused member.
 - Invalidate build script execution on selected script or source edits.
+
+## Git fetch scope
+
+Fetch the locked commit through its Cargo branch or tag. Use the default
+branch for unqualified sources. Allow all refs for opaque revision selectors
+whose containing branch is unknown. Reject missing commit fragments before
+fetching and direct the user to `bloomery sync`.

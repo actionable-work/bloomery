@@ -28,10 +28,6 @@ pub async fn page_layout(
                 <title>(full_title)</title>
                 <link rel="icon" type="image/svg+xml" href=(BLOOMERY_FAVICON) />
                 <link rel="apple-touch-icon" href=(BLOOMERY_FAVICON) />
-                <link rel="preconnect" href="https://fonts.googleapis.com" />
-                <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
-                <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-                <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet" />
                 <link rel="stylesheet" href=(BLOOMERY_CSS) />
             </head>
             <body class="bloomery-shell">
@@ -48,23 +44,6 @@ pub async fn page_layout(
                 search_modal()
 
                 <script>(Unescaped::new_unchecked(r#"
-                    // Dynamically fetch GitHub stars
-                    (function fetchGitHubStars() {
-                        var badge = document.getElementById('github-stars-count');
-                        if (!badge) return;
-                        fetch('https://api.github.com/repos/actionable-work/bloomery')
-                            .then(function(r) { return r.json(); })
-                            .then(function(d) {
-                                if (d && typeof d.stargazers_count === 'number') {
-                                    var count = d.stargazers_count;
-                                    badge.textContent = count >= 1000 ? (count / 1000).toFixed(1) + 'k' : count;
-                                } else {
-                                    badge.textContent = '★';
-                                }
-                            })
-                            .catch(function() { badge.textContent = '★'; });
-                    })();
-
                     // Tab switching interactivity
                     document.addEventListener('click', function(e) {
                         var tab = e.target.closest('.tab-btn');
@@ -182,10 +161,10 @@ pub async fn page_layout(
                         var fNo = e.target.closest('#feedback-no');
                         var fContainer = e.target.closest('.feedback-actions');
                         if (fYes && fContainer) {
-                            fContainer.innerHTML = '<span style="color: var(--secondary); font-weight: 600; font-size: 0.9rem; display: flex; align-items: center; gap: 0.4rem;"><span class="material-symbols-outlined" style="font-size: 18px;">check_circle</span> Thank you for your feedback!</span>';
+                            fContainer.innerHTML = '<span style="color: var(--secondary); font-weight: 600; font-size: 0.9rem; display: flex; align-items: center; gap: 0.4rem;"><span aria-hidden="true" style="font-size: 18px;">✓</span> Thank you for your feedback!</span>';
                         }
                         if (fNo && fContainer) {
-                            fContainer.innerHTML = '<span style="color: var(--primary); font-weight: 600; font-size: 0.9rem; display: flex; align-items: center; gap: 0.4rem;"><span class="material-symbols-outlined" style="font-size: 18px;">info</span> Thank you! We will work to improve this page.</span>';
+                            fContainer.innerHTML = '<span style="color: var(--primary); font-weight: 600; font-size: 0.9rem; display: flex; align-items: center; gap: 0.4rem;"><span aria-hidden="true" style="font-size: 18px;">ⓘ</span> Thank you! We will work to improve this page.</span>';
                         }
                     });
                 "#))</script>
@@ -207,20 +186,18 @@ async fn site_header() -> Result<impl View> {
             </div>
             <div class="header-center">
                 <div class="quick-search-box">
-                    <span class="material-symbols-outlined" style="font-size: 18px;">"search"</span>
+                    <span aria-hidden="true" style="font-size: 18px;">"⌕"</span>
                     <span>"Quick search documentation..."</span>
                     <kbd class="search-kbd">"⌘K"</kbd>
                 </div>
             </div>
             <div class="header-right">
                 <div class="header-actions">
-                    <a href=(CONFIG.repo_url) target="_blank" rel="noopener noreferrer" class="header-action-btn" title="GitHub Repository & Stars">
-                        <span class="material-symbols-outlined" style="font-size: 16px; color: #f59e0b;">"star"</span>
+                    <a href=(CONFIG.repo_url) target="_blank" rel="noopener noreferrer" class="header-action-btn" title="GitHub Repository">
                         <span>"GitHub"</span>
-                        <span id="github-stars-count" class="github-stars-badge" style="background: rgba(245, 158, 11, 0.15); color: #f59e0b; padding: 0.15rem 0.45rem; border-radius: 4px; font-size: 0.75rem; font-weight: 700; margin-left: 0.2rem;">"★"</span>
                     </a>
                     <a href=(CONFIG.discussions_url) target="_blank" rel="noopener noreferrer" class="header-action-btn" title="Discussions">
-                        <span class="material-symbols-outlined" style="font-size: 18px;">"forum"</span>
+                        <span aria-hidden="true" style="font-size: 18px;">"…"</span>
                         <span>"Discussions"</span>
                     </a>
                 </div>
@@ -235,62 +212,62 @@ async fn search_modal() -> Result<impl View> {
         <div id="search-modal" class="search-modal-backdrop" style="display: none;">
             <div class="search-modal-card">
                 <div class="search-input-row">
-                    <span class="material-symbols-outlined" style="color: var(--primary); font-size: 20px;">"search"</span>
+                    <span aria-hidden="true" style="color: var(--primary); font-size: 20px;">"⌕"</span>
                     <input type="text" id="docs-search-input" class="search-modal-input" placeholder="Search documentation, options, architecture..." autocomplete="off" />
                     <kbd class="search-kbd" id="close-search-btn" style="cursor: pointer;">"ESC"</kbd>
                 </div>
                 <div class="search-results-list" id="search-results">
                     <a href="/" class="search-result-item" data-keywords="overview philosophy nix cargo lock pure rlib">
-                        <span class="material-symbols-outlined result-icon">"home"</span>
+                        <span class="result-icon" aria-hidden="true">"⌂"</span>
                         <div>
                             <div class="result-title">"Introduction & Philosophy"</div>
                             <div class="result-desc">"Pure Nix Rust engine, zero Cargo overhead, and core principles"</div>
                         </div>
                     </a>
                     <a href="/quickstart" class="search-result-item" data-keywords="quickstart flake mkflake config toml lock shell">
-                        <span class="material-symbols-outlined result-icon">"rocket_launch"</span>
+                        <span class="result-icon" aria-hidden="true">"↗"</span>
                         <div>
                             <div class="result-title">"Quickstart & Configuration"</div>
                             <div class="result-desc">"Config-driven flake.nix, .bloomery/config.toml, and lock commands"</div>
                         </div>
                     </a>
                     <a href="/architecture" class="search-result-item" data-keywords="architecture dag zero-ifd build.rs assets rlib dependencies">
-                        <span class="material-symbols-outlined result-icon">"account_tree"</span>
+                        <span class="result-icon" aria-hidden="true">"⑂"</span>
                         <div>
                             <div class="result-title">"Architecture & Internals"</div>
                             <div class="result-desc">"Zero-IFD resolution, per-crate DAGs, and build script sandboxing"</div>
                         </div>
                     </a>
                     <a href="/profiles" class="search-result-item" data-keywords="profiles lto optlevel panic codegenunits strip debuginfo targetcpu">
-                        <span class="material-symbols-outlined result-icon">"tune"</span>
+                        <span class="result-icon" aria-hidden="true">"⚙"</span>
                         <div>
                             <div class="result-title">"Strongly-Typed Profiles"</div>
                             <div class="result-desc">"LTO, codegen units, panic strategies, and profile.dev settings"</div>
                         </div>
                     </a>
                     <a href="/api" class="search-result-item" data-keywords="api schema config toml mkflake toolchain source flags checks">
-                        <span class="material-symbols-outlined result-icon">"menu_book"</span>
+                        <span class="result-icon" aria-hidden="true">"▥"</span>
                         <div>
                             <div class="result-title">"mkFlake Config API"</div>
                             <div class="result-desc">"Categorized config.toml reference for sources, toolchain, flags"</div>
                         </div>
                     </a>
                     <a href="/overrides" class="search-result-item" data-keywords="overrides fileset assets assetdirs openssl sys-crates env">
-                        <span class="material-symbols-outlined result-icon">"settings_input_component"</span>
+                        <span class="result-icon" aria-hidden="true">"⚙"</span>
                         <div>
                             <div class="result-title">"Colocated overrides.nix"</div>
                             <div class="result-desc">"overrides.nix, native C libraries, and asset pipelines"</div>
                         </div>
                     </a>
                     <a href="/matrix" class="search-result-item" data-keywords="matrix tests workspaces verification axum mklib edge-cases">
-                        <span class="material-symbols-outlined result-icon">"fact_check"</span>
+                        <span class="result-icon" aria-hidden="true">"✓"</span>
                         <div>
                             <div class="result-title">"Verification Matrix"</div>
                             <div class="result-desc">"6 dedicated test workspaces running automated checks in CI"</div>
                         </div>
                     </a>
                     <a href="/benchmarks" class="search-result-item" data-keywords="benchmarks comparison crane crate2nix dream2nix naersk nix-cargo-integration rustPlatform cache ci speed">
-                        <span class="material-symbols-outlined result-icon">"query_stats"</span>
+                        <span class="result-icon" aria-hidden="true">"↗"</span>
                         <div>
                             <div class="result-title">"Architectural Benchmarks"</div>
                             <div class="result-desc">"Weekly Nix Rust builder comparisons"</div>

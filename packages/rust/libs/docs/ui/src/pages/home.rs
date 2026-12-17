@@ -18,7 +18,7 @@ pub async fn home() -> Result<impl View, Error> {
                 <div class="doc-meta-bar">
                     <div class="breadcrumbs">
                         <a href="/" class="breadcrumb-link" style="display: flex; align-items: center; gap: 0.25rem;">
-                            <span class="material-symbols-outlined" style="font-size: 15px;">"folder"</span>
+                            <span aria-hidden="true" style="font-size: 15px;">"▤"</span>
                             <span>"Docs"</span>
                         </a>
                         <span class="breadcrumb-sep">"/"</span>
@@ -28,7 +28,7 @@ pub async fn home() -> Result<impl View, Error> {
                     </div>
                     <div class="meta-badges">
                         <span class="meta-pill">
-                            <span class="material-symbols-outlined" style="font-size: 14px;">"schedule"</span>
+                            <span aria-hidden="true" style="font-size: 14px;">"◷"</span>
                             "5 min read"
                         </span>
                         <span class="meta-pill" style="color: var(--text-dim);">
@@ -36,7 +36,7 @@ pub async fn home() -> Result<impl View, Error> {
                             "v0.1.0"
                         </span>
                         <a href="https://github.com/actionable-work/bloomery" target="_blank" rel="noopener noreferrer" class="meta-edit-btn" title="View repository on GitHub">
-                            <span class="material-symbols-outlined" style="font-size: 14px;">"code"</span>
+                            <span aria-hidden="true" style="font-size: 14px;">"‹/›"</span>
                             "GitHub"
                         </a>
                     </div>

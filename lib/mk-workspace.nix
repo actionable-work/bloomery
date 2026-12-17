@@ -7,7 +7,7 @@
   treefmtNix ? null,
   # Seam for the pinned-Git fetch so source-isolation tests can exercise the
   # production selection and build branch against a deterministic local tree.
-  gitFetch ? args: builtins.fetchGit (args // {allRefs = true;}),
+  gitFetch ? builtins.fetchGit,
 }: let
   builders = import ./builders {inherit pkgs lib tools;};
   workspace = import ./workspace {inherit pkgs lib;};
@@ -487,11 +487,12 @@ in
 
     # Only descend through actual directories within the pinned checkout.
     fetchGitCrate = pkg: let
-      inherit (workspace.sources.parseGitSource pkg.source) url rev;
+      fetchArgs = workspace.sources.parseGitSource pkg.source;
+      inherit (fetchArgs) url rev;
       subdir = lockManifest.packages.${pkg.id}.git-subdir or null;
-      fail = reason: throw "bloomery: Git package ${pkg.name} from ${url} at ${rev}: ${reason}; run bloomery sync";
+      fail = reason: throw "bloomery: Git package ${pkg.name} from ${url}${lib.optionalString (rev != "") " at ${rev}"}: ${reason}; run bloomery sync";
       # fetchGit returns an attrset, while filesets require a path.
-      repo = /. + builtins.unsafeDiscardStringContext (toString (gitFetch {inherit url rev;}));
+      repo = /. + builtins.unsafeDiscardStringContext (toString (gitFetch fetchArgs));
       parts =
         if subdir == "."
         then []
@@ -510,7 +511,9 @@ in
         then {}
         else membersAt (builtins.dirOf dir);
     in
-      if !builtins.isString subdir || builtins.any (part: builtins.elem part ["" "." ".."]) parts
+      if rev == ""
+      then fail "missing locked Git revision in Cargo.lock"
+      else if !builtins.isString subdir || builtins.any (part: builtins.elem part ["" "." ".."]) parts
       then fail "missing or invalid git-subdir in bloomery.lock"
       else if (manifest.package.name or null) != pkg.name
       then fail "missing or mismatched ${subdir}/Cargo.toml"

@@ -22,7 +22,7 @@ pub async fn feature_cards() -> Result<impl View> {
         <div class="grid-features" id="key-features">
             <div class="feature-card">
                 <div class="feature-icon-wrapper primary">
-                    <span class="material-symbols-outlined">"folder_special"</span>
+                    <span aria-hidden="true">"▤"</span>
                 </div>
                 <h3 class="feature-title">"Zero-Config Cargo"</h3>
                 <p class="feature-body">
@@ -32,7 +32,7 @@ pub async fn feature_cards() -> Result<impl View> {
 
             <div class="feature-card">
                 <div class="feature-icon-wrapper secondary">
-                    <span class="material-symbols-outlined">"layers"</span>
+                    <span aria-hidden="true">"▤"</span>
                 </div>
                 <h3 class="feature-title">"Incremental Derivations"</h3>
                 <p class="feature-body">
@@ -42,7 +42,7 @@ pub async fn feature_cards() -> Result<impl View> {
 
             <div class="feature-card">
                 <div class="feature-icon-wrapper tertiary">
-                    <span class="material-symbols-outlined">"devices"</span>
+                    <span aria-hidden="true">"▣"</span>
                 </div>
                 <h3 class="feature-title">"Cross-Platform Matrices"</h3>
                 <p class="feature-body">
@@ -52,7 +52,7 @@ pub async fn feature_cards() -> Result<impl View> {
 
             <div class="feature-card">
                 <div class="feature-icon-wrapper primary">
-                    <span class="material-symbols-outlined">"terminal"</span>
+                    <span aria-hidden="true">"›_"</span>
                 </div>
                 <h3 class="feature-title">"Flake Native"</h3>
                 <p class="feature-body">
@@ -98,7 +98,7 @@ pub async fn code_tabs_showcase() -> Result<impl View> {
                     <div style="display: flex; align-items: center; gap: 0.75rem;">
                         <span style="font-family: var(--font-mono); font-size: 0.75rem; color: var(--text-dim);">"Nix 2.18+"</span>
                         <button class="code-copy-btn" id="copy-code-btn" data-copy="nix flake check" title="Copy code snippet">
-                            <span class="material-symbols-outlined" style="font-size: 16px;">"content_copy"</span>
+                            "Copy"
                         </button>
                     </div>
                 </div>
@@ -131,7 +131,7 @@ pub async fn code_tabs_showcase() -> Result<impl View> {
                         <div>"[2/4] evaluating workspace profile [release]"</div>
                         <div>"[3/4] compiling "<span style="color: var(--primary); font-weight: 600;">"tokio v1.38.0"</span>" via nix-store derivation"</div>
                         <div class="terminal-success">
-                            <span class="material-symbols-outlined" style="font-size: 14px;">"check_circle"</span>
+                            <span aria-hidden="true" style="font-size: 14px;">"✓"</span>
                             "[4/4] built derivation -> /nix/store/29df...-bloomery-0.1.0"
                         </div>
                     </div>
@@ -147,7 +147,7 @@ pub async fn architecture_diagram_card() -> Result<impl View> {
         <div class="architecture-card" id="graph">
             <div class="architecture-text">
                 <div style="display: flex; align-items: center; gap: 0.4rem; color: var(--secondary); font-size: 0.775rem; font-weight: 700; text-transform: uppercase;">
-                    <span class="material-symbols-outlined" style="font-size: 16px;">"account_tree"</span>
+                    <span aria-hidden="true" style="font-size: 16px;">"⑂"</span>
                     "Derivation Graph Flow"
                 </div>
                 <h3 class="feature-title">"Deterministic Workspace Slicing"</h3>
@@ -199,7 +199,7 @@ pub async fn metrics_banner() -> Result<impl View> {
                 <div class="metric-card">
                     <div class="metric-top">
                         <span>"CI Build Time"</span>
-                        <span class="material-symbols-outlined" style="color: var(--primary); font-size: 20px;">"speed"</span>
+                        <span aria-hidden="true" style="color: var(--primary); font-size: 20px;">"↗"</span>
                     </div>
                     <span class="metric-value primary">"-42%"</span>
                     <span class="metric-desc">"Average reduction in cold GitHub Actions runs"</span>
@@ -208,7 +208,7 @@ pub async fn metrics_banner() -> Result<impl View> {
                 <div class="metric-card">
                     <div class="metric-top">
                         <span>"Cachix Hit Rate"</span>
-                        <span class="material-symbols-outlined" style="color: var(--secondary); font-size: 20px;">"hub"</span>
+                        <span aria-hidden="true" style="color: var(--secondary); font-size: 20px;">"⊕"</span>
                     </div>
                     <span class="metric-value secondary">"94%"</span>
                     <span class="metric-desc">"Shared layer reuse across monorepo crates"</span>
@@ -217,7 +217,7 @@ pub async fn metrics_banner() -> Result<impl View> {
                 <div class="metric-card">
                     <div class="metric-top">
                         <span>"Code Overhead"</span>
-                        <span class="material-symbols-outlined" style="color: var(--tertiary); font-size: 20px;">"code_blocks"</span>
+                        <span aria-hidden="true" style="color: var(--tertiary); font-size: 20px;">"{ }"</span>
                     </div>
                     <span class="metric-value tertiary">"0 LoC"</span>
                     <span class="metric-desc">"No generated Nix scaffolding checked into git"</span>
@@ -227,7 +227,7 @@ pub async fn metrics_banner() -> Result<impl View> {
             <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 1rem;">
                 <div class="feature-card" style="padding: 1.25rem;">
                     <div style="display: flex; align-items: center; gap: 0.5rem; color: var(--primary); font-weight: 700; font-size: 0.95rem;">
-                        <span class="material-symbols-outlined" style="font-size: 18px;">"verified"</span>
+                        <span aria-hidden="true" style="font-size: 18px;">"✓"</span>
                         "Fine-Grained Derivations"
                     </div>
                     <p style="font-size: 0.85rem; color: var(--text-muted); line-height: 1.55;">
@@ -237,7 +237,7 @@ pub async fn metrics_banner() -> Result<impl View> {
 
                 <div class="feature-card" style="padding: 1.25rem;">
                     <div style="display: flex; align-items: center; gap: 0.5rem; color: var(--secondary); font-weight: 700; font-size: 0.95rem;">
-                        <span class="material-symbols-outlined" style="font-size: 18px;">"shield"</span>
+                        <span aria-hidden="true" style="font-size: 18px;">"◆"</span>
                         "No Drift Risks"
                     </div>
                     <p style="font-size: 0.85rem; color: var(--text-muted); line-height: 1.55;">
@@ -247,7 +247,7 @@ pub async fn metrics_banner() -> Result<impl View> {
 
                 <div class="feature-card" style="padding: 1.25rem;">
                     <div style="display: flex; align-items: center; gap: 0.5rem; color: var(--tertiary); font-weight: 700; font-size: 0.95rem;">
-                        <span class="material-symbols-outlined" style="font-size: 18px;">"fingerprint"</span>
+                        <span aria-hidden="true" style="font-size: 18px;">"#"</span>
                         "Cryptographic SRI Hashes"
                     </div>
                     <p style="font-size: 0.85rem; color: var(--text-muted); line-height: 1.55;">
@@ -273,7 +273,7 @@ pub async fn next_steps_cards() -> Result<impl View> {
                     <div class="next-card-top">
                         <div class="next-card-meta primary">
                             <span>"Architecture Guide"</span>
-                            <span class="material-symbols-outlined" style="font-size: 18px;">"arrow_forward"</span>
+                            <span aria-hidden="true" style="font-size: 18px;">"→"</span>
                         </div>
                         <h4 class="next-card-title">"Configuring Workspaces"</h4>
                         <p class="next-card-desc">
@@ -291,7 +291,7 @@ pub async fn next_steps_cards() -> Result<impl View> {
                     <div class="next-card-top">
                         <div class="next-card-meta secondary">
                             <span>"Production Guide"</span>
-                            <span class="material-symbols-outlined" style="font-size: 18px;">"arrow_forward"</span>
+                            <span aria-hidden="true" style="font-size: 18px;">"→"</span>
                         </div>
                         <h4 class="next-card-title">"Strongly-Typed Profiles"</h4>
                         <p class="next-card-desc">
@@ -321,16 +321,16 @@ pub async fn feedback_box() -> Result<impl View> {
             </div>
             <div class="feedback-actions" id="feedback-container">
                 <button class="feedback-btn" id="feedback-yes" title="Yes, helpful">
-                    <span class="material-symbols-outlined" style="font-size: 16px; color: var(--secondary);">"thumb_up"</span>
+                    <span aria-hidden="true" style="font-size: 16px; color: var(--secondary);">"✓"</span>
                     <span>"Yes"</span>
                 </button>
                 <button class="feedback-btn" id="feedback-no" title="Needs improvement">
-                    <span class="material-symbols-outlined" style="font-size: 16px; color: var(--error);">"thumb_down"</span>
+                    <span aria-hidden="true" style="font-size: 16px; color: var(--error);">"×"</span>
                     <span>"No"</span>
                 </button>
                 <span style="opacity: 0.3; margin: 0 0.25rem;">"|"</span>
                 <a href=(CONFIG.issues_url) target="_blank" rel="noopener noreferrer" style="font-size: 0.85rem; color: var(--text-dim); display: flex; align-items: center; gap: 0.35rem;">
-                    <span class="material-symbols-outlined" style="font-size: 16px;">"bug_report"</span>
+                    <span aria-hidden="true" style="font-size: 16px;">"⚑"</span>
                     <span>"Report issue"</span>
                 </a>
             </div>

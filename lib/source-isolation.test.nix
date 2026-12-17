@@ -472,6 +472,28 @@ in {
     };
   };
 
+  # NIX-SOURCES-IDENTITY-035 / NIX-SOURCES-IDENTITY-036
+  testGitFetchScopes = let
+    url = "https://example.com/acme/thing";
+    rev = "0123456789abcdef0123456789abcdef01234567";
+    fetch = selector: sources.parseGitSource "git+${url}${selector}#${rev}";
+    pin = {inherit url rev;};
+  in {
+    expr = map fetch ["" "?branch=fix%2Fissue" "?tag=v1" "?rev=refs/heads/topic" "?rev=${rev}"];
+    expected = [
+      pin
+      (pin // {ref = "refs/heads/fix/issue";})
+      (pin // {ref = "refs/tags/v1";})
+      (pin // {ref = "refs/heads/topic";})
+      (pin // {allRefs = true;})
+    ];
+  };
+
+  testGitSourceWithoutRevision = {
+    expr = (sources.parseGitSource "git+https://example.com/acme/thing?branch=main").rev;
+    expected = "";
+  };
+
   # NIX-SOURCES-IDENTITY-009
   testExternalDependenciesRemainIndependentOfLocalContent = {
     expr = {
@@ -483,6 +505,7 @@ in {
         == {
           url = "https://example.com/acme/thing";
           rev = "0123456789abcdef";
+          ref = "refs/heads/main";
         };
       gitSourceSelectsNestedCrate =
         lib.hasSuffix "/gitdep" (toString gitBase.crates."gitdep-1.0.0".src);

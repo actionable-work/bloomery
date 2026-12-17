@@ -22,15 +22,15 @@ pub async fn hero_banner() -> Result<impl View> {
 
             <div class="hero-actions">
                 <a href="/docs/quickstart" class="btn-primary">
-                    <span class="material-symbols-outlined" style="font-size: 18px;">"terminal"</span>
+                    <span aria-hidden="true" style="font-size: 18px;">"›_"</span>
                     <span>"Get Started"</span>
                 </a>
                 <a href="/benchmarks" class="btn-secondary">
-                    <span class="material-symbols-outlined" style="font-size: 18px;">"query_stats"</span>
+                    <span aria-hidden="true" style="font-size: 18px;">"↗"</span>
                     <span>"Benchmarks"</span>
                 </a>
                 <button class="copy-cmd-pill" id="copy-nix-eval" data-copy="nix flake check" title="Copy CLI check command">
-                    <span class="material-symbols-outlined" style="font-size: 16px; color: var(--secondary);">"content_copy"</span>
+                    <span style="font-size: 16px; color: var(--secondary);">"Copy"</span>
                     <code>"nix flake check"</code>
                 </button>
             </div>
