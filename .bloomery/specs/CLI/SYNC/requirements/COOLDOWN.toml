@@ -153,3 +153,143 @@ title = "Cargo yank retry"
 manual = false
 design = "design/sync.md#registry-releases"
 ears = { type = "event", trigger = "Cargo reports a version is yanked and precise repair succeeds", system = "bloomery sync", action = "repeat the broad update and enforce release policy again" }
+
+[[requirements]]
+id = "CLI-SYNC-COOLDOWN-023"
+title = "Persistent releases"
+manual = false
+design = "design/sync.md#registry-releases"
+ears = { type = "ubiquitous", system = "bloomery sync", action = "reuse fresh per-crate releases across invocations in the user cache" }
+
+[[requirements]]
+id = "CLI-SYNC-COOLDOWN-024"
+title = "Cache capacity"
+manual = false
+design = "design/sync.md#registry-releases"
+ears = { type = "ubiquitous", system = "bloomery sync", action = "retain at most 2048 release entries" }
+
+[[requirements]]
+id = "CLI-SYNC-COOLDOWN-025"
+title = "Sparse additions"
+manual = false
+design = "design/sync.md#registry-releases"
+ears = { type = "ubiquitous", system = "bloomery sync", action = "refresh cached histories missing a sparse version" }
+
+[[requirements]]
+id = "CLI-SYNC-COOLDOWN-026"
+title = "Required versions"
+manual = false
+design = "design/sync.md#registry-releases"
+ears = { type = "ubiquitous", system = "bloomery sync", action = "refresh cached histories missing the requested version" }
+
+[[requirements]]
+id = "CLI-SYNC-COOLDOWN-027"
+title = "Release expiry"
+manual = false
+design = "design/sync.md#registry-releases"
+ears = { type = "ubiquitous", system = "bloomery sync", action = "refresh online release histories after one hour" }
+
+[[requirements]]
+id = "CLI-SYNC-COOLDOWN-028"
+title = "Plain snapshot"
+manual = false
+design = "design/sync.md#registry-releases"
+ears = { type = "ubiquitous", system = "bloomery sync", action = "avoid API requests for unchanged pins with complete local metadata" }
+
+[[requirements]]
+id = "CLI-SYNC-COOLDOWN-029"
+title = "Sparse yanks"
+manual = false
+design = "design/sync.md#registry-releases"
+ears = { type = "ubiquitous", system = "bloomery sync", action = "prefer sparse yank flags on hits and misses and use API flags only for unindexed versions" }
+
+[[requirements]]
+id = "CLI-SYNC-COOLDOWN-030"
+title = "Shared spacing"
+manual = false
+design = "design/sync.md#registry-releases"
+ears = { type = "ubiquitous", system = "bloomery sync", action = "space versions requests at least one second apart across processes sharing a user cache" }
+
+[[requirements]]
+id = "CLI-SYNC-COOLDOWN-031"
+title = "Server delay"
+manual = false
+design = "design/sync.md#registry-releases"
+ears = { type = "ubiquitous", system = "bloomery sync", action = "respect Retry-After on HTTP 429 and 5xx" }
+
+[[requirements]]
+id = "CLI-SYNC-COOLDOWN-032"
+title = "Retry schedule"
+manual = false
+design = "design/sync.md#registry-releases"
+ears = { type = "ubiquitous", system = "bloomery sync", action = "retry throttled or unavailable requests with exponential backoff and jitter" }
+
+[[requirements]]
+id = "CLI-SYNC-COOLDOWN-033"
+title = "Lookup deadline"
+manual = false
+design = "design/sync.md#registry-releases"
+ears = { type = "ubiquitous", system = "bloomery sync", action = "bound each lookup to sixty seconds and identify the crate and wait on exhaustion" }
+
+[[requirements]]
+id = "CLI-SYNC-COOLDOWN-034"
+title = "Client identification"
+manual = false
+design = "design/sync.md#registry-releases"
+ears = { type = "ubiquitous", system = "bloomery sync", action = "send the Bloomery name, version and public homepage as the user agent" }
+
+[[requirements]]
+id = "CLI-SYNC-COOLDOWN-035"
+title = "Offline history"
+manual = false
+design = "design/sync.md#registry-releases"
+ears = { type = "ubiquitous", system = "bloomery sync", action = "use cached releases offline even after expiry" }
+
+[[requirements]]
+id = "CLI-SYNC-COOLDOWN-036"
+title = "Sparse fallback"
+manual = false
+design = "design/sync.md#registry-releases"
+ears = { type = "ubiquitous", system = "bloomery sync", action = "warn and use sparse records with required publication times when HTTP 429 or 5xx exhausts the lookup deadline" }
+
+[[requirements]]
+id = "CLI-SYNC-COOLDOWN-037"
+title = "Bounded reservation"
+manual = false
+design = "design/sync.md#registry-releases"
+ears = { type = "ubiquitous", system = "bloomery sync", action = "cap shared waits at one hour while reporting the original server delay" }
+
+[[requirements]]
+id = "CLI-SYNC-COOLDOWN-038"
+title = "Reservation recovery"
+manual = false
+design = "design/sync.md#registry-releases"
+ears = { type = "ubiquitous", system = "bloomery sync", action = "replace unreadable reservation content with a one-second wait" }
+
+[[requirements]]
+id = "CLI-SYNC-COOLDOWN-039"
+title = "Temporary files"
+manual = false
+design = "design/sync.md#registry-releases"
+ears = { type = "ubiquitous", system = "bloomery sync", action = "remove stale temporary files during release cache pruning" }
+
+[[requirements]]
+id = "CLI-SYNC-COOLDOWN-040"
+title = "Stable publication"
+manual = false
+design = "design/sync.md#registry-releases"
+ears = { type = "ubiquitous", system = "bloomery sync", action = "prefer locked publication times for unchanged pins over sparse timestamps" }
+
+[[requirements]]
+id = "CLI-SYNC-COOLDOWN-041"
+title = "Cache recovery"
+manual = false
+design = "design/sync.md#registry-releases"
+ears = { type = "ubiquitous", system = "bloomery sync", action = "refetch corrupt online release histories" }
+
+[[requirements]]
+id = "CLI-SYNC-COOLDOWN-042"
+title = "Incomplete fallback"
+manual = false
+design = "design/sync.md#registry-releases"
+ears = { type = "ubiquitous", system = "bloomery sync", action = "fail when a required sparse publication time is unavailable after retry exhaustion" }
