@@ -10,10 +10,8 @@ fn digest(value: &Value) -> String {
     format!("{:x}", Sha256::digest(value.to_string()))
 }
 
-fn object(value: &Value) -> Result<&Map<String, Value>, String> {
-    value
-        .as_object()
-        .ok_or_else(|| "incomplete derivation metadata".to_owned())
+fn object(value: &Value) -> Result<&Map<String, Value>, &'static str> {
+    value.as_object().ok_or("incomplete derivation metadata")
 }
 
 /// Only ancestors of a boundary need new identities. Keep every unrelated
@@ -50,13 +48,24 @@ pub fn key(
             }
         } else if visited.insert(name) {
             pending.push((name, true));
-            for dep in object(&graph[name]["inputs"]["drvs"])?.keys() {
-                pending.push((dep, false));
-            }
+            let deps = object(&graph[name]["inputs"]["drvs"])?;
+            pending.extend(deps.keys().map(|dep| (dep.as_str(), false)));
         }
     }
     let hash = hashes.get(root).ok_or("unresolved check graph")?;
     Ok(digest(&json!(["cutoff-v1", system, id, hash, packages])))
+}
+
+// Only graph-provided store basenames are unique enough to replace in arbitrary text.
+fn output_basename(info: &Value) -> Result<&str, String> {
+    let path = info["path"].as_str().ok_or("missing output path")?;
+    let (hash, name) = path.split_once('-').ok_or("invalid output basename")?;
+    const BASE32: &[u8] = b"0123456789abcdfghijklmnpqrsvwxyz";
+    let valid = hash.len() == 32 && hash.bytes().all(|b| BASE32.contains(&b));
+    if !valid || name.is_empty() || name.contains('/') {
+        return Err("invalid output basename".into());
+    }
+    Ok(path)
 }
 
 fn normalized_hash(
@@ -68,26 +77,24 @@ fn normalized_hash(
     if !edges.keys().any(|d| hashes.contains_key(d.as_str())) {
         return Ok(None);
     }
-    let mut node = graph[name].clone();
-    node["inputs"]["drvs"] = Value::Null;
     let mut references = BTreeMap::new();
     let mut normalized = Vec::new();
     for (drv, edge) in edges {
         if let Some(hash) = hashes.get(drv.as_str()) {
             normalized.push(json!(["normalized", hash, edge]).to_string());
             for (output, info) in object(&graph[drv]["outputs"])? {
-                let path = info["path"].as_str().ok_or("missing input path")?;
-                references.insert(format!("/nix/store/{path}"), json!([hash, output]));
+                references.insert(output_basename(info)?, json!([hash, output]));
             }
         } else {
             normalized.push(json!(["original", drv, edge]).to_string());
         }
     }
     normalized.sort();
+    let mut node = graph[name].clone();
+    node["inputs"]["drvs"] = Value::Null;
     // The check's own output paths also change with its input addresses.
     for (output, info) in object(&graph[name]["outputs"])? {
-        let path = info["path"].as_str().ok_or("missing output path")?;
-        references.insert(format!("/nix/store/{path}"), json!(["self", output]));
+        references.insert(output_basename(info)?, json!(["self", output]));
         node["outputs"][output]["path"] = Value::Null;
     }
     // Literal NUL cannot occur in serialized JSON. Delimit substitutions so
@@ -101,7 +108,8 @@ fn normalized_hash(
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn fixture(edit: &str, nar: &str, script: &str, wrapped: bool, system: &str) -> String {
+    fn fixture(edit: u32, nar: &str, script: &str, wrapped: bool, system: &str) -> String {
+        let edit = format!("{edit:032}");
         let mut graph = json!({});
         let mut child = "".to_owned();
         for name in ["server", "wrapper", "check"] {
@@ -114,7 +122,7 @@ mod tests {
                 inputs[&child] = json!({"outputs":["out"]});
             }
             let src = match name {
-                "server" => edit,
+                "server" => &edit,
                 "check" => script,
                 _ => "wrapper",
             };
@@ -138,40 +146,40 @@ mod tests {
     #[cfg_attr(any(), bloomery("CLI-CHECK-CUTOFF-002"))]
     fn cutoff_ignores_upstream_comments() {
         assert_eq!(
-            fixture("before", "a", "test", false, "linux"),
-            fixture("comment", "a", "test", false, "linux")
+            fixture(1, "a", "test", false, "linux"),
+            fixture(2, "a", "test", false, "linux")
         );
     }
     #[test]
     #[cfg_attr(any(), bloomery("CLI-CHECK-CUTOFF-003"))]
     fn cutoff_tracks_binary_bytes() {
         assert_ne!(
-            fixture("before", "a", "test", false, "linux"),
-            fixture("after", "b", "test", false, "linux")
+            fixture(1, "a", "test", false, "linux"),
+            fixture(2, "b", "test", false, "linux")
         );
     }
     #[test]
     #[cfg_attr(any(), bloomery("CLI-CHECK-CUTOFF-004"))]
     fn cutoff_tracks_other_inputs() {
         assert_ne!(
-            fixture("before", "a", "test", true, "linux"),
-            fixture("before", "a", "new", true, "linux")
+            fixture(1, "a", "test", true, "linux"),
+            fixture(1, "a", "new", true, "linux")
         );
     }
     #[test]
     #[cfg_attr(any(), bloomery("CLI-CHECK-CUTOFF-005"))]
     fn cutoff_normalizes_wrappers() {
         assert_eq!(
-            fixture("before", "a", "test", true, "linux"),
-            fixture("after", "a", "test", true, "linux")
+            fixture(1, "a", "test", true, "linux"),
+            fixture(2, "a", "test", true, "linux")
         );
     }
     #[test]
     #[cfg_attr(any(), bloomery("CLI-CHECK-CUTOFF-006"))]
     fn cutoff_separates_systems() {
         assert_ne!(
-            fixture("before", "a", "test", false, "linux"),
-            fixture("before", "a", "test", false, "darwin")
+            fixture(1, "a", "test", false, "linux"),
+            fixture(1, "a", "test", false, "darwin")
         );
     }
 }
@@ -194,7 +202,7 @@ mod closure_tests {
             for dep in dependencies {
                 edges[dep] = json!({"outputs":["out"]});
             }
-            graph[name] = json!({"inputs":{"drvs":edges},"outputs":{"out":{"path":name}}});
+            graph[name] = json!({"inputs":{"drvs":edges},"outputs":{"out":{"path":format!("{:032}-{name}",0)}}});
         }
         graph
     }
@@ -205,6 +213,35 @@ mod closure_tests {
 
     fn compute(graph: &Value, packages: &Boundaries) -> Result<String, String> {
         key("linux", "vm-test", "check", graph, packages)
+    }
+
+    fn vm_key(edit: u32, sibling: u32, prefix: &str) -> String {
+        let mut graph = closure("fixture", "library");
+        let server = format!("{edit:032}-server");
+        let system = format!("{edit:032}-system");
+        let tool = format!("{sibling:032}-tool");
+        graph["server"]["outputs"]["out"]["path"] = json!(server);
+        graph["fixture"]["outputs"]["out"]["path"] = json!(tool);
+        graph["system"]["outputs"]["out"]["path"] = json!(system);
+        graph["system"]["env"]["cmd"] = json!(format!("{tool}/bin/run {server}/bin/server"));
+        graph["vm"]["env"]["cmd"] = json!(format!("{prefix}{system}/init"));
+        compute(&graph, &packages()).unwrap()
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-CUTOFF-024"))]
+    fn vm_references_follow_content_across_store_address_changes() {
+        for prefix in ["/nix/.ro-store/", "/custom/", ""] {
+            assert_eq!(vm_key(1, 2, prefix), vm_key(3, 2, prefix));
+        }
+        assert_ne!(vm_key(1, 2, "/nix/.ro-store/"), vm_key(1, 2, "/custom/"));
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-CUTOFF-004"))]
+    fn vm_references_keep_unrelated_dependency_addresses() {
+        let prefix = "/nix/.ro-store/";
+        assert_ne!(vm_key(1, 2, prefix), vm_key(1, 3, prefix));
     }
 
     #[test]
@@ -237,7 +274,8 @@ mod closure_tests {
     #[cfg_attr(any(), bloomery("CLI-CHECK-CUTOFF-023"))]
     fn secondary_output_changes_also_invalidate_reuse() {
         let mut graph = closure("fixture", "library");
-        graph["server"]["outputs"]["dev"] = json!({"path":"headers"});
+        graph["server"]["outputs"]["dev"] =
+            json!({"path":"00000000000000000000000000000000-headers"});
         let mut inputs = packages();
         assert!(compute(&graph, &inputs).is_err());
         let mut hash = |dev: &str| {

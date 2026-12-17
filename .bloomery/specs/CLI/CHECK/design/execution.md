@@ -296,6 +296,9 @@ The check plan carries optional `passthru.bloomeryCutoff.inputs` derivations.
 For selected checks, realize those packages and read their output NAR hashes.
 Hash the recursive derivation graph bottom up, substituting content identities
 at declared outputs and normalized identities at intermediate outputs.
+Match these outputs and the node's own outputs by their graph-provided
+store basenames, including under `/nix/.ro-store/` in VM scripts. Keep
+the prefix and trailing text in the key.
 Preserve all other inputs and output names. Scope keys by format, system and
 check ID. Include every named output, even for nested declarations. Reject
 graphs containing an impure or unsandboxed node, including below a boundary.
