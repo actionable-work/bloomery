@@ -8,7 +8,7 @@ fn main() {
     println!("cargo:rerun-if-changed={}", root.display());
 
     let mut entries: Vec<(String, String, String)> = Vec::new();
-    for name in ["basic", "axum", "topcoat"] {
+    for name in ["basic", "axum", "topcoat", "nix"] {
         walk(&root, &root.join(name), &mut entries);
     }
 

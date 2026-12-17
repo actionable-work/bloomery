@@ -113,7 +113,7 @@ design = "design/output-contract.md#checks"
 
 [requirements.ears]
 type = "event"
-trigger = "checks are enabled"
+trigger = "checks are enabled in a Rust workspace"
 system = "the workspace builder"
 action = "expose a workspace:lock validation check"
 
@@ -158,7 +158,7 @@ design = "design/output-contract.md#development-shell"
 
 [requirements.ears]
 type = "event"
-trigger = "the development shell is enabled"
+trigger = "the development shell is enabled in a Rust workspace"
 system = "the workspace builder"
 action = "return a shell containing rustc, clippy, cargo, the selected linker, and user packages with the configured shell hook"
 
@@ -387,3 +387,38 @@ title = "Plan evaluation stays within its budget"
 manual = false
 design = "design/output-contract.md#check-catalog"
 ears = { type = "unwanted_behavior", trigger = "evaluating bloomeryPlan.<system> for a budgeted fixture workspace in a fresh evaluator exceeds that fixture's recorded thunk budget", system = "the plan budget check", action = "fail and report the measured thunk count against the budget" }
+
+[[requirements]]
+id = "NIXLIB-FLAKE-OUTPUTS-037"
+title = "Omit Rust outputs without a manifest"
+manual = false
+design = "design/output-contract.md#optional-rust-workspace"
+ears = { type = "ubiquitous", system = "mkFlake", action = "omit Rust checks and crate outputs when the configured Cargo manifest is absent" }
+
+[[requirements]]
+id = "NIXLIB-FLAKE-OUTPUTS-038"
+title = "Preserve Nix outputs"
+manual = false
+design = "design/output-contract.md#optional-rust-workspace"
+ears = { type = "ubiquitous", system = "mkFlake", action = "retain formatting and extra Nix checks in a manifest-free workspace" }
+
+[[requirements]]
+id = "NIXLIB-FLAKE-OUTPUTS-039"
+title = "Enter the shell before first sync"
+manual = false
+design = "design/output-contract.md#optional-rust-workspace"
+ears = { type = "event", trigger = "a first Cargo manifest exists before its locks", system = "mkFlake", action = "allow nix develop to enter the Rust shell for synchronization" }
+
+[[requirements]]
+id = "NIXLIB-FLAKE-OUTPUTS-040"
+title = "Guide initial builds"
+manual = false
+design = "design/output-contract.md#optional-rust-workspace"
+ears = { type = "ubiquitous", system = "mkFlake", action = "direct named Rust output requests to bloomery sync when required locks are missing" }
+
+[[requirements]]
+id = "NIXLIB-FLAKE-OUTPUTS-041"
+title = "Omit implicit Rust formatting"
+manual = false
+design = "design/output-contract.md#optional-rust-workspace"
+ears = { type = "ubiquitous", system = "mkFlake", action = "omit rustfmt by default without a Cargo manifest" }

@@ -16,6 +16,26 @@ Inspired by `oxalica/nocargo`, this flake:
 
 ---
 
+## Workspaces without Rust
+
+Run `bloomery init my-project --template nix` to start with a Nix flake,
+specifications and a traced example check. In the project directory run
+`nix develop path:. --command bloomery check` to format files, validate
+specifications and run general static checks and Nix checks.
+
+Each flake opts into Rust by having a root `Cargo.toml`. Without one,
+`bloomery sync` skips Cargo and both Rust lockfiles. It still visits
+configured sub-flakes, and `bloomery sync --update=nix` updates Nix inputs.
+The CLI requires `build.cargoToml` to point to the flake root’s `Cargo.toml`.
+Once you add a root
+package or workspace manifest and its sources, run the usual
+`nix develop path:. --command bloomery sync` to generate `Cargo.lock` and
+`bloomery.lock`. Rust checks activate automatically.
+
+For workspaces with a root package, code-health summaries now use
+`Cargo.toml` and `.` as keys in place of Nix store paths. The next check
+treats the root crate as new. Review the updated summary before committing it.
+
 ## Rust release policy
 
 `bloomery sync --update rust` accepts releases published by UTC midnight
@@ -384,11 +404,12 @@ Every supported setup style is verified by an isolated sub-flake in CI:
 | [`tests/edge-cases-workspace`](./tests/edge-cases-workspace) | Config-driven `mkFlake` | Root package, glob members, excluded crates, build cfgs, integration tests, and multiple binary layouts |
 | [`tests/overrides-workspace`](./tests/overrides-workspace) | Multi-Crate Overrides | Validates colocated member overrides and flake-level overrides merging in a multi-crate workspace |
 | [`tests/topcoat-assets-workspace`](./tests/topcoat-assets-workspace) | Config-driven `mkFlake` | Topcoat asset bundling with a build-script Tailwind stylesheet and same-named assets from two crates |
+| [`tests/template-nix`](./tests/template-nix) | Rendered `nix` template | Builds formatting and a traced Nix check without Cargo |
 | [`tests/template-basic`](./tests/template-basic) | Rendered `basic` template | Builds the Bloomery checks generated for the default template |
 | [`tests/template-axum`](./tests/template-axum) | Rendered `axum` template | Builds the Bloomery checks generated for the Axum template |
 | [`tests/template-topcoat`](./tests/template-topcoat) | Rendered `topcoat` template | Builds the Bloomery checks generated for the Topcoat template |
 
-The root flake includes all three rendered template workspaces in its checks.
+The root flake includes all four rendered template workspaces in its checks.
 Run `nix flake check` or `bloomery check` to build their generated workspace
 checks along with the repository's own checks. A source test verifies the
 fixtures still match their templates after project-name substitution.

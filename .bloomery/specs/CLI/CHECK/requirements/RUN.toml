@@ -216,3 +216,24 @@ title = "Retain local artifacts in TOML"
 manual = false
 design = "design/execution.md"
 ears = { type = "ubiquitous", system = "Bloomery", action = "write private run data and evaluation samples as TOML while projecting legacy JSON on read" }
+
+[[requirements]]
+id = "CLI-CHECK-RUN-020"
+title = "Check a Nix workspace"
+manual = false
+design = "design/pipeline.md#nix-workspaces"
+ears = { type = "ubiquitous", system = "bloomery check", action = "run specification and general static checks without a Cargo workspace" }
+
+[[requirements]]
+id = "CLI-CHECK-RUN-021"
+title = "Activate Rust checks"
+manual = false
+design = "design/pipeline.md#nix-workspaces"
+ears = { type = "ubiquitous", system = "bloomery check", action = "select configured Rust checks after the first root crate is added" }
+
+[[requirements]]
+id = "CLI-CHECK-RUN-022"
+title = "Guard manifest location"
+manual = false
+design = "design/pipeline.md#nix-workspaces"
+ears = { type = "ubiquitous", system = "bloomery check", action = "reject a non-root build.cargoToml during check selection" }

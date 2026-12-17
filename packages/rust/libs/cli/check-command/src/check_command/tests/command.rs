@@ -209,6 +209,7 @@ fn unused_dependency_check_is_independently_selectable_and_fails_on_unused_entri
 fn health_catalog_enablement_ignores_specs_scanners_build_toggle_and_system_count() {
     let config = "[specs]\nenable = false\n\n[scanners.rust]\nenabled = false\npaths = []\n\n[checks]\nenable = false\n\n[checks.codeHealth]\nenable = true\n";
     let (root, cache) = fixture_without_specs(true, config);
+    fs::write(root.join("Cargo.toml"), "[workspace]\n").unwrap();
     let backend = FakeNix {
         names: vec!["base".to_owned()],
         ..FakeNix::default()
@@ -559,4 +560,81 @@ playwrightRoots = ["browser"]
     );
     let _ = fs::remove_dir_all(root);
     let _ = fs::remove_dir_all(cache);
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-RUN-020"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-RUN-021"))]
+fn nix_workspace_keeps_spec_format_and_general_checks() {
+    let (root, cache) = fixture(true);
+    fs::write(
+        root.join(".bloomery/config.toml"),
+        r#"version = 4
+[specs]
+dir = "specs"
+[checks.specifications]
+enable = true
+[checks.slowTests]
+enable = true
+[checks.codeHealth]
+enable = true
+[checks.clippySuppressions]
+enable = true
+[checks.unusedDependencies]
+enable = true
+"#,
+    )
+    .unwrap();
+    let backend = FakeNix {
+        names: vec!["greeting".into()],
+        ..FakeNix::default()
+    };
+    let catalog = discover_for_selection(&root, &["static:*".into()], &[], &backend).unwrap();
+    assert_eq!(
+        catalog.ids,
+        [
+            "static:structure",
+            "static:traceability",
+            "static:slow-tests"
+        ]
+    );
+    let (status, stdout, _) = invoke(request(), &root, &cache, &backend, true);
+    assert_eq!(
+        status,
+        std::process::ExitCode::SUCCESS,
+        "{}",
+        String::from_utf8_lossy(&stdout)
+    );
+    let result: Value = serde_json::from_slice(&stdout).unwrap();
+    assert_eq!(result["result"]["counts"]["passed"], 5);
+    assert_eq!(backend.formatter_runs.load(Ordering::SeqCst), 1);
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::write(root.join("src/main.rs"), "fn main() {}").unwrap();
+    fs::write(
+        root.join("Cargo.toml"),
+        "[package]\nname = 'first'\nversion = '0.1.0'\n",
+    )
+    .unwrap();
+    let catalog = discover_for_selection(&root, &["static:*".into()], &[], &backend).unwrap();
+    for check in [
+        "static:code-health",
+        "static:clippy-suppressions",
+        "static:unused-dependencies",
+    ] {
+        assert!(catalog.ids.iter().any(|id| id == check));
+    }
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(cache).unwrap();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-RUN-022"))]
+fn check_rejects_non_root_manifest() {
+    let (root, cache) = fixture_without_specs(true, "[build]\ncargoToml = 'other/Cargo.toml'\n");
+    let error = discover_for_selection(&root, &[], &[], &FakeNix::default())
+        .err()
+        .unwrap();
+    assert!(error.message.contains("build.cargoToml"));
+    fs::remove_dir_all(root).unwrap();
+    assert!(!cache.exists());
 }

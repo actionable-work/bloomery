@@ -1,0 +1,13 @@
+group = "BEHAVIOR"
+
+[[requirements]]
+id = "APP-CORE-BEHAVIOR-001"
+title = "The Nix function greets a name"
+manual = false
+design = "design/behavior.md"
+
+[requirements.ears]
+type = "event"
+trigger = "the Nix function is asked to greet a name"
+system = "the Nix function"
+action = "return a greeting containing that name"

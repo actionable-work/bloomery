@@ -7,6 +7,12 @@
     members = ["bin-calc" "lib-core"];
   };
 in {
+  testRootPackageHealthManifest = {
+    passthru.bloomery = ["NIXLIB-FLAKE-HEALTH-002"];
+    expr = (discover {root = ../../tests/single-crate-workspace;}).single-crate-app.manifest_path;
+    expected = "Cargo.toml";
+  };
+
   testHealthSourcesUseWorkspaceMembersAndTargets = {
     expr = {
       names = builtins.attrNames all;

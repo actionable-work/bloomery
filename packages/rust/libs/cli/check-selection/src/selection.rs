@@ -186,7 +186,11 @@ fn static_check_ids(root: &Path) -> Result<Vec<String>, CheckError> {
     }
     let health = bloomery_model::health::HealthConfig::from_raw(loaded.raw.as_ref())
         .map_err(|diagnostic| CheckError::operational(diagnostic.message))?;
-    if health.enabled {
+    let has_cargo = loaded
+        .config
+        .has_root_manifest(root)
+        .map_err(CheckError::operational)?;
+    if has_cargo && health.enabled {
         checks.push("static:code-health".to_owned());
     }
     if bloomery_model::slow_tests::SlowTests::from_raw(loaded.raw.as_ref()).enabled {
@@ -194,13 +198,13 @@ fn static_check_ids(root: &Path) -> Result<Vec<String>, CheckError> {
     }
     let clippy = bloomery_model::clippy::ClippySuppressionConfig::from_raw(loaded.raw.as_ref())
         .map_err(|diagnostic| CheckError::operational(diagnostic.message))?;
-    if clippy.enabled {
+    if has_cargo && clippy.enabled {
         checks.push("static:clippy-suppressions".to_owned());
     }
     let unused =
         bloomery_model::unused_dependencies::UnusedDependencyConfig::from_raw(loaded.raw.as_ref())
             .map_err(|diagnostic| CheckError::operational(diagnostic.message))?;
-    if unused.enabled {
+    if has_cargo && unused.enabled {
         checks.push("static:unused-dependencies".to_owned());
     }
     Ok(checks)

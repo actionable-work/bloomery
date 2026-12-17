@@ -26,6 +26,7 @@ in
     cargoLock = cfg.source.cargoLock;
     cargoToml = cfg.source.cargoToml;
     cargoTomlPath = cargoToml;
+    hasCargo = builtins.pathExists cargoToml;
     bloomeryLock = cfg.source.bloomeryLock;
     workspaceMembers = cfg.source.members;
 
@@ -87,7 +88,7 @@ in
       then null
       else
         formattersMod.build {
-          config = cfg.formatters;
+          config = {rustfmt.enable = hasCargo;} // cfg.formatters;
           extraFormatters = cfg.extraFormatters;
         };
 
@@ -114,7 +115,10 @@ in
     # so a partial build cannot silently drop a requested member.
     discoveredWorkspaceMembers = workspace.discoverWorkspaceCrates {
       inherit root cargoTomlPath;
-      lockedByName = parsed.byName;
+      lockedByName =
+        if builtins.pathExists cargoLock
+        then parsed.byName
+        else null;
     };
     selectedWorkspaceMembers =
       if workspaceMembers != null
@@ -339,7 +343,11 @@ in
 
     mkCheckName = crateName: checkType: "${crateName}:${checkType}";
 
-    parsed = workspace.parseLock {lockFile = cargoLock;};
+    parsed = workspace.parseLock (
+      if hasCargo
+      then {lockFile = cargoLock;}
+      else {lockContent = "";}
+    );
 
     # Workspace members whose outputs are generated. Unselected members stay in
     # the crate graph as dependency sources only.
@@ -388,7 +396,9 @@ in
       then toString bloomeryLock
       else "<inline>";
     lockManifest =
-      if bloomeryLock == null && dependencyPolicyChecksEnabled
+      if !hasCargo
+      then null
+      else if bloomeryLock == null && dependencyPolicyChecksEnabled
       then throw "bloomery: Dependency policy checks require bloomery.lock. Run 'bloomery sync' to generate it."
       else if bloomeryLock != null
       then let
@@ -459,7 +469,7 @@ in
     # field: Bloomery defaults, then Cargo.toml [profile.*], then explicit
     # options. The test profile inherits the dev profile.
     rootToml =
-      if builtins.pathExists cargoTomlPath
+      if hasCargo
       then builtins.fromTOML (builtins.readFile cargoTomlPath)
       else {};
     tomlProfileNamed = name: rootToml.profile.${name} or {};
@@ -848,6 +858,85 @@ in
     scriptBindings = rootId: package:
       bindingsFor (dep: (hostCratesFor rootId).${dep}) (selectEdges hostPlatform ["build"] (edgesFor rootId package));
 
+    discoverBinaries = crateName: cratePath: buildBinary: let
+      ctoml =
+        if cratePath != null && builtins.pathExists (cratePath + "/Cargo.toml")
+        then builtins.fromTOML (builtins.readFile (cratePath + "/Cargo.toml"))
+        else {};
+      manifestBinEntries =
+        if ctoml ? bin && builtins.isList ctoml.bin
+        then
+          map (
+            b: let
+              binName = b.name;
+              defaultPath =
+                if binName == crateName && builtins.pathExists (cratePath + "/src/main.rs")
+                then "src/main.rs"
+                else if builtins.pathExists (cratePath + "/src/bin/${binName}.rs")
+                then "src/bin/${binName}.rs"
+                else if builtins.pathExists (cratePath + "/src/bin/${binName}/main.rs")
+                then "src/bin/${binName}/main.rs"
+                else "src/main.rs";
+              entry = b.path or defaultPath;
+            in {inherit binName entry;}
+          )
+          ctoml.bin
+        else [];
+      manifestBins = map (b: buildBinary b) manifestBinEntries;
+      manifestBinNames = map (b: b.binName) manifestBinEntries;
+      manifestBinPaths = map (b: lib.removePrefix "./" b.entry) manifestBinEntries;
+
+      hasMainRs =
+        cratePath
+        != null
+        && builtins.pathExists (cratePath + "/src/main.rs")
+        && !(builtins.elem "src/main.rs" manifestBinPaths);
+      binDir = cratePath + "/src/bin";
+      hasBinDir = cratePath != null && builtins.pathExists binDir;
+      binFiles =
+        if hasBinDir
+        then
+          builtins.filter (bf: !(builtins.elem (lib.removeSuffix ".rs" bf) manifestBinNames)) (
+            builtins.attrNames (lib.filterAttrs (n: t: t == "regular" && lib.hasSuffix ".rs" n) (builtins.readDir binDir))
+          )
+        else [];
+      binDirs =
+        if hasBinDir
+        then
+          builtins.filter (bd: !(builtins.elem bd manifestBinNames)) (
+            builtins.attrNames (lib.filterAttrs (n: t: t == "directory" && builtins.pathExists (binDir + "/${n}/main.rs")) (builtins.readDir binDir))
+          )
+        else [];
+
+      mainBin = lib.optional hasMainRs (buildBinary {
+        binName = crateName;
+        entry = "src/main.rs";
+      });
+
+      extraBins =
+        map (
+          bf: let
+            binName = lib.removeSuffix ".rs" bf;
+          in
+            buildBinary {
+              inherit binName;
+              entry = "src/bin/${bf}";
+            }
+        )
+        binFiles;
+
+      extraDirBins =
+        map (
+          dname:
+            buildBinary {
+              binName = dname;
+              entry = "src/bin/${dname}/main.rs";
+            }
+        )
+        binDirs;
+    in
+      manifestBins ++ mainBin ++ extraBins ++ extraDirBins;
+
     # Find and build binaries for workspace crates (both release and dev profiles)
     workspaceBinaries =
       lib.concatMap (
@@ -1036,84 +1125,8 @@ in
                 }
               else null;
           };
-
-          ctoml =
-            if cratePath != null && builtins.pathExists (cratePath + "/Cargo.toml")
-            then builtins.fromTOML (builtins.readFile (cratePath + "/Cargo.toml"))
-            else {};
-          manifestBinEntries =
-            if ctoml ? bin && builtins.isList ctoml.bin
-            then
-              map (
-                b: let
-                  binName = b.name;
-                  defaultPath =
-                    if binName == wpkg.name && builtins.pathExists (cratePath + "/src/main.rs")
-                    then "src/main.rs"
-                    else if builtins.pathExists (cratePath + "/src/bin/${binName}.rs")
-                    then "src/bin/${binName}.rs"
-                    else if builtins.pathExists (cratePath + "/src/bin/${binName}/main.rs")
-                    then "src/bin/${binName}/main.rs"
-                    else "src/main.rs";
-                  entry = b.path or defaultPath;
-                in {inherit binName entry;}
-              )
-              ctoml.bin
-            else [];
-          manifestBins = map (b: buildBinary b) manifestBinEntries;
-          manifestBinNames = map (b: b.binName) manifestBinEntries;
-          manifestBinPaths = map (b: lib.removePrefix "./" b.entry) manifestBinEntries;
-
-          hasMainRs =
-            cratePath
-            != null
-            && builtins.pathExists (cratePath + "/src/main.rs")
-            && !(builtins.elem "src/main.rs" manifestBinPaths);
-          binDir = cratePath + "/src/bin";
-          hasBinDir = cratePath != null && builtins.pathExists binDir;
-          binFiles =
-            if hasBinDir
-            then
-              builtins.filter (bf: !(builtins.elem (lib.removeSuffix ".rs" bf) manifestBinNames)) (
-                builtins.attrNames (lib.filterAttrs (n: t: t == "regular" && lib.hasSuffix ".rs" n) (builtins.readDir binDir))
-              )
-            else [];
-          binDirs =
-            if hasBinDir
-            then
-              builtins.filter (bd: !(builtins.elem bd manifestBinNames)) (
-                builtins.attrNames (lib.filterAttrs (n: t: t == "directory" && builtins.pathExists (binDir + "/${n}/main.rs")) (builtins.readDir binDir))
-              )
-            else [];
-
-          mainBin = lib.optional hasMainRs (buildBinary {
-            binName = wpkg.name;
-            entry = "src/main.rs";
-          });
-
-          extraBins =
-            map (
-              bf: let
-                binName = lib.removeSuffix ".rs" bf;
-              in
-                buildBinary {
-                  inherit binName;
-                  entry = "src/bin/${bf}";
-                }
-            )
-            binFiles;
-
-          extraDirBins =
-            map (
-              dname:
-                buildBinary {
-                  binName = dname;
-                  entry = "src/bin/${dname}/main.rs";
-                }
-            )
-            binDirs;
         in
-          manifestBins ++ mainBin ++ extraBins ++ extraDirBins
+          discoverBinaries wpkg.name cratePath buildBinary
       )
       selectedWorkspacePackages;
 
@@ -1578,7 +1591,7 @@ in
     checks =
       treefmtCheck
       // (
-        if cfg.checks.enable
+        if hasCargo && cfg.checks.enable
         then
           workspaceTests
           // workspaceClippy
@@ -1605,24 +1618,40 @@ in
         else {}
       );
 
+    # nix develop also probes packages.default. Keep the shell accessible
+    # before the first sync while leaving Rust lock checks active.
+    rustOutputsReady = hasCargo && builtins.pathExists cargoLock && (!dependencyPolicyChecksEnabled || bloomeryLock != null);
+
+    # Discover names from manifests alone so named builds explain how to
+    # bootstrap the locks without forcing the crate graph or packages.default.
+    pendingMembers = lib.optionalAttrs hasCargo selectedWorkspaceMembers;
+    pendingBins = lib.concatLists (lib.mapAttrsToList (name: dir:
+        discoverBinaries name dir (bin: bin.binName))
+      pendingMembers);
+    pendingOutputs = names:
+      lib.genAttrs (builtins.filter (name: name != "default") names)
+      (_: throw "bloomery: Missing Rust locks. Run 'bloomery sync' to generate them.");
+
     # Build scripts of workspace members that run the Topcoat Tailwind
     # integration receive the same Tailwind CLI in the shell as in builds.
-    devShellTailwind =
-      (import ./builders/tailwind.nix {inherit pkgs lib;}).forShell
-      (map (member: globalCrates.${member.id}) parsed.workspacePackages);
+    devShellTailwind = (import ./builders/tailwind.nix {inherit pkgs lib;}).forShell (
+      if !rustOutputsReady
+      then []
+      else map (member: globalCrates.${member.id}) parsed.workspacePackages
+    );
 
     devShell =
       if cfg.devShell.enable
       then
         pkgs.mkShell ({
             packages =
-              [
+              lib.optionals hasCargo [
                 rustc
                 clippy
                 cargo
               ]
-              ++ (lib.optional (defaultLinker == "lld") lld)
-              ++ (lib.optional (defaultLinker == "mold") mold)
+              ++ (lib.optional (hasCargo && defaultLinker == "lld") lld)
+              ++ (lib.optional (hasCargo && defaultLinker == "mold") mold)
               ++ (lib.optional (cfg.devShell.bloomeryCli != null) cfg.devShell.bloomeryCli)
               ++ devShellTailwind.nativeBuildInputs
               ++ cfg.devShell.packages;
@@ -1647,14 +1676,28 @@ in
 
     # Expose both binaries and libraries
     packages =
-      binPackages
-      // libPackages
-      // lib.optionalAttrs (defaultPackage != null) {
-        default = defaultPackage;
-      };
+      if !rustOutputsReady
+      then
+        pendingOutputs (pendingBins
+          ++ lib.optionals createLibPackages
+          (map (name: "${name}:lib") (builtins.filter memberHasLib (builtins.attrNames pendingMembers))))
+      else
+        (
+          binPackages
+          // libPackages
+          // lib.optionalAttrs (defaultPackage != null) {
+            default = defaultPackage;
+          }
+        );
 
     # Runnable apps (binaries, documentation servers, and default app)
-    inherit apps;
+    apps =
+      if rustOutputsReady
+      then apps
+      else
+        pendingOutputs (pendingBins
+          ++ lib.optionals createDevPackages (map (name: "${name}:dev") pendingBins)
+          ++ map (name: "${name}:doc") (builtins.attrNames pendingMembers));
 
     # Standardized CI checks (crate:check, crate:test, crate:clippy, crate:doc, crate:doctest, crate:bin, crate:lib, lock-check)
     inherit checks;

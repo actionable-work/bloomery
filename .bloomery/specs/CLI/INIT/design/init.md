@@ -60,10 +60,10 @@ generated flake or build crates.
 ## Locking
 
 After scaffolding, init locks the generated workspace so it is immediately
-usable. It creates `Cargo.lock`, `bloomery.lock`, and `flake.lock` using the
+usable. It creates `flake.lock`. Rust templates also create `Cargo.lock` and `bloomery.lock` using the
 same Cargo reconciliation, Bloomery lock generation, and Nix flake locking
 performed by [`bloomery sync`](../SYNC/README.md) and Nix flake locking.
-Required Cargo and Nix executables are checked before any file is written.
+Nix and, for Rust templates, Cargo are checked before any file is written.
 
 Locking uses the scaffolded working-tree contents even when the target is
 inside a Git worktree and the generated files are untracked. Init never asks the

@@ -78,15 +78,10 @@ action = "operate without loading or validating specification records"
 
 [[requirements]]
 id = "CLI-SYNC-LOCKS-008"
-title = "Missing manifest fails preflight"
+title = "Manifest-free preflight"
 manual = false
 design = "design/sync.md#execution-pipeline"
-
-[requirements.ears]
-type = "unwanted_behavior"
-trigger = "Cargo.toml is absent"
-system = "bloomery sync"
-action = "report the missing manifest before invoking mutating tools"
+ears = { type = "ubiquitous", system = "bloomery sync", action = "allow preflight to succeed without Cargo when no flake has Cargo.toml" }
 
 [[requirements]]
 id = "CLI-SYNC-LOCKS-009"
@@ -332,14 +327,10 @@ action = "operate without requiring a .bloomery/specs tree"
 
 [[requirements]]
 id = "CLI-SYNC-LOCKS-030"
-title = "Sync requires Cargo.toml"
+title = "Root manifest discovery"
 manual = false
 design = "design/sync.md#execution-pipeline"
-
-[requirements.ears]
-type = "ubiquitous"
-system = "bloomery sync"
-action = "require Cargo.toml in the current working directory"
+ears = { type = "ubiquitous", system = "bloomery sync", action = "use Cargo.toml at the root of each visited flake to determine whether it contains Rust" }
 
 [[requirements]]
 id = "CLI-SYNC-LOCKS-031"
@@ -349,7 +340,7 @@ design = "design/sync.md#execution-pipeline"
 
 [requirements.ears]
 type = "unwanted_behavior"
-trigger = "Cargo or an executable needed for selected updates is unavailable"
+trigger = "a required Cargo executable or another tool needed for selected updates is unavailable"
 system = "bloomery sync"
 action = "report the missing executable before invoking mutating tools"
 
@@ -631,3 +622,54 @@ title = "Identify invalid token variables"
 manual = false
 design = "design/sync.md"
 ears = { type = "ubiquitous", system = "Bloomery", action = "identify invalid tokens by variable name alone and warn when skipping non-UTF-8 tokens" }
+
+[[requirements]]
+id = "CLI-SYNC-LOCKS-064"
+title = "Report skipped Rust updates"
+manual = false
+design = "design/sync.md#execution-pipeline"
+ears = { type = "ubiquitous", system = "bloomery sync", action = "report skipped Rust updates once when no flake has Cargo.toml" }
+
+[[requirements]]
+id = "CLI-SYNC-LOCKS-065"
+title = "Ignore Rust timing options without Rust"
+manual = false
+design = "design/sync.md#execution-pipeline"
+ears = { type = "ubiquitous", system = "bloomery sync", action = "accept cooldown and cutoff options without a Cargo workspace" }
+
+[[requirements]]
+id = "CLI-SYNC-LOCKS-066"
+title = "Recover a Rust shell"
+manual = false
+design = "design/sync.md#execution-pipeline"
+ears = { type = "ubiquitous", system = "bloomery sync", action = "suggest staging Cargo.toml and re-entering the shell when Cargo is missing" }
+
+[[requirements]]
+id = "CLI-SYNC-LOCKS-067"
+title = "Manifest-free flakes skip Rust locks"
+manual = false
+design = "design/sync.md#execution-pipeline"
+
+[requirements.ears]
+type = "event"
+trigger = "a flake has no Cargo.toml"
+system = "bloomery sync"
+action = "skip Cargo.lock and bloomery.lock for that flake"
+
+[[requirements]]
+id = "CLI-SYNC-LOCKS-068"
+title = "First manifest activates Rust synchronization"
+manual = false
+design = "design/sync.md#execution-pipeline"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "bloomery sync"
+action = "reconcile Rust locks as soon as the root contains Cargo.toml"
+
+[[requirements]]
+id = "CLI-SYNC-LOCKS-069"
+title = "Guard manifest location"
+manual = false
+design = "design/sync.md#execution-pipeline"
+ears = { type = "ubiquitous", system = "bloomery sync", action = "reject non-root build.cargoToml paths in visited flakes before mutation" }

@@ -5,7 +5,10 @@
     cargoTomlPath ? root + "/Cargo.toml",
     lockedByName ? null,
   }: let
-    toml = builtins.fromTOML (builtins.readFile cargoTomlPath);
+    toml =
+      if builtins.pathExists cargoTomlPath
+      then builtins.fromTOML (builtins.readFile cargoTomlPath)
+      else {};
     explicitPathCrates =
       if toml ? workspace && toml.workspace ? dependencies
       then

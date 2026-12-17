@@ -42,14 +42,14 @@ ears = { type = "ubiquitous", system = "generated flake", action = "make its nix
 
 [[requirements]]
 id = "CLI-INIT-FILES-005"
-title = "Every template writes a Cargo workspace"
+title = "Every Rust template writes a Cargo workspace"
 manual = false
 design = "design/templates.md#common-files"
 
 [requirements.ears]
 type = "ubiquitous"
 system = "the Bloomery template catalog"
-action = "provide a Cargo.toml declaring a resolver-2 workspace in every template"
+action = "provide a Cargo.toml declaring a resolver-2 workspace in every Rust template"
 
 [[requirements]]
 id = "CLI-INIT-FILES-006"
@@ -67,7 +67,7 @@ id = "CLI-INIT-FILES-007"
 title = "Generated configurations include all recommended defaults"
 manual = false
 design = "design/templates.md#common-files"
-ears = { type = "ubiquitous", system = "generated .bloomery/config.toml", action = "include every key carrying a recommended value in the Bloomery schema catalog with that recommended value" }
+ears = { type = "ubiquitous", system = "generated Rust template .bloomery/config.toml", action = "include every key carrying a recommended value in the Bloomery schema catalog with that recommended value" }
 
 [[requirements]]
 id = "CLI-INIT-FILES-008"
@@ -115,14 +115,14 @@ action = "contain use flake"
 
 [[requirements]]
 id = "CLI-INIT-FILES-012"
-title = "Every template is a multi-crate workspace"
+title = "Every Rust template is a multi-crate workspace"
 manual = false
 design = "design/templates.md#common-files"
 
 [requirements.ears]
 type = "ubiquitous"
 system = "the Bloomery template catalog"
-action = "declare at least one library crate and one binary crate in every template"
+action = "declare at least one library crate and one binary crate in every Rust template"
 
 [[requirements]]
 id = "CLI-INIT-FILES-013"
@@ -316,3 +316,10 @@ title = "Members inherit workspace dependencies"
 manual = false
 design = "design/templates.md#common-files"
 ears = { type = "ubiquitous", system = "a generated template member manifest", action = "declare every dependency with workspace = true" }
+
+[[requirements]]
+id = "CLI-INIT-FILES-032"
+title = "Minimal Nix configuration"
+manual = false
+design = "design/templates.md#nix-workspace"
+ears = { type = "ubiquitous", system = "the nix template", action = "omit Rust-specific settings from the generated configuration" }

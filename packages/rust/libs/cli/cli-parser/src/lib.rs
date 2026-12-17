@@ -152,7 +152,7 @@ enum RawCommand {
     /// Share Bloomery workflows with coding agents.
     #[command(subcommand)]
     Skill(RawSkillOperation),
-    /// Scaffold a new Bloomery flake and Rust workspace from a template.
+    /// Scaffold a new Bloomery flake from a template.
     Init(RawInitArgs),
     /// Run static validation and selected Nix checks, or retrieve retained results.
     ///
@@ -507,7 +507,7 @@ impl From<RawDiskArgs> for DiskArgs {
 struct RawInitArgs {
     /// Target directory; defaults to the current working directory.
     directory: Option<PathBuf>,
-    /// Template to scaffold; defaults to the basic workspace template.
+    /// Template to scaffold (basic, axum, topcoat or nix). Defaults to basic.
     #[arg(long, value_name = "NAME")]
     template: Option<String>,
     /// Overwrite files in a non-empty target directory.

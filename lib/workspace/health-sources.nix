@@ -82,8 +82,11 @@
     targets = library ++ bins;
   in {
     inherit name targets;
-    directory = relativeToRoot directory;
-    manifest_path = "${relativeToRoot directory}/Cargo.toml";
+    directory =
+      if directory == root
+      then "."
+      else relativeToRoot directory;
+    manifest_path = relativeToRoot (directory + "/Cargo.toml");
   };
 in
   lib.mapAttrs crateTargets selected

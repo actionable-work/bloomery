@@ -130,3 +130,10 @@ title = "Template workspaces pass Bloomery checks"
 manual = false
 design = "design/templates.md#end-to-end-validation"
 ears = { type = "event", trigger = "a workspace fixture represents any bundled template after project-name substitution", system = "Bloomery's root flake", action = "build all generated workspace checks successfully" }
+
+[[requirements]]
+id = "CLI-INIT-TEMPLATES-013"
+title = "Initialize a Nix workspace"
+manual = false
+design = "design/templates.md#nix-workspace"
+ears = { type = "ubiquitous", system = "bloomery init", action = "scaffold the nix template without requiring Cargo" }

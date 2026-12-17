@@ -1209,8 +1209,9 @@ mod tests {
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();
         let status = run_args_at(["bloomery", "sync"], &root, &mut stdout, &mut stderr);
-        assert_eq!(status, ExitCode::from(1));
-        assert!(String::from_utf8_lossy(&stderr).contains("Cargo.toml"));
+        assert_eq!(status, ExitCode::SUCCESS);
+        assert!(!root.join("Cargo.lock").exists());
+        assert!(!root.join("bloomery.lock").exists());
         let _ = fs::remove_dir_all(root);
     }
 
@@ -1939,7 +1940,8 @@ mod tests {
 
     #[test]
     #[cfg_attr(any(), bloomery("CLI-INIT-FILES-007"))]
-    fn init_templates_materialize_all_recommended_config_values() {
+    #[cfg_attr(any(), bloomery("CLI-INIT-FILES-032"))]
+    fn init_templates_materialize_applicable_config_values() {
         for template in bloomery_init::TEMPLATE_NAMES {
             let root = fixture_root(&format!("init-config-{template}"));
             let target = root.join("app");
@@ -1956,6 +1958,18 @@ mod tests {
             let config_text =
                 fs::read_to_string(target.join(".bloomery/config.toml")).expect("config file");
             let config: toml::Value = toml::from_str(&config_text).expect("valid TOML");
+            if *template == "nix" {
+                assert_eq!(
+                    config["checks"]["specifications"]["enable"].as_bool(),
+                    Some(true)
+                );
+                assert_eq!(config["scanners"]["nix"]["enabled"].as_bool(), Some(true));
+                for key in ["build", "rust", "rustfmt", "clippy"] {
+                    assert!(!config_text.to_lowercase().contains(key));
+                }
+                fs::remove_dir_all(root).unwrap();
+                continue;
+            }
             for entry in bloomery_model::catalog::recommended_entries() {
                 let expected = entry
                     .recommended

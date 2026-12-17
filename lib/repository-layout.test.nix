@@ -96,7 +96,12 @@ in {
     expr =
       fixtureDirs
       != []
-      && builtins.all (name: builtins.pathExists (root + "/tests/${name}/Cargo.toml")) fixtureDirs
+      && builtins.all (name: let
+        fixture = root + "/tests/${name}";
+      in
+        builtins.pathExists (fixture + "/Cargo.toml") == builtins.pathExists (fixture + "/Cargo.lock"))
+      fixtureDirs
+      && builtins.elem "template-nix" fixtureDirs
       && builtins.elem "basic-workspace" fixtureDirs
       && builtins.elem "flake-parts-workspace" fixtureDirs;
     expected = true;

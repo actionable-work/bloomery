@@ -235,6 +235,35 @@
     checks.bans.enable = true;
   };
 in {
+  testNixFormatterOmitsRustfmt = {
+    passthru.bloomery = ["NIXLIB-FLAKE-OUTPUTS-041"];
+    expr = let
+      ws = mkWorkspace {root = ../tests/template-nix;};
+    in
+      treefmtNix == null || (!(builtins.elem "rustfmt" ws.formatterOrder) && !(ws.formatterConfig.settings.formatter ? rustfmt));
+    expected = true;
+  };
+
+  testShellBeforeFirstSync = {
+    passthru.bloomery = ["NIXLIB-FLAKE-OUTPUTS-039" "NIXLIB-FLAKE-OUTPUTS-040"];
+    expr = let
+      ws = mkWorkspace {
+        root = ../tests/single-crate-workspace;
+        source.cargoLock = ../tests/single-crate-workspace + "/missing-Cargo.lock";
+        source.bloomeryLock = null;
+        devShell.enable = true;
+      };
+    in
+      !(ws.packages ? default)
+      && ws.packages ? single-crate-app
+      && !(builtins.tryEval ws.packages.single-crate-app).success
+      && ws.apps ? single-crate-app
+      && !(builtins.tryEval ws.apps.single-crate-app).success
+      && builtins.isString ws.devShell.drvPath
+      && builtins.elem pkgs.cargo ws.devShell.nativeBuildInputs;
+    expected = true;
+  };
+
   testMkWorkspaceOmitsRecursiveCheckRegardlessOfMetadata = {
     expr = {
       hasCheckWithMetadata = builtins.hasAttr "bloomery:check" metadataWorkspace.checks;

@@ -283,6 +283,24 @@ fn validate_config_version(raw: &toml::Value, path: &Path) -> Result<(), Diagnos
 }
 
 impl Config {
+    /// CLI lock operations and static analysis run from the flake root.
+    pub fn has_root_manifest(&self, root: &Path) -> Result<bool, String> {
+        let manifest = root.join("Cargo.toml");
+        if let Some(path) = self
+            .build
+            .as_ref()
+            .and_then(|b| b.get("cargoToml"))
+            .and_then(toml::Value::as_str)
+            && root.join(path) != manifest
+        {
+            return Err(format!(
+                "unsupported build.cargoToml '{path}': the CLI requires Cargo.toml at the flake root '{}'",
+                root.display()
+            ));
+        }
+        Ok(manifest.is_file())
+    }
+
     /// Validate an explicit configuration without reading repository files.
     pub fn validate(&self) -> Result<(), Diagnostic> {
         if self.version != CURRENT_CONFIG_VERSION {

@@ -43,7 +43,7 @@ only when `checks.crates.enable` is enabled; it is off by default. Package check
 `<bin>:bin` and `<crate>:lib` are included only when
 `checks.packages.enable` is enabled; it is also off by default. Enabling
 package checks reuses the release crate and binary derivations.
-`workspace:lock` validates lock consistency, `workspace:dependencies`
+In Rust workspaces `workspace:lock` validates lock consistency, `workspace:dependencies`
 validates dependency inheritance, and `workspace:default-features` validates
 disabled default features; each manifest check follows its own check table's
 `enable` switch. When enabled, dependency policies add per-member
@@ -63,7 +63,7 @@ lock model and `config` exposes the evaluated options.
 ## Check catalog
 
 `healthSources.<system>` projects each workspace crate's manifest path and
-production Rust targets for CLI code health.
+production Rust targets for CLI code health. Root packages use `Cargo.toml` as their relative manifest path.
 
 `bloomeryCatalog.<system>` and `bloomeryPlan.<system>` carry evaluated catalog
 facts for `bloomery check`. Each is a derivation that is never built: its JSON
@@ -100,7 +100,7 @@ systems that run the check. Store the per-system limits as Nix attributes in `ni
 
 ## Development shell
 
-When enabled, `devShell` includes `rustc`, `clippy`, `cargo`, the selected
+When enabled for a Rust workspace, `devShell` includes `rustc`, `clippy`, `cargo`, the selected
 linker and user packages. It runs the configured shell hook on entry.
 Consumer flakes also include the Bloomery CLI. When a workspace build script
 needs Tailwind, the shell provides the Tailwind CLI and `TAILWIND_CLI` as
@@ -113,3 +113,12 @@ When disabled, `devShell` is null and `mkFlake` omits the default shell.
 resolved formatter graph. The wrapper includes the default formatter set, with
 `toml-sort` enabled, and runs the enabled formatters in the resolved order. The
 output is present for every selected system regardless of check enablement.
+
+## Optional Rust workspace
+
+The configured Cargo manifest activates the Rust graph. In its absence packages,
+apps and health sources start empty. The formatter, development shell, extra
+outputs and sub-flakes remain available. Rust checks and locks are omitted.
+Before the first Rust sync the development shell provides Cargo. Named Rust packages and
+apps direct callers to `bloomery sync` until the required locks exist.
+Without a manifest, rustfmt defaults to disabled. Rust checks still enforce lock freshness.

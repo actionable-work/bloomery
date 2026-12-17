@@ -1,6 +1,12 @@
 ## Zero-Boilerplate with `mkFlake`
 
-For standard workspaces, `bloomery.mkFlake` sets up complete packages, runnable apps, check suites, and development shells with just a few lines of Nix:
+For a workspace without Rust, run `bloomery init my-project --template nix`.
+The template includes specifications and a traced Nix check. Without a root
+`Cargo.toml`, `bloomery sync` skips Rust locks and `bloomery check` runs formatting,
+specification checks, general static checks and Nix checks. Add a root package or
+workspace and run `bloomery sync` to activate Rust support with the same config.
+
+For Rust workspaces, `bloomery.mkFlake` sets up complete packages, runnable apps, check suites, and development shells with just a few lines of Nix:
 
 ```nix
 # flake.nix
