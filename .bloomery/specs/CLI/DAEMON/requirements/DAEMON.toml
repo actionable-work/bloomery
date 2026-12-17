@@ -1,0 +1,6 @@
+# Requirement records for this group land with the slice that implements
+# them, together with their tests (see docs/plans/DAEMON.md). This design
+# phase lands the design documents and the plan only.
+schema_version = 1
+group = "DAEMON"
+requirements = []

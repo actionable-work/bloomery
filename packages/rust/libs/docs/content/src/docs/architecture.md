@@ -146,6 +146,27 @@ Bloomery solves this natively inside `builderCrate` and `builderBin`:
 
 ---
 
+## Admission daemon
+
+Several `bloomery check` runs on one machine each spawn Nix evaluation workers
+and submit builds through the shared host Nix daemon, so together they can
+oversubscribe memory and CPU. `bloomery daemon` is an opt-in, machine-wide
+admission coordinator. It runs no user code, evaluates nothing, and never
+touches the Nix store; it only grants and reclaims weighted leases. Clients set
+`BLOOMERY_DAEMON_SOCKET` to join and ask permission before starting each
+evaluation worker and before submitting each batched build. An admitted build
+grant sizes its invocation through an explicit `--max-jobs` flag, so the
+machine caps count real job units instead of trusting each run's Nix
+configuration. The daemon admits only while Linux PSI memory pressure and
+MemAvailable stay within configured thresholds under machine caps, fairly
+across running checks keyed on peer credentials with reserved minimum leases,
+and reports leases, queue, and pressure through `bloomery daemon status`. A
+client that loses the daemon reconnects with backoff rather than falling back
+permanently. A NixOS module packages the daemon as a socket-activated service
+with a socket group for containers that share the host Nix daemon.
+
+---
+
 ## Repository Internals
 
 The Bloomery repository is itself a Rust workspace, a reusable Nix library, and a repository-local specification tree. Each specification feature maps to the code that implements it:
@@ -161,6 +182,7 @@ The Bloomery repository is itself a Rust workspace, a reusable Nix library, and 
 | `CLI/SKILL` | `packages/rust/libs/cli/cli-app/src/commands/skill.rs` |
 | `CLI/SPEC` | `packages/rust/libs/cli/spec` |
 | `CLI/CONFIG` | `packages/rust/libs/cli/config` |
+| `CLI/DAEMON` | `packages/rust/libs/cli/daemon` (planned) |
 | `CLI/SYNC` | `packages/rust/libs/cli/sync` |
 | `PARSER/CONFIGURATION` | `packages/rust/libs/shared/model` configuration loading and `packages/rust/libs/shared/schema` catalog and policy types |
 | `PARSER/REQUIREMENTS` | `packages/rust/libs/shared/model` requirement records and identifiers |
