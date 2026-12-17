@@ -28,3 +28,17 @@ title = "Load native browser assets"
 manual = false
 design = "design/routes-and-rendering.md#browser-behavior"
 ears = { type = "ubiquitous", system = "the documentation UI", action = "load its native stylesheet and brand logo in the browser" }
+
+[[requirements]]
+id = "DOCS-UI-BROWSER-005"
+title = "Static repository link"
+manual = false
+design = "design/routes-and-rendering.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "render the repository link without requesting GitHub API data" }
+
+[[requirements]]
+id = "DOCS-UI-BROWSER-006"
+title = "Local typography"
+manual = false
+design = "design/routes-and-rendering.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "render documentation without remote font resources" }

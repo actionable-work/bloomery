@@ -37,7 +37,7 @@ pub async fn doc_view(page: &'static DocPage) -> Result<impl View> {
             prev.slug
         };
         pagination_html.push_str(&format!(
-            "<a href=\"/{prev_href}\" class=\"pagination-btn prev\" style=\"display: flex; align-items: center; gap: 0.75rem; text-decoration: none; padding: 0.75rem 1.25rem; border-radius: 8px; border: 1px solid var(--border-color); background: var(--bg-card); color: var(--text-color); transition: all 0.2s;\"><span class=\"material-symbols-outlined\" style=\"font-size: 20px; color: var(--primary);\">arrow_back</span><div style=\"display: flex; flex-direction: column;\"><span style=\"font-size: 0.75rem; color: var(--text-dim); text-transform: uppercase; font-weight: 600;\">Previous</span><span style=\"font-size: 0.95rem; font-weight: 600;\">{}</span></div></a>",
+            "<a href=\"/{prev_href}\" class=\"pagination-btn prev\" style=\"display: flex; align-items: center; gap: 0.75rem; text-decoration: none; padding: 0.75rem 1.25rem; border-radius: 8px; border: 1px solid var(--border-color); background: var(--bg-card); color: var(--text-color); transition: all 0.2s;\"><span aria-hidden=\"true\" style=\"font-size: 20px; color: var(--primary);\">←</span><div style=\"display: flex; flex-direction: column;\"><span style=\"font-size: 0.75rem; color: var(--text-dim); text-transform: uppercase; font-weight: 600;\">Previous</span><span style=\"font-size: 0.95rem; font-weight: 600;\">{}</span></div></a>",
             prev.title
         ));
     } else {
@@ -45,7 +45,7 @@ pub async fn doc_view(page: &'static DocPage) -> Result<impl View> {
     }
     if let Some(next) = next_page {
         pagination_html.push_str(&format!(
-            "<a href=\"/{}\" class=\"pagination-btn next\" style=\"display: flex; align-items: center; gap: 0.75rem; text-decoration: none; padding: 0.75rem 1.25rem; border-radius: 8px; border: 1px solid var(--border-color); background: var(--bg-card); color: var(--text-color); transition: all 0.2s;\"><div style=\"display: flex; flex-direction: column; text-align: right;\"><span style=\"font-size: 0.75rem; color: var(--text-dim); text-transform: uppercase; font-weight: 600;\">Next</span><span style=\"font-size: 0.95rem; font-weight: 600;\">{}</span></div><span class=\"material-symbols-outlined\" style=\"font-size: 20px; color: var(--primary);\">arrow_forward</span></a>",
+            "<a href=\"/{}\" class=\"pagination-btn next\" style=\"display: flex; align-items: center; gap: 0.75rem; text-decoration: none; padding: 0.75rem 1.25rem; border-radius: 8px; border: 1px solid var(--border-color); background: var(--bg-card); color: var(--text-color); transition: all 0.2s;\"><div style=\"display: flex; flex-direction: column; text-align: right;\"><span style=\"font-size: 0.75rem; color: var(--text-dim); text-transform: uppercase; font-weight: 600;\">Next</span><span style=\"font-size: 0.95rem; font-weight: 600;\">{}</span></div><span aria-hidden=\"true\" style=\"font-size: 20px; color: var(--primary);\">→</span></a>",
             next.slug,
             next.title
         ));
@@ -57,7 +57,7 @@ pub async fn doc_view(page: &'static DocPage) -> Result<impl View> {
             <div class="doc-meta-bar">
                 <div class="breadcrumbs">
                     <a href="/" class="breadcrumb-link" style="display: flex; align-items: center; gap: 0.25rem;">
-                        <span class="material-symbols-outlined" style="font-size: 15px;">"folder"</span>
+                        <span aria-hidden="true" style="font-size: 15px;">"▤"</span>
                         <span>"Docs"</span>
                     </a>
                     <span class="breadcrumb-sep">"/"</span>
@@ -67,11 +67,11 @@ pub async fn doc_view(page: &'static DocPage) -> Result<impl View> {
                 </div>
                 <div class="meta-badges">
                     <span class="meta-pill">
-                        <span class="material-symbols-outlined" style="font-size: 14px;">"schedule"</span>
+                        <span aria-hidden="true" style="font-size: 14px;">"◷"</span>
                         "5 min read"
                     </span>
                     <a href=(edit_url) target="_blank" rel="noopener noreferrer" class="meta-edit-btn" title="Edit source markdown on GitHub">
-                        <span class="material-symbols-outlined" style="font-size: 14px;">"edit"</span>
+                        <span aria-hidden="true" style="font-size: 14px;">"✎"</span>
                         "Edit"
                     </a>
                 </div>

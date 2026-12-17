@@ -1,7 +1,6 @@
 import { test, expect } from '@playwright/test';
 
-// The docs intentionally reference optional remote fonts and a GitHub badge.
-// Keep browser behavior independent of those services, including outside Nix.
+// Block external requests even if a regression introduces one.
 test.beforeEach(async ({ context }) => {
   await context.route('**/*', route => {
     const url = new URL(route.request().url());
@@ -52,4 +51,19 @@ test('native stylesheet and logo load in the browser', {
   const logo = page.getByRole('img', { name: 'Bloomery logo' });
   await expect(logo).toBeVisible();
   expect(await logo.evaluate((element: HTMLImageElement) => element.complete && element.naturalWidth > 0)).toBe(true);
+});
+
+test('documentation pages use only local resources', {
+  tag: ['@bloomery:DOCS-UI-BROWSER-005', '@bloomery:DOCS-UI-BROWSER-006'],
+}, async ({ page }) => {
+  const external: string[] = [];
+  page.on('request', request => {
+    if (new URL(request.url()).hostname !== '127.0.0.1') external.push(request.url());
+  });
+  for (const path of ['/', '/docs/quickstart', '/benchmarks', '/profiles']) {
+    await page.goto(path);
+    await expect(page.locator('header a[title="GitHub Repository"]')).toHaveAttribute('href', /^https:\/\/github\.com\//);
+    expect(await page.content()).not.toMatch(/fonts\.googleapis\.com|fonts\.gstatic\.com|api\.github\.com|material-symbols-outlined/i);
+  }
+  expect(external).toEqual([]);
 });
