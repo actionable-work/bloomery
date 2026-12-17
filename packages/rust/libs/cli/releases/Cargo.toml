@@ -10,6 +10,7 @@ ureq = { workspace = true }
 
 [package]
 edition = "2024"
+homepage = "https://github.com/actionable-work/bloomery"
 license.workspace = true
 name = "bloomery-releases"
 version = "0.1.0"
