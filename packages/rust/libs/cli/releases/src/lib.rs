@@ -4,7 +4,7 @@ mod yank;
 use bloomery_lockfile::BloomeryLock;
 use bloomery_model::catalog::effective_value;
 use bloomery_semver::Version;
-pub use registry::{CratesIo, Lookup, Registry, Release};
+pub use registry::{CratesIo, Lookup, Registry, Release, set_cli_version};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, fs, path::Path};
 use time::{Duration, OffsetDateTime, format_description::well_known::Rfc3339};
@@ -118,10 +118,18 @@ pub fn snapshot(
     lock: &mut BloomeryLock,
     bytes: &[u8],
     registry: &mut Registry<impl Lookup>,
+    previous: Option<&BloomeryLock>,
 ) -> Result<(), String> {
     for pin in pins(bytes)? {
         let key = format!("{}-{}", pin.name, pin.version);
-        let release = registry.find(&pin.name, &pin.version)?;
+        let local = previous
+            .and_then(|lock| lock.packages.get(&key))
+            .and_then(|package| package.published.as_deref())
+            .and_then(|published| registry.local(&pin.name, &pin.version, published));
+        let release = match &local {
+            Some(record) => record,
+            None => registry.find(&pin.name, &pin.version)?,
+        };
         // Store the sparse index's whole-second precision for stable offline locks.
         let published = release
             .instant()?
@@ -498,6 +506,13 @@ mod tests {
 
     struct Fake<'a>(&'a Cell<usize>);
     impl Lookup for Fake<'_> {
+        fn local(&self, _: &str, version: &str, _: &str) -> Option<Release> {
+            Some(Release {
+                yanked: true,
+                ..release(version)
+            })
+        }
+
         fn releases(&self, name: &str) -> Result<Vec<Release>, String> {
             self.0.set(self.0.get() + 1);
             if name == "bad" {
@@ -511,6 +526,7 @@ mod tests {
     #[cfg_attr(any(), bloomery("CLI-SYNC-COOLDOWN-009"))]
     #[cfg_attr(any(), bloomery("CLI-SYNC-COOLDOWN-010"))]
     #[cfg_attr(any(), bloomery("CLI-SYNC-COOLDOWN-012"))]
+    #[cfg_attr(any(), bloomery("CLI-SYNC-COOLDOWN-028"))]
     fn snapshot_reuses_lookups_and_fails_closed() {
         let calls = Cell::new(0);
         let mut registry = Registry::new(Fake(&calls));
@@ -529,13 +545,26 @@ proc-macro = false
         )
         .unwrap();
         for _ in 0..2 {
-            snapshot(&mut lock, bytes, &mut registry).unwrap()
+            snapshot(&mut lock, bytes, &mut registry, None).unwrap()
         }
         let package = &lock.packages["demo-1.0.0"];
         assert_eq!(package.yanked, Some(false));
         assert_eq!(package.published.as_deref(), Some(DATE));
         assert_eq!(calls.get(), 1);
-        assert!(registry.get("bad").unwrap_err().contains("timeout"));
+        let previous = lock.clone();
+        snapshot(
+            &mut lock,
+            bytes,
+            &mut Registry::new(Fake(&calls)),
+            Some(&previous),
+        )
+        .unwrap();
+        assert_eq!(calls.get(), 1);
+        assert_eq!(lock.packages["demo-1.0.0"].yanked, Some(true));
+        assert_eq!(
+            registry.get("bad").unwrap_err(),
+            "crates.io lookup for bad failed: timeout"
+        );
         assert!(registry.find("demo", "2.0.0").is_err());
     }
 

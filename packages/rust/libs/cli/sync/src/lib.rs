@@ -1,6 +1,6 @@
 mod manifest;
 use bloomery_releases as cooldown;
-pub use cooldown::{Hold, Overrides};
+pub use cooldown::{Hold, Overrides, set_cli_version};
 mod metadata;
 #[cfg(test)]
 mod naming_tests;
@@ -168,6 +168,26 @@ pub fn run_with_options(
     stdout: &mut impl Write,
     stderr: &mut impl Write,
 ) -> Result<SyncReport, SyncError> {
+    run_with_lookup(
+        root,
+        selection,
+        options,
+        runner,
+        stdout,
+        stderr,
+        cooldown::CratesIo::from_env(),
+    )
+}
+
+fn run_with_lookup(
+    root: &Path,
+    selection: &UpdateSelection,
+    options: Overrides,
+    runner: &mut impl CommandRunner,
+    stdout: &mut impl Write,
+    stderr: &mut impl Write,
+    lookup: impl cooldown::Lookup,
+) -> Result<SyncReport, SyncError> {
     let (plan, loaded_config) = preflight(root, selection, runner)?;
     if !plan.update_rust && (options.cooldown.is_some() || options.cutoff.is_some()) {
         return Err(SyncError::new(
@@ -179,7 +199,7 @@ pub fn run_with_options(
         .map_err(|e| SyncError::new("preflight", e))?;
     let mut releases = Releases {
         policy,
-        registry: cooldown::Registry::new(cooldown::CratesIo::from_env()),
+        registry: cooldown::Registry::new(lookup),
         held_back: Vec::new(),
     };
     let flakes = traversal::discover(root, &loaded_config)?;
@@ -414,8 +434,17 @@ fn sync_flake(
     })?;
     let mut bloomery_lock = metadata::create_lock(&final_metadata.stdout, &cargo_lock)
         .map_err(|error| state.failure("Bloomery lock generation", error))?;
-    cooldown::snapshot(&mut bloomery_lock, &cargo_lock, &mut releases.registry)
-        .map_err(|e| state.failure("registry snapshot", e))?;
+    let previous = (!plan.update_rust)
+        .then(|| std::fs::read_to_string(root.join("bloomery.lock")).ok())
+        .flatten()
+        .and_then(|text| bloomery_lockfile::decode(&text).ok());
+    cooldown::snapshot(
+        &mut bloomery_lock,
+        &cargo_lock,
+        &mut releases.registry,
+        previous.as_ref(),
+    )
+    .map_err(|e| state.failure("registry snapshot", e))?;
     let candidate = serialize_candidate(&bloomery_lock)
         .map_err(|error| state.failure("Bloomery lock validation", error))?;
     state.completed("Bloomery lock generation");
@@ -1149,6 +1178,50 @@ mod tests {
         );
         assert!(stdout.contains("updated ecosystems: nix"));
         assert!(fixture.root.join("flake.lock").exists());
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-SYNC-COOLDOWN-028"))]
+    fn unchanged_sync_makes_zero_registry_requests() {
+        use super::cooldown::{Lookup, Release};
+        use std::cell::Cell;
+        struct Counting<'a>(&'a Cell<usize>);
+        impl Lookup for Counting<'_> {
+            fn releases(&self, name: &str) -> Result<Vec<Release>, String> {
+                self.0.set(self.0.get() + 1);
+                Yanked(false).releases(name)
+            }
+            fn local(&self, name: &str, version: &str, published: &str) -> Option<Release> {
+                assert_eq!(name, "fixture-a");
+                Some(Release {
+                    version: version.into(),
+                    published: published.into(),
+                    yanked: true,
+                })
+            }
+        }
+        let fixture = Fixture::new();
+        fixture.write_config("");
+        fs::write(fixture.root.join("Cargo.lock"), "version=4\n[[package]]\nname='fixture-a'\nversion='1.0.0'\nsource='registry+https://index.crates.io'\n").unwrap();
+        let sync = || {
+            let calls = Cell::new(0);
+            super::run_with_lookup(
+                &fixture.root,
+                &UpdateSelection::None,
+                Default::default(),
+                &mut FakeRunner::default(),
+                &mut Vec::new(),
+                &mut Vec::new(),
+                Counting(&calls),
+            )
+            .unwrap();
+            calls.get()
+        };
+        assert_eq!(sync(), 1);
+        let path = fixture.root.join("bloomery.lock");
+        let before = fs::read(&path).unwrap();
+        assert_eq!(sync(), 0);
+        assert_eq!(fs::read(path).unwrap(), before);
     }
 
     struct Yanked(bool);

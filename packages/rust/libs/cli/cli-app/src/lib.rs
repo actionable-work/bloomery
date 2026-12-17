@@ -27,7 +27,8 @@ use std::path::Path;
 use std::process::ExitCode;
 
 /// Parse and execute the CLI request using the current process environment.
-pub fn run() -> ExitCode {
+pub fn run(version: &'static str) -> ExitCode {
+    bloomery_sync::set_cli_version(version);
     let _ = tracing_subscriber::fmt()
         .with_max_level(tracing_subscriber::filter::LevelFilter::WARN)
         .with_target(false)
@@ -507,7 +508,7 @@ mod tests {
         for (path, expected) in [
             (
                 "packages/rust/bins/cli/src/main.rs",
-                "fn main() -> std::process::ExitCode {\n    bloomery_cli_app::run()\n}\n",
+                "fn main() -> std::process::ExitCode {\n    bloomery_cli_app::run(env!(\"CARGO_PKG_VERSION\"))\n}\n",
             ),
             (
                 "packages/rust/bins/docs/src/main.rs",
