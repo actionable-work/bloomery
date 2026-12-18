@@ -1,0 +1,464 @@
+//! The admission core: connections, leases and the waiting queue.
+//!
+//! The broker performs no I/O and reads no clock. The transport feeds it
+//! connection events with the current instant and carries out the returned
+//! [`Effects`], which keeps every decision testable with a fake clock. Lease
+//! state lives only in this value, so a restarted daemon starts empty.
+
+use crate::config::DaemonConfig;
+use crate::log::{ConnectionId, Decision, DecisionEvent, PressureSnapshot, Reason};
+use crate::protocol::{
+    BusyReason, ClientMessage, GoodbyeReason, LeaseId, LeaseKind, LeaseRequest, MAX_IDENTITY_BYTES,
+    PROTOCOL, Priority, RejectReason, RequestId, ServerMessage, Version, negotiate,
+};
+use std::collections::{BTreeMap, VecDeque};
+use std::time::{Duration, Instant};
+
+/// What arrived on a connection, after framing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Inbound {
+    Message(ClientMessage),
+    Malformed(String),
+    TooLarge(usize),
+}
+
+/// Why the transport closed a connection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CloseCause {
+    Disconnected,
+    OutboundOverflow,
+}
+
+/// Messages to send, connections to close after flushing, and log events.
+#[derive(Debug, Default, PartialEq)]
+pub struct Effects {
+    pub sends: Vec<(ConnectionId, ServerMessage)>,
+    pub closes: Vec<ConnectionId>,
+    pub events: Vec<DecisionEvent>,
+}
+
+#[derive(Debug)]
+struct Session {
+    identity: String,
+    priority: Priority,
+}
+
+#[derive(Debug)]
+struct Connection {
+    peer_uid: Option<u32>,
+    session: Option<Session>,
+    connected_at: Instant,
+    last_sent: Instant,
+}
+
+#[derive(Debug)]
+struct Pending {
+    connection: ConnectionId,
+    request_id: RequestId,
+    lease: LeaseRequest,
+}
+
+#[derive(Debug)]
+struct Lease {
+    connection: ConnectionId,
+    kind: LeaseKind,
+    slots: Option<u32>,
+}
+
+pub struct Broker {
+    version: Version,
+    heartbeat: Duration,
+    hello_timeout: Duration,
+    max_total: usize,
+    max_queued: usize,
+    connections: BTreeMap<ConnectionId, Connection>,
+    queue: VecDeque<Pending>,
+    leases: BTreeMap<LeaseId, Lease>,
+    next_lease: LeaseId,
+    pressure: Option<PressureSnapshot>,
+    effects: Effects,
+}
+
+impl Broker {
+    pub fn new(config: &DaemonConfig) -> Self {
+        Self::with_version(config, PROTOCOL)
+    }
+
+    /// A broker speaking `version`, so tests can exercise minor negotiation.
+    pub fn with_version(config: &DaemonConfig, version: Version) -> Self {
+        Self {
+            version,
+            heartbeat: config.heartbeat_interval,
+            hello_timeout: config.hello_timeout,
+            max_total: config.max_total,
+            max_queued: config.max_queued,
+            connections: BTreeMap::new(),
+            queue: VecDeque::new(),
+            leases: BTreeMap::new(),
+            next_lease: 1,
+            pressure: None,
+            effects: Effects::default(),
+        }
+    }
+
+    pub fn connect(&mut self, id: ConnectionId, peer_uid: Option<u32>, now: Instant) {
+        self.connections.insert(
+            id,
+            Connection {
+                peer_uid,
+                session: None,
+                connected_at: now,
+                last_sent: now,
+            },
+        );
+    }
+
+    pub fn receive(&mut self, id: ConnectionId, inbound: Inbound, now: Instant) -> Effects {
+        if let Some(connection) = self.connections.get(&id) {
+            let ready = connection.session.is_some();
+            match inbound {
+                Inbound::Message(message) => self.dispatch(id, ready, message, now),
+                Inbound::Malformed(detail) => {
+                    self.reject(id, RejectReason::Malformed, detail, now);
+                }
+                Inbound::TooLarge(length) => {
+                    let message = format!("frame of {length} bytes exceeds the frame limit");
+                    self.reject(id, RejectReason::FrameTooLarge, message, now);
+                }
+            }
+        }
+        self.take()
+    }
+
+    /// Remove a connection, reclaiming its leases and discarding its queued
+    /// requests. Closing an unknown connection does nothing.
+    pub fn close(&mut self, id: ConnectionId, cause: CloseCause, now: Instant) -> Effects {
+        let reason = match cause {
+            CloseCause::Disconnected => Reason::Disconnected,
+            CloseCause::OutboundOverflow => Reason::OutboundOverflow,
+        };
+        self.remove(id, reason, now);
+        self.take()
+    }
+
+    /// Send a heartbeat on every connection that has been silent for an
+    /// interval, and close connections that never completed their hello.
+    pub fn tick(&mut self, now: Instant) -> Effects {
+        let stalled: Vec<ConnectionId> = self
+            .connections
+            .iter()
+            .filter(|(_, connection)| {
+                connection.session.is_none()
+                    && now.duration_since(connection.connected_at) >= self.hello_timeout
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        for id in stalled {
+            let message = "no hello arrived before the hello deadline".to_owned();
+            self.reject(id, RejectReason::HelloTimeout, message, now);
+        }
+        let due: Vec<ConnectionId> = self
+            .connections
+            .iter()
+            .filter(|(_, connection)| {
+                connection.session.is_some()
+                    && now.duration_since(connection.last_sent) >= self.heartbeat
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        for id in due {
+            self.send(id, ServerMessage::Heartbeat, now);
+        }
+        self.take()
+    }
+
+    /// Notify every connection, then close them all and drop all lease state.
+    pub fn shutdown(&mut self, now: Instant) -> Effects {
+        let ids: Vec<ConnectionId> = self.connections.keys().copied().collect();
+        for id in &ids {
+            let goodbye = ServerMessage::Goodbye {
+                reason: GoodbyeReason::Shutdown,
+            };
+            self.send(*id, goodbye, now);
+            self.effects.closes.push(*id);
+        }
+        self.connections.clear();
+        self.queue.clear();
+        self.leases.clear();
+        self.event(DecisionEvent::new(Decision::Shutdown, Reason::Signal));
+        self.take()
+    }
+
+    pub fn lease_count(&self) -> usize {
+        self.leases.len()
+    }
+
+    pub fn queued_count(&self) -> usize {
+        self.queue.len()
+    }
+
+    fn dispatch(&mut self, id: ConnectionId, ready: bool, message: ClientMessage, now: Instant) {
+        match (ready, message) {
+            (
+                false,
+                ClientMessage::Hello {
+                    version,
+                    identity,
+                    priority,
+                },
+            ) => self.hello(id, version, identity, priority.unwrap_or_default(), now),
+            (
+                true,
+                ClientMessage::Acquire {
+                    request_id, lease, ..
+                },
+            ) => self.acquire(id, request_id, lease, now),
+            (true, ClientMessage::Release { lease_id }) => self.release(id, lease_id, now),
+            (false, _) => self.protocol_error(id, "the first message must be a hello", now),
+            (true, ClientMessage::Hello { .. }) => {
+                self.protocol_error(id, "the connection already completed its hello", now);
+            }
+        }
+    }
+
+    fn hello(
+        &mut self,
+        id: ConnectionId,
+        version: Version,
+        identity: String,
+        priority: Priority,
+        now: Instant,
+    ) {
+        if identity.len() > MAX_IDENTITY_BYTES {
+            let message = format!("the identity exceeds {MAX_IDENTITY_BYTES} bytes");
+            return self.reject(id, RejectReason::IdentityTooLong, message, now);
+        }
+        let negotiated = match negotiate(self.version, version) {
+            Ok(negotiated) => negotiated,
+            Err(mismatch) => {
+                return self.reject(id, RejectReason::Version, mismatch.message(), now);
+            }
+        };
+        if let Some(connection) = self.connections.get_mut(&id) {
+            connection.session = Some(Session { identity, priority });
+        }
+        let welcome = ServerMessage::Welcome {
+            version: negotiated,
+            lease_kinds: vec![LeaseKind::Eval, LeaseKind::Build],
+            heartbeat_interval_ms: self.heartbeat.as_millis() as u64,
+        };
+        self.send(id, welcome, now);
+    }
+
+    fn acquire(
+        &mut self,
+        id: ConnectionId,
+        request_id: RequestId,
+        lease: LeaseRequest,
+        now: Instant,
+    ) {
+        if matches!(lease, LeaseRequest::Build { slots: 0 }) {
+            return self.protocol_error(id, "a build lease needs at least one job slot", now);
+        }
+        // Only queued requests are in flight: an answered request id may be reused.
+        let duplicate = self
+            .queue
+            .iter()
+            .any(|pending| pending.connection == id && pending.request_id == request_id);
+        if duplicate {
+            return self.protocol_error(id, "the request identifier is already in flight", now);
+        }
+        let pending = Pending {
+            connection: id,
+            request_id,
+            lease,
+        };
+        if self.queue.is_empty() && self.fits(&lease) {
+            self.admit(pending, now);
+        } else if self.queue.len() >= self.max_queued {
+            self.busy(pending, now);
+        } else {
+            let event = self.request_event(Decision::Queued, Reason::CapacityExhausted, &pending);
+            self.event(event);
+            self.queue.push_back(pending);
+        }
+    }
+
+    fn release(&mut self, id: ConnectionId, lease_id: LeaseId, now: Instant) {
+        let owned = self
+            .leases
+            .get(&lease_id)
+            .is_some_and(|lease| lease.connection == id);
+        if !owned {
+            return self.protocol_error(id, "the lease is not held on this connection", now);
+        }
+        self.end_lease(lease_id, Decision::Released, Reason::ClientRelease);
+        self.drain(now);
+    }
+
+    /// Slice 1 policy: every lease counts once against `maxTotal`, and a build
+    /// is granted the slots it asked for. The weighted ledger replaces this.
+    fn fits(&self, _lease: &LeaseRequest) -> bool {
+        self.leases.len() < self.max_total
+    }
+
+    fn grant(lease: &LeaseRequest) -> Option<u32> {
+        match lease {
+            LeaseRequest::Eval { .. } => None,
+            LeaseRequest::Build { slots } => Some(*slots),
+        }
+    }
+
+    /// Admit queued requests in arrival order while the head fits.
+    fn drain(&mut self, now: Instant) {
+        while let Some(head) = self.queue.front() {
+            if !self.fits(&head.lease) {
+                break;
+            }
+            let pending = self.queue.pop_front().expect("queue head");
+            self.admit(pending, now);
+        }
+    }
+
+    fn admit(&mut self, pending: Pending, now: Instant) {
+        let lease_id = self.next_lease;
+        self.next_lease += 1;
+        let slots = Self::grant(&pending.lease);
+        self.leases.insert(
+            lease_id,
+            Lease {
+                connection: pending.connection,
+                kind: pending.lease.kind(),
+                slots,
+            },
+        );
+        let mut event = self.request_event(Decision::Admitted, Reason::Capacity, &pending);
+        event.lease_id = Some(lease_id);
+        event.slots = slots;
+        self.event(event);
+        let admitted = ServerMessage::Admitted {
+            request_id: pending.request_id,
+            lease_id,
+            slots,
+        };
+        self.send(pending.connection, admitted, now);
+    }
+
+    fn busy(&mut self, pending: Pending, now: Instant) {
+        let event = self.request_event(Decision::Busy, Reason::QueueFull, &pending);
+        self.event(event);
+        let busy = ServerMessage::Busy {
+            request_id: pending.request_id,
+            reason: BusyReason::QueueFull,
+        };
+        self.send(pending.connection, busy, now);
+    }
+
+    fn protocol_error(&mut self, id: ConnectionId, message: &str, now: Instant) {
+        self.reject(id, RejectReason::Protocol, message.to_owned(), now);
+    }
+
+    /// Send a rejection, then close the connection and reclaim what it held.
+    fn reject(&mut self, id: ConnectionId, reason: RejectReason, message: String, now: Instant) {
+        let event = self.connection_event(Decision::Rejected, reject_reason(reason), id);
+        self.event(event);
+        self.send(id, ServerMessage::Reject { reason, message }, now);
+        self.remove(id, reject_reason(reason), now);
+    }
+
+    fn remove(&mut self, id: ConnectionId, reason: Reason, now: Instant) {
+        if !self.connections.contains_key(&id) {
+            return;
+        }
+        let held: Vec<LeaseId> = self
+            .leases
+            .iter()
+            .filter(|(_, lease)| lease.connection == id)
+            .map(|(lease_id, _)| *lease_id)
+            .collect();
+        for lease_id in held {
+            self.end_lease(lease_id, Decision::Reclaimed, reason);
+        }
+        let (discarded, kept): (Vec<Pending>, Vec<Pending>) = self
+            .queue
+            .drain(..)
+            .partition(|pending| pending.connection == id);
+        self.queue = kept.into();
+        for pending in &discarded {
+            let event = self.request_event(Decision::Discarded, reason, pending);
+            self.event(event);
+        }
+        self.effects.closes.push(id);
+        self.connections.remove(&id);
+        self.drain(now);
+    }
+
+    fn end_lease(&mut self, lease_id: LeaseId, decision: Decision, reason: Reason) {
+        let lease = self.leases.remove(&lease_id).expect("lease present");
+        let mut event = self.connection_event(decision, reason, lease.connection);
+        event.lease_kind = Some(lease.kind);
+        event.lease_id = Some(lease_id);
+        event.slots = lease.slots;
+        self.event(event);
+    }
+
+    fn send(&mut self, id: ConnectionId, message: ServerMessage, now: Instant) {
+        if let Some(connection) = self.connections.get_mut(&id) {
+            connection.last_sent = now;
+            self.effects.sends.push((id, message));
+        }
+    }
+
+    fn connection_event(
+        &self,
+        decision: Decision,
+        reason: Reason,
+        id: ConnectionId,
+    ) -> DecisionEvent {
+        let mut event = DecisionEvent::new(decision, reason);
+        event.connection = Some(id);
+        event.pressure = self.pressure;
+        if let Some(connection) = self.connections.get(&id) {
+            event.peer_uid = connection.peer_uid;
+            if let Some(session) = &connection.session {
+                event.identity = Some(session.identity.clone());
+                event.priority = Some(session.priority);
+            }
+        }
+        event
+    }
+
+    fn request_event(
+        &self,
+        decision: Decision,
+        reason: Reason,
+        pending: &Pending,
+    ) -> DecisionEvent {
+        let mut event = self.connection_event(decision, reason, pending.connection);
+        event.lease_kind = Some(pending.lease.kind());
+        event.request_id = Some(pending.request_id);
+        event
+    }
+
+    fn event(&mut self, event: DecisionEvent) {
+        self.effects.events.push(event);
+    }
+
+    fn take(&mut self) -> Effects {
+        std::mem::take(&mut self.effects)
+    }
+}
+
+fn reject_reason(reason: RejectReason) -> Reason {
+    match reason {
+        RejectReason::Version => Reason::Version,
+        RejectReason::Malformed => Reason::Malformed,
+        RejectReason::FrameTooLarge => Reason::FrameTooLarge,
+        RejectReason::Protocol => Reason::Protocol,
+        RejectReason::HelloTimeout => Reason::HelloTimeout,
+        RejectReason::IdentityTooLong => Reason::IdentityTooLong,
+    }
+}
+
+#[cfg(test)]
+mod tests;

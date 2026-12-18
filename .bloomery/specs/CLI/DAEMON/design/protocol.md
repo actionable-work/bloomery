@@ -1,12 +1,13 @@
 # Wire protocol
 
 The protocol runs over one Unix socket per connection. Each message is a
-length-prefixed UTF-8 JSON frame. The frame limit is 64 KiB; a larger or
-malformed frame is rejected without terminating the daemon or other
-connections. The daemon bounds each connection's outbound buffer; a client
-that stops reading is disconnected once its buffer exceeds the configured
-bound, and its leases and queued requests are reclaimed like any closed
-connection.
+UTF-8 JSON frame prefixed with its length as a big-endian 32-bit integer.
+The frame limit is 64 KiB. A larger or malformed frame is answered with
+`Reject` and closes that connection, since the stream cannot be
+resynchronized, without terminating the daemon or other connections. The
+daemon bounds each connection's outbound buffer; a client that stops
+reading is disconnected once its buffer exceeds the configured bound, and its
+leases and queued requests are reclaimed like any closed connection.
 
 ## Versioning
 
@@ -29,7 +30,7 @@ optional fields never changes the major version.
 | --- | --- | --- |
 | `Hello` | client → daemon | protocol version, opaque check identity, optional priority class |
 | `Welcome` | daemon → client | negotiated protocol version, lease kind summary, heartbeat interval |
-| `Reject` | daemon → client | reason code, message; the version reason names both majors |
+| `Reject` | daemon → client | reason code (`version`, `malformed`, `frameTooLarge`, `protocol`, `helloTimeout` or `identityTooLong`), message; the version message names both majors |
 | `Acquire` | client → daemon | request identifier, lease kind (`eval` or `build`), eval sub-kind or requested build slots, optional estimated memory cost |
 | `Admitted` | daemon → client | request identifier, lease identifier, and for build leases the granted job slots |
 | `Busy` | daemon → client | request identifier, reason; the queue or connection bound was exceeded |
@@ -39,11 +40,12 @@ optional fields never changes the major version.
 | `Snapshot` | daemon → client | the status snapshot described in [status](status.md) |
 | `Goodbye` | daemon → client | reason; sent on graceful shutdown |
 
-The identity is an opaque string chosen by the client, stable for one run, and
-used only as a fairness key together with the connection's peer credentials
-(see [admission](admission.md)). The daemon never interprets, stores outside
-memory, or logs secrets from it; clients use a workspace root and run
-identifier. The priority class is `interactive` or `normal`, default `normal`.
+The identity is an opaque string of at most 256 bytes chosen by the client,
+stable for one run, and used only as a fairness key together with the
+connection's peer credentials (see [admission](admission.md)). The daemon
+never interprets, stores outside memory, or logs secrets from it; clients use
+a workspace root and run identifier. The priority class is `interactive` or
+`normal`, default `normal`.
 The estimated memory cost is advisory in bytes; the daemon records it for
 status and never admits on it.
 
@@ -52,6 +54,13 @@ in flight on that connection. One connection multiplexes several concurrent
 acquirers — the scheduler's two build lanes, the planner's cutoff build, and
 the evaluation workers — so every `Admitted` and `Busy` carries the request
 identifier of the `Acquire` it answers.
+
+A message the connection's state does not allow is a protocol error: a lease
+message before `Hello`, a second `Hello`, a request identifier already in
+flight, a build asking for zero slots, or a `Release` of a lease the
+connection does not hold. The daemon answers `Reject` with the `protocol`
+reason and closes the connection, reclaiming what it held. Fields a message
+does not define are ignored and never reach daemon state.
 
 The protocol carries lease counters, identities, priorities, grants, and
 estimates only. It carries no build inputs, store paths, derivation content,
@@ -108,6 +117,16 @@ without limit. Outbound buffers are bounded per connection as described above.
 Every protocol exchange on the client side carries a read deadline that any
 incoming message refreshes; an expired deadline is treated as daemon loss. See
 [client integration](client.md).
+
+The daemon configuration carries the transport settings beside the admission
+caps:
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `daemon.heartbeatIntervalMs` | 5000 | Silence on a connection before the daemon sends `Heartbeat` |
+| `daemon.helloTimeoutMs` | 10000 | Time a new connection has to send `Hello` before the daemon rejects and closes it |
+| `daemon.outboundBufferBytes` | 262144 | Queued outbound bytes before a client is disconnected; at least 1024 |
+| `admission.maxQueued` | 256 | Acquire requests waiting in the queue before new ones receive `Busy` |
 
 ## Future shapes
 

@@ -1,6 +1,117 @@
-# Requirement records for this group land with the slice that implements
-# them, together with their tests (see docs/plans/DAEMON.md). This design
-# phase lands the design documents and the plan only.
 schema_version = 1
 group = "PROTOCOL"
-requirements = []
+
+[[requirements]]
+id = "CLI-DAEMON-PROTOCOL-001"
+title = "The protocol negotiates a version"
+manual = false
+design = "design/protocol.md#versioning"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "the daemon protocol"
+action = "negotiate the protocol version with a hello and welcome exchange before any lease exchange, rejecting a mismatched major version and negotiating the lower minor version when the majors match and the minors differ"
+
+[[requirements]]
+id = "CLI-DAEMON-PROTOCOL-002"
+title = "Hello carries identity and priority"
+manual = false
+design = "design/protocol.md#messages"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "the daemon protocol"
+action = "carry an opaque check identity and an optional priority class in the hello message and use the identity only as a fairness key together with the connection's peer credentials"
+
+[[requirements]]
+id = "CLI-DAEMON-PROTOCOL-003"
+title = "Acquire carries request id, kind, and estimate"
+manual = false
+design = "design/protocol.md#messages"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "the daemon protocol"
+action = "carry a per-connection request identifier, the lease kind, the eval sub-kind or requested build slots, and an optional estimated memory cost in the acquire message, and answer each request with exactly one pushed terminal response, admitted carrying the lease and, for builds, the granted job slots, or busy"
+
+[[requirements]]
+id = "CLI-DAEMON-PROTOCOL-004"
+title = "Release reclaims immediately"
+manual = false
+design = "design/protocol.md#lease-lifecycle"
+
+[requirements.ears]
+type = "event"
+trigger = "a client releases a lease"
+system = "the daemon"
+action = "reclaim that lease and make its capacity available to admission immediately"
+
+[[requirements]]
+id = "CLI-DAEMON-PROTOCOL-005"
+title = "Closed connections reclaim all leases and discard queued requests"
+manual = false
+design = "design/protocol.md#lease-lifecycle"
+
+[requirements.ears]
+type = "event"
+trigger = "a client connection closes"
+system = "the daemon"
+action = "reclaim every lease held on that connection and discard its queued acquire requests"
+
+[[requirements]]
+id = "CLI-DAEMON-PROTOCOL-006"
+title = "Unsupported major versions are rejected"
+manual = false
+design = "design/protocol.md#versioning"
+
+[requirements.ears]
+type = "unwanted_behavior"
+trigger = "a hello names a protocol major version the daemon does not support"
+system = "the daemon"
+action = "reject the connection with an explicit version error naming both majors and close it"
+
+[[requirements]]
+id = "CLI-DAEMON-PROTOCOL-007"
+title = "Malformed frames never stop the daemon"
+manual = false
+design = "design/protocol.md"
+
+[requirements.ears]
+type = "unwanted_behavior"
+trigger = "a message exceeds the frame limit or fails to parse"
+system = "the daemon"
+action = "reject the message without terminating the daemon or its other connections"
+
+[[requirements]]
+id = "CLI-DAEMON-PROTOCOL-008"
+title = "The protocol carries no work payloads"
+manual = false
+design = "design/protocol.md#messages"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "the daemon protocol"
+action = "carry lease counters, identities, priorities, grants, and estimates only, and never carry build inputs, store paths, derivation content, or code"
+
+[[requirements]]
+id = "CLI-DAEMON-PROTOCOL-009"
+title = "Heartbeats keep queued waits alive"
+manual = false
+design = "design/protocol.md#admission-and-queueing"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "the daemon"
+action = "send a heartbeat on every connection with a queued request or that is otherwise idle, at the interval named in the welcome, so a bounded client deadline coexists with an unbounded queue wait"
+
+[[requirements]]
+id = "CLI-DAEMON-PROTOCOL-010"
+title = "Outbound buffers are bounded"
+manual = false
+design = "design/protocol.md"
+
+[requirements.ears]
+type = "unwanted_behavior"
+trigger = "a client stops reading and its outbound buffer exceeds the configured bound"
+system = "the daemon"
+action = "disconnect that client and reclaim its leases and queued requests without affecting other connections"

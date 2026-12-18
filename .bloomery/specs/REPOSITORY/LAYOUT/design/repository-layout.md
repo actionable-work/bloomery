@@ -45,6 +45,7 @@ The Rust workspace contains these binaries and libraries:
 | `packages/rust/libs/shared/check` | `bloomery-check` | `CLI/CHECK`, `PARSER/WORKSPACE` |
 | `packages/rust/libs/cli/build-command` | `bloomery-build-command` | `CLI/BUILD` |
 | `packages/rust/libs/cli/config` | `bloomery-config` | `CLI/CONFIG` |
+| `packages/rust/libs/cli/daemon` | `bloomery-daemon` | `CLI/DAEMON` |
 | `packages/rust/libs/cli/disk` | `bloomery-disk` | `CLI/DISK` |
 | `packages/rust/libs/cli/init` | `bloomery-init` | `CLI/INIT` |
 | `packages/rust/libs/cli/review` | `bloomery-review` | `CLI/REVIEW` |

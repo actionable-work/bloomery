@@ -198,6 +198,9 @@ features = ["CLI/INTERFACE"] # Feature identifiers owned by this crate.
 [checks.specifications.crates."packages/rust/libs/cli/config/Cargo.toml"]
 features = ["CLI/CONFIG"] # Feature identifiers owned by this crate.
 
+[checks.specifications.crates."packages/rust/libs/cli/daemon/Cargo.toml"]
+features = ["CLI/DAEMON"] # Feature identifiers owned by this crate.
+
 [checks.specifications.crates."packages/rust/libs/cli/disk/Cargo.toml"]
 features = ["CLI/DISK"] # Feature identifiers owned by this crate.
 

@@ -1,0 +1,24 @@
+//! The machine admission daemon: a jobserver that grants eval and build
+//! leases over a Unix socket. It runs no user code, evaluates nothing and
+//! never touches the Nix store; it only grants and reclaims leases.
+
+pub mod broker;
+pub mod config;
+pub mod log;
+mod os;
+pub mod protocol;
+pub mod server;
+
+pub use config::{ConfigError, DaemonConfig};
+pub use server::{BindError, Listener, Shutdown, serve};
+
+/// Environment variable naming the daemon socket for clients and commands.
+pub const SOCKET_ENV: &str = "BLOOMERY_DAEMON_SOCKET";
+
+/// The user id the daemon runs as, for comparing against peer credentials.
+pub fn current_uid() -> u32 {
+    os::current_uid()
+}
+
+#[cfg(test)]
+mod tests;

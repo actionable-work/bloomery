@@ -1,6 +1,7 @@
 //! Per-command dispatch and presentation for commands coordinated by the app.
 
 pub(crate) mod config;
+pub(crate) mod daemon;
 pub(crate) mod disk;
 pub(crate) mod init;
 pub(crate) mod review;

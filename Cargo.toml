@@ -26,6 +26,7 @@ bloomery-cli-parser = { default-features = false, path = "packages/rust/libs/cli
 bloomery-cli-types = { default-features = false, path = "packages/rust/libs/cli/cli-types" }
 bloomery-config = { default-features = false, path = "packages/rust/libs/cli/config" }
 bloomery-content = { default-features = false, path = "packages/rust/libs/docs/content" }
+bloomery-daemon = { default-features = false, path = "packages/rust/libs/cli/daemon" }
 bloomery-disk = { default-features = false, path = "packages/rust/libs/cli/disk" }
 bloomery-docs-consistency = { default-features = false, path = "packages/rust/libs/docs/consistency" }
 bloomery-docs-server = { default-features = false, path = "packages/rust/libs/docs/docs-server" }

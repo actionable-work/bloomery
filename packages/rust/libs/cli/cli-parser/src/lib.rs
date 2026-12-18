@@ -1,7 +1,7 @@
 use bloomery_cli_types::{
     BuildArgs, CheckArgs, CheckOperation, CliCommand, CliInvocation, ColorChoice, ConfigArgs,
-    ConfigOperation, DEFAULT_PAGE_LIMIT, DETAIL_PAGE_LIMIT, DetailsArgs, DiskArgs, DiskScope,
-    FailureArgs, InitArgs, ListArgs, SpecArgs, SpecOperation,
+    ConfigOperation, DEFAULT_PAGE_LIMIT, DETAIL_PAGE_LIMIT, DaemonArgs, DaemonOperation,
+    DetailsArgs, DiskArgs, DiskScope, FailureArgs, InitArgs, ListArgs, SpecArgs, SpecOperation,
 };
 use clap::{ArgAction, Args, Parser, Subcommand, ValueEnum, error::ErrorKind};
 use std::ffi::OsString;
@@ -106,6 +106,7 @@ fn command_from_arguments(arguments: &[OsString]) -> Option<&'static str> {
             "init" => Some("init"),
             "config" => Some("config"),
             "spec" => Some("spec"),
+            "daemon" => Some("daemon"),
             _ => None,
         })
 }
@@ -188,6 +189,9 @@ enum RawCommand {
     Config(RawConfigArgs),
     /// List, edit, and trace repository specification records.
     Spec(RawSpecArgs),
+    /// Serve the opt-in machine admission daemon; needs no workspace.
+    #[command(subcommand)]
+    Daemon(RawDaemonOperation),
 }
 
 #[derive(Debug, Subcommand)]
@@ -225,6 +229,7 @@ impl From<RawCommand> for CliCommand {
             },
             RawCommand::Config(args) => Self::Config(args.into()),
             RawCommand::Spec(args) => Self::Spec(args.into()),
+            RawCommand::Daemon(operation) => Self::Daemon(operation.into()),
         }
     }
 }
@@ -290,6 +295,30 @@ impl From<RawConfigOperation> for ConfigOperation {
             RawConfigOperation::Upgrade { dry_run, diff } => Self::Upgrade { dry_run, diff },
             RawConfigOperation::Document => Self::Document,
         }
+    }
+}
+
+#[derive(Debug, Subcommand)]
+enum RawDaemonOperation {
+    /// Serve machine-wide admission on a Unix socket until SIGTERM or SIGINT.
+    Serve {
+        /// Socket path; defaults to BLOOMERY_DAEMON_SOCKET.
+        #[arg(long, value_name = "PATH")]
+        socket: Option<PathBuf>,
+        /// Daemon configuration file; defaults apply without one.
+        #[arg(long, value_name = "PATH")]
+        config: Option<PathBuf>,
+    },
+}
+
+impl From<RawDaemonOperation> for DaemonArgs {
+    fn from(operation: RawDaemonOperation) -> Self {
+        let operation = match operation {
+            RawDaemonOperation::Serve { socket, config } => {
+                DaemonOperation::Serve { socket, config }
+            }
+        };
+        Self { operation }
     }
 }
 
@@ -862,5 +891,40 @@ mod tests {
             assert_eq!(args.run.as_deref(), run);
             assert_eq!(args.limit, limit);
         }
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-INTERFACE-COMMANDS-032"))]
+    fn daemon_serve_parses_socket_and_config() {
+        use bloomery_cli_types::{DaemonArgs, DaemonOperation};
+        use std::path::PathBuf;
+        let parsed = |args: &[&str]| match parse_from(args.iter().copied()).unwrap().command {
+            CliCommand::Daemon(DaemonArgs { operation }) => operation,
+            other => panic!("expected daemon, got {other:?}"),
+        };
+        assert_eq!(
+            parsed(&["bloomery", "daemon", "serve"]),
+            DaemonOperation::Serve {
+                socket: None,
+                config: None,
+            }
+        );
+        assert_eq!(
+            parsed(&[
+                "bloomery",
+                "daemon",
+                "serve",
+                "--socket",
+                "/run/s",
+                "--config",
+                "/etc/d.toml"
+            ]),
+            DaemonOperation::Serve {
+                socket: Some(PathBuf::from("/run/s")),
+                config: Some(PathBuf::from("/etc/d.toml")),
+            }
+        );
+        assert!(super::command_paths().contains(&"daemon serve".to_owned()));
+        assert!(parse_from(["bloomery", "daemon"]).is_err());
     }
 }

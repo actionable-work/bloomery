@@ -95,6 +95,8 @@ Cargo.lock is unchanged. A nonzero build script exit fails the build.
 Read its stderr and fix the script or supply missing sandbox inputs.
 Rename conflicting dependency assets before the binary merge. Inspect
 store costs with `bloomery disk` and drill down with `bloomery disk tree`.
+Operators run the opt-in machine admission service with
+`bloomery daemon serve --socket PATH`; it needs no workspace.
 
 ## Find the owning table
 

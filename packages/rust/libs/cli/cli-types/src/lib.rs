@@ -50,6 +50,7 @@ pub enum CliCommand {
     },
     Config(ConfigArgs),
     Spec(SpecArgs),
+    Daemon(DaemonArgs),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -104,6 +105,30 @@ pub enum ConfigOperation {
     List { prefix: Option<String> },
     Upgrade { dry_run: bool, diff: bool },
     Document,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DaemonArgs {
+    pub operation: DaemonOperation,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DaemonOperation {
+    /// Serve admission on a socket; without `--socket` the path comes from
+    /// `BLOOMERY_DAEMON_SOCKET`.
+    Serve {
+        socket: Option<PathBuf>,
+        config: Option<PathBuf>,
+    },
+}
+
+impl DaemonOperation {
+    /// Command path of this operation, such as `daemon serve`.
+    pub fn path(&self) -> &'static str {
+        match self {
+            Self::Serve { .. } => "daemon serve",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -307,6 +332,7 @@ impl CliCommand {
             Self::Sync { .. } => "sync",
             Self::Config(_) => "config",
             Self::Spec(_) => "spec",
+            Self::Daemon(_) => "daemon",
         }
     }
 }
