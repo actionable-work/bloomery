@@ -1,0 +1,107 @@
+# Client integration
+
+## Discovery
+
+A client coordinates through the daemon only when the socket path is
+configured. The `BLOOMERY_DAEMON_SOCKET` environment variable names the socket;
+`bloomery daemon status` and the serve command accept `--socket` as an
+override. The variable is per-process, so each runner, agent, or developer
+opts in independently, and containers set it only where the socket is mounted.
+When the variable is absent, `bloomery check` and `bloomery build` run exactly
+as without a daemon: no socket is opened and no admission code path runs.
+
+No workspace configuration key is introduced. The socket is machine-wide and
+per-deployment, so it belongs to the process environment rather than to a
+repository that many machines share; template configs and the schema catalog
+stay unchanged.
+
+## Identity and priority
+
+At run start the client generates an opaque identity stable for the run: the
+workspace root plus a run identifier. The priority class comes from
+`BLOOMERY_DAEMON_PRIORITY`, which accepts `interactive` or `normal` and
+defaults to `normal`; an invalid value warns and degrades to `normal`. The
+daemon additionally records the connection's peer user id from `SO_PEERCRED`;
+the client sends nothing about it. Fairness accounts key on both.
+
+## Admission points
+
+The client acquires before the run crosses the machine boundary:
+
+- **Evaluation.** Before starting each evaluation worker — the streaming
+  planner evaluation, catalog, profiling, and cutoff evaluations — the client
+  acquires an eval lease tagged with its eval kind and releases it when the
+  worker retires. An evaluation fork server, if adopted later, admits its
+  workers the same way.
+- **Builds.** Before submitting each batched Nix build invocation — each
+  dependency-chain batch the graph-aware scheduler streams on its two lanes,
+  the planner's cutoff build, and the `bloomery build` and `build --check`
+  batches — the client acquires a build lease and releases it when the
+  invocation completes.
+
+One connection multiplexes these concurrent acquirers with per-connection
+request identifiers, as the protocol requires.
+
+## Grants and explicit parallelism
+
+An admitted build lease carries granted job slots `k`. The client passes
+`--max-jobs k` explicitly on the invocation's command line. Nix gives
+command-line settings precedence over `nix.conf`, so the grant reaches the
+build through Nix itself even for a client whose Nix configuration the daemon
+neither controls nor trusts: CI containers on this fleet ship without a
+`nix.conf`, where the built-in default `max-jobs = 1` would silently serialize
+builds. The client therefore always passes an explicit `--max-jobs` — the
+granted slots under a lease, and a sane local default derived from the run's
+own job setting when no daemon is configured — so a missing `nix.conf` can
+never silently serialize builds.
+
+The lease covers the whole batched invocation; per-derivation concurrency
+inside it stays governed by Nix. When a batch completes, the lane releases the
+lease and re-acquires a fresh grant for the next batch, so freed slots return
+to the pool and the serial tail of a batch does not hold idle slots. A queued
+acquire waits while the connection is healthy; heartbeats keep the wait alive
+and `bloomery daemon status` makes the queue visible.
+
+## Deadlines, heartbeats, and loss
+
+Every protocol exchange — connect, handshake, acquire, release, status —
+carries a bounded read deadline. Any incoming message, including a
+`Heartbeat`, refreshes the deadline, so an unbounded queue wait never looks
+like daemon loss. An expired deadline is treated as daemon loss. The client
+never waits indefinitely on a broken connection.
+
+| Situation | Client behavior |
+| --- | --- |
+| Socket configured but unreachable at run start | Proceed without admission; one warning naming the socket path |
+| Handshake rejects the protocol major version | Continue under local limits; one warning |
+| Daemon lost mid-run (connection error or deadline) | Reconnect with exponential backoff and jitter; resume coordination on reconnect |
+| Reconnect not recovered within the negotiated wait budget | Proceed under local limits for the acquisitions attempted meanwhile; keep reconnecting in the background |
+| `Busy` answer | Retry with backoff while the connection is healthy |
+| `Goodbye` on shutdown | Treat as daemon loss; reconnect with backoff |
+
+Reconnection is the normal recovery, not a permanent fallback: socket
+activation restarts the daemon on demand, and falling back for the rest of the
+run would stampede the machine with uncoordinated builds. A run in degraded
+mode is never a failure of the run itself; warnings name the socket and the
+cause. The daemon's lease state is memory-only, so leases held before a
+restart are gone; after reconnecting, the client re-acquires for the work it
+still runs.
+
+## Release and cleanup
+
+The client releases every lease it holds when the run completes, is canceled,
+or fails, and closes its connection. Queued requests are connection-scoped:
+they are discarded when the connection closes and re-acquired after a
+reconnect. A client that crashes relies on connection-scoped reclaim: the
+daemon reclaims all leases held on the broken connection. There is no
+client-side lease file or persistent state.
+
+## Commands
+
+`bloomery check` and `bloomery build` (including `build --check`) integrate
+the client through a shared admission library; the integration is additive to
+the scheduler, the formatter gate, and exit codes. Retrieval subcommands
+(`check list`, `failures`, `details`, `timings`, `flakes`, `health`) evaluate
+nothing and do not admit. `bloomery disk` realizes nothing and does not admit.
+The admission library is command-agnostic so later commands adopt it without a
+protocol change.

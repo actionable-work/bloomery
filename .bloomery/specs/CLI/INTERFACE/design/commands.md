@@ -18,6 +18,8 @@ bloomery check health update [--run RUN] [--json]
 bloomery build [--package ID_OR_GLOB]... [--system SYSTEM]... [--check] [--json]
 bloomery disk [DERIVATION] [--scope SCOPE] [--system SYSTEM]... [--json]
 bloomery disk tree [DERIVATION] [--scope SCOPE] [--system SYSTEM]... [--json]
+bloomery daemon serve [--socket PATH] [--config PATH]
+bloomery daemon status [--socket PATH] [--json]
 bloomery review [--json]
 bloomery sync [--json] [--update[=nix,rust]]
 bloomery spec list [--area AREA] [--feature FEATURE] [--group GROUP] [--json]
@@ -45,13 +47,14 @@ and the application library dispatches those requests to command libraries.
 
 Before command handling, resolve the root from the process's current working
 directory and require a `flake.nix` file there. This applies to `check` and its
-nested commands, `build`, `disk`, `review`, `sync`, and `spec`. There are four
+nested commands, `build`, `disk`, `review`, `sync`, and `spec`. There are five
 exemptions. Skill export reads embedded documents without workspace setup. The
 workspace-bootstrap `init` command creates the flake and may run in a directory
 without one. Parser-generated help and version output is returned without the
-preflight. The `config` command edits `.bloomery/config.toml` without a flake
-and emits an advisory warning naming the missing Bloomery flake instead of
-failing.
+preflight. The machine-wide `daemon` commands serve and inspect the admission
+daemon and run in any directory without a flake. The `config` command edits
+`.bloomery/config.toml` without a flake and emits an advisory warning naming
+the missing Bloomery flake instead of failing.
 
 If `flake.nix` is absent for a non-exempt command, stop before command-specific
 work and emit a nonzero error with this message:
@@ -72,7 +75,7 @@ flake, so `bloomery --help`, `bloomery help COMMAND`, and `bloomery COMMAND
 
 After the flake preflight, require `.bloomery/config.toml` before command
 handling for `check`, its nested commands, `build`, `disk`, `review`, `sync`,
-and `spec`. Parser help, `skill`, `init` and `config` are exempt. If the file is
+and `spec`. Parser help, `skill`, `init`, `daemon` and `config` are exempt. If the file is
  absent, commands requiring configuration stop before command-specific work and emit a
  nonzero `ConfigurationError` naming the missing path. A mutating `config`
  command instead creates the `.bloomery/` directory and an empty configuration

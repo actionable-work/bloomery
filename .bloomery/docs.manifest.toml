@@ -13,6 +13,7 @@ features = [
   "CLI/BUILD",
   "CLI/CHECK",
   "CLI/CONFIG",
+  "CLI/DAEMON",
   "CLI/DISK",
   "CLI/REVIEW",
   "CLI/SKILL",
