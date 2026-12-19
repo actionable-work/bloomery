@@ -5,6 +5,7 @@ use crate::protocol::{MAX_IDENTITY_BYTES, Priority};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Names the daemon socket; unset means the run does not coordinate.
 pub use bloomery_daemon::SOCKET_ENV;
@@ -53,6 +54,14 @@ pub fn from_environment(identity: String) -> Admission {
 
 pub fn tracing_warn() -> Warn {
     Arc::new(|message: &str| tracing::warn!("{message}"))
+}
+
+/// A run's identity: the workspace root plus an identifier unique to the run.
+pub fn run_identity(root: &Path) -> String {
+    let started = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_nanos());
+    bounded_identity(root, &format!("run-{started:x}"))
 }
 
 /// The identity of a run of the workspace at `root`: its path and `run`. A

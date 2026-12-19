@@ -137,12 +137,27 @@ fn build(script: &mut NixFixture, drvs: &[&str], fail_fast: bool) -> PathBuf {
 }
 
 fn build_mode(script: &mut NixFixture, drvs: &[&str], fail_fast: bool, rebuild: bool) -> PathBuf {
+    // Without a daemon grant no --max-jobs is passed: nix.conf applies.
+    let args = build_args(drvs, fail_fast, rebuild, None);
+    script.expect(&args, "")
+}
+
+/// The argv of one batched build, passing a granted `jobs` as `--max-jobs`.
+pub(crate) fn build_args(
+    drvs: &[&str],
+    fail_fast: bool,
+    rebuild: bool,
+    jobs: Option<&str>,
+) -> Vec<String> {
     let mut args = strings(&[
         "build",
         "--no-link",
         "--no-write-lock-file",
         "--no-update-lock-file",
     ]);
+    if let Some(jobs) = jobs {
+        args.extend(strings(&["--max-jobs", jobs]));
+    }
     if !fail_fast {
         args.push("--keep-going".into());
     }
@@ -151,7 +166,7 @@ fn build_mode(script: &mut NixFixture, drvs: &[&str], fail_fast: bool, rebuild: 
         args.push("--rebuild".into());
     }
     args.extend(strings(&["--log-format", "internal-json"]));
-    script.expect(&args, "")
+    args
 }
 
 fn validity(script: &mut NixFixture, paths: &[(&str, bool)]) -> PathBuf {

@@ -15,6 +15,17 @@ system = "a client"
 action = "run exactly as without a daemon and open no daemon connection when no daemon socket is configured"
 
 [[requirements]]
+id = "CLI-DAEMON-CLIENT-003"
+title = "Builds acquire leases"
+manual = false
+design = "design/client.md#admission-points"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "a client"
+action = "acquire a build lease before submitting each batched Nix build invocation, release it when the invocation completes, and re-acquire a fresh grant for each subsequent batch"
+
+[[requirements]]
 id = "CLI-DAEMON-CLIENT-004"
 title = "Every exchange is bounded and refreshed by heartbeats"
 manual = false
@@ -118,3 +129,25 @@ title = "A failed write closes the connection"
 manual = false
 design = "design/client.md#deadlines-heartbeats-and-loss"
 ears = { type = "unwanted_behavior", trigger = "a write to the daemon fails", system = "a client", action = "shut the connection down in both directions, so its reader stops and the daemon reclaims every lease the connection held" }
+
+[[requirements]]
+id = "CLI-DAEMON-CLIENT-010"
+title = "Only a granted lease sets build parallelism"
+manual = false
+design = "design/client.md#grants-and-explicit-parallelism"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "a client"
+action = "pass the daemon-granted slots as --max-jobs on every batched Nix build invocation under an admitted lease, and pass no --max-jobs without a grant so the user Nix configuration applies unchanged"
+
+[[requirements]]
+id = "CLI-DAEMON-CLIENT-011"
+title = "Concurrent acquirers are multiplexed with request ids"
+manual = false
+design = "design/client.md#admission-points"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "a client"
+action = "multiplex its concurrent build lanes, cutoff build, and evaluation workers on one connection with unique per-connection request identifiers and match every response to its request"

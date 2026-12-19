@@ -10,6 +10,7 @@ use bloomery_cli_output::TerminalFacts;
 pub use bloomery_cli_types::{CheckArgs, CheckOperation};
 #[cfg(test)]
 pub use bloomery_cli_types::{DetailsArgs, FailureArgs, HealthArgs, HealthUpdateArgs, ListArgs};
+use bloomery_daemon_client::Builds;
 use std::fs;
 use std::io::Write;
 use std::path::Path;
@@ -46,8 +47,8 @@ pub fn run_at(
     stderr: &mut impl Write,
 ) -> ExitCode {
     // Only a check run admits work; retrieval subcommands open no connection.
-    let _admission = RunAdmission::from_environment(root, args.operation.is_none());
-    let backend = NixCli::default();
+    let admission = RunAdmission::from_environment(root, args.operation.is_none());
+    let backend = admitted_backend(&admission, &args);
     run_at_with(
         args,
         CheckContext {
@@ -84,8 +85,8 @@ pub fn run_gate_at(
     stdout: &mut impl Write,
     stderr: &mut impl Write,
 ) -> GateOutcome {
-    let _admission = RunAdmission::from_environment(root, true);
-    let backend = NixCli::default();
+    let admission = RunAdmission::from_environment(root, true);
+    let backend = admitted_backend(&admission, &args);
     run_gate_at_with_backend_mode(args, root, cache_base, &backend, no_write, stdout, stderr)
 }
 
@@ -279,4 +280,13 @@ fn health_context<'a>(
         backend: context.backend,
         cache_base: context.cache_base,
     }
+}
+
+/// The Nix backend admitting its batched builds through the run's daemon
+/// connection, asking for the run's own job count per invocation.
+fn admitted_backend(admission: &RunAdmission, args: &CheckArgs) -> NixCli {
+    let jobs = args
+        .jobs
+        .map(|jobs| u32::try_from(jobs).unwrap_or(u32::MAX));
+    NixCli::default().with_builds(Builds::new(admission.handle().clone(), jobs))
 }

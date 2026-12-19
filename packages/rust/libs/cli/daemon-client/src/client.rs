@@ -128,10 +128,64 @@ impl Drop for Permit {
     }
 }
 
+/// How one client admits its batched builds: the job slots it asks for per
+/// invocation. Only a daemon grant becomes `--max-jobs`; without one the
+/// user's Nix configuration decides.
+#[derive(Clone, Debug)]
+pub struct Builds {
+    admission: Admission,
+    jobs: u32,
+}
+
+impl Default for Builds {
+    fn default() -> Self {
+        Self::new(Admission::disabled(), None)
+    }
+}
+
+impl Builds {
+    /// Ask for `jobs` slots per invocation, else the machine's parallelism.
+    pub fn new(admission: Admission, jobs: Option<u32>) -> Self {
+        let jobs = jobs.unwrap_or_else(local_jobs).max(1);
+        Self { admission, jobs }
+    }
+
+    /// Wait for a build lease for one invocation that cannot be canceled.
+    pub fn hold(&self) -> (Permit, Option<u32>) {
+        self.lease(&|| false)
+            .expect("an acquisition that is never canceled")
+    }
+
+    /// Hold a build lease for one invocation and return the granted job slots
+    /// to pass as `--max-jobs`, if the daemon granted any; `None` once
+    /// `canceled` reports true first.
+    pub fn lease(&self, canceled: &dyn Fn() -> bool) -> Option<(Permit, Option<u32>)> {
+        let request = LeaseRequest::Build { slots: self.jobs };
+        let permit = self.admission.acquire(request, canceled)?;
+        let jobs = permit.admitted().then(|| permit.slots()).flatten();
+        Some((permit, jobs))
+    }
+}
+
+/// The job slots a build asks for by default: the machine's parallelism.
+pub fn local_jobs() -> u32 {
+    std::thread::available_parallelism()
+        .map_or(1, |count| u32::try_from(count.get()).unwrap_or(u32::MAX))
+}
+
 /// The run's handle on the admission daemon. Clones share one connection.
 #[derive(Clone, Default)]
 pub struct Admission {
     inner: Option<Arc<Inner>>,
+}
+
+impl std::fmt::Debug for Admission {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("Admission")
+            .field("enabled", &self.enabled())
+            .finish()
+    }
 }
 
 impl Admission {

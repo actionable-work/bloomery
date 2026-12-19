@@ -193,6 +193,7 @@ dependencies = [
  "bloomery-check-command",
  "bloomery-cli-output",
  "bloomery-cli-types",
+ "bloomery-daemon-client",
  "bloomery-glob",
  "bloomery-nix",
  "serde_json",
@@ -230,6 +231,7 @@ version = "0.1.0"
 dependencies = [
  "bloomery-check",
  "bloomery-check-support",
+ "bloomery-daemon-client",
  "bloomery-nix",
  "bloomery-nix-progress",
  "serde_json",

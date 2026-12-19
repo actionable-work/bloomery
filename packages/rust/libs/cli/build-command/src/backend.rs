@@ -1,5 +1,6 @@
 //! Nix CLI backend for the build command.
 
+use bloomery_daemon_client::Builds;
 use bloomery_nix::{eval_base_args, evaluated_derivation, full_store_path, parse_cannot_build};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
@@ -42,17 +43,27 @@ pub trait NixBackend {
 #[derive(Debug, Clone)]
 pub struct NixCli {
     executable: OsString,
+    builds: Builds,
 }
 
 impl Default for NixCli {
     fn default() -> Self {
         Self {
             executable: OsString::from("nix"),
+            builds: Builds::default(),
         }
     }
 }
 
 impl NixCli {
+    /// Admit each realization through `builds`.
+    pub fn with_builds(builds: Builds) -> Self {
+        Self {
+            builds,
+            ..Self::default()
+        }
+    }
+
     fn run(&self, root: &Path, args: &[OsString]) -> Result<std::process::Output, String> {
         Command::new(&self.executable)
             .args(args)
@@ -84,8 +95,13 @@ impl NixBackend for NixCli {
         if derivations.is_empty() {
             return Realization::default();
         }
-        let args = realize_args(derivations);
-        let output = match self.run(root, &args) {
+        let Some((lease, jobs)) = self.builds.lease(&|| false) else {
+            return Realization::default();
+        };
+        let output = self.run(root, &realize_args(derivations, jobs));
+        // The invocation is complete: its job slots return to the pool.
+        drop(lease);
+        let output = match output {
             Ok(output) => output,
             Err(error) => {
                 return Realization {
@@ -242,7 +258,8 @@ pub(crate) fn plan_args(system: &str) -> Vec<OsString> {
     args
 }
 
-pub(crate) fn realize_args(derivations: &[String]) -> Vec<OsString> {
+/// `max_jobs` is the daemon's grant; without one the user's `nix.conf` applies.
+pub(crate) fn realize_args(derivations: &[String], max_jobs: Option<u32>) -> Vec<OsString> {
     let mut args = vec![
         OsString::from("build"),
         OsString::from("--no-link"),
@@ -250,6 +267,9 @@ pub(crate) fn realize_args(derivations: &[String]) -> Vec<OsString> {
         OsString::from("--no-write-lock-file"),
         OsString::from("--no-update-lock-file"),
     ];
+    if let Some(jobs) = max_jobs {
+        args.extend(["--max-jobs".into(), jobs.max(1).to_string().into()]);
+    }
     args.extend(
         derivations
             .iter()

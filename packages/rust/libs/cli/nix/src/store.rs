@@ -45,11 +45,14 @@ pub fn format_args() -> Vec<OsString> {
         .collect()
 }
 
-/// Realize all named outputs, optionally keeping them rooted at a caller-owned link.
+/// Arguments for one batched build of `derivations`, optionally keeping the
+/// outputs rooted at a caller-owned link. `max_jobs` is the daemon's grant;
+/// without one no `--max-jobs` is passed and the user's `nix.conf` applies.
 pub fn batch_build_args(
     derivations: &[String],
     fail_fast: bool,
     link: Option<&Path>,
+    max_jobs: Option<u32>,
 ) -> Vec<OsString> {
     let mut args = vec![OsString::from("build")];
     match link {
@@ -60,6 +63,9 @@ pub fn batch_build_args(
         OsString::from("--no-write-lock-file"),
         OsString::from("--no-update-lock-file"),
     ]);
+    if let Some(jobs) = max_jobs {
+        args.extend(["--max-jobs".into(), jobs.max(1).to_string().into()]);
+    }
     if !fail_fast {
         args.push(OsString::from("--keep-going"));
     }

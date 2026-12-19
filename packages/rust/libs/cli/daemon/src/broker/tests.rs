@@ -428,6 +428,14 @@ fn a_connection_without_hello_is_closed_at_the_hello_deadline() {
         decisions(&effects),
         [(Decision::Rejected, Reason::HelloTimeout)]
     );
+    let acquire = ClientMessage::Acquire {
+        request_id: 1,
+        lease: EVAL,
+        estimated_memory_bytes: None,
+    };
+    let later = start + Duration::from_millis(600);
+    let served = broker.receive(2, Inbound::Message(acquire), later);
+    assert_eq!(served.sends, [(2, admitted(1, 1, None))]);
 }
 
 #[test]

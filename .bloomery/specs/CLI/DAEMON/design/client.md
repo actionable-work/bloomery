@@ -51,12 +51,13 @@ An admitted build lease carries granted job slots `k`. The client passes
 `--max-jobs k` explicitly on the invocation's command line. Nix gives
 command-line settings precedence over `nix.conf`, so the grant reaches the
 build through Nix itself even for a client whose Nix configuration the daemon
-neither controls nor trusts: CI containers on this fleet ship without a
-`nix.conf`, where the built-in default `max-jobs = 1` would silently serialize
-builds. The client therefore always passes an explicit `--max-jobs` — the
-granted slots under a lease, and a sane local default derived from the run's
-own job setting when no daemon is configured — so a missing `nix.conf` can
-never silently serialize builds.
+neither controls nor trusts, such as a CI container that ships without a
+`nix.conf`.
+Each invocation asks for the run's job count — `bloomery check --jobs`, else
+the machine's available parallelism. Without a grant — no daemon configured,
+or the daemon unreachable or lost — the client passes no `--max-jobs`, so the
+user's Nix configuration applies unchanged, including `max-jobs = 0` on a
+host that builds only on remote builders.
 
 The lease covers the whole batched invocation; per-derivation concurrency
 inside it stays governed by Nix. When a batch completes, the lane releases the
