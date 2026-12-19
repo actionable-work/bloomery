@@ -786,6 +786,7 @@ pub mod generated {
 }
 
 pub mod push {
+    use crate::client::ClientOutcome;
     use bloomery_check_catalog::catalog::NixBackend;
     use bloomery_check_support::{client::PushBudget, interrupt::CancellationToken, model::Notice};
     use bloomery_model::config::{self, CacheConfig, CachePaths};
@@ -795,6 +796,8 @@ pub mod push {
 
     const PUSH_TIMEOUT: Duration = Duration::from_secs(120);
     const ARG_BATCH: usize = 128;
+    /// Cache clients accept at most 1024 store paths per push invocation.
+    const STDIN_BATCH: usize = 1024;
 
     pub fn after_check(
         root: &Path,
@@ -883,11 +886,12 @@ pub mod push {
             return Ok("skipped (no local outputs)".into());
         }
 
-        let size = if mode == CachePaths::Args {
-            ARG_BATCH
-        } else {
-            paths.len()
+        let size = match mode {
+            CachePaths::Args => ARG_BATCH,
+            CachePaths::Stdin => STDIN_BATCH,
         };
+        let mut failure: Option<String> = None;
+        let mut failed_batches = 0;
         for batch in paths.chunks(size) {
             let mut command = Command::new(&argv[0]);
             command.current_dir(root).args(&argv[1..]);
@@ -898,11 +902,25 @@ pub mod push {
                 }
                 CachePaths::Stdin => Some(batch.join("\n") + "\n"),
             };
-            if !crate::client::run_client(&mut command, input, budget)? {
-                return Ok(format!("skipped ({} not found)", argv[0]));
+            // Keep delivering the remaining batches after a client failure so one
+            // rejection does not strand later paths; report a single warning.
+            match crate::client::run_client(&mut command, input, budget)? {
+                ClientOutcome::Missing => return Ok(format!("skipped ({} not found)", argv[0])),
+                ClientOutcome::Failed(reason) => {
+                    failure.get_or_insert(reason);
+                    failed_batches += 1;
+                }
+                ClientOutcome::Succeeded => {}
             }
         }
-        Ok(format!("succeeded ({} paths)", paths.len()))
+        match failure {
+            Some(reason) if failed_batches > 1 => Err(format!(
+                "{reason}; {} further batches failed",
+                failed_batches - 1
+            )),
+            Some(reason) => Err(reason),
+            None => Ok(format!("succeeded ({} paths)", paths.len())),
+        }
     }
 
     #[cfg(test)]
@@ -944,6 +962,215 @@ pub mod push {
             assert_eq!(user.paths, CachePaths::Args);
             assert_eq!(user.push.unwrap(), ["other", "$literal"]);
         }
+
+        use bloomery_check_support::interrupt::InterruptFlag;
+        use std::fs;
+        use std::path::PathBuf;
+
+        #[derive(Clone, Copy)]
+        enum FakeFailure {
+            /// Fail only the numbered invocation.
+            Batch(usize),
+            /// Fail every invocation.
+            All,
+        }
+
+        // A fake cache client that records its invocation count and each stdin
+        // batch beside itself, then exits 0 or with a fixed failure.
+        fn fake_push(name: &str, failure: Option<FakeFailure>) -> (PathBuf, String) {
+            let dir =
+                std::env::temp_dir().join(format!("push-batch-{name}-{}", std::process::id()));
+            let dir_text = dir.to_str().expect("unicode temp dir").to_owned();
+            fs::create_dir_all(&dir).unwrap();
+            let script = dir.join("client");
+            let (guard, exit) = match failure {
+                Some(FakeFailure::Batch(index)) => (
+                    format!("if [ \"$n\" = \"{index}\" ]; then"),
+                    "printf '%s' 'boom' >&2\nexit 3",
+                ),
+                Some(FakeFailure::All) => (String::new(), "printf '%s' 'boom' >&2\nexit 3"),
+                None => ("if false; then".to_owned(), "exit 0"),
+            };
+            fs::write(
+                &script,
+                format!(
+                    "#!/bin/sh\ncount={dir_text}/count\nn=$(( $(cat \"$count\" 2>/dev/null || echo 0) + 1 ))\nprintf '%s\\n' \"$n\" > \"$count\"\ncat >> \"{dir_text}/batch-$n\"\n{guard}\n{exit}\nfi\n"
+                ),
+            )
+            .unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+            }
+            (
+                dir,
+                script.to_str().expect("unicode script path").to_owned(),
+            )
+        }
+
+        fn budget() -> PushBudget {
+            PushBudget::new(
+                Duration::from_secs(60),
+                CancellationToken::new(InterruptFlag::new()),
+            )
+        }
+
+        fn paths(count: usize) -> Vec<String> {
+            (0..count)
+                .map(|index| format!("/nix/store/payload-{index}"))
+                .collect()
+        }
+
+        fn invocations(dir: &Path) -> usize {
+            match fs::read_to_string(dir.join("count")) {
+                Ok(text) => text.trim().parse().unwrap(),
+                Err(_) => 0,
+            }
+        }
+
+        fn batch_lines(dir: &Path, index: usize) -> Vec<String> {
+            fs::read_to_string(dir.join(format!("batch-{index}")))
+                .unwrap()
+                .lines()
+                .map(str::to_owned)
+                .collect()
+        }
+
+        #[test]
+        #[cfg_attr(any(), bloomery("CLI-CHECK-PUSH-010"))]
+        fn empty_selection_skips_the_client_and_reports_a_skip() {
+            let (dir, client) = fake_push("empty", None);
+            let result = upload(
+                Path::new(&dir),
+                &[client],
+                CachePaths::Stdin,
+                &[],
+                &budget(),
+            );
+            assert_eq!(result, Ok("skipped (no local outputs)".to_owned()));
+            assert_eq!(invocations(&dir), 0);
+            assert_eq!(
+                notice(result),
+                Notice {
+                    code: "CachePush".into(),
+                    message: "cache push skipped (no local outputs)".into(),
+                }
+            );
+            fs::remove_dir_all(dir).unwrap();
+        }
+
+        #[test]
+        #[cfg_attr(any(), bloomery("CLI-CHECK-PUSH-009"))]
+        fn exactly_1024_paths_reach_the_client_in_one_invocation() {
+            let (dir, client) = fake_push("one-batch", None);
+            let result = upload(
+                Path::new(&dir),
+                &[client],
+                CachePaths::Stdin,
+                &paths(1024),
+                &budget(),
+            );
+            assert_eq!(result, Ok("succeeded (1024 paths)".to_owned()));
+            assert_eq!(invocations(&dir), 1);
+            assert_eq!(batch_lines(&dir, 1).len(), 1024);
+            assert_eq!(
+                notice(result),
+                Notice {
+                    code: "CachePush".into(),
+                    message: "cache push succeeded (1024 paths)".into(),
+                }
+            );
+            fs::remove_dir_all(dir).unwrap();
+        }
+
+        #[test]
+        #[cfg_attr(any(), bloomery("CLI-CHECK-PUSH-009"))]
+        fn one_thousand_twenty_five_paths_split_into_two_batches() {
+            let (dir, client) = fake_push("remainder", None);
+            let result = upload(
+                Path::new(&dir),
+                &[client],
+                CachePaths::Stdin,
+                &paths(1025),
+                &budget(),
+            );
+            assert_eq!(result, Ok("succeeded (1025 paths)".to_owned()));
+            assert_eq!(invocations(&dir), 2);
+            assert_eq!(batch_lines(&dir, 1).len(), 1024);
+            assert_eq!(
+                batch_lines(&dir, 2),
+                vec!["/nix/store/payload-1024".to_owned()]
+            );
+            fs::remove_dir_all(dir).unwrap();
+        }
+
+        #[test]
+        #[cfg_attr(any(), bloomery("CLI-CHECK-PUSH-009"))]
+        fn three_thousand_paths_deliver_three_sequential_batches() {
+            let (dir, client) = fake_push("three-batches", None);
+            let result = upload(
+                Path::new(&dir),
+                &[client],
+                CachePaths::Stdin,
+                &paths(3000),
+                &budget(),
+            );
+            assert_eq!(result, Ok("succeeded (3000 paths)".to_owned()));
+            assert_eq!(invocations(&dir), 3);
+            let first = batch_lines(&dir, 1);
+            let second = batch_lines(&dir, 2);
+            let third = batch_lines(&dir, 3);
+            assert_eq!((first.len(), second.len(), third.len()), (1024, 1024, 952));
+            assert_eq!(first.first().unwrap(), "/nix/store/payload-0");
+            assert_eq!(second.first().unwrap(), "/nix/store/payload-1024");
+            assert_eq!(third.last().unwrap(), "/nix/store/payload-2999");
+            fs::remove_dir_all(dir).unwrap();
+        }
+
+        #[test]
+        #[cfg_attr(any(), bloomery("CLI-CHECK-PUSH-009"))]
+        #[cfg_attr(any(), bloomery("CLI-CHECK-PUSH-011"))]
+        fn failing_batch_does_not_stop_the_remaining_batches() {
+            let (dir, client) = fake_push("failing", Some(FakeFailure::Batch(2)));
+            let result = upload(
+                Path::new(&dir),
+                &[client],
+                CachePaths::Stdin,
+                &paths(2048),
+                &budget(),
+            );
+            assert_eq!(result, Err("exit status: 3 boom".to_owned()));
+            assert_eq!(invocations(&dir), 2);
+            assert_eq!(batch_lines(&dir, 2).len(), 1024);
+            assert_eq!(
+                notice(result),
+                Notice {
+                    code: "CachePushFailed".into(),
+                    message: "warning: cache push failed: exit status: 3 boom".into(),
+                }
+            );
+            fs::remove_dir_all(dir).unwrap();
+        }
+
+        #[test]
+        #[cfg_attr(any(), bloomery("CLI-CHECK-PUSH-011"))]
+        fn repeated_batch_failures_report_one_warning() {
+            let (dir, client) = fake_push("all-failing", Some(FakeFailure::All));
+            let result = upload(
+                Path::new(&dir),
+                &[client],
+                CachePaths::Stdin,
+                &paths(3000),
+                &budget(),
+            );
+            assert_eq!(
+                result,
+                Err("exit status: 3 boom; 2 further batches failed".to_owned())
+            );
+            assert_eq!(invocations(&dir), 3);
+            fs::remove_dir_all(dir).unwrap();
+        }
     }
 }
 
@@ -953,12 +1180,23 @@ mod client {
     use std::process::{Child, Command, ExitStatus, Stdio};
     use std::time::Duration;
     const STDERR_LIMIT: u64 = 320;
-    /// Returns false when the requested executable is absent.
+    /// Outcome of delivering one batch to the cache client.
+    pub enum ClientOutcome {
+        /// The requested executable is absent.
+        Missing,
+        /// The client ran and exited successfully.
+        Succeeded,
+        /// The client ran but failed, with its status and bounded stderr excerpt.
+        Failed(String),
+    }
+
+    // Spawn and budget errors abort the upload; a client failure becomes
+    // `ClientOutcome::Failed` so the caller can keep delivering later batches.
     pub fn run_client(
         command: &mut Command,
         input: Option<String>,
         budget: &PushBudget,
-    ) -> Result<bool, String> {
+    ) -> Result<ClientOutcome, String> {
         budget.check()?;
         command
             .stdin(if input.is_some() {
@@ -971,9 +1209,9 @@ mod client {
         #[cfg(unix)]
         std::os::unix::process::CommandExt::process_group(command, 0);
         match command.spawn() {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(ClientOutcome::Missing),
             Err(e) => Err(e.to_string()),
-            Ok(child) => supervise(child, input, budget).map(|()| true),
+            Ok(child) => supervise(child, input, budget),
         }
     }
 
@@ -983,7 +1221,7 @@ mod client {
         mut child: Child,
         input: Option<String>,
         budget: &PushBudget,
-    ) -> Result<(), String> {
+    ) -> Result<ClientOutcome, String> {
         let writer =
             child.stdin.take().zip(input).map(|(mut stdin, data)| {
                 std::thread::spawn(move || stdin.write_all(data.as_bytes()))
@@ -1001,12 +1239,15 @@ mod client {
         })
         .inspect_err(|_| terminate(&mut child))?;
         if !status.success() {
-            return Err(format!("{status} {}", reader.join().unwrap()));
+            return Ok(ClientOutcome::Failed(format!(
+                "{status} {}",
+                reader.join().unwrap()
+            )));
         }
         if let Some(writer) = writer {
             writer.join().unwrap().map_err(|e| e.to_string())?;
         }
-        Ok(())
+        Ok(ClientOutcome::Succeeded)
     }
 
     // Keep the leader unreaped until both pipes close so its group ID cannot be reused.
