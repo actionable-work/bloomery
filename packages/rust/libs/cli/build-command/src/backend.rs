@@ -1,6 +1,6 @@
 //! Nix CLI backend for the build command.
 
-use bloomery_daemon_client::Builds;
+use bloomery_daemon_client::Leases;
 use bloomery_nix::{eval_base_args, evaluated_derivation, full_store_path, parse_cannot_build};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
@@ -43,23 +43,23 @@ pub trait NixBackend {
 #[derive(Debug, Clone)]
 pub struct NixCli {
     executable: OsString,
-    builds: Builds,
+    leases: Leases,
 }
 
 impl Default for NixCli {
     fn default() -> Self {
         Self {
             executable: OsString::from("nix"),
-            builds: Builds::default(),
+            leases: Leases::default(),
         }
     }
 }
 
 impl NixCli {
-    /// Admit each realization through `builds`.
-    pub fn with_builds(builds: Builds) -> Self {
+    /// Admit each realization through `leases`.
+    pub fn with_leases(leases: Leases) -> Self {
         Self {
-            builds,
+            leases,
             ..Self::default()
         }
     }
@@ -95,7 +95,7 @@ impl NixBackend for NixCli {
         if derivations.is_empty() {
             return Realization::default();
         }
-        let Some((lease, jobs)) = self.builds.lease(&|| false) else {
+        let Some((lease, jobs)) = self.leases.build(&|| false) else {
             return Realization::default();
         };
         let output = self.run(root, &realize_args(derivations, jobs));

@@ -2587,3 +2587,79 @@ fn canceled_streaming_plan_reaps_pipe_holders() {
     fs::remove_dir_all(call.parent().unwrap()).unwrap();
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-CLIENT-002"))]
+fn evaluations_hold_eval_leases_of_their_kind_until_they_retire() {
+    use bloomery_daemon::log::{Decision, Recording};
+    use bloomery_daemon::protocol::LeaseKind;
+    use bloomery_daemon::{DaemonConfig, Listener, Shutdown};
+    use bloomery_daemon_client::{Admission, ClientOptions, Leases};
+    let (root, cache) = fixture(true);
+    let mut script = NixFixture::new(&root);
+    discover_calls(&mut script, "x86_64-linux", &["a"]);
+    formatter(&mut script);
+    plan_calls(
+        &mut script,
+        &[("a", SHARED)],
+        metadata(&[(SHARED, OUTPUT, &[])]),
+    );
+    // The daemon grants the whole request, which reaches Nix as --max-jobs.
+    let jobs = bloomery_daemon_client::local_jobs().to_string();
+    let batch = script.expect(&build_args(&[SHARED], false, false, Some(&jobs)), "");
+    fs::write(
+        batch.join("stderr"),
+        format!(
+            "@nix {}\n@nix {}\n",
+            json!({"action":"start","type":105,"id":1,"fields":[SHARED]}),
+            json!({"action":"stop","id":1}),
+        ),
+    )
+    .unwrap();
+    validity(&mut script, &[(OUTPUT, true)]);
+    let path = std::env::temp_dir().join(format!("bce-{}.sock", std::process::id()));
+    let listener = Listener::bind(&path).expect("bind");
+    let (log, shutdown) = (Recording::default(), Shutdown::new());
+    let server = {
+        let (log, shutdown) = (log.clone(), shutdown.clone());
+        let config = DaemonConfig {
+            max_build_jobs: 1024,
+            ..DaemonConfig::default()
+        };
+        std::thread::spawn(move || {
+            bloomery_daemon::serve(listener, &config, &shutdown, Box::new(log))
+        })
+    };
+    let options = ClientOptions::new(path, "/work run".to_owned());
+    let admission = Admission::new(
+        options,
+        std::sync::Arc::new(|message: &str| panic!("{message}")),
+    );
+    let backend = script
+        .backend()
+        .with_leases(Leases::new(admission.clone(), None));
+    let (status, stdout, stderr) = invoke(selected(), &root, &cache, &backend, true);
+    assert_eq!(
+        status,
+        ExitCode::SUCCESS,
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&stdout),
+        String::from_utf8_lossy(&stderr)
+    );
+    script.verify().unwrap();
+    admission.close();
+    shutdown.request();
+    server.join().expect("serve thread").expect("serve");
+    let events = log.events();
+    let held = |decision| {
+        events
+            .iter()
+            .filter(|event| event.decision == decision && event.lease_kind == Some(LeaseKind::Eval))
+            .map(|event| event.units)
+            .collect::<Vec<_>>()
+    };
+    // Discovery weighs one unit and the planner its configured weight, and
+    // each releases when its evaluation retires.
+    assert_eq!(held(Decision::Admitted), [Some(1), Some(4)]);
+    assert_eq!(held(Decision::Released), [Some(1), Some(4)]);
+}

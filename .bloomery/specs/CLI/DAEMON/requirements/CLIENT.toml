@@ -15,6 +15,17 @@ system = "a client"
 action = "run exactly as without a daemon and open no daemon connection when no daemon socket is configured"
 
 [[requirements]]
+id = "CLI-DAEMON-CLIENT-002"
+title = "Eval workers acquire leases"
+manual = false
+design = "design/client.md#admission-points"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "a client"
+action = "acquire an eval lease tagged with its eval kind before starting each evaluation worker and release it when the worker retires"
+
+[[requirements]]
 id = "CLI-DAEMON-CLIENT-003"
 title = "Builds acquire leases"
 manual = false
