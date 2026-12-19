@@ -29,6 +29,7 @@ pub enum Reason {
     /// The request waits for capacity to free.
     CapacityExhausted,
     QueueFull,
+    ConnectionLimit,
     ClientRelease,
     Disconnected,
     OutboundOverflow,
@@ -65,6 +66,7 @@ pub struct DecisionEvent {
     pub request_id: Option<RequestId>,
     pub lease_id: Option<LeaseId>,
     pub slots: Option<u32>,
+    pub units: Option<u32>,
     pub pressure: Option<PressureSnapshot>,
 }
 
@@ -81,6 +83,7 @@ impl DecisionEvent {
             request_id: None,
             lease_id: None,
             slots: None,
+            units: None,
             pressure: None,
         }
     }

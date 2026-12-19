@@ -18,7 +18,8 @@ fn an_empty_file_selects_the_defaults() {
 fn every_key_is_read() {
     let config = parse(
         "[daemon]\nheartbeatIntervalMs = 250\nhelloTimeoutMs = 750\noutboundBufferBytes = 4096\n\
-         [admission]\nmaxTotal = 3\nmaxQueued = 9\n",
+         [admission]\nmaxBuildJobs = 12\nmaxEvalUnits = 6\nmaxTotal = 3\n\
+         plannerEvalWeight = 5\nmaxQueued = 9\nmaxConnections = 7\n",
     )
     .expect("valid configuration");
     assert_eq!(
@@ -27,8 +28,12 @@ fn every_key_is_read() {
             heartbeat_interval: Duration::from_millis(250),
             hello_timeout: Duration::from_millis(750),
             outbound_buffer_bytes: 4096,
+            max_build_jobs: 12,
+            max_eval_units: 6,
             max_total: 3,
+            planner_eval_weight: 5,
             max_queued: 9,
+            max_connections: 7,
         }
     );
 }
@@ -85,4 +90,16 @@ fn syntax_errors_and_missing_files_are_distinct() {
         load(&missing),
         Err(ConfigError::Read { path, .. }) if path == missing
     ));
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-ADMISSION-012"))]
+fn a_planner_heavier_than_the_eval_cap_is_refused() {
+    assert_eq!(
+        parse("[admission]\nmaxEvalUnits = 3\nplannerEvalWeight = 4\n"),
+        Err(ParseFailure::Invalid(vec![violation(
+            "admission.plannerEvalWeight",
+            "must not exceed admission.maxEvalUnits"
+        )]))
+    );
 }

@@ -144,6 +144,8 @@ pub enum RejectReason {
 pub enum BusyReason {
     /// The daemon's queue of waiting acquire requests is full.
     QueueFull,
+    /// The connection is beyond the daemon's connection bound.
+    ConnectionLimit,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

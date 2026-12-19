@@ -1,6 +1,64 @@
-# Requirement records for this group land with the slice that implements
-# them, together with their tests (see docs/plans/DAEMON.md). This design
-# phase lands the design documents and the plan only.
+# Further records for this group land with the slice that implements them,
+# together with their tests (see docs/plans/DAEMON.md).
 schema_version = 1
 group = "ADMISSION"
-requirements = []
+
+[[requirements]]
+id = "CLI-DAEMON-ADMISSION-001"
+title = "Machine caps bind admission"
+manual = false
+design = "design/admission.md#machine-caps"
+
+[requirements.ears]
+type = "state"
+state = "the daemon admits leases"
+system = "the daemon"
+action = "keep concurrent build job slots, concurrent eval units, and their total lease count within the configured caps, counting work in weighted units rather than raw lease counts"
+
+[[requirements]]
+id = "CLI-DAEMON-ADMISSION-009"
+title = "Bounded queues and connections"
+manual = false
+design = "design/admission.md#queue-and-connection-bounds"
+
+[requirements.ears]
+type = "unwanted_behavior"
+trigger = "queued acquire requests or concurrent connections exceed the configured bounds"
+system = "the daemon"
+action = "answer new acquire requests with a busy response instead of queueing without bound"
+
+[[requirements]]
+id = "CLI-DAEMON-ADMISSION-011"
+title = "Build grants are weighted job slots"
+manual = false
+design = "design/admission.md#resource-model"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "the daemon"
+action = "admit each build lease with a fixed grant of job slots that never shrinks for the lease's lifetime, count the cap in job units, and account the granted slots rather than client-reported figures"
+
+[[requirements]]
+id = "CLI-DAEMON-ADMISSION-012"
+title = "Eval leases are weighted by kind"
+manual = false
+design = "design/admission.md#resource-model"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "the daemon"
+action = "weight each eval lease by its eval kind, carrying the streaming planner eval at the configured planner weight above the small-eval weight of one"
+
+[[requirements]]
+id = "CLI-DAEMON-ADMISSION-014"
+title = "Connections beyond twice the bound are refused"
+manual = false
+design = "design/admission.md#queue-and-connection-bounds"
+ears = { type = "unwanted_behavior", trigger = "a connection arrives while twice the configured connection bound are open", system = "the daemon", action = "close it at accept without serving it and log the refusal" }
+
+[[requirements]]
+id = "CLI-DAEMON-ADMISSION-015"
+title = "One connection queues at most a quarter of the queue"
+manual = false
+design = "design/admission.md#queue-and-connection-bounds"
+ears = { type = "unwanted_behavior", trigger = "a connection already queues a quarter of the configured queue bound", system = "the daemon", action = "answer its further acquire requests with a busy response" }

@@ -20,20 +20,34 @@ pub struct DaemonConfig {
     pub hello_timeout: Duration,
     /// Queued outbound bytes per connection before the daemon disconnects it.
     pub outbound_buffer_bytes: usize,
+    /// Maximum concurrent build job slots, the sum of granted slots.
+    pub max_build_jobs: u32,
+    /// Maximum concurrent eval units, the sum of eval weights.
+    pub max_eval_units: u32,
     /// Maximum concurrent leases of both kinds.
     pub max_total: usize,
+    /// Weight of the streaming planner eval; other evals weigh one.
+    pub planner_eval_weight: u32,
     /// Maximum acquire requests waiting in the queue.
     pub max_queued: usize,
+    /// Connections beyond this many receive `Busy` for every acquire, and
+    /// beyond twice this many are closed at accept.
+    pub max_connections: usize,
 }
 
 impl Default for DaemonConfig {
     fn default() -> Self {
+        let cores = std::thread::available_parallelism().map_or(4, |cores| cores.get() as u32);
         Self {
             heartbeat_interval: Duration::from_secs(5),
             hello_timeout: Duration::from_secs(10),
             outbound_buffer_bytes: 256 * 1024,
-            max_total: 8,
+            max_build_jobs: cores,
+            max_eval_units: 8,
+            max_total: 32,
+            planner_eval_weight: 4,
             max_queued: 256,
+            max_connections: 64,
         }
     }
 }
@@ -126,7 +140,17 @@ const TABLES: &[(&str, &[&str])] = &[
             "outboundBufferBytes",
         ],
     ),
-    ("admission", &["maxQueued", "maxTotal"]),
+    (
+        "admission",
+        &[
+            "maxBuildJobs",
+            "maxConnections",
+            "maxEvalUnits",
+            "maxQueued",
+            "maxTotal",
+            "plannerEvalWeight",
+        ],
+    ),
 ];
 
 /// Parse configuration text, reporting every offending key at once.
@@ -137,31 +161,50 @@ pub fn parse(text: &str) -> Result<DaemonConfig, ParseFailure> {
         table: &table,
         violations: unknown_keys(&table),
     };
-    let defaults = DaemonConfig::default();
-    let config = DaemonConfig {
-        heartbeat_interval: Duration::from_millis(reader.integer(
-            "daemon.heartbeatIntervalMs",
-            defaults.heartbeat_interval.as_millis() as u64,
-            1,
-        )),
-        hello_timeout: Duration::from_millis(reader.integer(
-            "daemon.helloTimeoutMs",
-            defaults.hello_timeout.as_millis() as u64,
-            1,
-        )),
-        outbound_buffer_bytes: reader.integer(
-            "daemon.outboundBufferBytes",
-            defaults.outbound_buffer_bytes as u64,
-            MIN_OUTBOUND_BUFFER_BYTES,
-        ) as usize,
-        max_total: reader.integer("admission.maxTotal", defaults.max_total as u64, 1) as usize,
-        max_queued: reader.integer("admission.maxQueued", defaults.max_queued as u64, 1) as usize,
-    };
+    let mut config = DaemonConfig::default();
+    read_daemon(&mut reader, &mut config);
+    read_admission(&mut reader, &mut config);
+    if config.planner_eval_weight > config.max_eval_units {
+        reader.violations.push(Violation {
+            key: "admission.plannerEvalWeight".to_owned(),
+            constraint: "must not exceed admission.maxEvalUnits",
+        });
+    }
     if reader.violations.is_empty() {
         Ok(config)
     } else {
         Err(ParseFailure::Invalid(reader.violations))
     }
+}
+
+fn read_daemon(reader: &mut Reader<'_>, config: &mut DaemonConfig) {
+    let millis = |duration: Duration| duration.as_millis() as u64;
+    config.heartbeat_interval = Duration::from_millis(reader.integer(
+        "daemon.heartbeatIntervalMs",
+        millis(config.heartbeat_interval),
+        1,
+    ));
+    config.hello_timeout = Duration::from_millis(reader.integer(
+        "daemon.helloTimeoutMs",
+        millis(config.hello_timeout),
+        1,
+    ));
+    config.outbound_buffer_bytes = reader.integer(
+        "daemon.outboundBufferBytes",
+        config.outbound_buffer_bytes as u64,
+        MIN_OUTBOUND_BUFFER_BYTES,
+    ) as usize;
+}
+
+fn read_admission(reader: &mut Reader<'_>, config: &mut DaemonConfig) {
+    config.max_build_jobs = reader.count("admission.maxBuildJobs", config.max_build_jobs);
+    config.max_eval_units = reader.count("admission.maxEvalUnits", config.max_eval_units);
+    config.planner_eval_weight =
+        reader.count("admission.plannerEvalWeight", config.planner_eval_weight);
+    config.max_total = reader.integer("admission.maxTotal", config.max_total as u64, 1) as usize;
+    config.max_queued = reader.integer("admission.maxQueued", config.max_queued as u64, 1) as usize;
+    config.max_connections =
+        reader.integer("admission.maxConnections", config.max_connections as u64, 1) as usize;
 }
 
 fn unknown_keys(table: &toml::Table) -> Vec<Violation> {
@@ -198,6 +241,12 @@ struct Reader<'a> {
 }
 
 impl Reader<'_> {
+    /// Read a positive count that fits in 32 bits.
+    fn count(&mut self, key: &str, default: u32) -> u32 {
+        self.integer(key, u64::from(default), 1)
+            .min(u64::from(u32::MAX)) as u32
+    }
+
     /// Read an integer key that must be at least `minimum`.
     fn integer(&mut self, key: &str, default: u64, minimum: u64) -> u64 {
         let (table, name) = key.split_once('.').expect("dotted key");

@@ -113,7 +113,9 @@ with `Goodbye`.
 The daemon bounds concurrent connections and queued acquire requests with
 configured maxima. Beyond either bound, new acquires receive `Busy` instead of
 unbounded queueing, which keeps a flooding client from growing daemon state
-without limit. Outbound buffers are bounded per connection as described above.
+without limit; past twice the connection bound the daemon closes new
+connections at accept. One connection queues at most a quarter of the queue
+bound. Outbound buffers are bounded per connection as described above.
 Every protocol exchange on the client side carries a read deadline that any
 incoming message refreshes; an expired deadline is treated as daemon loss. See
 [client integration](client.md).

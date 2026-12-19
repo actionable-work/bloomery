@@ -6,6 +6,7 @@
 //! state lives only in this value, so a restarted daemon starts empty.
 
 use crate::config::DaemonConfig;
+use crate::leases::{Caps, Grant, Ledger};
 use crate::log::{ConnectionId, Decision, DecisionEvent, PressureSnapshot, Reason};
 use crate::protocol::{
     BusyReason, ClientMessage, GoodbyeReason, LeaseId, LeaseKind, LeaseRequest, MAX_IDENTITY_BYTES,
@@ -13,6 +14,9 @@ use crate::protocol::{
 };
 use std::collections::{BTreeMap, VecDeque};
 use std::time::{Duration, Instant};
+
+/// One connection queues at most `maxQueued / QUEUE_SHARE_DIVISOR` requests.
+const QUEUE_SHARE_DIVISOR: usize = 4;
 
 /// What arrived on a connection, after framing.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,15 +66,16 @@ struct Pending {
 struct Lease {
     connection: ConnectionId,
     kind: LeaseKind,
-    slots: Option<u32>,
+    grant: Grant,
 }
 
 pub struct Broker {
     version: Version,
     heartbeat: Duration,
     hello_timeout: Duration,
-    max_total: usize,
+    ledger: Ledger,
     max_queued: usize,
+    max_connections: usize,
     connections: BTreeMap<ConnectionId, Connection>,
     queue: VecDeque<Pending>,
     leases: BTreeMap<LeaseId, Lease>,
@@ -90,8 +95,9 @@ impl Broker {
             version,
             heartbeat: config.heartbeat_interval,
             hello_timeout: config.hello_timeout,
-            max_total: config.max_total,
+            ledger: Ledger::new(Caps::from_config(config)),
             max_queued: config.max_queued,
+            max_connections: config.max_connections,
             connections: BTreeMap::new(),
             queue: VecDeque::new(),
             leases: BTreeMap::new(),
@@ -101,7 +107,18 @@ impl Broker {
         }
     }
 
-    pub fn connect(&mut self, id: ConnectionId, peer_uid: Option<u32>, now: Instant) {
+    /// Register a new connection. Once twice `maxConnections` connections are
+    /// open, the connection is refused instead: the effects close it and log
+    /// why, so the transport never serves it.
+    pub fn connect(&mut self, id: ConnectionId, peer_uid: Option<u32>, now: Instant) -> Effects {
+        if self.connections.len() >= self.max_connections.saturating_mul(2) {
+            let mut event = DecisionEvent::new(Decision::Rejected, Reason::ConnectionLimit);
+            event.connection = Some(id);
+            event.peer_uid = peer_uid;
+            self.event(event);
+            self.effects.closes.push(id);
+            return self.take();
+        }
         self.connections.insert(
             id,
             Connection {
@@ -111,6 +128,7 @@ impl Broker {
                 last_sent: now,
             },
         );
+        self.take()
     }
 
     pub fn receive(&mut self, id: ConnectionId, inbound: Inbound, now: Instant) -> Effects {
@@ -185,12 +203,18 @@ impl Broker {
         self.connections.clear();
         self.queue.clear();
         self.leases.clear();
+        self.ledger.clear();
         self.event(DecisionEvent::new(Decision::Shutdown, Reason::Signal));
         self.take()
     }
 
     pub fn lease_count(&self) -> usize {
         self.leases.len()
+    }
+
+    /// Granted build job slots and eval units, as the caps count them.
+    pub fn held_units(&self) -> (u32, u32) {
+        (self.ledger.build_jobs(), self.ledger.eval_units())
     }
 
     pub fn queued_count(&self) -> usize {
@@ -273,10 +297,17 @@ impl Broker {
             request_id,
             lease,
         };
-        if self.queue.is_empty() && self.fits(&lease) {
-            self.admit(pending, now);
-        } else if self.queue.len() >= self.max_queued {
-            self.busy(pending, now);
+        if self.beyond_connection_bound(id) {
+            self.busy(pending, BusyReason::ConnectionLimit, now);
+        } else if let Some(grant) = self
+            .queue
+            .is_empty()
+            .then(|| self.ledger.offer(&lease))
+            .flatten()
+        {
+            self.admit(pending, grant, now);
+        } else if self.queue.len() >= self.max_queued || self.queue_share_used(id) {
+            self.busy(pending, BusyReason::QueueFull, now);
         } else {
             let event = self.request_event(Decision::Queued, Reason::CapacityExhausted, &pending);
             self.event(event);
@@ -296,45 +327,53 @@ impl Broker {
         self.drain(now);
     }
 
-    /// Slice 1 policy: every lease counts once against `maxTotal`, and a build
-    /// is granted the slots it asked for. The weighted ledger replaces this.
-    fn fits(&self, _lease: &LeaseRequest) -> bool {
-        self.leases.len() < self.max_total
+    /// Whether `id` already queues its share of `maxQueued`: a quarter, at
+    /// least one, so a single client cannot fill the queue for every other.
+    fn queue_share_used(&self, id: ConnectionId) -> bool {
+        let share = (self.max_queued / QUEUE_SHARE_DIVISOR).max(1);
+        let queued = self
+            .queue
+            .iter()
+            .filter(|pending| pending.connection == id)
+            .count();
+        queued >= share
     }
 
-    fn grant(lease: &LeaseRequest) -> Option<u32> {
-        match lease {
-            LeaseRequest::Eval { .. } => None,
-            LeaseRequest::Build { slots } => Some(*slots),
-        }
+    /// Whether `id` is newer than the oldest `maxConnections` connections.
+    fn beyond_connection_bound(&self, id: ConnectionId) -> bool {
+        self.connections
+            .keys()
+            .position(|candidate| *candidate == id)
+            .is_some_and(|rank| rank >= self.max_connections)
     }
 
     /// Admit queued requests in arrival order while the head fits.
     fn drain(&mut self, now: Instant) {
         while let Some(head) = self.queue.front() {
-            if !self.fits(&head.lease) {
+            let Some(grant) = self.ledger.offer(&head.lease) else {
                 break;
-            }
+            };
             let pending = self.queue.pop_front().expect("queue head");
-            self.admit(pending, now);
+            self.admit(pending, grant, now);
         }
     }
 
-    fn admit(&mut self, pending: Pending, now: Instant) {
+    fn admit(&mut self, pending: Pending, grant: Grant, now: Instant) {
         let lease_id = self.next_lease;
         self.next_lease += 1;
-        let slots = Self::grant(&pending.lease);
+        self.ledger.take(grant);
         self.leases.insert(
             lease_id,
             Lease {
                 connection: pending.connection,
                 kind: pending.lease.kind(),
-                slots,
+                grant,
             },
         );
+        let slots = grant.slots();
         let mut event = self.request_event(Decision::Admitted, Reason::Capacity, &pending);
         event.lease_id = Some(lease_id);
-        event.slots = slots;
+        set_grant(&mut event, grant);
         self.event(event);
         let admitted = ServerMessage::Admitted {
             request_id: pending.request_id,
@@ -344,12 +383,16 @@ impl Broker {
         self.send(pending.connection, admitted, now);
     }
 
-    fn busy(&mut self, pending: Pending, now: Instant) {
-        let event = self.request_event(Decision::Busy, Reason::QueueFull, &pending);
+    fn busy(&mut self, pending: Pending, reason: BusyReason, now: Instant) {
+        let logged = match reason {
+            BusyReason::QueueFull => Reason::QueueFull,
+            BusyReason::ConnectionLimit => Reason::ConnectionLimit,
+        };
+        let event = self.request_event(Decision::Busy, logged, &pending);
         self.event(event);
         let busy = ServerMessage::Busy {
             request_id: pending.request_id,
-            reason: BusyReason::QueueFull,
+            reason,
         };
         self.send(pending.connection, busy, now);
     }
@@ -395,10 +438,11 @@ impl Broker {
 
     fn end_lease(&mut self, lease_id: LeaseId, decision: Decision, reason: Reason) {
         let lease = self.leases.remove(&lease_id).expect("lease present");
+        self.ledger.give_back(lease.grant);
         let mut event = self.connection_event(decision, reason, lease.connection);
         event.lease_kind = Some(lease.kind);
         event.lease_id = Some(lease_id);
-        event.slots = lease.slots;
+        set_grant(&mut event, lease.grant);
         self.event(event);
     }
 
@@ -446,6 +490,13 @@ impl Broker {
 
     fn take(&mut self) -> Effects {
         std::mem::take(&mut self.effects)
+    }
+}
+
+fn set_grant(event: &mut DecisionEvent, grant: Grant) {
+    match grant {
+        Grant::Eval { units } => event.units = Some(units),
+        Grant::Build { slots } => event.slots = Some(slots),
     }
 }
 
