@@ -1,6 +1,7 @@
 use super::{Broker, CloseCause, Effects, Inbound};
 use crate::config::DaemonConfig;
 use crate::log::{Decision, DecisionEvent, Reason};
+use crate::pressure::Sample;
 use crate::protocol::{
     BusyReason, ClientMessage, EvalKind, GoodbyeReason, LeaseKind, LeaseRequest, PROTOCOL,
     Priority, RejectReason, ServerMessage, Version, negotiate,
@@ -592,6 +593,94 @@ fn queued_requests_wait_for_job_slots_and_eval_units() {
     assert_eq!(broker.held_units(), (4, 1));
 }
 
+const STRAINED: Sample = Sample {
+    memory_some_avg10: 50.0,
+    io_full_avg60: 0.0,
+    mem_available_percent: 50.0,
+};
+const CLEAR: Sample = Sample {
+    memory_some_avg10: 0.0,
+    io_full_avg60: 0.0,
+    mem_available_percent: 50.0,
+};
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-ADMISSION-002"))]
+fn strain_holds_new_leases_until_pressure_clears() {
+    let mut harness = Harness::new(8, 8);
+    harness.join(1, "ws", None);
+    assert_eq!(
+        harness.acquire(1, 1, EVAL).sends,
+        [(1, admitted(1, 1, None))]
+    );
+    let strained = harness.broker.observe(STRAINED, harness.now);
+    assert_eq!(
+        decisions(&strained),
+        [(Decision::Strained, Reason::Pressure)]
+    );
+    let snapshot = strained.events[0].pressure.expect("the causing sample");
+    assert_eq!(
+        (snapshot.memory_some_avg10, snapshot.strained),
+        (50.0, true)
+    );
+    // The identity already holds a lease, so its next request waits.
+    let held = harness.acquire(1, 2, BUILD);
+    assert!(held.sends.is_empty());
+    assert_eq!(decisions(&held), [(Decision::Queued, Reason::Pressure)]);
+    assert!(harness.broker.observe(CLEAR, harness.now).sends.is_empty());
+    harness.advance(DaemonConfig::default().pressure.hold_down);
+    let relieved = harness.broker.observe(CLEAR, harness.now);
+    assert_eq!(
+        decisions(&relieved),
+        [
+            (Decision::Relieved, Reason::Pressure),
+            (Decision::Admitted, Reason::Capacity),
+        ]
+    );
+    assert_eq!(relieved.sends, [(1, admitted(2, 2, Some(4)))]);
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-ADMISSION-013"))]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-ADMISSION-016"))]
+fn under_strain_an_identity_without_leases_is_admitted_one() {
+    let mut harness = Harness::new(8, 8);
+    harness.join(1, "busy", None);
+    harness.join(2, "idle", None);
+    harness.join(3, "idle", None);
+    harness.acquire(1, 1, EVAL);
+    harness.broker.observe(STRAINED, harness.now);
+    let waiting = harness.acquire(1, 2, EVAL);
+    assert_eq!(decisions(&waiting), [(Decision::Queued, Reason::Pressure)]);
+    // The floor admits ahead of the request that waits for relief, with a
+    // single job slot however many are free.
+    let floor = harness.acquire(2, 1, BUILD);
+    assert_eq!(floor.sends, [(2, admitted(1, 2, Some(1)))]);
+    // The identity now holds a lease, on whichever connection it asks.
+    let next = harness.acquire(3, 1, EVAL);
+    assert_eq!(decisions(&next), [(Decision::Queued, Reason::Pressure)]);
+    assert_eq!(harness.broker.lease_count(), 2);
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-ADMISSION-013"))]
+fn the_strain_floor_never_passes_a_hard_cap() {
+    let mut harness = Harness::new(1, 8);
+    harness.join(1, "first", None);
+    harness.join(2, "second", None);
+    harness.acquire(1, 1, EVAL);
+    harness.broker.observe(STRAINED, harness.now);
+    let capped = harness.acquire(2, 1, EVAL);
+    assert_eq!(
+        decisions(&capped),
+        [(Decision::Queued, Reason::CapacityExhausted)]
+    );
+    // Freed capacity reaches the floor request while still strained.
+    let released = harness.send(1, ClientMessage::Release { lease_id: 1 });
+    assert_eq!(released.sends, [(2, admitted(1, 2, None))]);
+    assert!(harness.broker.strained());
+}
+
 #[test]
 #[cfg_attr(any(), bloomery("CLI-DAEMON-ADMISSION-014"))]
 fn connections_beyond_twice_the_bound_are_refused_at_connect() {
@@ -647,5 +736,34 @@ fn one_connection_queues_at_most_a_quarter_of_the_queue() {
     assert_eq!(
         decisions(&other),
         [(Decision::Queued, Reason::CapacityExhausted)]
+    );
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-ADMISSION-017"))]
+fn unreadable_pressure_is_logged_once_and_ends_a_strain() {
+    let mut harness = Harness::new(8, 8);
+    harness.join(1, "ws", None);
+    harness.acquire(1, 1, EVAL);
+    harness.broker.observe(STRAINED, harness.now);
+    let waiting = harness.acquire(1, 2, EVAL);
+    assert_eq!(decisions(&waiting), [(Decision::Queued, Reason::Pressure)]);
+    let lost = harness.broker.unsampled(harness.now);
+    assert_eq!(
+        decisions(&lost),
+        [
+            (Decision::Unsampled, Reason::PressureUnavailable),
+            (Decision::Relieved, Reason::PressureUnavailable),
+            (Decision::Admitted, Reason::Capacity),
+        ]
+    );
+    assert_eq!(lost.sends, [(1, admitted(2, 2, None))]);
+    assert!(!harness.broker.strained());
+    // The outage is logged once; a sample that returns starts a new one.
+    assert_eq!(harness.broker.unsampled(harness.now), Effects::default());
+    harness.broker.observe(CLEAR, harness.now);
+    assert_eq!(
+        decisions(&harness.broker.unsampled(harness.now)),
+        [(Decision::Unsampled, Reason::PressureUnavailable)]
     );
 }

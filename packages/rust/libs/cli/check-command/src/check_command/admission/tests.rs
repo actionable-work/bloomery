@@ -17,7 +17,15 @@ fn a_run_registers_at_start_and_releases_everything_when_it_ends() {
     let server = {
         let (log, shutdown) = (log.clone(), shutdown.clone());
         let config = DaemonConfig::default();
-        std::thread::spawn(move || serve(listener, &config, &shutdown, Box::new(log)))
+        std::thread::spawn(move || {
+            serve(
+                listener,
+                &config,
+                &shutdown,
+                Box::new(log),
+                Box::new(bloomery_daemon::pressure::NoPressure),
+            )
+        })
     };
     let identity = run_identity(Path::new("/work/space"));
     assert!(identity.starts_with("/work/space run-"), "{identity}");
@@ -72,7 +80,15 @@ fn each_batch_holds_a_fresh_build_lease_and_passes_its_granted_jobs() {
             max_build_jobs: 2,
             ..DaemonConfig::default()
         };
-        std::thread::spawn(move || serve(listener, &config, &shutdown, Box::new(log)))
+        std::thread::spawn(move || {
+            serve(
+                listener,
+                &config,
+                &shutdown,
+                Box::new(log),
+                Box::new(bloomery_daemon::pressure::NoPressure),
+            )
+        })
     };
     let (root, _) = fixture(true);
     let mut script = NixFixture::new(&root);

@@ -33,7 +33,7 @@ bloomery check / bloomery build (clients)
                      │ (request ids, pushed admissions, heartbeats)
 bloomery daemon serve (one per machine)
 ├── caps: max build jobs, max eval units, max total leases
-├── pressure: PSI memory + MemAvailable, hysteresis, strain floor
+├── pressure: PSI memory and I/O + MemAvailable, hysteresis, strain floor
 ├── fairness: weighted round robin per peer id, priorities,
 │             reserved minimums, starvation bound
 └── state: in-memory leases, fairness queues, connection registry

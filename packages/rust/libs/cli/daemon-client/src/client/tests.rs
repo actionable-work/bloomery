@@ -77,7 +77,15 @@ impl Daemon {
         let (log, shutdown) = (Recording::default(), Shutdown::new());
         let handle = {
             let (log, shutdown) = (log.clone(), shutdown.clone());
-            std::thread::spawn(move || serve(listener, &config, &shutdown, Box::new(log)))
+            std::thread::spawn(move || {
+                serve(
+                    listener,
+                    &config,
+                    &shutdown,
+                    Box::new(log),
+                    Box::new(bloomery_daemon::pressure::NoPressure),
+                )
+            })
         };
         Self {
             log,

@@ -50,6 +50,41 @@ system = "the daemon"
 action = "weight each eval lease by its eval kind, carrying the streaming planner eval at the configured planner weight above the small-eval weight of one"
 
 [[requirements]]
+id = "CLI-DAEMON-ADMISSION-002"
+title = "Admission follows live pressure"
+manual = false
+design = "design/admission.md#pressure-gate"
+
+[requirements.ears]
+type = "state"
+state = "a lease request is eligible for admission"
+system = "the daemon"
+action = "grant it only while the sampled Linux PSI memory pressure, PSI I/O full pressure, and MemAvailable remain within the configured thresholds, except through the strain floor"
+
+[[requirements]]
+id = "CLI-DAEMON-ADMISSION-003"
+title = "Pressure state changes use hysteresis"
+manual = false
+design = "design/admission.md#pressure-gate"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "the daemon"
+action = "enter the strained admission state when PSI memory or I/O full pressure reaches its high threshold or MemAvailable falls to its low threshold, and leave it only when both PSI values drop below their low thresholds and MemAvailable rises above its high threshold for the hold-down window"
+
+[[requirements]]
+id = "CLI-DAEMON-ADMISSION-013"
+title = "Strain floor admits zero-lease identities"
+manual = false
+design = "design/admission.md#pressure-gate"
+
+[requirements.ears]
+type = "state"
+state = "the daemon is strained and a check identity holds no leases"
+system = "the daemon"
+action = "admit at most one lease of the kind that identity requests, subject to the hard caps, so sustained pressure never hangs a run"
+
+[[requirements]]
 id = "CLI-DAEMON-ADMISSION-014"
 title = "Connections beyond twice the bound are refused"
 manual = false
@@ -62,3 +97,17 @@ title = "One connection queues at most a quarter of the queue"
 manual = false
 design = "design/admission.md#queue-and-connection-bounds"
 ears = { type = "unwanted_behavior", trigger = "a connection already queues a quarter of the configured queue bound", system = "the daemon", action = "answer its further acquire requests with a busy response" }
+
+[[requirements]]
+id = "CLI-DAEMON-ADMISSION-016"
+title = "A strain-floor build gets one job slot"
+manual = false
+design = "design/admission.md#pressure-gate"
+ears = { type = "state", state = "the daemon is strained and admits a build lease through the strain floor", system = "the daemon", action = "grant that lease a single job slot however many are free" }
+
+[[requirements]]
+id = "CLI-DAEMON-ADMISSION-017"
+title = "Unreadable pressure is logged once and ends a strain"
+manual = false
+design = "design/admission.md#pressure-gate"
+ears = { type = "unwanted_behavior", trigger = "the pressure files cannot be read", system = "the daemon", action = "log one unsampled event per outage, leave any strained state at once, and admit by the caps alone until samples return" }

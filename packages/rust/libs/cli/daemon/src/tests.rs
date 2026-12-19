@@ -16,6 +16,7 @@ const SOURCES: &[(&str, &str)] = &[
     ("protocol.rs", include_str!("protocol.rs")),
     ("server.rs", include_str!("server.rs")),
     ("leases.rs", include_str!("leases.rs")),
+    ("pressure.rs", include_str!("pressure.rs")),
 ];
 
 fn dependencies(section: &str) -> BTreeSet<String> {

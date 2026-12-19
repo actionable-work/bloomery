@@ -1,4 +1,4 @@
-use super::{ConfigError, DaemonConfig, ParseFailure, Violation, load, parse};
+use super::{ConfigError, DaemonConfig, ParseFailure, PressureThresholds, Violation, load, parse};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -19,7 +19,11 @@ fn every_key_is_read() {
     let config = parse(
         "[daemon]\nheartbeatIntervalMs = 250\nhelloTimeoutMs = 750\noutboundBufferBytes = 4096\n\
          [admission]\nmaxBuildJobs = 12\nmaxEvalUnits = 6\nmaxTotal = 3\n\
-         plannerEvalWeight = 5\nmaxQueued = 9\nmaxConnections = 7\n",
+         plannerEvalWeight = 5\nmaxQueued = 9\nmaxConnections = 7\n\
+         [pressure]\nsampleIntervalMs = 200\nholdDownMs = 9000\n\
+         memorySomeHighPercent = 30\nmemorySomeLowPercent = 5\n\
+         ioFullHighPercent = 40\nioFullLowPercent = 15\n\
+         availableLowPercent = 8\navailableHighPercent = 12\n",
     )
     .expect("valid configuration");
     assert_eq!(
@@ -34,6 +38,16 @@ fn every_key_is_read() {
             planner_eval_weight: 5,
             max_queued: 9,
             max_connections: 7,
+            sample_interval: Duration::from_millis(200),
+            pressure: PressureThresholds {
+                memory_high: 30,
+                memory_low: 5,
+                io_high: 40,
+                io_low: 15,
+                available_low: 8,
+                available_high: 12,
+                hold_down: Duration::from_secs(9),
+            },
         }
     );
 }
@@ -101,5 +115,31 @@ fn a_planner_heavier_than_the_eval_cap_is_refused() {
             "admission.plannerEvalWeight",
             "must not exceed admission.maxEvalUnits"
         )]))
+    );
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-ADMISSION-003"))]
+fn pressure_thresholds_must_leave_room_for_hysteresis() {
+    let failure = parse(
+        "[pressure]\nmemorySomeHighPercent = 10\nmemorySomeLowPercent = 10\n\
+         ioFullHighPercent = 101\navailableLowPercent = 20\navailableHighPercent = 15\n\
+         holdDownMs = 0\n",
+    )
+    .unwrap_err();
+    assert_eq!(
+        failure,
+        ParseFailure::Invalid(vec![
+            violation("pressure.holdDownMs", "must be a positive integer"),
+            violation(
+                "pressure.memorySomeLowPercent",
+                "must be below its high threshold"
+            ),
+            violation("pressure.ioFullHighPercent", "must not exceed 100"),
+            violation(
+                "pressure.availableLowPercent",
+                "must be below its high threshold"
+            ),
+        ])
     );
 }

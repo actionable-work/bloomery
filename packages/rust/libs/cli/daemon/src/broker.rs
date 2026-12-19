@@ -8,12 +8,16 @@
 use crate::config::DaemonConfig;
 use crate::leases::{Caps, Grant, Ledger};
 use crate::log::{ConnectionId, Decision, DecisionEvent, PressureSnapshot, Reason};
+use crate::pressure::{Sample, Strain};
 use crate::protocol::{
     BusyReason, ClientMessage, GoodbyeReason, LeaseId, LeaseKind, LeaseRequest, MAX_IDENTITY_BYTES,
     PROTOCOL, Priority, RejectReason, RequestId, ServerMessage, Version, negotiate,
 };
 use std::collections::{BTreeMap, VecDeque};
 use std::time::{Duration, Instant};
+
+/// The job slots a strain-floor build lease is granted.
+const STRAIN_FLOOR_SLOTS: u32 = 1;
 
 /// One connection queues at most `maxQueued / QUEUE_SHARE_DIVISOR` requests.
 const QUEUE_SHARE_DIVISOR: usize = 4;
@@ -81,6 +85,9 @@ pub struct Broker {
     leases: BTreeMap<LeaseId, Lease>,
     next_lease: LeaseId,
     pressure: Option<PressureSnapshot>,
+    strain: Strain,
+    /// Whether the last pressure read failed, so the outage is logged once.
+    unsampled: bool,
     effects: Effects,
 }
 
@@ -103,6 +110,8 @@ impl Broker {
             leases: BTreeMap::new(),
             next_lease: 1,
             pressure: None,
+            strain: Strain::new(config.pressure),
+            unsampled: false,
             effects: Effects::default(),
         }
     }
@@ -208,6 +217,56 @@ impl Broker {
         self.take()
     }
 
+    /// Fold in a pressure sample. Each strain transition is logged with the
+    /// sample that caused it, and relief admits whatever now fits.
+    pub fn observe(&mut self, sample: Sample, now: Instant) -> Effects {
+        self.unsampled = false;
+        let change = self.strain.observe(sample, now);
+        self.pressure = Some(PressureSnapshot {
+            memory_some_avg10: sample.memory_some_avg10,
+            io_full_avg60: sample.io_full_avg60,
+            mem_available_percent: sample.mem_available_percent,
+            strained: self.strain.strained(),
+        });
+        if let Some(strained) = change {
+            let decision = if strained {
+                Decision::Strained
+            } else {
+                Decision::Relieved
+            };
+            let mut event = DecisionEvent::new(decision, Reason::Pressure);
+            event.pressure = self.pressure;
+            self.event(event);
+            self.drain(now);
+        }
+        self.take()
+    }
+
+    /// Pressure could not be read. The first failed read of an outage is
+    /// logged, and a strain ends at once, since pressure that cannot be
+    /// observed must not hold admission back forever.
+    pub fn unsampled(&mut self, now: Instant) -> Effects {
+        if !std::mem::replace(&mut self.unsampled, true) {
+            let mut event = DecisionEvent::new(Decision::Unsampled, Reason::PressureUnavailable);
+            event.pressure = self.pressure;
+            self.event(event);
+        }
+        if self.strain.clear() {
+            if let Some(pressure) = &mut self.pressure {
+                pressure.strained = false;
+            }
+            let mut event = DecisionEvent::new(Decision::Relieved, Reason::PressureUnavailable);
+            event.pressure = self.pressure;
+            self.event(event);
+            self.drain(now);
+        }
+        self.take()
+    }
+
+    pub fn strained(&self) -> bool {
+        self.strain.strained()
+    }
+
     pub fn lease_count(&self) -> usize {
         self.leases.len()
     }
@@ -297,19 +356,23 @@ impl Broker {
             request_id,
             lease,
         };
+        // Under strain only the strain floor admits, ahead of requests that wait
+        // for relief.
+        let allowed = self.pressure_allows(id);
+        let first = allowed && (self.queue.is_empty() || self.strain.strained());
         if self.beyond_connection_bound(id) {
             self.busy(pending, BusyReason::ConnectionLimit, now);
-        } else if let Some(grant) = self
-            .queue
-            .is_empty()
-            .then(|| self.ledger.offer(&lease))
-            .flatten()
-        {
+        } else if let Some(grant) = first.then(|| self.offer(&lease)).flatten() {
             self.admit(pending, grant, now);
         } else if self.queue.len() >= self.max_queued || self.queue_share_used(id) {
             self.busy(pending, BusyReason::QueueFull, now);
         } else {
-            let event = self.request_event(Decision::Queued, Reason::CapacityExhausted, &pending);
+            let reason = if allowed {
+                Reason::CapacityExhausted
+            } else {
+                Reason::Pressure
+            };
+            let event = self.request_event(Decision::Queued, reason, &pending);
             self.event(event);
             self.queue.push_back(pending);
         }
@@ -347,15 +410,54 @@ impl Broker {
             .is_some_and(|rank| rank >= self.max_connections)
     }
 
-    /// Admit queued requests in arrival order while the head fits.
+    /// Admit queued requests in arrival order while they fit. Under strain only
+    /// strain-floor requests are eligible; the rest keep their place.
     fn drain(&mut self, now: Instant) {
-        while let Some(head) = self.queue.front() {
-            let Some(grant) = self.ledger.offer(&head.lease) else {
+        let mut index = 0;
+        while let Some(pending) = self.queue.get(index) {
+            if !self.pressure_allows(pending.connection) {
+                index += 1;
+                continue;
+            }
+            let Some(grant) = self.offer(&pending.lease) else {
                 break;
             };
-            let pending = self.queue.pop_front().expect("queue head");
+            let pending = self.queue.remove(index).expect("queued request");
             self.admit(pending, grant, now);
         }
+    }
+
+    /// The grant `lease` would receive now. Under strain only floor requests
+    /// are admitted, and a floor build gets a single job slot, the least that
+    /// keeps its check moving.
+    fn offer(&self, lease: &LeaseRequest) -> Option<Grant> {
+        match lease {
+            LeaseRequest::Build { slots } if self.strain.strained() => {
+                let floor = LeaseRequest::Build {
+                    slots: (*slots).min(STRAIN_FLOOR_SLOTS),
+                };
+                self.ledger.offer(&floor)
+            }
+            _ => self.ledger.offer(lease),
+        }
+    }
+
+    /// Whether pressure lets `connection` take another lease: always while
+    /// unstrained, and under strain only while its identity holds none.
+    fn pressure_allows(&self, connection: ConnectionId) -> bool {
+        if !self.strain.strained() {
+            return true;
+        }
+        let identity = self.identity(connection);
+        !self
+            .leases
+            .values()
+            .any(|lease| self.identity(lease.connection) == identity)
+    }
+
+    fn identity(&self, connection: ConnectionId) -> Option<&str> {
+        let session = self.connections.get(&connection)?.session.as_ref()?;
+        Some(session.identity.as_str())
     }
 
     fn admit(&mut self, pending: Pending, grant: Grant, now: Instant) {

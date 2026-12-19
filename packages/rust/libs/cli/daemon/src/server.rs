@@ -8,6 +8,7 @@ use crate::broker::{Broker, CloseCause, Effects, Inbound};
 use crate::config::DaemonConfig;
 use crate::log::{ConnectionId, DecisionEvent, DecisionLog};
 use crate::os;
+use crate::pressure::{PressureSource, Reading};
 use crate::protocol::{ReadError, decode, encode, read_frame};
 use std::collections::HashMap;
 use std::fmt;
@@ -147,12 +148,14 @@ impl Shutdown {
 }
 
 /// Serve admission on `listener` until `shutdown` is requested, then notify
-/// every client, close the listener and remove its socket path.
+/// every client, close the listener and remove its socket path. `pressure` is
+/// sampled every `pressure.sampleIntervalMs`.
 pub fn serve(
     listener: Listener,
     config: &DaemonConfig,
     shutdown: &Shutdown,
     log: Box<dyn DecisionLog>,
+    mut pressure: Box<dyn PressureSource>,
 ) -> io::Result<()> {
     listener.socket.set_nonblocking(true)?;
     let hub = Arc::new(Hub {
@@ -165,7 +168,18 @@ pub fn serve(
         writers: AtomicUsize::new(0),
     });
     let mut next_id: ConnectionId = 1;
+    let mut next_sample = Instant::now();
     while !shutdown.is_requested() {
+        if Instant::now() >= next_sample {
+            next_sample = Instant::now() + config.sample_interval;
+            match pressure.sample() {
+                Reading::Sample(sample) => {
+                    hub.with_state(|state, now| state.broker.observe(sample, now));
+                }
+                Reading::Unavailable => hub.with_state(|state, now| state.broker.unsampled(now)),
+                Reading::Off => {}
+            }
+        }
         let accepted = match listener.socket.accept() {
             Ok((stream, _)) => {
                 // A connection that cannot be set up is dropped; the rest keep running.
