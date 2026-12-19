@@ -21,6 +21,8 @@ impl Harness {
             heartbeat_interval: HEARTBEAT,
             max_total,
             max_queued,
+            max_build_jobs: 64,
+            max_eval_units: 64,
             ..DaemonConfig::default()
         };
         Self {
@@ -450,4 +452,192 @@ fn an_identity_over_the_limit_is_rejected() {
         )]
     ));
     assert_eq!(rejected.closes, [2]);
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-ADMISSION-009"))]
+fn connections_beyond_the_bound_and_a_full_queue_answer_busy() {
+    let config = DaemonConfig {
+        max_total: 1,
+        max_queued: 1,
+        max_connections: 2,
+        ..DaemonConfig::default()
+    };
+    let mut broker = Broker::new(&config);
+    let now = Instant::now();
+    for id in 1..=3 {
+        broker.connect(id, None, now);
+        let hello = ClientMessage::Hello {
+            version: PROTOCOL,
+            identity: format!("ws-{id}"),
+            priority: None,
+        };
+        broker.receive(id, Inbound::Message(hello), now);
+    }
+    let acquire = |request_id| {
+        Inbound::Message(ClientMessage::Acquire {
+            request_id,
+            lease: EVAL,
+            estimated_memory_bytes: None,
+        })
+    };
+    let over = broker.receive(3, acquire(1), now);
+    assert_eq!(
+        over.sends,
+        [(
+            3,
+            ServerMessage::Busy {
+                request_id: 1,
+                reason: BusyReason::ConnectionLimit,
+            }
+        )]
+    );
+    assert_eq!(
+        decisions(&over),
+        [(Decision::Busy, Reason::ConnectionLimit)]
+    );
+    broker.receive(1, acquire(1), now);
+    broker.receive(2, acquire(1), now);
+    let full = broker.receive(2, acquire(2), now);
+    assert_eq!(
+        full.sends,
+        [(
+            2,
+            ServerMessage::Busy {
+                request_id: 2,
+                reason: BusyReason::QueueFull,
+            }
+        )]
+    );
+    // Once an older connection leaves, the third is within the bound.
+    broker.close(1, CloseCause::Disconnected, now);
+    let within = broker.receive(3, acquire(2), now);
+    assert!(within.sends.is_empty(), "queued behind the waiting request");
+    assert_eq!(
+        decisions(&within),
+        [(Decision::Queued, Reason::CapacityExhausted)]
+    );
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-ADMISSION-001"))]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-ADMISSION-011"))]
+fn queued_requests_wait_for_job_slots_and_eval_units() {
+    let config = DaemonConfig {
+        max_build_jobs: 4,
+        max_eval_units: 4,
+        max_total: 8,
+        planner_eval_weight: 4,
+        ..DaemonConfig::default()
+    };
+    let mut broker = Broker::new(&config);
+    let now = Instant::now();
+    broker.connect(1, None, now);
+    let hello = ClientMessage::Hello {
+        version: PROTOCOL,
+        identity: "ws".to_owned(),
+        priority: None,
+    };
+    broker.receive(1, Inbound::Message(hello), now);
+    let mut acquire = |request_id, lease| {
+        broker
+            .receive(
+                1,
+                Inbound::Message(ClientMessage::Acquire {
+                    request_id,
+                    lease,
+                    estimated_memory_bytes: None,
+                }),
+                now,
+            )
+            .sends
+    };
+    assert_eq!(
+        acquire(1, LeaseRequest::Build { slots: 3 }),
+        [(1, admitted(1, 1, Some(3)))]
+    );
+    assert_eq!(
+        acquire(2, LeaseRequest::Build { slots: 3 }),
+        [(1, admitted(2, 2, Some(1)))]
+    );
+    let planner = LeaseRequest::Eval {
+        eval: EvalKind::Planner,
+    };
+    assert_eq!(acquire(3, planner), [(1, admitted(3, 3, None))]);
+    assert!(acquire(4, LeaseRequest::Build { slots: 1 }).is_empty());
+    assert!(acquire(5, EVAL).is_empty());
+    assert_eq!(broker.held_units(), (4, 4));
+    let released = broker.receive(
+        1,
+        Inbound::Message(ClientMessage::Release { lease_id: 2 }),
+        now,
+    );
+    assert_eq!(released.sends, [(1, admitted(4, 4, Some(1)))]);
+    assert_eq!(released.events[0].slots, Some(1));
+    let released = broker.receive(
+        1,
+        Inbound::Message(ClientMessage::Release { lease_id: 3 }),
+        now,
+    );
+    assert_eq!(released.sends, [(1, admitted(5, 5, None))]);
+    assert_eq!(released.events[1].units, Some(1));
+    assert_eq!(broker.held_units(), (4, 1));
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-ADMISSION-014"))]
+fn connections_beyond_twice_the_bound_are_refused_at_connect() {
+    let config = DaemonConfig {
+        max_connections: 2,
+        ..DaemonConfig::default()
+    };
+    let mut broker = Broker::new(&config);
+    let now = Instant::now();
+    for id in 1..=4 {
+        let opened = broker.connect(id, Some(1000), now);
+        assert_eq!(opened, Effects::default(), "connection {id} opens");
+    }
+    let refused = broker.connect(5, Some(1000), now);
+    assert_eq!(refused.closes, [5]);
+    assert!(refused.sends.is_empty());
+    assert_eq!(
+        decisions(&refused),
+        [(Decision::Rejected, Reason::ConnectionLimit)]
+    );
+    assert_eq!(refused.events[0].peer_uid, Some(1000));
+    // A refused connection holds nothing, and a closed one frees its place.
+    broker.close(1, CloseCause::Disconnected, now);
+    assert_eq!(broker.connect(6, None, now), Effects::default());
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-ADMISSION-015"))]
+fn one_connection_queues_at_most_a_quarter_of_the_queue() {
+    let mut harness = Harness::new(1, 8);
+    harness.join(1, "a", None);
+    harness.join(2, "b", None);
+    harness.acquire(1, 1, EVAL);
+    for request_id in 2..=3 {
+        let queued = harness.acquire(1, request_id, EVAL);
+        assert_eq!(
+            decisions(&queued),
+            [(Decision::Queued, Reason::CapacityExhausted)]
+        );
+    }
+    let over = harness.acquire(1, 4, EVAL);
+    assert_eq!(
+        over.sends,
+        [(
+            1,
+            ServerMessage::Busy {
+                request_id: 4,
+                reason: BusyReason::QueueFull,
+            }
+        )]
+    );
+    let other = harness.acquire(2, 1, EVAL);
+    assert_eq!(
+        decisions(&other),
+        [(Decision::Queued, Reason::CapacityExhausted)]
+    );
 }

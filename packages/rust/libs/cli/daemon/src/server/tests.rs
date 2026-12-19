@@ -2,7 +2,7 @@
 
 use super::{BindError, Listener, Shutdown, serve};
 use crate::config::DaemonConfig;
-use crate::log::{Decision, Reason, Recording};
+use crate::log::{Decision, DecisionEvent, Reason, Recording};
 use crate::protocol::{
     BusyReason, ClientMessage, EvalKind, FRAME_LIMIT, GoodbyeReason, LeaseRequest, PROTOCOL,
     RejectReason, ServerMessage, Version, encode, read_message, write_message,
@@ -30,6 +30,8 @@ fn config(max_total: usize, max_queued: usize) -> DaemonConfig {
         heartbeat_interval: Duration::from_millis(40),
         max_total,
         max_queued,
+        max_build_jobs: 64,
+        max_eval_units: 64,
         ..DaemonConfig::default()
     }
 }
@@ -78,6 +80,23 @@ impl Daemon {
             assert!(
                 std::time::Instant::now() < deadline,
                 "requests never queued"
+            );
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    /// The decision log once `ready` holds. The daemon records decisions after
+    /// it sends their answers, so a test that saw an answer waits for its log.
+    fn events_once(&self, ready: impl Fn(&[DecisionEvent]) -> bool) -> Vec<DecisionEvent> {
+        let deadline = std::time::Instant::now() + READ_DEADLINE;
+        loop {
+            let events = self.log.events();
+            if ready(&events) {
+                return events;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "decisions never logged: {events:?}"
             );
             std::thread::sleep(Duration::from_millis(2));
         }
@@ -229,7 +248,11 @@ fn decisions_carry_the_identity_and_the_socket_peer_uid() {
         panic!("expected admission");
     };
     assert_eq!(slots, Some(2));
-    let events = daemon.log.events();
+    let events = daemon.events_once(|events| {
+        events
+            .iter()
+            .any(|event| event.decision == Decision::Admitted)
+    });
     let event = events
         .iter()
         .find(|event| event.decision == Decision::Admitted)
@@ -281,7 +304,7 @@ fn a_release_admits_another_connection_at_once() {
     daemon.await_queued(1);
     holder.release(lease);
     assert_eq!(waiter.admitted(), (1, 2));
-    let events = daemon.log.events();
+    let events = daemon.events_once(|events| events.len() >= 4);
     let decisions: Vec<Decision> = events.iter().map(|event| event.decision).collect();
     assert_eq!(
         decisions,
@@ -308,9 +331,12 @@ fn a_dropped_connection_frees_its_leases_and_queue_position() {
     // Abrupt disconnect: no release, a request still queued ahead of the waiter.
     drop(holder);
     assert_eq!(waiter.admitted(), (5, 2));
-    let reasons: Vec<(Decision, Reason)> = daemon
-        .log
-        .events()
+    let events = daemon.events_once(|events| {
+        events
+            .iter()
+            .any(|event| event.decision == Decision::Discarded)
+    });
+    let reasons: Vec<(Decision, Reason)> = events
         .iter()
         .map(|event| (event.decision, event.reason))
         .filter(|(decision, _)| matches!(decision, Decision::Reclaimed | Decision::Discarded))
@@ -406,10 +432,11 @@ fn a_client_that_stops_reading_is_disconnected_and_reclaimed() {
     let mut other = daemon.client("other");
     other.acquire(1, EVAL);
     assert_eq!(other.admitted().0, 1);
-    let overflowed = daemon.log.events().iter().any(|event| {
-        event.decision == Decision::Reclaimed && event.reason == Reason::OutboundOverflow
+    daemon.events_once(|events| {
+        events.iter().any(|event| {
+            event.decision == Decision::Reclaimed && event.reason == Reason::OutboundOverflow
+        })
     });
-    assert!(overflowed);
 }
 
 #[test]
@@ -513,4 +540,26 @@ fn the_socket_is_bound_for_its_owner_only() {
         })
         .collect();
     assert!(staging.is_empty(), "no staging name is left behind");
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-ADMISSION-014"))]
+fn connections_beyond_twice_the_bound_are_closed_without_a_reply() {
+    let config = DaemonConfig {
+        max_connections: 1,
+        ..config(1, 1)
+    };
+    let daemon = Daemon::start(config);
+    let _first = daemon.client("a");
+    let _second = daemon.client("b");
+    let mut refused = Client::connect(&daemon.path);
+    refused.expect_closed();
+    let events = daemon.log.events();
+    assert!(
+        events
+            .iter()
+            .any(|event| event.decision == Decision::Rejected
+                && event.reason == Reason::ConnectionLimit),
+        "the refusal is logged"
+    );
 }

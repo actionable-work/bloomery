@@ -34,13 +34,16 @@ command-line flag a cooperating client passes, which Nix applies over any
 
 The daemon configuration carries three positive caps:
 
-| Key | Meaning |
-| --- | --- |
-| `admission.maxBuildJobs` | Maximum concurrent build job slots (sum of granted slots) |
-| `admission.maxEvalUnits` | Maximum concurrent eval units (sum of eval weights) |
-| `admission.maxTotal` | Maximum concurrent leases of both kinds |
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `admission.maxBuildJobs` | available parallelism | Maximum concurrent build job slots (sum of granted slots) |
+| `admission.maxEvalUnits` | 8 | Maximum concurrent eval units (sum of eval weights) |
+| `admission.maxTotal` | 32 | Maximum concurrent leases of both kinds |
+| `admission.plannerEvalWeight` | 4 | Weight of the streaming planner eval; at most `admission.maxEvalUnits` |
 
-Every acquire must fit all three caps. Caps are hard: no fairness rule,
+Every acquire must fit all three caps. A build is granted the free job slots
+up to the slots it requested, so under contention it starts with fewer slots
+instead of waiting; it waits only while no slot is free. Caps are hard: no fairness rule,
 priority, or reservation ever admits past a cap. An inconsistent configuration
 is rejected at startup with the offending keys and constraints.
 
@@ -109,9 +112,16 @@ opening many identities: every account of one peer id shares that peer's bound.
 ## Queue and connection bounds
 
 The daemon bounds queued acquire requests and concurrent connections with
-configured maxima. Exceeding a bound answers `Busy`, a transient refusal the
-client retries with backoff. Bounds keep daemon state proportional to
-configured limits regardless of client behavior.
+configured maxima. `admission.maxQueued` (default 256) bounds the queue, and
+one connection queues at most a quarter of it, so a single client cannot fill
+the queue for every other. `admission.maxConnections` (default 64) admits
+acquires only from the oldest connections up to the bound; a newer connection
+receives `Busy` until an older one closes. Exceeding a bound answers `Busy`, a
+transient refusal the client retries with backoff. Once twice
+`admission.maxConnections` connections are open, the daemon closes each new
+connection at accept, before any thread serves it, and logs the refusal, so a
+misbehaving client cannot exhaust the daemon's threads. Bounds keep daemon
+state proportional to configured limits regardless of client behavior.
 
 ## Weights
 

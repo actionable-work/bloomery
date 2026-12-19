@@ -4,6 +4,7 @@
 
 pub mod broker;
 pub mod config;
+pub mod leases;
 pub mod log;
 mod os;
 pub mod protocol;

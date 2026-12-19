@@ -233,10 +233,18 @@ impl Hub {
         let writer_stream = stream.try_clone()?;
         let outbox = Arc::new(Outbox::new(stream.try_clone()?, self.outbound_limit));
         let peer_uid = os::peer_uid(&stream);
-        {
-            let mut state = self.lock();
-            state.broker.connect(id, peer_uid, Instant::now());
-            state.outboxes.insert(id, Arc::clone(&outbox));
+        let mut refused = false;
+        self.with_state(|state, now| {
+            let effects = state.broker.connect(id, peer_uid, now);
+            refused = effects.closes.contains(&id);
+            if !refused {
+                state.outboxes.insert(id, Arc::clone(&outbox));
+            }
+            effects
+        });
+        if refused {
+            // Dropping the streams closes the connection; no thread serves it.
+            return Ok(());
         }
         let spawned = self
             .spawn_writer(Arc::clone(&outbox), writer_stream)
