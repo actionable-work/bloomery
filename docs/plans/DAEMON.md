@@ -16,10 +16,10 @@ the normative behaviour lives in the design documents, and each record's
 `design` reference points there.
 
 Constraints shared by every slice: no third-party dependency (std Unix sockets
-plus the existing `serde`/`serde_json`/`tracing`), no change to
-`.bloomery/config.toml`, the schema catalog, templates, or the config format
-version, and discovery only through the `BLOOMERY_DAEMON_SOCKET` environment
-variable. Run `bloomery sync` after slice 1 adds the new crate. Work in a
+plus the existing `serde`/`serde_json`/`tracing`), no new
+`.bloomery/config.toml` keys beyond the new crate's feature ownership entry,
+no change to the schema catalog, templates, or the config format version,
+and discovery only through the `BLOOMERY_DAEMON_SOCKET` environment variable. Run `bloomery sync` after slice 1 adds the new crate. Work in a
 separate jj workspace per AGENTS.md; one slice per pull request through the
 Mergify queue. Each slice ties tests to requirements with literal IDs
 (`#[cfg_attr(any(), bloomery("ID"))]` for Rust, `passthru.bloomery = [...]` for

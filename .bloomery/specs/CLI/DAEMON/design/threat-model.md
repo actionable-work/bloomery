@@ -6,7 +6,9 @@ The Unix socket is the only interface. The daemon runs as a dedicated
 unprivileged user with no capabilities beyond its socket and log files. The
 socket lives in a runtime directory owned by the daemon user and the socket
 group; the daemon removes and recreates it at startup only when the existing
-path is a socket it owns.
+path is a socket it owns. When the daemon binds the path itself, it creates
+the socket with owner-only permissions before the path appears; group access
+comes from the socket unit that owns the path.
 
 ## Who may connect
 

@@ -1,6 +1,61 @@
-# Requirement records for this group land with the slice that implements
-# them, together with their tests (see docs/plans/DAEMON.md). This design
-# phase lands the design documents and the plan only.
+# Further records for this group land with the slice that implements them,
+# together with their tests (see docs/plans/DAEMON.md).
 schema_version = 1
 group = "DAEMON"
-requirements = []
+
+[[requirements]]
+id = "CLI-DAEMON-DAEMON-001"
+title = "The daemon runs no work"
+manual = false
+design = "design/threat-model.md#malicious-clients"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "the daemon"
+action = "run no user code, evaluate nothing, and never read or write the Nix store"
+
+[[requirements]]
+id = "CLI-DAEMON-DAEMON-003"
+title = "Misbehaving clients cannot stop the daemon"
+manual = false
+design = "design/threat-model.md#malicious-clients"
+
+[requirements.ears]
+type = "unwanted_behavior"
+trigger = "a client sends malformed messages, floods requests, stops reading, or disconnects abruptly"
+system = "the daemon"
+action = "keep serving the other connections and reclaim that client's leases and queued requests"
+
+[[requirements]]
+id = "CLI-DAEMON-DAEMON-004"
+title = "Decisions are logged structurally"
+manual = false
+design = "design/status.md"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "the daemon"
+action = "emit structured log events for admissions, denials, reclaims, pressure transitions, and shutdown, carrying the identity, peer id, lease kind, decision, reason, and pressure snapshot"
+
+[[requirements]]
+id = "CLI-DAEMON-DAEMON-006"
+title = "Lease state is memory-only"
+manual = false
+design = "design/threat-model.md#crash-and-restart"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "the daemon"
+action = "keep lease state only in memory, so a restart reclaims every lease and clients reconnect with backoff and resume coordination"
+
+[[requirements]]
+id = "CLI-DAEMON-DAEMON-007"
+title = "Shutdown is graceful"
+manual = false
+design = "design/protocol.md#lease-lifecycle"
+
+[requirements.ears]
+type = "event"
+trigger = "the daemon receives a termination signal"
+system = "the daemon"
+action = "stop accepting connections, notify connected clients, release its listening resources, and exit"

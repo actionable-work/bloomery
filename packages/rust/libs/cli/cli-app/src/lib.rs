@@ -125,6 +125,9 @@ fn run_invocation_at(
         CliCommand::Config(args) => {
             run_config_at(args, invocation.json_mode, color, root, stdout, stderr)
         }
+        CliCommand::Daemon(args) => {
+            commands::daemon::run_daemon(args, invocation.json_mode, color, stdout, stderr)
+        }
         command => run_workspace_command_at_with_mode(
             command,
             invocation.json_mode,
@@ -168,7 +171,9 @@ fn write_required_operation(command: &CliCommand) -> Option<String> {
             Some(operation @ CheckOperation::HealthUpdate(_)) => Some(operation.path()),
             _ => None,
         },
-        CliCommand::Build(_) | CliCommand::Disk(_) | CliCommand::Review => None,
+        CliCommand::Build(_) | CliCommand::Disk(_) | CliCommand::Review | CliCommand::Daemon(_) => {
+            None
+        }
     };
     writes.map(|path| format!("bloomery {path}"))
 }
@@ -380,6 +385,7 @@ fn run_workspace_command_at_with_mode(
         CliCommand::Init(_) => unreachable!("init is dispatched before workspace loading"),
         CliCommand::Sync { .. } => unreachable!("sync is dispatched before workspace loading"),
         CliCommand::Config(_) => unreachable!("config is dispatched before workspace loading"),
+        CliCommand::Daemon(_) => unreachable!("daemon is dispatched before workspace loading"),
     }
 }
 

@@ -358,6 +358,7 @@ dependencies = [
  "bloomery-cli-parser",
  "bloomery-cli-types",
  "bloomery-config",
+ "bloomery-daemon",
  "bloomery-disk",
  "bloomery-init",
  "bloomery-model",
@@ -408,6 +409,15 @@ dependencies = [
 [[package]]
 name = "bloomery-content"
 version = "0.1.0"
+
+[[package]]
+name = "bloomery-daemon"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "toml",
+]
 
 [[package]]
 name = "bloomery-dependency-policy"

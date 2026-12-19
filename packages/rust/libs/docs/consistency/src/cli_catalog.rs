@@ -1,6 +1,6 @@
 use bloomery_cli_types::{
-    CheckOperation, CliCommand, ConfigArgs, ConfigOperation, DetailsArgs, HealthArgs,
-    HealthUpdateArgs, SpecArgs, SpecOperation,
+    CheckOperation, CliCommand, ConfigArgs, ConfigOperation, DaemonArgs, DaemonOperation,
+    DetailsArgs, HealthArgs, HealthUpdateArgs, SpecArgs, SpecOperation,
 };
 use std::collections::BTreeSet;
 
@@ -36,9 +36,18 @@ pub fn command_paths() -> BTreeSet<String> {
                 group: None,
             },
         }),
+        CliCommand::Daemon(DaemonArgs {
+            operation: DaemonOperation::Serve {
+                socket: None,
+                config: None,
+            },
+        }),
     ];
     for command in &commands {
         paths.insert(command.name().to_string());
+        if let CliCommand::Daemon(args) = command {
+            paths.insert(args.operation.path().to_string());
+        }
     }
     paths.insert("skill export".to_string());
     // `disk tree` is a subcommand represented by a boolean flag in the model.

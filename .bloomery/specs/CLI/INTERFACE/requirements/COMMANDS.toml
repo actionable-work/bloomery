@@ -349,3 +349,25 @@ design = "design/commands.md"
 type = "ubiquitous"
 system = "bloomery"
 action = "expose the build subcommand"
+
+[[requirements]]
+id = "CLI-INTERFACE-COMMANDS-032"
+title = "The CLI exposes daemon serve"
+manual = false
+design = "design/commands.md"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "bloomery"
+action = "expose the daemon serve operation"
+
+[[requirements]]
+id = "CLI-INTERFACE-COMMANDS-033"
+title = "The daemon commands need no workspace"
+manual = false
+design = "design/commands.md#flake-presence-preflight"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "bloomery daemon"
+action = "run without a root flake.nix or workspace configuration"
