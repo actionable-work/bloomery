@@ -3,10 +3,11 @@ use bloomery_check_support::interrupt::{CancellationToken, InterruptFlag};
 use bloomery_check_support::model::{Notice, valid_system_name};
 use bloomery_check_support::private_file::{private_open_options, restrict_to_owner};
 use bloomery_check_support::progress::ProgressSink;
+use bloomery_daemon_client::Builds;
 use bloomery_nix::{
     batch_build_args, eval_base_args, evaluated_derivation, format_args, formatter_build_args,
-    group_output_paths, metadata_args, nix_start_error, parse_cannot_build, parse_valid_outputs,
-    record_args, status_text, valid_derivation_path, validity_args,
+    group_output_paths, metadata_args, nix_start_error, parse_valid_outputs, record_args,
+    status_text, valid_derivation_path, validity_args,
 };
 use bloomery_nix_progress::NixProgressCollector;
 use serde_json::Value;
@@ -220,15 +221,7 @@ impl PlanRequest<'_> {
     }
 }
 
-/// Retained failure evidence for one failed derivation.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FailureBlock {
-    pub derivation: String,
-    pub code: String,
-    pub message: String,
-    pub log_hint: Option<String>,
-    pub excerpt: Vec<String>,
-}
+pub use bloomery_nix::FailureBlock;
 
 /// Result of one batched realization invocation.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -391,6 +384,7 @@ pub struct NixCli {
     stream: Option<(PlanListener, CancellationToken)>,
     executable: OsString,
     store_executable: OsString,
+    builds: Builds,
 }
 
 impl Default for NixCli {
@@ -399,6 +393,7 @@ impl Default for NixCli {
             stream: None,
             executable: OsString::from("nix"),
             store_executable: OsString::from("nix-store"),
+            builds: Builds::default(),
         }
     }
 }
@@ -429,7 +424,14 @@ impl NixCli {
             stream: None,
             executable: executable.into(),
             store_executable: store_executable.into(),
+            builds: Builds::default(),
         }
+    }
+
+    /// Admit every batched build through `builds`.
+    pub fn with_builds(mut self, builds: Builds) -> Self {
+        self.builds = builds;
+        self
     }
 
     fn run_catalog_output(
@@ -843,7 +845,8 @@ impl NixBackend for NixCli {
         if !valid_derivation_path(&drv) {
             return Err("invalid confirmation derivation".into());
         }
-        let mut args = batch_build_args(&[drv], true, None);
+        let (_lease, jobs) = self.builds.hold();
+        let mut args = batch_build_args(&[drv], true, None, jobs);
         args.extend(["--log-format".into(), "internal-json".into(), "-L".into()]);
         let output = self.run_catalog_output(root, &args, "binary confirmation")?;
         if !output.status.success() {
@@ -936,11 +939,10 @@ impl NixBackend for NixCli {
             if !paths.iter().all(|path| valid_derivation_path(path)) {
                 return Err("invalid hunting derivation".into());
             }
-            let output = self.run_catalog_output(
-                root,
-                &batch_build_args(&paths, false, None),
-                "hunt builds",
-            )?;
+            let (lease, jobs) = self.builds.hold();
+            let args = batch_build_args(&paths, false, None, jobs);
+            let output = self.run_catalog_output(root, &args, "hunt builds")?;
+            drop(lease);
             let valid = if output.status.success() {
                 None
             } else {
@@ -1154,7 +1156,13 @@ impl NixBackend for NixCli {
             collector.set_output_metadata(metadata);
             collector.defer_unmapped_substitutions();
         }
-        let mut args = batch_build_args(&derivations, options.fail_fast, None);
+        let Some((lease, jobs)) = self.builds.lease(&|| cancellation.is_canceled()) else {
+            return BatchRealization {
+                canceled: true,
+                ..BatchRealization::default()
+            };
+        };
+        let mut args = batch_build_args(&derivations, options.fail_fast, None, jobs);
         if options.rebuild {
             args.push("--rebuild".into());
         }
@@ -1173,6 +1181,8 @@ impl NixBackend for NixCli {
             failure_description: "batched Nix realization failed",
             progress: active.then_some(&collector),
         });
+        // The invocation is complete: its job slots return to the pool.
+        drop(lease);
         let needs_graph = matches!(result, NixTaskResult::Failed { .. })
             || (matches!(result, NixTaskResult::Succeeded(_)) && collector.needs_output_metadata());
         let dependencies =
@@ -1634,85 +1644,18 @@ pub fn parse_nix_id(id: &str) -> Option<(&str, &str)> {
 
 pub fn nix_log_store_path(output: &[u8]) -> Option<String> {
     let text = String::from_utf8_lossy(output);
-    let safe = bloomery_check_support::details::normalize_display_text(&text);
-    let mut expects_log_command = false;
-    for line in safe.lines() {
-        if line.to_ascii_lowercase().contains("for full logs") {
-            if let Some(path) = nix_log_path_from_line(line) {
-                return Some(path);
-            }
-            expects_log_command = true;
-            continue;
-        }
-        if expects_log_command {
-            if line.trim().is_empty() {
-                continue;
-            }
-            expects_log_command = false;
-            if let Some(path) = nix_log_path_from_line(line) {
-                return Some(path);
-            }
-        }
-    }
-    None
-}
-
-fn nix_log_path_from_line(line: &str) -> Option<String> {
-    let (_, command) = line.split_once("nix log")?;
-    let command = command.trim_start().trim_start_matches(['\'', '"', '`']);
-    let candidate = command
-        .split_whitespace()
-        .next()?
-        .trim_end_matches(['\'', '"', '`', '.', ',', ';', ')', ']']);
-    valid_derivation_path(candidate).then(|| candidate.to_owned())
+    bloomery_nix::log_hint_path(&bloomery_check_support::details::normalize_display_text(
+        &text,
+    ))
 }
 
 /// Segment retained realization output into one failure block per failed
 /// derivation so details can be attributed without relying on the localized text.
 pub fn segment_failure_blocks(text: &str) -> Vec<FailureBlock> {
-    let mut extracted = String::new();
-    for line in text.lines() {
-        if let Some(payload) = line.strip_prefix("@nix ")
-            && let Ok(value) = serde_json::from_str::<Value>(payload)
-            && let Some(message) = value.get("msg").and_then(Value::as_str)
-        {
-            extracted.push_str(message);
-            extracted.push('\n');
-            continue;
-        }
-        extracted.push_str(line);
-        extracted.push('\n');
-    }
-    let safe = bloomery_check_support::details::normalize_display_text(&extracted);
-    let mut blocks: Vec<FailureBlock> = Vec::new();
-    for line in safe.lines() {
-        let trimmed = line.trim();
-        if let Some(derivation) = parse_cannot_build(trimmed) {
-            blocks.push(FailureBlock {
-                derivation,
-                code: "NixCheckFailed".to_owned(),
-                message: String::new(),
-                log_hint: None,
-                excerpt: Vec::new(),
-            });
-            continue;
-        }
-        let Some(block) = blocks.last_mut() else {
-            continue;
-        };
-        if block.message.is_empty()
-            && let Some(reason) = trimmed.strip_prefix("Reason:")
-        {
-            block.message = reason.trim().to_owned();
-        } else if block.log_hint.is_none()
-            && let Some(path) = nix_log_path_from_line(trimmed)
-        {
-            block.log_hint = Some(path);
-        } else if let Some(excerpt) = trimmed.strip_prefix('>') {
-            block.excerpt.push(excerpt.trim().to_owned());
-        }
-    }
-    blocks
+    let extracted = bloomery_nix::log_messages(text);
+    bloomery_nix::failure_blocks(&bloomery_check_support::details::normalize_display_text(
+        &extracted,
+    ))
 }
 
 pub const NIX_DISCOVER_EXPRESSION: &str = include_str!("nix/discover.nix");
@@ -2229,8 +2172,8 @@ mod tests {
             "/nix/store/0123456789abcdfghijklmnpqrsvwxyz-first.drv".to_owned(),
             "/nix/store/0123456789abcdfghijklmnpqrsvwxyz-second.drv".to_owned(),
         ];
-        let build = strings(&batch_build_args(&derivations, false, None));
-        let fail_fast_build = strings(&batch_build_args(&derivations, true, None));
+        let build = strings(&batch_build_args(&derivations, false, None, Some(4)));
+        let fail_fast_build = strings(&batch_build_args(&derivations, true, None, None));
         let validity = strings(&validity_args());
         let format = strings(&format_args());
         for args in [&plan, &build, &format] {
@@ -2243,6 +2186,9 @@ mod tests {
         assert!(build.iter().any(|arg| arg == "--no-link"));
         assert!(build.iter().any(|arg| arg == "--keep-going"));
         assert!(!fail_fast_build.iter().any(|arg| arg == "--keep-going"));
+        // Only a daemon grant becomes --max-jobs; otherwise nix.conf applies.
+        assert!(build.windows(2).any(|pair| pair == ["--max-jobs", "4"]));
+        assert!(!fail_fast_build.iter().any(|arg| arg == "--max-jobs"));
         assert!(derivations.iter().all(|derivation| {
             build
                 .iter()

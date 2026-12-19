@@ -7,5 +7,5 @@ pub mod discovery;
 
 use bloomery_daemon::connect_bounded;
 pub use bloomery_daemon::protocol;
-pub use client::{Admission, ClientOptions, Permit};
+pub use client::{Admission, Builds, ClientOptions, Permit, local_jobs};
 pub use discovery::{PRIORITY_ENV, SOCKET_ENV};

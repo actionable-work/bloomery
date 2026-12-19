@@ -505,12 +505,12 @@ fn a_silent_connection_is_closed_at_the_hello_deadline() {
         ..config(1, 1)
     };
     let daemon = Daemon::start(config);
+    // Only the transport is under test here: the broker tests check the
+    // deadline itself, and that connections which said hello survive it, on a
+    // fake clock.
     let mut silent = Client::connect(&daemon.path);
     assert_eq!(rejection(silent.answer().0), RejectReason::HelloTimeout);
     silent.expect_closed();
-    let mut client = daemon.client("ws");
-    client.acquire(1, EVAL);
-    assert_eq!(client.admitted(), (1, 1));
 }
 
 #[test]

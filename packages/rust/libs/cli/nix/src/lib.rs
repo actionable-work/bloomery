@@ -1,10 +1,12 @@
 //! Nix CLI conventions shared by the commands that drive Nix.
 
 pub mod cutoff;
+mod failures;
 mod path_info;
 mod store;
 mod system;
 
+pub use failures::{FailureBlock, failure_blocks, log_hint_path, log_messages};
 pub use path_info::{PathEntry, PathInfo, parse_path_info, parse_valid_outputs};
 pub use store::{
     batch_build_args, eval_base_args, evaluated_derivation, format_args, formatter_build_args,

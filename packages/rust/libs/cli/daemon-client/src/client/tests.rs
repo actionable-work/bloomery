@@ -44,7 +44,8 @@ impl Warnings {
 
 fn options(socket: &Path) -> ClientOptions {
     let mut options = ClientOptions::new(socket.to_path_buf(), "/work run".to_owned());
-    options.deadline = Duration::from_millis(500);
+    // Generous, so a loaded machine never turns a slow peer into a loss.
+    options.deadline = Duration::from_secs(5);
     options.reconnect_budget = Duration::from_millis(100);
     options.backoff = Backoff {
         initial: Duration::from_millis(2),
@@ -68,6 +69,8 @@ impl Daemon {
         let config = DaemonConfig {
             heartbeat_interval: Duration::from_millis(20),
             max_total,
+            max_build_jobs: 64,
+            max_eval_units: 64,
             ..DaemonConfig::default()
         };
         let listener = Listener::bind(path).expect("bind");
@@ -298,7 +301,7 @@ fn a_lost_daemon_is_reconnected_and_coordination_resumes() {
     // The daemon restarts before the next acquisition: coordination resumes.
     let second = Daemon::start(&path, 4);
     assert!(admission.acquire(EVAL, NEVER).expect("admitted").admitted());
-    assert_eq!(second.count(Decision::Admitted, Reason::Capacity), 1);
+    second.await_count(Decision::Admitted, Reason::Capacity, 1);
     second.stop();
     // While the daemon stays away, acquisitions proceed under local limits.
     assert!(!admission.acquire(EVAL, NEVER).expect("local").admitted());
@@ -312,7 +315,7 @@ fn a_lost_daemon_is_reconnected_and_coordination_resumes() {
         admitted
     });
     assert!(resumed, "the client reconnects to the restarted daemon");
-    assert!(third.count(Decision::Admitted, Reason::Capacity) >= 1);
+    third.await_count(Decision::Admitted, Reason::Capacity, 1);
     let all = warnings.all();
     assert_eq!(all.len(), 2, "one warning per loss: {all:?}");
 }
@@ -397,6 +400,7 @@ fn the_priority_class_comes_from_the_environment() {
         warnings.sink(),
     );
     assert!(admission.acquire(EVAL, NEVER).expect("admitted").admitted());
+    daemon.await_count(Decision::Admitted, Reason::Capacity, 1);
     let events = daemon.log.events();
     let admitted = events
         .iter()
@@ -585,4 +589,68 @@ fn a_failed_write_closes_the_connection_while_the_daemon_keeps_sending() {
     assert_eq!(all.len(), 1, "{all:?}");
     assert!(all[0].contains("lost the admission daemon"), "{all:?}");
     admission.close();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-CLIENT-011"))]
+fn concurrent_acquirers_share_one_connection_with_distinct_request_ids() {
+    let path = socket_path();
+    let daemon = Daemon::start(&path, 3);
+    let warnings = Warnings::default();
+    let admission = client(&path, &warnings);
+    let lanes = [
+        LeaseRequest::Build { slots: 2 },
+        LeaseRequest::Build { slots: 1 },
+        LeaseRequest::Eval {
+            eval: EvalKind::Cutoff,
+        },
+        LeaseRequest::Eval {
+            eval: EvalKind::Planner,
+        },
+    ];
+    // Four acquirers race on one handle; the fourth waits for a release.
+    let barrier = Arc::new(std::sync::Barrier::new(lanes.len()));
+    let workers = lanes.map(|lease| {
+        let (admission, barrier) = (admission.clone(), Arc::clone(&barrier));
+        let log = daemon.log.clone();
+        std::thread::spawn(move || {
+            barrier.wait();
+            let permit = admission.acquire(lease, NEVER).expect("admitted");
+            assert!(permit.admitted());
+            // Hold the lease until the fourth request queues behind the cap.
+            await_condition(|| {
+                log.events()
+                    .iter()
+                    .any(|event| event.decision == Decision::Queued)
+            });
+            (lease, permit.slots())
+        })
+    });
+    for worker in workers {
+        let (lease, slots) = worker.join().expect("worker");
+        let expected = match lease {
+            LeaseRequest::Build { slots } => Some(slots),
+            LeaseRequest::Eval { .. } => None,
+        };
+        // Every answer reached the acquirer that asked for it.
+        assert_eq!(slots, expected);
+    }
+    daemon.await_count(Decision::Released, Reason::ClientRelease, lanes.len());
+    let events = daemon.log.events();
+    let admitted = events
+        .iter()
+        .filter(|event| event.decision == Decision::Admitted)
+        .collect::<Vec<_>>();
+    assert_eq!(admitted.len(), lanes.len());
+    let connections = admitted
+        .iter()
+        .map(|event| event.connection)
+        .collect::<std::collections::BTreeSet<_>>();
+    let requests = admitted
+        .iter()
+        .map(|event| event.request_id)
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(connections.len(), 1, "one connection per run");
+    assert_eq!(requests.len(), lanes.len(), "distinct request ids");
+    assert!(warnings.all().is_empty());
 }

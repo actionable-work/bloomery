@@ -31,8 +31,8 @@ that behavior can achieve:
   enforced through the explicit `--max-jobs` command-line flag a cooperating
   client passes to Nix, which takes precedence over any `nix.conf` the client
   controls; the daemon neither trusts nor needs a client's Nix configuration.
-  CI containers without a `nix.conf` run at the built-in `max-jobs = 1`, which
-  is why clients always pass the flag explicitly.
+  Without a grant the client passes no flag, so the user's Nix configuration
+  applies unchanged.
 - **Monopoly.** Fairness accounts and per-identity and per-peer bounds key on
   the peer user id from `SO_PEERCRED` together with the client identity, so
   one member cannot monopolize the machine by opening many identities.

@@ -192,7 +192,12 @@ pub fn run_at(
     stdout: &mut impl Write,
     stderr: &mut impl Write,
 ) -> ExitCode {
-    let backend = NixCli::default();
+    let admission = bloomery_daemon_client::discovery::from_environment(
+        bloomery_daemon_client::discovery::run_identity(root),
+    );
+    admission.register();
+    let _closes = ClosesAdmission(admission.clone());
+    let backend = NixCli::with_builds(bloomery_daemon_client::Builds::new(admission, None));
     run_at_with_backends_and_mode(
         BuildRunOptions {
             args,
@@ -206,6 +211,16 @@ pub fn run_at(
         stdout,
         stderr,
     )
+}
+
+/// Closes the run's admission when `bloomery build` ends, on every exit path,
+/// including a panic, so the daemon releases everything the run held.
+struct ClosesAdmission(bloomery_daemon_client::Admission);
+
+impl Drop for ClosesAdmission {
+    fn drop(&mut self) {
+        self.0.close();
+    }
 }
 
 /// Execute `bloomery build` with injected Nix and gate backends.

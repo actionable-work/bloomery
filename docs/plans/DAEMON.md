@@ -359,8 +359,8 @@ Acquire a build lease before each batched `nix build` invocation the scheduler
 submits — each dependency-chain batch on both lanes, the planner's cutoff build,
 and the `bloomery build` and `build --check` batches — and release when the
 invocation completes, re-acquiring a fresh grant for each subsequent batch. Pass
-the granted slots as an explicit `--max-jobs`, with a sane local default when no
-daemon is configured. Multiplex the concurrent acquirers on one
+the granted slots as an explicit `--max-jobs`, and no `--max-jobs` without a
+grant, so the user's Nix configuration applies. Multiplex the concurrent acquirers on one
 connection with request identifiers.
 
 Files:
@@ -390,7 +390,7 @@ Requirements (3):
 
 Tests: a recording `NixBackend` stub asserts acquire precedes every submission and
 release follows completion, the invocation argv carries an explicit
-`--max-jobs` both under a grant and under the no-daemon local default, the two lanes
+`--max-jobs` under a grant and none without one, the two lanes
 and cutoff build multiplex on one connection with distinct request identifiers, a
 lost daemon degrades without cancelling the run, and queued requests retry
 (`CLIENT-003`, `CLIENT-010`, `CLIENT-011`).
