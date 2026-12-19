@@ -49,30 +49,56 @@ is rejected at startup with the offending keys and constraints.
 
 ## Pressure gate
 
-The daemon samples live memory pressure on a fixed interval (default one
-second):
+The daemon samples live pressure on a fixed interval (`pressure.sampleIntervalMs`,
+default one second):
 
 - Linux PSI memory pressure, the `some` average over ten seconds from
   `/proc/pressure/memory`, as a percentage.
+- Linux PSI I/O pressure, the `full` average over sixty seconds from
+  `/proc/pressure/io`, as a percentage. Storage is often the shared
+  bottleneck of many concurrent checks before memory is.
 - `MemAvailable` from `/proc/meminfo`, compared against configured
-  percentages of total memory.
+  percentages of `MemTotal`.
 
-Two thresholds with hysteresis define a strained state:
+A source that cannot read these files yields no sample. The daemon then logs
+one `unsampled` event with reason `pressureUnavailable` per outage, ends any
+strain at once, and admits by the caps alone until samples return. Two
+thresholds with hysteresis define a strained state:
 
-- Enter strain when PSI memory pressure reaches the configured high threshold
-  or MemAvailable falls to the configured low threshold.
-- Leave strain only when PSI memory pressure drops below the configured low
-  threshold and MemAvailable rises above its high threshold, and the condition
-  holds for the configured hold-down window.
+- Enter strain when PSI memory or I/O pressure reaches its configured high
+  threshold or MemAvailable falls to the configured low threshold.
+- Leave strain only when both PSI values drop below their configured low
+  thresholds and MemAvailable rises above its high threshold, and the
+  condition holds for the configured hold-down window. A sample that breaks
+  the condition restarts the window.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `pressure.sampleIntervalMs` | 1000 | Interval between samples |
+| `pressure.memorySomeHighPercent` | 20 | Memory PSI that enters strain |
+| `pressure.memorySomeLowPercent` | 10 | Memory PSI below which strain may end |
+| `pressure.ioFullHighPercent` | 20 | I/O full PSI that enters strain |
+| `pressure.ioFullLowPercent` | 10 | I/O full PSI below which strain may end |
+| `pressure.availableLowPercent` | 10 | MemAvailable share that enters strain |
+| `pressure.availableHighPercent` | 15 | MemAvailable share above which strain may end |
+| `pressure.holdDownMs` | 30000 | How long every value must stay clear to end strain |
+
+Percentages run from 1 to 100, and each low threshold must be below its high
+threshold.
 
 The separate enter and leave thresholds plus the hold-down window stop
 admissions from flapping around a single threshold. While strained, the daemon
 admits no new leases; queued requests wait until pressure clears. The exception
 is the strain floor: an identity that holds no leases is admitted at most one
 lease of the kind it requests, subject to the hard caps, so sustained pressure
-caused by an outside process slows every check down but never hangs one.
-Pressure state transitions are logged as structured events with the sample that
-caused them.
+caused by an outside process slows every check down but never hangs one. A
+floor build lease is granted a single job slot, the least that keeps its
+check moving.
+Floor requests are admitted ahead of the requests that wait for relief, and a
+request held by strain is logged as queued with reason `pressure`. Pressure
+state transitions are logged as `strained` and `relieved` events, with reason
+`pressure` and the sample that caused them; every decision carries the latest
+sample.
 
 ## Fairness
 

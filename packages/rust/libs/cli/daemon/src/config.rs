@@ -33,6 +33,39 @@ pub struct DaemonConfig {
     /// Connections beyond this many receive `Busy` for every acquire, and
     /// beyond twice this many are closed at accept.
     pub max_connections: usize,
+    /// Interval between pressure samples.
+    pub sample_interval: Duration,
+    /// Thresholds of the strained admission state.
+    pub pressure: PressureThresholds,
+}
+
+/// Enter and leave thresholds of the strained state, in percent. Strain
+/// starts when memory or I/O pressure reaches its high threshold or
+/// `MemAvailable` falls to its low one, and ends once every value is back
+/// past its other threshold for the hold-down window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PressureThresholds {
+    pub memory_high: u32,
+    pub memory_low: u32,
+    pub io_high: u32,
+    pub io_low: u32,
+    pub available_low: u32,
+    pub available_high: u32,
+    pub hold_down: Duration,
+}
+
+impl Default for PressureThresholds {
+    fn default() -> Self {
+        Self {
+            memory_high: 20,
+            memory_low: 10,
+            io_high: 20,
+            io_low: 10,
+            available_low: 10,
+            available_high: 15,
+            hold_down: Duration::from_secs(30),
+        }
+    }
 }
 
 impl Default for DaemonConfig {
@@ -48,6 +81,8 @@ impl Default for DaemonConfig {
             planner_eval_weight: 4,
             max_queued: 256,
             max_connections: 64,
+            sample_interval: Duration::from_secs(1),
+            pressure: PressureThresholds::default(),
         }
     }
 }
@@ -151,6 +186,19 @@ const TABLES: &[(&str, &[&str])] = &[
             "plannerEvalWeight",
         ],
     ),
+    (
+        "pressure",
+        &[
+            "availableHighPercent",
+            "availableLowPercent",
+            "holdDownMs",
+            "ioFullHighPercent",
+            "ioFullLowPercent",
+            "memorySomeHighPercent",
+            "memorySomeLowPercent",
+            "sampleIntervalMs",
+        ],
+    ),
 ];
 
 /// Parse configuration text, reporting every offending key at once.
@@ -164,6 +212,7 @@ pub fn parse(text: &str) -> Result<DaemonConfig, ParseFailure> {
     let mut config = DaemonConfig::default();
     read_daemon(&mut reader, &mut config);
     read_admission(&mut reader, &mut config);
+    read_pressure(&mut reader, &mut config);
     if config.planner_eval_weight > config.max_eval_units {
         reader.violations.push(Violation {
             key: "admission.plannerEvalWeight".to_owned(),
@@ -207,6 +256,47 @@ fn read_admission(reader: &mut Reader<'_>, config: &mut DaemonConfig) {
         reader.integer("admission.maxConnections", config.max_connections as u64, 1) as usize;
 }
 
+fn read_pressure(reader: &mut Reader<'_>, config: &mut DaemonConfig) {
+    let millis = |duration: Duration| duration.as_millis() as u64;
+    config.sample_interval = Duration::from_millis(reader.integer(
+        "pressure.sampleIntervalMs",
+        millis(config.sample_interval),
+        1,
+    ));
+    let limits = &mut config.pressure;
+    limits.hold_down =
+        Duration::from_millis(reader.integer("pressure.holdDownMs", millis(limits.hold_down), 1));
+    for (high, low, value_high, value_low) in [
+        (
+            "memorySomeHighPercent",
+            "memorySomeLowPercent",
+            &mut limits.memory_high,
+            &mut limits.memory_low,
+        ),
+        (
+            "ioFullHighPercent",
+            "ioFullLowPercent",
+            &mut limits.io_high,
+            &mut limits.io_low,
+        ),
+        (
+            "availableHighPercent",
+            "availableLowPercent",
+            &mut limits.available_high,
+            &mut limits.available_low,
+        ),
+    ] {
+        *value_high = reader.percent(&format!("pressure.{high}"), *value_high);
+        *value_low = reader.percent(&format!("pressure.{low}"), *value_low);
+        if *value_low >= *value_high {
+            reader.violations.push(Violation {
+                key: format!("pressure.{low}"),
+                constraint: "must be below its high threshold",
+            });
+        }
+    }
+}
+
 fn unknown_keys(table: &toml::Table) -> Vec<Violation> {
     let mut violations = Vec::new();
     for (name, value) in table {
@@ -245,6 +335,19 @@ impl Reader<'_> {
     fn count(&mut self, key: &str, default: u32) -> u32 {
         self.integer(key, u64::from(default), 1)
             .min(u64::from(u32::MAX)) as u32
+    }
+
+    /// Read a percentage from 1 to 100.
+    fn percent(&mut self, key: &str, default: u32) -> u32 {
+        let value = self.count(key, default);
+        if value > 100 {
+            self.violations.push(Violation {
+                key: key.to_owned(),
+                constraint: "must not exceed 100",
+            });
+            return default;
+        }
+        value
     }
 
     /// Read an integer key that must be at least `minimum`.

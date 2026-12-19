@@ -19,6 +19,12 @@ pub enum Decision {
     Discarded,
     Rejected,
     Shutdown,
+    /// Pressure crossed into the strained state.
+    Strained,
+    /// Pressure stayed clear for the hold-down window, or became unreadable.
+    Relieved,
+    /// Pressure could not be read; logged once per outage.
+    Unsampled,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -40,6 +46,10 @@ pub enum Reason {
     HelloTimeout,
     IdentityTooLong,
     Signal,
+    /// Pressure: a strain transition, or a request waiting for relief.
+    Pressure,
+    /// The pressure files could not be read.
+    PressureUnavailable,
 }
 
 /// The pressure sample a decision was made under. The pressure gate fills it;
@@ -48,6 +58,7 @@ pub enum Reason {
 #[serde(rename_all = "camelCase")]
 pub struct PressureSnapshot {
     pub memory_some_avg10: f64,
+    pub io_full_avg60: f64,
     pub mem_available_percent: f64,
     pub strained: bool,
 }

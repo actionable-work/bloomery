@@ -2627,7 +2627,13 @@ fn evaluations_hold_eval_leases_of_their_kind_until_they_retire() {
             ..DaemonConfig::default()
         };
         std::thread::spawn(move || {
-            bloomery_daemon::serve(listener, &config, &shutdown, Box::new(log))
+            bloomery_daemon::serve(
+                listener,
+                &config,
+                &shutdown,
+                Box::new(log),
+                Box::new(bloomery_daemon::pressure::NoPressure),
+            )
         })
     };
     let options = ClientOptions::new(path, "/work run".to_owned());

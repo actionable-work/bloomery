@@ -7,6 +7,7 @@ pub mod config;
 pub mod leases;
 pub mod log;
 mod os;
+pub mod pressure;
 pub mod protocol;
 pub mod server;
 

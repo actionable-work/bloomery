@@ -37,7 +37,8 @@ pub(crate) fn run_daemon(
     };
     let _ = writeln!(stderr, "bloomery daemon: serving on {}", socket.display());
     let log = Box::new(JsonLines::new(io::stderr()));
-    match serve(listener, &config, &shutdown, log) {
+    let pressure = Box::new(bloomery_daemon::pressure::ProcPressure);
+    match serve(listener, &config, &shutdown, log, pressure) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => fail(error.to_string(), stdout, stderr),
     }

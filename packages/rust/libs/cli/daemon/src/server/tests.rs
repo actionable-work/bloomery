@@ -3,6 +3,7 @@
 use super::{BindError, Listener, Shutdown, serve};
 use crate::config::DaemonConfig;
 use crate::log::{Decision, DecisionEvent, Reason, Recording};
+use crate::pressure::{PressureSource, Reading, Sample};
 use crate::protocol::{
     BusyReason, ClientMessage, EvalKind, FRAME_LIMIT, GoodbyeReason, LeaseRequest, PROTOCOL,
     RejectReason, ServerMessage, Version, encode, read_message, write_message,
@@ -49,12 +50,20 @@ impl Daemon {
     }
 
     fn start_at(path: PathBuf, config: DaemonConfig) -> Self {
+        Self::start_sampling(path, config, Box::new(crate::pressure::NoPressure))
+    }
+
+    fn start_sampling(
+        path: PathBuf,
+        config: DaemonConfig,
+        pressure: Box<dyn PressureSource>,
+    ) -> Self {
         let listener = Listener::bind(&path).expect("bind");
         let shutdown = Shutdown::new();
         let log = Recording::default();
         let handle = {
             let (shutdown, log) = (shutdown.clone(), log.clone());
-            std::thread::spawn(move || serve(listener, &config, &shutdown, Box::new(log)))
+            std::thread::spawn(move || serve(listener, &config, &shutdown, Box::new(log), pressure))
         };
         Self {
             path,
@@ -540,6 +549,50 @@ fn the_socket_is_bound_for_its_owner_only() {
         })
         .collect();
     assert!(staging.is_empty(), "no staging name is left behind");
+}
+
+/// A machine under constant memory pressure.
+struct Strained;
+
+impl PressureSource for Strained {
+    fn sample(&mut self) -> Reading {
+        Reading::Sample(Sample {
+            memory_some_avg10: 80.0,
+            io_full_avg60: 0.0,
+            mem_available_percent: 50.0,
+        })
+    }
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-ADMISSION-002"))]
+fn the_daemon_samples_pressure_and_holds_leases_while_strained() {
+    let daemon = Daemon::start_sampling(socket_path(), config(4, 4), Box::new(Strained));
+    // The first sample is taken before the first connection is accepted.
+    let mut client = daemon.client("ws");
+    client.acquire(1, EVAL);
+    assert_eq!(client.admitted(), (1, 1));
+    client.acquire(2, EVAL);
+    let deadline = std::time::Instant::now() + READ_DEADLINE;
+    while !daemon
+        .log
+        .events()
+        .iter()
+        .any(|event| event.decision == Decision::Queued && event.reason == Reason::Pressure)
+    {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "never held for pressure"
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let events = daemon.log.events();
+    assert_eq!(events[0].decision, Decision::Strained);
+    let pressure = events[0].pressure.expect("the causing sample");
+    assert_eq!(
+        (pressure.memory_some_avg10, pressure.strained),
+        (80.0, true)
+    );
 }
 
 #[test]
