@@ -153,6 +153,13 @@ system = "a client"
 action = "pass the daemon-granted slots as --max-jobs on every batched Nix build invocation under an admitted lease, and pass no --max-jobs without a grant so the user Nix configuration applies unchanged"
 
 [[requirements]]
+id = "CLI-DAEMON-CLIENT-017"
+title = "A stuck connection blocks no other acquirer"
+manual = false
+design = "design/client.md#deadlines-heartbeats-and-loss"
+ears = { type = "unwanted_behavior", trigger = "the daemon accepts a connection but never answers it while other acquirers of the same run acquire", system = "a client", action = "hold no lock on its shared state while the connection attempt is stuck, keep the other acquirers waiting only for that attempt, and give every acquirer local permission once the attempt fails" }
+
+[[requirements]]
 id = "CLI-DAEMON-CLIENT-011"
 title = "Concurrent acquirers are multiplexed with request ids"
 manual = false

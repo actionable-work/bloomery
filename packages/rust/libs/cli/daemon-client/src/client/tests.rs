@@ -600,6 +600,88 @@ fn a_failed_write_closes_the_connection_while_the_daemon_keeps_sending() {
 }
 
 #[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-CLIENT-017"))]
+fn a_stuck_connection_blocks_no_other_acquirer_of_the_run() {
+    let path = socket_path();
+    // The daemon accepts the connection, reads the hello, and never answers;
+    // only closing the connection, when the test says so, ends the attempt.
+    let (stuck_reported, connection_stuck) = std::sync::mpsc::channel::<()>();
+    let (release, hold_open) = std::sync::mpsc::channel::<()>();
+    let fake = fake_daemon(&path, move |mut stream| {
+        let _: ClientMessage = read_message(&mut stream).expect("hello");
+        stuck_reported
+            .send(())
+            .expect("report the stuck connection");
+        let _ = hold_open.recv();
+    });
+    let warnings = Warnings::default();
+    let mut options = options(&path);
+    // Far beyond the test, so the attempt stays stuck until the daemon closes.
+    options.handshake = Duration::from_secs(600);
+    let admission = Admission::new(options, warnings.sink());
+    // Each acquirer counts its passes through the acquisition loop.
+    let acquirer = |lease: LeaseRequest| {
+        let admission = admission.clone();
+        let passes = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&passes);
+        let worker = std::thread::spawn(move || {
+            let canceled = move || {
+                counted.fetch_add(1, Ordering::SeqCst);
+                false
+            };
+            let permit = admission
+                .acquire(lease, &canceled)
+                .expect("local permission");
+            (permit.admitted(), permit.slots())
+        });
+        (worker, passes)
+    };
+
+    // The first acquirer opens the connection that stays stuck on its hello.
+    let (first, _) = acquirer(EVAL);
+    connection_stuck
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the daemon never read the hello");
+    let inner = admission.inner.as_ref().expect("enabled");
+    {
+        let state = inner
+            .state
+            .try_lock()
+            .expect("the state lock was held across the stuck connection");
+        assert!(matches!(*state, super::State::Connecting));
+    }
+    // A run-start registration needs the same lock and returns at once.
+    admission.register();
+
+    // Two other acquirers of the run keep polling while the attempt is stuck:
+    // they wait for it, and no lock blocks them.
+    let others = [
+        (acquirer(EVAL), (false, None)),
+        (acquirer(LeaseRequest::Build { slots: 3 }), (false, Some(3))),
+    ];
+    for ((_, passes), _) in &others {
+        await_condition(|| passes.load(Ordering::SeqCst) >= 3);
+    }
+    assert!(!first.is_finished(), "the stuck attempt ended early");
+    for ((worker, _), _) in &others {
+        assert!(!worker.is_finished(), "an acquirer skipped the attempt");
+    }
+
+    // Once the attempt fails, every acquirer proceeds under local limits.
+    release.send(()).expect("release the stuck connection");
+    fake.join().expect("fake daemon");
+    assert_eq!(first.join().expect("stuck acquirer"), (false, None));
+    for ((worker, _), expected) in others {
+        assert_eq!(worker.join().expect("acquirer"), expected);
+    }
+    admission.close();
+    let all = warnings.all();
+    assert_eq!(all.len(), 1, "{all:?}");
+    assert!(all[0].contains(&path.display().to_string()), "{all:?}");
+    assert!(all[0].contains("unreachable"), "{all:?}");
+}
+
+#[test]
 #[cfg_attr(any(), bloomery("CLI-DAEMON-CLIENT-011"))]
 fn concurrent_acquirers_share_one_connection_with_distinct_request_ids() {
     let path = socket_path();
