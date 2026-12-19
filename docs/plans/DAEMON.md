@@ -309,7 +309,7 @@ only sees identity and releases.
 
 Files:
 
-- `packages/rust/libs/cli/daemon/src/client.rs`, `discovery.rs`.
+- `packages/rust/libs/cli/daemon-client/src/client.rs`, `discovery.rs`.
 - `packages/rust/libs/cli/check-command/`: lifecycle hooks and warnings.
 - Fake-daemon test harness in the daemon crate.
 

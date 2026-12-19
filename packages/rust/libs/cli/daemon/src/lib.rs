@@ -21,5 +21,14 @@ pub fn current_uid() -> u32 {
     os::current_uid()
 }
 
+/// Connect to a Unix socket, waiting at most `timeout` for a full listen
+/// backlog; the timeout also bounds every later write on the stream.
+pub fn connect_bounded(
+    path: &std::path::Path,
+    timeout: std::time::Duration,
+) -> std::io::Result<std::os::unix::net::UnixStream> {
+    os::connect_bounded(path, timeout)
+}
+
 #[cfg(test)]
 mod tests;

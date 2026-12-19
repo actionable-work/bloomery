@@ -1,0 +1,588 @@
+//! Client behavior against real daemons and scripted fakes on temp sockets.
+
+use super::{Admission, Backoff, ClientOptions, Warn};
+use crate::discovery;
+use crate::protocol::{
+    ClientMessage, EvalKind, LeaseKind, LeaseRequest, PROTOCOL, Priority, RejectReason,
+    ServerMessage, read_message, write_message,
+};
+use bloomery_daemon::config::DaemonConfig;
+use bloomery_daemon::log::{Decision, Reason, Recording};
+use bloomery_daemon::server::{Listener, Shutdown, serve};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+const EVAL: LeaseRequest = LeaseRequest::Eval {
+    eval: EvalKind::Catalog,
+};
+const NEVER: &dyn Fn() -> bool = &|| false;
+
+fn socket_path() -> PathBuf {
+    static COUNTER: AtomicUsize = AtomicUsize::new(0);
+    let suffix = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let pid = std::process::id();
+    std::env::temp_dir().join(format!("bc-{pid}-{suffix}.sock"))
+}
+
+#[derive(Clone, Default)]
+struct Warnings(Arc<Mutex<Vec<String>>>);
+
+impl Warnings {
+    fn sink(&self) -> Warn {
+        let messages = Arc::clone(&self.0);
+        Arc::new(move |message: &str| messages.lock().unwrap().push(message.to_owned()))
+    }
+
+    fn all(&self) -> Vec<String> {
+        self.0.lock().unwrap().clone()
+    }
+}
+
+fn options(socket: &Path) -> ClientOptions {
+    let mut options = ClientOptions::new(socket.to_path_buf(), "/work run".to_owned());
+    options.deadline = Duration::from_millis(500);
+    options.reconnect_budget = Duration::from_millis(100);
+    options.backoff = Backoff {
+        initial: Duration::from_millis(2),
+        max: Duration::from_millis(10),
+    };
+    options
+}
+
+fn client(socket: &Path, warnings: &Warnings) -> Admission {
+    Admission::new(options(socket), warnings.sink())
+}
+
+struct Daemon {
+    log: Recording,
+    shutdown: Shutdown,
+    handle: Option<JoinHandle<std::io::Result<()>>>,
+}
+
+impl Daemon {
+    fn start(path: &Path, max_total: usize) -> Self {
+        let config = DaemonConfig {
+            heartbeat_interval: Duration::from_millis(20),
+            max_total,
+            ..DaemonConfig::default()
+        };
+        let listener = Listener::bind(path).expect("bind");
+        let (log, shutdown) = (Recording::default(), Shutdown::new());
+        let handle = {
+            let (log, shutdown) = (log.clone(), shutdown.clone());
+            std::thread::spawn(move || serve(listener, &config, &shutdown, Box::new(log)))
+        };
+        Self {
+            log,
+            shutdown,
+            handle: Some(handle),
+        }
+    }
+
+    fn count(&self, decision: Decision, reason: Reason) -> usize {
+        let events = self.log.events();
+        events
+            .iter()
+            .filter(|event| event.decision == decision && event.reason == reason)
+            .count()
+    }
+
+    /// Wait for a decision the daemon logs asynchronously.
+    fn await_count(&self, decision: Decision, reason: Reason, count: usize) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while self.count(decision, reason) < count {
+            assert!(Instant::now() < deadline, "{decision:?} never logged");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    fn stop(mut self) {
+        self.shutdown.request();
+        let _ = self.handle.take().expect("running").join();
+    }
+}
+
+impl Drop for Daemon {
+    fn drop(&mut self) {
+        if let Some(handle) = self.handle.take() {
+            self.shutdown.request();
+            let _ = handle.join();
+        }
+    }
+}
+
+/// Accept one connection on `path`, run `script` on it, then go away.
+fn fake_daemon(path: &Path, script: impl FnOnce(UnixStream) + Send + 'static) -> JoinHandle<()> {
+    let listener = UnixListener::bind(path).expect("bind fake");
+    let path = path.to_path_buf();
+    std::thread::spawn(move || {
+        let (stream, _) = listener.accept().expect("accept");
+        drop(listener);
+        let _ = std::fs::remove_file(&path);
+        script(stream);
+    })
+}
+
+/// A clock for the client's read deadline that moves only when told to.
+#[derive(Clone)]
+struct FakeClock(Arc<Mutex<Instant>>);
+
+impl Default for FakeClock {
+    fn default() -> Self {
+        Self(Arc::new(Mutex::new(Instant::now())))
+    }
+}
+
+impl FakeClock {
+    fn source(&self) -> super::Clock {
+        let now = Arc::clone(&self.0);
+        Arc::new(move || *now.lock().unwrap())
+    }
+
+    fn advance(&self, by: Duration) {
+        *self.0.lock().unwrap() += by;
+    }
+}
+
+/// Wait for a condition the client reaches on its own threads.
+fn await_condition(condition: impl Fn() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !condition() {
+        assert!(Instant::now() < deadline, "condition never held");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+/// Messages the live link has read and requests still awaiting an answer.
+fn link_counts(admission: &Admission) -> Option<(u64, usize)> {
+    let inner = admission.inner.as_ref().expect("enabled");
+    match &*inner.lock() {
+        super::State::Ready(link) => Some((
+            link.received.load(Ordering::SeqCst),
+            link.waiters.lock().unwrap().len(),
+        )),
+        _ => None,
+    }
+}
+fn welcome(stream: &mut UnixStream, heartbeat_ms: u64) {
+    let hello: ClientMessage = read_message(stream).expect("hello");
+    assert!(matches!(hello, ClientMessage::Hello { .. }));
+    let welcome = ServerMessage::Welcome {
+        version: PROTOCOL,
+        lease_kinds: vec![LeaseKind::Eval, LeaseKind::Build],
+        heartbeat_interval_ms: heartbeat_ms,
+    };
+    write_message(stream, &welcome).expect("welcome");
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-CLIENT-001"))]
+fn an_unconfigured_run_opens_no_connection() {
+    let warnings = Warnings::default();
+    for socket in [None, Some("".into())] {
+        let admission = discovery::admission(socket, None, "ws".to_owned(), warnings.sink());
+        assert!(!admission.enabled());
+        admission.register();
+        let permit = admission
+            .acquire(LeaseRequest::Build { slots: 3 }, NEVER)
+            .expect("local permission");
+        assert_eq!((permit.slots(), permit.admitted()), (Some(3), false));
+    }
+    assert!(warnings.all().is_empty());
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-CLIENT-005"))]
+fn an_unreachable_daemon_at_start_warns_once_and_proceeds() {
+    let path = socket_path();
+    let warnings = Warnings::default();
+    let admission = client(&path, &warnings);
+    admission.register();
+    for _ in 0..2 {
+        let permit = admission.acquire(EVAL, NEVER).expect("local permission");
+        assert!(!permit.admitted());
+    }
+    let all = warnings.all();
+    assert_eq!(all.len(), 1, "{all:?}");
+    assert!(all[0].contains(&path.display().to_string()), "{all:?}");
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-CLIENT-007"))]
+fn a_rejected_protocol_version_degrades_with_one_warning() {
+    let path = socket_path();
+    let fake = fake_daemon(&path, |mut stream| {
+        let _: ClientMessage = read_message(&mut stream).expect("hello");
+        let reject = ServerMessage::Reject {
+            reason: RejectReason::Version,
+            message: "protocol major version 1 is not supported".to_owned(),
+        };
+        write_message(&mut stream, &reject).expect("reject");
+    });
+    let warnings = Warnings::default();
+    let admission = client(&path, &warnings);
+    let permit = admission.acquire(EVAL, NEVER).expect("local permission");
+    assert!(!permit.admitted());
+    assert!(!admission.acquire(EVAL, NEVER).expect("local").admitted());
+    fake.join().expect("fake daemon");
+    let all = warnings.all();
+    assert_eq!(all.len(), 1, "{all:?}");
+    assert!(all[0].contains("rejected"), "{all:?}");
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-CLIENT-004"))]
+fn heartbeats_refresh_the_deadline_and_silence_is_daemon_loss() {
+    let path = socket_path();
+    let (script, commands) = std::sync::mpsc::channel::<ServerMessage>();
+    let fake = fake_daemon(&path, move |mut stream| {
+        welcome(&mut stream, 10);
+        let _: ClientMessage = read_message(&mut stream).expect("acquire");
+        for message in commands {
+            write_message(&mut stream, &message).expect("send");
+        }
+        // Silence past the deadline: the client shuts the connection down.
+        assert!(read_message::<ClientMessage>(&mut stream).is_err());
+    });
+    let clock = FakeClock::default();
+    let warnings = Warnings::default();
+    let mut options = options(&path);
+    options.deadline = Duration::from_millis(300);
+    options.clock = clock.source();
+    let admission = Admission::new(options, warnings.sink());
+    let acquirer = {
+        let admission = admission.clone();
+        std::thread::spawn(move || admission.acquire(EVAL, NEVER).expect("permit"))
+    };
+    // Each heartbeat lands before the clock moves on by most of a deadline,
+    // so the wait outlasts several deadlines in all.
+    for count in 1..=4 {
+        script.send(ServerMessage::Heartbeat).expect("heartbeat");
+        await_condition(|| link_counts(&admission) == Some((count, 1)));
+        clock.advance(Duration::from_millis(200));
+    }
+    let admitted = ServerMessage::Admitted {
+        request_id: 1,
+        lease_id: 7,
+        slots: None,
+    };
+    script.send(admitted).expect("admitted");
+    let permit = acquirer.join().expect("acquirer");
+    assert!(permit.admitted());
+    drop(script);
+    clock.advance(Duration::from_millis(300));
+    fake.join()
+        .expect("the client closed the silent connection");
+    let fallback = admission.acquire(EVAL, NEVER).expect("local permission");
+    assert!(!fallback.admitted());
+    let all = warnings.all();
+    assert_eq!(all.len(), 1, "{all:?}");
+    assert!(all[0].contains("lost the admission daemon"), "{all:?}");
+    drop(permit);
+    admission.close();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-CLIENT-006"))]
+fn a_lost_daemon_is_reconnected_and_coordination_resumes() {
+    let path = socket_path();
+    let warnings = Warnings::default();
+    let admission = client(&path, &warnings);
+    let first = Daemon::start(&path, 4);
+    assert!(admission.acquire(EVAL, NEVER).expect("admitted").admitted());
+    first.stop();
+    // The daemon restarts before the next acquisition: coordination resumes.
+    let second = Daemon::start(&path, 4);
+    assert!(admission.acquire(EVAL, NEVER).expect("admitted").admitted());
+    assert_eq!(second.count(Decision::Admitted, Reason::Capacity), 1);
+    second.stop();
+    // While the daemon stays away, acquisitions proceed under local limits.
+    assert!(!admission.acquire(EVAL, NEVER).expect("local").admitted());
+    assert!(!admission.acquire(EVAL, NEVER).expect("local").admitted());
+    let third = Daemon::start(&path, 4);
+    let resumed = (0..1000).any(|_| {
+        let admitted = admission.acquire(EVAL, NEVER).expect("permit").admitted();
+        if !admitted {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        admitted
+    });
+    assert!(resumed, "the client reconnects to the restarted daemon");
+    assert!(third.count(Decision::Admitted, Reason::Capacity) >= 1);
+    let all = warnings.all();
+    assert_eq!(all.len(), 2, "one warning per loss: {all:?}");
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-CLIENT-008"))]
+fn leases_are_released_on_success_failure_cancellation_and_close() {
+    let path = socket_path();
+    let daemon = Daemon::start(&path, 1);
+    let warnings = Warnings::default();
+    let holder = client(&path, &warnings);
+    let other = client(&path, &warnings);
+
+    // Success: the permit's scope ends.
+    drop(holder.acquire(EVAL, NEVER).expect("admitted"));
+    // Failure: the work panics while holding the permit.
+    let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _permit = holder.acquire(EVAL, NEVER).expect("admitted");
+        panic!("work failed");
+    }));
+    assert!(failed.is_err());
+    daemon.await_count(Decision::Released, Reason::ClientRelease, 2);
+
+    // Cancellation: a queued acquisition gives up, and a late admission is
+    // released by the client.
+    let held = holder.acquire(EVAL, NEVER).expect("admitted");
+    let canceled = Arc::new(AtomicBool::new(false));
+    let waiter = {
+        let (other, canceled) = (other.clone(), Arc::clone(&canceled));
+        std::thread::spawn(move || {
+            other
+                .acquire(EVAL, &|| canceled.load(Ordering::SeqCst))
+                .is_none()
+        })
+    };
+    daemon.await_count(Decision::Queued, Reason::CapacityExhausted, 1);
+    canceled.store(true, Ordering::SeqCst);
+    assert!(
+        waiter.join().expect("waiter"),
+        "the canceled acquisition gives up"
+    );
+    drop(held);
+    daemon.await_count(Decision::Released, Reason::ClientRelease, 4);
+
+    // Close: a lease still held is released before the connection closes.
+    let kept = holder.acquire(EVAL, NEVER).expect("admitted");
+    assert!(kept.admitted());
+    holder.close();
+    daemon.await_count(Decision::Released, Reason::ClientRelease, 5);
+    assert_eq!(daemon.count(Decision::Reclaimed, Reason::Disconnected), 0);
+    drop(kept);
+    assert!(other.acquire(EVAL, NEVER).expect("admitted").admitted());
+    assert!(warnings.all().is_empty());
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-CLIENT-009"))]
+fn the_priority_class_comes_from_the_environment() {
+    let warnings = Warnings::default();
+    let sink = warnings.sink();
+    assert_eq!(discovery::priority(None, &sink), Priority::Normal);
+    assert_eq!(discovery::priority(Some("normal"), &sink), Priority::Normal);
+    assert_eq!(
+        discovery::priority(Some("interactive"), &sink),
+        Priority::Interactive
+    );
+    assert!(warnings.all().is_empty());
+    assert_eq!(discovery::priority(Some("urgent"), &sink), Priority::Normal);
+    let all = warnings.all();
+    assert_eq!(all.len(), 1);
+    assert!(
+        all[0].contains("BLOOMERY_DAEMON_PRIORITY=urgent"),
+        "{all:?}"
+    );
+
+    let path = socket_path();
+    let daemon = Daemon::start(&path, 1);
+    let admission = discovery::admission(
+        Some(path.clone().into()),
+        Some("interactive".into()),
+        "ws".to_owned(),
+        warnings.sink(),
+    );
+    assert!(admission.acquire(EVAL, NEVER).expect("admitted").admitted());
+    let events = daemon.log.events();
+    let admitted = events
+        .iter()
+        .find(|event| event.decision == Decision::Admitted)
+        .expect("admission");
+    assert_eq!(admitted.priority, Some(Priority::Interactive));
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-CLIENT-008"))]
+fn an_admission_delivered_as_the_caller_gives_up_is_released() {
+    let path = socket_path();
+    let (admit, admit_now) = std::sync::mpsc::channel::<()>();
+    let fake = fake_daemon(&path, move |mut stream| {
+        welcome(&mut stream, 1000);
+        let ClientMessage::Acquire { request_id, .. } = read_message(&mut stream).expect("acquire")
+        else {
+            panic!("expected acquire");
+        };
+        admit_now.recv().expect("admit");
+        let admitted = ServerMessage::Admitted {
+            request_id,
+            lease_id: 7,
+            slots: None,
+        };
+        write_message(&mut stream, &admitted).expect("admitted");
+        let release: ClientMessage = read_message(&mut stream).expect("release");
+        assert_eq!(release, ClientMessage::Release { lease_id: 7 });
+    });
+    let warnings = Warnings::default();
+    let admission = client(&path, &warnings);
+    let probe = admission.clone();
+    let calls = AtomicUsize::new(0);
+    let admit = Mutex::new(admit);
+    // The caller gives up just after the admission reached its channel.
+    let canceled = || {
+        if calls.fetch_add(1, Ordering::SeqCst) == 0 {
+            return false;
+        }
+        let _ = admit.lock().unwrap().send(());
+        await_condition(|| link_counts(&probe).is_some_and(|(_, waiting)| waiting == 0));
+        true
+    };
+    assert!(admission.acquire(EVAL, &canceled).is_none());
+    fake.join().expect("the late admission was released");
+    assert!(warnings.all().is_empty());
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-CLIENT-012"))]
+fn a_daemon_that_never_answers_delays_the_run_only_by_the_handshake() {
+    let path = socket_path();
+    // Bound but never accepting: the connection waits in the backlog.
+    let listener = UnixListener::bind(&path).expect("bind");
+    let warnings = Warnings::default();
+    let mut options = options(&path);
+    options.handshake = Duration::from_millis(50);
+    let admission = Admission::new(options, warnings.sink());
+    let permit = admission.acquire(EVAL, NEVER).expect("local permission");
+    assert!(!permit.admitted());
+    let all = warnings.all();
+    assert_eq!(all.len(), 1, "{all:?}");
+    assert!(all[0].contains("unreachable"), "{all:?}");
+    drop(listener);
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-CLIENT-013"))]
+fn any_rejection_degrades_with_its_reason() {
+    let path = socket_path();
+    let fake = fake_daemon(&path, |mut stream| {
+        let _: ClientMessage = read_message(&mut stream).expect("hello");
+        let reject = ServerMessage::Reject {
+            reason: RejectReason::IdentityTooLong,
+            message: "the identity exceeds 256 bytes".to_owned(),
+        };
+        write_message(&mut stream, &reject).expect("reject");
+    });
+    let warnings = Warnings::default();
+    let admission = client(&path, &warnings);
+    assert!(!admission.acquire(EVAL, NEVER).expect("local").admitted());
+    fake.join().expect("fake daemon");
+    let all = warnings.all();
+    assert_eq!(all.len(), 1, "{all:?}");
+    assert!(
+        all[0].contains("rejected this client (the identity exceeds 256 bytes)"),
+        "{all:?}"
+    );
+    assert!(!all[0].contains("unreachable"), "{all:?}");
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-CLIENT-015"))]
+fn cancellation_interrupts_a_busy_retry() {
+    let path = socket_path();
+    let fake = {
+        fake_daemon(&path, move |mut stream| {
+            welcome(&mut stream, 1000);
+            let ClientMessage::Acquire { request_id, .. } =
+                read_message(&mut stream).expect("acquire")
+            else {
+                panic!("expected acquire");
+            };
+            let busy = ServerMessage::Busy {
+                request_id,
+                reason: crate::protocol::BusyReason::QueueFull,
+            };
+            write_message(&mut stream, &busy).expect("busy");
+            // The client closes without retrying.
+            assert!(read_message::<ClientMessage>(&mut stream).is_err());
+        })
+    };
+    let warnings = Warnings::default();
+    let mut options = options(&path);
+    // A retry this far off would outlast the test's time limit.
+    options.backoff = Backoff {
+        initial: Duration::from_secs(600),
+        max: Duration::from_secs(600),
+    };
+    let admission = Admission::new(options, warnings.sink());
+    // The reader hands the Busy over as it drops the waiter, so once the link
+    // has read one message and awaits none, the answer is delivered. The
+    // answer wait may still check once after that; any later check is the
+    // Busy pause.
+    let checked = AtomicBool::new(false);
+    let canceled =
+        || link_counts(&admission) == Some((1, 0)) && checked.swap(true, Ordering::SeqCst);
+    assert!(admission.acquire(EVAL, &canceled).is_none());
+    admission.close();
+    fake.join().expect("fake daemon");
+    assert!(warnings.all().is_empty());
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-CLIENT-016"))]
+fn a_failed_write_closes_the_connection_while_the_daemon_keeps_sending() {
+    let path = socket_path();
+    let (stopped_reading, reading_stopped) = std::sync::mpsc::channel();
+    let (closed, connection_closed) = std::sync::mpsc::channel();
+    let fake = fake_daemon(&path, move |mut stream| {
+        welcome(&mut stream, 1000);
+        let ClientMessage::Acquire { request_id, .. } = read_message(&mut stream).expect("acquire")
+        else {
+            panic!("expected acquire");
+        };
+        let admitted = ServerMessage::Admitted {
+            request_id,
+            lease_id: 7,
+            slots: None,
+        };
+        write_message(&mut stream, &admitted).expect("admitted");
+        // The client's next write fails, while this side keeps sending.
+        stream
+            .shutdown(std::net::Shutdown::Read)
+            .expect("stop reading");
+        stopped_reading.send(()).expect("signal");
+        let error = loop {
+            if let Err(error) = write_message(&mut stream, &ServerMessage::Heartbeat) {
+                break error;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        };
+        closed.send(error.kind()).expect("report");
+    });
+    let warnings = Warnings::default();
+    let admission = client(&path, &warnings);
+    let held = admission.acquire(EVAL, NEVER).expect("admitted");
+    assert!(held.admitted());
+    reading_stopped.recv().expect("fake stopped reading");
+    // The acquire cannot be written: the link is lost and, with the daemon
+    // gone for good, the acquisition proceeds locally.
+    let fallback = admission.acquire(EVAL, NEVER).expect("local permission");
+    assert!(!fallback.admitted());
+    // The client shut the connection down, so the old reader stopped and the
+    // daemon sees the connection end and reclaims lease 7.
+    let kind = connection_closed
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the client closed the connection");
+    assert_eq!(kind, std::io::ErrorKind::BrokenPipe);
+    fake.join().expect("fake daemon");
+    assert_eq!(link_counts(&admission), None);
+    // The lease belonged to the closed connection: dropping it writes nothing.
+    drop(held);
+    let all = warnings.all();
+    assert_eq!(all.len(), 1, "{all:?}");
+    assert!(all[0].contains("lost the admission daemon"), "{all:?}");
+    admission.close();
+}
