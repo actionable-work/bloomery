@@ -4,14 +4,19 @@
 //! estimates only. Unknown fields are ignored on decode, so a field a client
 //! adds never reaches the daemon's state.
 
+use crate::status::Snapshot;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::io::{self, Read, Write};
 
 /// The largest frame body either side accepts, in bytes.
 pub const FRAME_LIMIT: usize = 64 * 1024;
 
-/// The protocol version this daemon speaks.
-pub const PROTOCOL: Version = Version { major: 1, minor: 0 };
+/// The protocol version this daemon speaks. Minor 1 adds the status exchange
+/// (`Status` and `Snapshot`); older minors keep every earlier message.
+pub const PROTOCOL: Version = Version { major: 1, minor: 1 };
+
+/// The first minor version carrying the status exchange.
+pub const STATUS_MINOR: u32 = 1;
 
 /// The longest check identity a hello may carry, in bytes.
 pub const MAX_IDENTITY_BYTES: usize = 256;
@@ -120,6 +125,8 @@ pub enum ClientMessage {
     Release {
         lease_id: LeaseId,
     },
+    /// Request the daemon's read-only status snapshot; needs minor 1 or higher.
+    Status,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -154,7 +161,8 @@ pub enum GoodbyeReason {
     Shutdown,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+// Not `Eq`: the snapshot carries pressure figures as floats.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -184,6 +192,9 @@ pub enum ServerMessage {
     Goodbye {
         reason: GoodbyeReason,
     },
+    /// The answer to one [`ClientMessage::Status`]: the live machine state.
+    /// Boxed: the snapshot is far larger than every other variant.
+    Snapshot(Box<Snapshot>),
 }
 
 /// Why a frame could not be read from the stream.

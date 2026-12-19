@@ -120,6 +120,9 @@ pub enum DaemonOperation {
         socket: Option<PathBuf>,
         config: Option<PathBuf>,
     },
+    /// Print one read-only snapshot of the daemon; without `--socket` the
+    /// path comes from `BLOOMERY_DAEMON_SOCKET`.
+    Status { socket: Option<PathBuf> },
 }
 
 impl DaemonOperation {
@@ -127,6 +130,14 @@ impl DaemonOperation {
     pub fn path(&self) -> &'static str {
         match self {
             Self::Serve { .. } => "daemon serve",
+            Self::Status { .. } => "daemon status",
+        }
+    }
+
+    /// The socket argument of this operation, if the command line gave one.
+    pub fn socket(&self) -> Option<PathBuf> {
+        match self {
+            Self::Serve { socket, .. } | Self::Status { socket } => socket.clone(),
         }
     }
 }

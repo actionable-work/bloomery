@@ -363,6 +363,7 @@ dependencies = [
  "bloomery-cli-types",
  "bloomery-config",
  "bloomery-daemon",
+ "bloomery-daemon-status",
  "bloomery-disk",
  "bloomery-init",
  "bloomery-model",
@@ -418,6 +419,7 @@ version = "0.1.0"
 name = "bloomery-daemon"
 version = "0.1.0"
 dependencies = [
+ "bloomery-daemon-config",
  "serde",
  "serde_json",
  "toml",
@@ -429,6 +431,22 @@ version = "0.1.0"
 dependencies = [
  "bloomery-daemon",
  "tracing",
+]
+
+[[package]]
+name = "bloomery-daemon-config"
+version = "0.1.0"
+dependencies = [
+ "toml",
+]
+
+[[package]]
+name = "bloomery-daemon-status"
+version = "0.1.0"
+dependencies = [
+ "bloomery-cli-output",
+ "bloomery-daemon",
+ "serde_json",
 ]
 
 [[package]]

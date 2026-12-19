@@ -371,3 +371,14 @@ design = "design/commands.md#flake-presence-preflight"
 type = "ubiquitous"
 system = "bloomery daemon"
 action = "run without a root flake.nix or workspace configuration"
+
+[[requirements]]
+id = "CLI-INTERFACE-COMMANDS-034"
+title = "The CLI exposes daemon status"
+manual = false
+design = "design/commands.md"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "bloomery"
+action = "expose the daemon status operation"

@@ -309,6 +309,12 @@ enum RawDaemonOperation {
         #[arg(long, value_name = "PATH")]
         config: Option<PathBuf>,
     },
+    /// Print the daemon's live state as a read-only snapshot.
+    Status {
+        /// Socket path; defaults to BLOOMERY_DAEMON_SOCKET.
+        #[arg(long, value_name = "PATH")]
+        socket: Option<PathBuf>,
+    },
 }
 
 impl From<RawDaemonOperation> for DaemonArgs {
@@ -317,6 +323,7 @@ impl From<RawDaemonOperation> for DaemonArgs {
             RawDaemonOperation::Serve { socket, config } => {
                 DaemonOperation::Serve { socket, config }
             }
+            RawDaemonOperation::Status { socket } => DaemonOperation::Status { socket },
         };
         Self { operation }
     }
@@ -926,5 +933,27 @@ mod tests {
         );
         assert!(super::command_paths().contains(&"daemon serve".to_owned()));
         assert!(parse_from(["bloomery", "daemon"]).is_err());
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-INTERFACE-COMMANDS-034"))]
+    fn daemon_status_parses_its_socket() {
+        use bloomery_cli_types::{DaemonArgs, DaemonOperation};
+        use std::path::PathBuf;
+        let parsed = |args: &[&str]| match parse_from(args.iter().copied()).unwrap().command {
+            CliCommand::Daemon(DaemonArgs { operation }) => operation,
+            other => panic!("expected daemon, got {other:?}"),
+        };
+        assert_eq!(
+            parsed(&["bloomery", "daemon", "status"]),
+            DaemonOperation::Status { socket: None }
+        );
+        assert_eq!(
+            parsed(&["bloomery", "daemon", "status", "--socket", "/run/s"]),
+            DaemonOperation::Status {
+                socket: Some(PathBuf::from("/run/s"))
+            }
+        );
+        assert!(super::command_paths().contains(&"daemon status".to_owned()));
     }
 }

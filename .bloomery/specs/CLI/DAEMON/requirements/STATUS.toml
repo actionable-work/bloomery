@@ -1,6 +1,91 @@
-# Requirement records for this group land with the slice that implements
-# them, together with their tests (see docs/plans/DAEMON.md). This design
-# phase lands the design documents and the plan only.
 schema_version = 1
 group = "STATUS"
-requirements = []
+
+[[requirements]]
+id = "CLI-DAEMON-STATUS-001"
+title = "The protocol carries a snapshot request"
+manual = false
+design = "design/protocol.md#messages"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "the daemon protocol"
+action = "carry a status request from a client and exactly one pushed snapshot reply, once the version exchange has negotiated minor version 1 or higher, and refuse a snapshot request on a connection that negotiated a lower minor version"
+
+[[requirements]]
+id = "CLI-DAEMON-STATUS-002"
+title = "The snapshot carries the daemon section"
+manual = false
+design = "design/status.md#snapshot"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "the status snapshot"
+action = "report the daemon version, the negotiated protocol version, the socket path, the uptime, the configured caps and bounds, and the cumulative admitted, queued, released and reclaimed counts per lease kind, tracked in bounded memory with no per-lease history"
+
+[[requirements]]
+id = "CLI-DAEMON-STATUS-003"
+title = "The snapshot carries the pressure section"
+manual = false
+design = "design/status.md#snapshot"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "the status snapshot"
+action = "report the latest PSI memory and I/O samples, MemAvailable, the strain state, the configured thresholds, and the time spent strained since start"
+
+[[requirements]]
+id = "CLI-DAEMON-STATUS-004"
+title = "The snapshot carries check rows and totals"
+manual = false
+design = "design/status.md#snapshot"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "the status snapshot"
+action = "report one row per connected identity with its peer user id, priority class, held job slots and eval units, lease counts, queued acquire count with its wait, and last activity, plus totals of concurrent build job slots, eval units and leases by kind against their caps, the current queue depth, the longest current queue wait, and the connection count"
+
+[[requirements]]
+id = "CLI-DAEMON-STATUS-005"
+title = "Status never changes state"
+manual = false
+design = "design/status.md"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "bloomery daemon status"
+action = "read one snapshot, or answer a refused snapshot request with a rejection, without admitting, reclaiming, or modifying any admission state"
+
+[[requirements]]
+id = "CLI-DAEMON-STATUS-006"
+title = "Status prints a human table"
+manual = false
+design = "design/status.md#output"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "bloomery daemon status"
+action = "print the snapshot as a compact table with the daemon, pressure and totals sections first"
+
+[[requirements]]
+id = "CLI-DAEMON-STATUS-007"
+title = "Status supports JSON"
+manual = false
+design = "design/status.md#output"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "bloomery daemon status"
+action = "emit the snapshot as one structured JSON document with --json, following the shared CLI output contract"
+
+[[requirements]]
+id = "CLI-DAEMON-STATUS-008"
+title = "Status failures name the socket and the causes"
+manual = false
+design = "design/status.md#unreachable-daemon"
+
+[requirements.ears]
+type = "unwanted_behavior"
+trigger = "the daemon socket is unreachable, the version exchange rejects the protocol version, or the negotiated minor version is below the status feature"
+system = "bloomery daemon status"
+action = "exit nonzero with an error naming the socket path and the likely causes"

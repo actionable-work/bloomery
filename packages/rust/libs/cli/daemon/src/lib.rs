@@ -10,6 +10,7 @@ mod os;
 pub mod pressure;
 pub mod protocol;
 pub mod server;
+pub mod status;
 
 pub use config::{ConfigError, DaemonConfig};
 pub use server::{ActivationError, BindError, Listener, Shutdown, activation_descriptor, serve};
