@@ -56,3 +56,24 @@ title = "Cancel cache uploads"
 manual = false
 design = "design/execution.md#binary-cache-uploads"
 ears = { type = "event", trigger = "the user interrupts a cache push", system = "the check runner", action = "stop discovery or kill the active client process group promptly without changing the check result" }
+
+[[requirements]]
+id = "CLI-CHECK-PUSH-009"
+title = "Batch oversized uploads"
+manual = false
+design = "design/execution.md#binary-cache-uploads"
+ears = { type = "ubiquitous", system = "the check runner", action = "deliver output paths in sequence in batches of at most 1024 paths per invocation within the shared push deadline" }
+
+[[requirements]]
+id = "CLI-CHECK-PUSH-010"
+title = "Skip empty upload sets"
+manual = false
+design = "design/execution.md#binary-cache-uploads"
+ears = { type = "ubiquitous", system = "the check runner", action = "skip the cache client entirely and report an informational skip when local output selection is empty" }
+
+[[requirements]]
+id = "CLI-CHECK-PUSH-011"
+title = "Report one upload failure"
+manual = false
+design = "design/execution.md#binary-cache-uploads"
+ears = { type = "ubiquitous", system = "the check runner", action = "attempt every remaining batch after a failing batch and then report a single warning carrying the first failure reason without changing the check result" }

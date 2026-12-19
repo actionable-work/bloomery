@@ -325,8 +325,12 @@ array or disables the step with `0`. Send sorted unique locally valid outputs
 of batch derivations and recursive dependencies, if marked `ultimate` or unsigned.
 Exclude all paths signed by a key in `trusted-public-keys`. Skip empty root
 sets silently. Warn on configuration errors with an override.
-`cache.paths` selects newline-delimited `stdin` by default or `args` in
-batches of 128. Share a 120 second deadline across discovery and batches.
-On interrupt or timeout stop discovery or kill the client process group.
+`cache.paths` selects newline-delimited `stdin` by default or appended
+`args`. Send at most 1024 paths per stdin invocation and 128 per args
+invocation, in sequence. Skip the client entirely with an informational skip
+when no outputs are selected. Share a 120 second deadline across discovery
+and batches. After a failing batch attempt the remaining batches, then report
+one warning carrying the first failure reason. On interrupt or timeout stop
+discovery or kill the client process group.
 Discard stdout and drain stderr with a bounded UTF-8 excerpt. Report success,
 skip or warning on stderr without changing check status.
