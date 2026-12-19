@@ -28,7 +28,13 @@ socket unit owns the socket path, its group, and its permissions; the service
 starts on first connection and inherits the listening socket. The daemon
 accepts the inherited file descriptor through the standard socket-activation
 environment and also binds the configured path when started without
-activation, so `bloomery daemon serve` works unchanged outside systemd.
+activation, so `bloomery daemon serve` works unchanged outside systemd. An
+inherited socket keeps the permissions its unit gave it, and the daemon leaves
+its path in place at exit. The daemon marks the descriptor close-on-exec and
+clears the activation variables once it has read them. Activation addressed to
+the daemon that passes other than one descriptor, or a descriptor that is not a
+listening Unix stream socket, stops the daemon at startup with an error; it
+never falls back to binding the path.
 
 The service stops cleanly on SIGTERM: it stops accepting, notifies connected
 clients with `Goodbye`, and exits. systemd restarts it on failure and on the

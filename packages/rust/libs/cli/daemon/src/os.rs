@@ -14,6 +14,7 @@ type SignalHandler = Option<extern "C" fn(i32)>;
 unsafe extern "C" {
     fn signal(signal: i32, handler: SignalHandler) -> SignalHandler;
     fn getuid() -> u32;
+    fn getpid() -> i32;
 }
 
 extern "C" fn handle_termination(_signal: i32) {
@@ -39,6 +40,90 @@ pub fn current_uid() -> u32 {
     unsafe { getuid() }
 }
 
+pub fn current_pid() -> u32 {
+    // SAFETY: getpid has no preconditions and cannot fail.
+    unsafe { getpid() as u32 }
+}
+
+/// Close `fd` across exec, as every descriptor the standard library opens is.
+pub fn set_close_on_exec(fd: i32) -> io::Result<()> {
+    unsafe extern "C" {
+        fn fcntl(fd: i32, command: i32, ...) -> i32;
+    }
+    const F_SETFD: i32 = 2;
+    const FD_CLOEXEC: i32 = 1;
+    // SAFETY: F_SETFD takes one integer argument and touches only the
+    // descriptor's flags.
+    if unsafe { fcntl(fd, F_SETFD, FD_CLOEXEC) } == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+/// What a descriptor is, as far as serving it as a listener needs.
+#[derive(Debug, PartialEq, Eq)]
+pub struct SocketKind {
+    pub stream: bool,
+    pub listening: bool,
+}
+
+/// The socket type and listening state of `fd`; `ENOTSOCK` when it is not a
+/// socket at all.
+#[cfg(target_os = "linux")]
+pub fn socket_kind(fd: i32) -> io::Result<SocketKind> {
+    unsafe extern "C" {
+        fn getsockopt(
+            fd: i32,
+            level: i32,
+            name: i32,
+            value: *mut std::ffi::c_void,
+            len: *mut u32,
+        ) -> i32;
+    }
+    // The generic Linux values, as for `peer_uid`.
+    const SOL_SOCKET: i32 = 1;
+    const SO_TYPE: i32 = 3;
+    const SO_ACCEPTCONN: i32 = 30;
+    const SOCK_STREAM: i32 = 1;
+    let option = |name| {
+        let mut value: i32 = 0;
+        let mut length = std::mem::size_of::<i32>() as u32;
+        // SAFETY: both options write one int into a correctly sized buffer.
+        let result =
+            unsafe { getsockopt(fd, SOL_SOCKET, name, (&raw mut value).cast(), &mut length) };
+        if result == 0 {
+            Ok(value)
+        } else {
+            Err(io::Error::last_os_error())
+        }
+    };
+    Ok(SocketKind {
+        stream: option(SO_TYPE)? == SOCK_STREAM,
+        listening: option(SO_ACCEPTCONN)? != 0,
+    })
+}
+
+/// Socket activation is a systemd mechanism; elsewhere the descriptor is
+/// taken as the listener it claims to be.
+#[cfg(not(target_os = "linux"))]
+pub fn socket_kind(_fd: i32) -> io::Result<SocketKind> {
+    Ok(SocketKind {
+        stream: true,
+        listening: true,
+    })
+}
+
+/// Remove the socket-activation variables so nothing later mistakes them for
+/// its own.
+pub fn clear_activation_environment() {
+    for name in ["LISTEN_PID", "LISTEN_FDS", "LISTEN_FDNAMES"] {
+        // SAFETY: called once at startup, before the daemon starts any thread,
+        // so nothing reads the environment concurrently.
+        unsafe { std::env::remove_var(name) };
+    }
+}
+
 /// The user id of the process on the other end of `stream`.
 #[cfg(target_os = "linux")]
 pub fn peer_uid(stream: &UnixStream) -> Option<u32> {
@@ -55,7 +140,7 @@ pub fn peer_uid(stream: &UnixStream) -> Option<u32> {
             fd: i32,
             level: i32,
             name: i32,
-            value: *mut Credentials,
+            value: *mut std::ffi::c_void,
             len: *mut u32,
         ) -> i32;
     }
@@ -76,7 +161,7 @@ pub fn peer_uid(stream: &UnixStream) -> Option<u32> {
             stream.as_raw_fd(),
             SOL_SOCKET,
             SO_PEERCRED,
-            &mut credentials,
+            (&raw mut credentials).cast(),
             &mut length,
         )
     };
@@ -172,3 +257,9 @@ pub fn connect_bounded(
     stream.set_write_timeout(Some(timeout.max(std::time::Duration::from_millis(1))))?;
     Ok(stream)
 }
+
+/// The `errno` for an operation that needs a socket on something else.
+#[cfg(target_os = "linux")]
+pub const ENOTSOCK: i32 = 88;
+#[cfg(not(target_os = "linux"))]
+pub const ENOTSOCK: i32 = 38;

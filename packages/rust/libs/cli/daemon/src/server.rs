@@ -26,12 +26,86 @@ const POLL_INTERVAL: Duration = Duration::from_millis(20);
 /// How long shutdown waits for goodbyes to flush before closing sockets.
 const FLUSH_DEADLINE: Duration = Duration::from_secs(2);
 
-/// A bound listening socket that removes its path when dropped.
+/// A listening socket. One the daemon bound itself removes its path when
+/// dropped; one inherited through socket activation leaves the path to the
+/// socket unit that owns it.
 pub struct Listener {
     socket: UnixListener,
     path: PathBuf,
+    owns_path: bool,
 }
 
+/// The descriptor systemd passes first to a socket-activated service.
+const FIRST_ACTIVATION_FD: i32 = 3;
+
+/// Why the socket-activation environment cannot be served.
+#[derive(Debug, PartialEq, Eq)]
+pub enum ActivationError {
+    /// `LISTEN_PID` names this process but `LISTEN_FDS` is unset.
+    Missing,
+    /// `LISTEN_FDS` is not a descriptor count.
+    Malformed(String),
+    /// The service was passed a number of descriptors other than one.
+    Count(usize),
+    /// The descriptor is not a socket.
+    NotSocket,
+    /// The descriptor is a socket of another family than Unix.
+    NotUnix,
+    /// The descriptor is a datagram or sequenced-packet socket.
+    NotStream,
+    /// The descriptor is a stream socket that is not listening.
+    NotListening,
+    /// The descriptor could not be inspected or configured.
+    Io(io::ErrorKind),
+}
+
+impl fmt::Display for ActivationError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Missing => write!(
+                formatter,
+                "LISTEN_PID names this process but LISTEN_FDS is unset"
+            ),
+            Self::Malformed(value) => {
+                write!(formatter, "LISTEN_FDS is not a descriptor count: {value:?}")
+            }
+            Self::Count(count) => write!(
+                formatter,
+                "socket activation passed {count} descriptors; the daemon serves exactly one"
+            ),
+            Self::NotSocket => write!(formatter, "the activation descriptor is not a socket"),
+            Self::NotUnix => write!(formatter, "the activation socket is not a Unix socket"),
+            Self::NotStream => write!(formatter, "the activation socket is not a stream socket"),
+            Self::NotListening => write!(formatter, "the activation socket is not listening"),
+            Self::Io(kind) => write!(formatter, "cannot use the activation descriptor: {kind}"),
+        }
+    }
+}
+
+impl std::error::Error for ActivationError {}
+
+/// The inherited listening descriptor named by the socket-activation
+/// variables `LISTEN_PID` and `LISTEN_FDS`, if they address process `pid`.
+/// Variables meant for another process, or none at all, mean the daemon was
+/// started without activation. Activation addressed to this process must
+/// pass exactly one descriptor; the daemon never falls back to binding then.
+pub fn activation_descriptor(
+    listen_pid: Option<&str>,
+    listen_fds: Option<&str>,
+    pid: u32,
+) -> Result<Option<i32>, ActivationError> {
+    if listen_pid.and_then(|value| value.parse::<u32>().ok()) != Some(pid) {
+        return Ok(None);
+    }
+    let Some(value) = listen_fds else {
+        return Err(ActivationError::Missing);
+    };
+    match value.parse::<usize>() {
+        Ok(1) => Ok(Some(FIRST_ACTIVATION_FD)),
+        Ok(count) => Err(ActivationError::Count(count)),
+        Err(_) => Err(ActivationError::Malformed(value.to_owned())),
+    }
+}
 #[derive(Debug)]
 pub enum BindError {
     /// Another daemon already answers on the path.
@@ -86,7 +160,60 @@ impl Listener {
         Ok(Self {
             socket,
             path: path.to_path_buf(),
+            owns_path: true,
         })
+    }
+
+    /// Serve on a listening socket bound by someone else, such as a systemd
+    /// socket unit, at `path`. The socket's owner, group and mode stay as its
+    /// binder set them, and dropping the listener leaves the path in place.
+    /// Anything but a listening Unix stream socket is refused.
+    pub fn inherit(socket: UnixListener, path: &Path) -> Result<Self, ActivationError> {
+        use std::os::fd::AsRawFd;
+        let fd = socket.as_raw_fd();
+        let kind = os::socket_kind(fd).map_err(|error| {
+            if error.raw_os_error() == Some(os::ENOTSOCK) {
+                ActivationError::NotSocket
+            } else {
+                ActivationError::Io(error.kind())
+            }
+        })?;
+        // Fails unless the socket's family is Unix.
+        socket.local_addr().map_err(|_| ActivationError::NotUnix)?;
+        if !kind.stream {
+            return Err(ActivationError::NotStream);
+        }
+        if !kind.listening {
+            return Err(ActivationError::NotListening);
+        }
+        os::set_close_on_exec(fd).map_err(|error| ActivationError::Io(error.kind()))?;
+        Ok(Self {
+            socket,
+            path: path.to_path_buf(),
+            owns_path: false,
+        })
+    }
+
+    /// The listener systemd passed through socket activation, if this process
+    /// was started that way. The activation variables are cleared once read.
+    pub fn activated(path: &Path) -> Result<Option<Self>, ActivationError> {
+        let listen_pid = std::env::var("LISTEN_PID").ok();
+        let listen_fds = std::env::var("LISTEN_FDS").ok();
+        let pid = os::current_pid();
+        let descriptor = activation_descriptor(listen_pid.as_deref(), listen_fds.as_deref(), pid);
+        if listen_pid.is_some() || listen_fds.is_some() {
+            os::clear_activation_environment();
+        }
+        let Some(descriptor) = descriptor? else {
+            return Ok(None);
+        };
+        // SAFETY: socket activation hands this process sole ownership of the
+        // descriptor, and nothing else in the daemon opens or closes it.
+        let socket = unsafe {
+            use std::os::fd::FromRawFd;
+            UnixListener::from_raw_fd(descriptor)
+        };
+        Self::inherit(socket, path).map(Some)
     }
 
     pub fn path(&self) -> &Path {
@@ -113,7 +240,9 @@ fn bind_private(path: &Path) -> io::Result<UnixListener> {
 
 impl Drop for Listener {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.path);
+        if self.owns_path {
+            let _ = std::fs::remove_file(&self.path);
+        }
     }
 }
 
@@ -148,7 +277,7 @@ impl Shutdown {
 }
 
 /// Serve admission on `listener` until `shutdown` is requested, then notify
-/// every client, close the listener and remove its socket path. `pressure` is
+/// every client, close the listener and remove a socket path it bound. `pressure` is
 /// sampled every `pressure.sampleIntervalMs`.
 pub fn serve(
     listener: Listener,
