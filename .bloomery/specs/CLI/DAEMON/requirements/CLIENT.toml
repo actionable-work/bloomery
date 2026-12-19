@@ -183,3 +183,22 @@ title = "A catalog grant racing its cancellation is released"
 manual = false
 design = "design/client.md#deadlines-heartbeats-and-loss"
 ears = { type = "unwanted_behavior", trigger = "the daemon admits the queued catalog lease while the caller cancels it", system = "a client", action = "release the admitted lease at once, so no lease leaks and the freed capacity returns to the pool" }
+
+[[requirements]]
+id = "CLI-DAEMON-CLIENT-020"
+title = "Planning evals queue for cap headroom"
+manual = false
+design = "design/client.md#grants-and-explicit-parallelism"
+
+[requirements.ears]
+type = "state"
+state = "a client's planning evaluation cannot be admitted because the machine's eval cap is full"
+system = "a client"
+action = "keep its planning evaluation queued on the healthy connection and run it once the cap has headroom for the planner weight, admitting it at that weight and releasing the lease when the evaluation retires"
+
+[[requirements]]
+id = "CLI-DAEMON-CLIENT-021"
+title = "Cancellation abandons a queued planning eval"
+manual = false
+design = "design/client.md#deadlines-heartbeats-and-loss"
+ears = { type = "unwanted_behavior", trigger = "a client is canceled while its planning evaluation waits for eval-cap headroom", system = "a client", action = "stop waiting at once, report the planning as canceled, and release any admission delivered after it gave up" }

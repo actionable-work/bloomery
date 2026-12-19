@@ -9,7 +9,12 @@ use crate::check_command::progress::ProgressSink;
 use crate::check_command::store::RunStore;
 use crate::check_command::test_support::subprocess::NixFixture;
 use crate::check_command::test_support::{fixture, invoke, invoke_with_mode, request};
+use bloomery_daemon::log::{Decision, DecisionEvent, Reason, Recording};
+use bloomery_daemon::protocol::{EvalKind, LeaseKind, LeaseRequest};
+use bloomery_daemon::{DaemonConfig, Listener, Shutdown, serve};
+use bloomery_daemon_client::{Admission, ClientOptions, Leases};
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
@@ -2682,4 +2687,331 @@ fn evaluations_hold_eval_leases_of_their_kind_until_they_retire() {
     // each releases when its evaluation retires.
     assert_eq!(held(Decision::Admitted), [Some(1), Some(4)]);
     assert_eq!(held(Decision::Released), [Some(1), Some(4)]);
+}
+
+/// Serves an in-process admission daemon on `path` and returns its recording
+/// log, shutdown handle, and server thread.
+fn serve_admission_daemon(
+    path: &Path,
+    config: DaemonConfig,
+) -> (
+    Recording,
+    Shutdown,
+    std::thread::JoinHandle<std::io::Result<()>>,
+) {
+    let listener = Listener::bind(path).expect("bind");
+    let (log, shutdown) = (Recording::default(), Shutdown::new());
+    let server = {
+        let (log, shutdown) = (log.clone(), shutdown.clone());
+        std::thread::spawn(move || {
+            serve(
+                listener,
+                &config,
+                &shutdown,
+                Box::new(log),
+                Box::new(bloomery_daemon::pressure::NoPressure),
+            )
+        })
+    };
+    (log, shutdown, server)
+}
+
+/// A client handle for `identity` on the daemon socket at `path`; any client
+/// warning fails the test.
+fn coordinated_admission(path: &Path, identity: &str) -> Admission {
+    Admission::new(
+        ClientOptions::new(path.to_path_buf(), identity.to_owned()),
+        std::sync::Arc::new(|message: &str| panic!("{message}")),
+    )
+}
+
+/// The first recorded event matching `matches`, blocking until the daemon logs it.
+fn wait_for_event(log: &Recording, matches: impl Fn(&DecisionEvent) -> bool) -> DecisionEvent {
+    log.await_events(|events| events.iter().find(|event| matches(event)).cloned())
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-CLIENT-002"))]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-ADMISSION-012"))]
+fn a_planning_eval_is_admitted_at_the_configured_planner_weight() {
+    let (root, _) = fixture(true);
+    let mut script = NixFixture::new(&root);
+    plan_calls(
+        &mut script,
+        &[("a", SHARED)],
+        metadata(&[(SHARED, OUTPUT, &[])]),
+    );
+    let path = std::env::temp_dir().join(format!("bpl-weight-{}.sock", std::process::id()));
+    // The planner weighs six here: the grant must carry the configured weight.
+    let (log, shutdown, server) = serve_admission_daemon(
+        &path,
+        DaemonConfig {
+            max_eval_units: 8,
+            planner_eval_weight: 6,
+            ..DaemonConfig::default()
+        },
+    );
+    let admission = coordinated_admission(&path, "planner run");
+    let backend = script
+        .backend()
+        .with_leases(Leases::new(admission.clone(), None));
+    let catalog = SystemCatalog::default();
+    let attributes: BTreeSet<String> = ["a".to_owned()].into_iter().collect();
+    let planned = backend
+        .plan_checks(
+            &root,
+            "x86_64-linux",
+            &PlanRequest {
+                catalog: &catalog,
+                attributes: &attributes,
+            },
+        )
+        .expect("planning admitted");
+    assert_eq!(planned.plans.len(), 1);
+    assert_eq!(planned.plans[0].attribute, "a");
+    script.verify().unwrap();
+    // The planning eval was admitted once at the configured planner weight and
+    // released when the evaluation retired.
+    let admitted = wait_for_event(&log, |event| {
+        event.decision == Decision::Admitted && event.lease_kind == Some(LeaseKind::Eval)
+    });
+    assert_eq!(admitted.units, Some(6));
+    let released = wait_for_event(&log, |event| {
+        event.decision == Decision::Released && event.lease_id == admitted.lease_id
+    });
+    assert_eq!(released.units, Some(6));
+    admission.close();
+    shutdown.request();
+    server.join().expect("serve thread").expect("serve");
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-CLIENT-020"))]
+fn a_planning_eval_queues_until_the_eval_cap_frees() {
+    let (root, _) = fixture(true);
+    let mut script = NixFixture::new(&root);
+    plan_calls(
+        &mut script,
+        &[("a", SHARED)],
+        metadata(&[(SHARED, OUTPUT, &[])]),
+    );
+    let path = std::env::temp_dir().join(format!("bpl-queue-{}.sock", std::process::id()));
+    // The cap holds exactly the planner's weight, so nothing else can run at once.
+    let (log, shutdown, server) = serve_admission_daemon(
+        &path,
+        DaemonConfig {
+            max_eval_units: 4,
+            ..DaemonConfig::default()
+        },
+    );
+    // Another connection fills the cap with small evals before planning starts.
+    let blocker = coordinated_admission(&path, "blocker");
+    let mut held = Vec::new();
+    for _ in 0..4 {
+        let permit = blocker
+            .acquire(
+                LeaseRequest::Eval {
+                    eval: EvalKind::Catalog,
+                },
+                &|| false,
+            )
+            .expect("admitted");
+        assert!(permit.admitted());
+        held.push(permit);
+    }
+    let admission = coordinated_admission(&path, "planner run");
+    let backend = script
+        .backend()
+        .with_leases(Leases::new(admission.clone(), None));
+    let worker_root = root.clone();
+    let worker = std::thread::spawn(move || {
+        let catalog = SystemCatalog::default();
+        let attributes: BTreeSet<String> = ["a".to_owned()].into_iter().collect();
+        backend.plan_checks(
+            &worker_root,
+            "x86_64-linux",
+            &PlanRequest {
+                catalog: &catalog,
+                attributes: &attributes,
+            },
+        )
+    });
+    let queued = wait_for_event(&log, |event| {
+        event.decision == Decision::Queued
+            && event.lease_kind == Some(LeaseKind::Eval)
+            && event.identity.as_deref() == Some("planner run")
+    });
+    assert_eq!(queued.reason, Reason::CapacityExhausted);
+    // One freed unit is not headroom for the planner's whole weight: the eval
+    // stays queued and its Nix invocation never starts.
+    held.remove(0);
+    wait_for_event(&log, |event| {
+        event.decision == Decision::Released && event.identity.as_deref() == Some("blocker")
+    });
+    assert!(
+        !log.events()
+            .iter()
+            .any(|event| event.decision == Decision::Admitted
+                && event.identity.as_deref() == Some("planner run")),
+        "a freed unit must not admit the planner"
+    );
+    assert!(!worker.is_finished(), "the planning ran without its grant");
+    // With the whole cap free again the daemon admits the queued planning eval.
+    held.clear();
+    let admitted = wait_for_event(&log, |event| {
+        event.decision == Decision::Admitted
+            && event.lease_kind == Some(LeaseKind::Eval)
+            && event.identity.as_deref() == Some("planner run")
+    });
+    assert_eq!(admitted.units, Some(4));
+    let planned = worker
+        .join()
+        .expect("planning thread")
+        .expect("planning succeeded");
+    assert_eq!(planned.plans.len(), 1);
+    script.verify().unwrap();
+    wait_for_event(&log, |event| {
+        event.decision == Decision::Released && event.lease_id == admitted.lease_id
+    });
+    admission.close();
+    blocker.close();
+    shutdown.request();
+    server.join().expect("serve thread").expect("serve");
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-CLIENT-021"))]
+fn cancellation_abandons_a_queued_planning_eval() {
+    let (root, _) = fixture(true);
+    // No Nix call is scripted: the canceled eval must never reach the backend.
+    let script = NixFixture::new(&root);
+    let path = std::env::temp_dir().join(format!("bpl-cancel-{}.sock", std::process::id()));
+    let (log, shutdown, server) = serve_admission_daemon(
+        &path,
+        DaemonConfig {
+            max_eval_units: 4,
+            ..DaemonConfig::default()
+        },
+    );
+    // The cap is full when planning starts, so the eval queues.
+    let blocker = coordinated_admission(&path, "blocker");
+    let mut held = Vec::new();
+    for _ in 0..4 {
+        let permit = blocker
+            .acquire(
+                LeaseRequest::Eval {
+                    eval: EvalKind::Catalog,
+                },
+                &|| false,
+            )
+            .expect("admitted");
+        assert!(permit.admitted());
+        held.push(permit);
+    }
+    let admission = coordinated_admission(&path, "planner run");
+    let cancel = CancellationToken::new(InterruptFlag::new());
+    let backend = script
+        .backend()
+        .with_leases(Leases::new(admission.clone(), None))
+        .streaming(std::sync::Arc::new(|_, _| {}), cancel.clone())
+        .expect("streaming planning client");
+    let worker_root = root.clone();
+    let worker = std::thread::spawn(move || {
+        let catalog = SystemCatalog::default();
+        let attributes: BTreeSet<String> = ["a".to_owned()].into_iter().collect();
+        backend.plan_checks(
+            &worker_root,
+            "x86_64-linux",
+            &PlanRequest {
+                catalog: &catalog,
+                attributes: &attributes,
+            },
+        )
+    });
+    wait_for_event(&log, |event| {
+        event.decision == Decision::Queued
+            && event.lease_kind == Some(LeaseKind::Eval)
+            && event.identity.as_deref() == Some("planner run")
+    });
+    // The canceled run gives up its queued acquisition at once and reports the
+    // planning as canceled without starting the evaluation.
+    cancel.cancel();
+    let outcome = worker.join().expect("planning thread");
+    assert_eq!(outcome.unwrap_err(), "planning canceled");
+    // No Nix call is scripted, so any invocation would fail verification.
+    script
+        .verify()
+        .expect("the canceled planning eval must not invoke Nix");
+    // The admission that arrives after the give-up is released at once.
+    held.clear();
+    let admitted = wait_for_event(&log, |event| {
+        event.decision == Decision::Admitted
+            && event.lease_kind == Some(LeaseKind::Eval)
+            && event.identity.as_deref() == Some("planner run")
+    });
+    assert_eq!(admitted.units, Some(4));
+    let released = wait_for_event(&log, |event| {
+        event.decision == Decision::Released && event.lease_id == admitted.lease_id
+    });
+    assert_eq!(released.reason, Reason::ClientRelease);
+    admission.close();
+    blocker.close();
+    shutdown.request();
+    server.join().expect("serve thread").expect("serve");
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-CLIENT-001"))]
+fn planning_runs_unchanged_when_no_daemon_socket_is_configured() {
+    let (root, cache) = fixture(true);
+    let mut script = NixFixture::new(&root);
+    discover_calls(&mut script, "x86_64-linux", &["a"]);
+    formatter(&mut script);
+    plan_calls(
+        &mut script,
+        &[("a", SHARED)],
+        metadata(&[(SHARED, OUTPUT, &[])]),
+    );
+    // Without a grant the batch carries no --max-jobs, as it always has.
+    let batch = script.expect(&build_args(&[SHARED], false, false, None), "");
+    fs::write(
+        batch.join("stderr"),
+        format!(
+            "@nix {}\n@nix {}\n",
+            json!({"action":"start","type":105,"id":1,"fields":[SHARED]}),
+            json!({"action":"stop","id":1}),
+        ),
+    )
+    .unwrap();
+    validity(&mut script, &[(OUTPUT, true)]);
+    // A daemon is serving, but the run configures no socket: it must not connect.
+    let path = std::env::temp_dir().join(format!("bpl-nodaemon-{}.sock", std::process::id()));
+    let (log, shutdown, server) = serve_admission_daemon(&path, DaemonConfig::default());
+    let warnings = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let sink = {
+        let warnings = warnings.clone();
+        std::sync::Arc::new(move |message: &str| warnings.lock().unwrap().push(message.to_owned()))
+    };
+    let admission =
+        bloomery_daemon_client::discovery::admission(None, None, "planner run".to_owned(), sink);
+    assert!(!admission.enabled());
+    let backend = script
+        .backend()
+        .with_leases(Leases::new(admission.clone(), None));
+    let (status, stdout, stderr) = invoke(selected(), &root, &cache, &backend, true);
+    assert_eq!(
+        status,
+        ExitCode::SUCCESS,
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&stdout),
+        String::from_utf8_lossy(&stderr)
+    );
+    script.verify().unwrap();
+    // The unconfigured run coordinated nothing: the daemon admitted no lease
+    // and the run warned about nothing.
+    assert!(log.events().is_empty(), "{:#?}", log.events());
+    assert!(warnings.lock().unwrap().is_empty());
+    admission.close();
+    shutdown.request();
+    server.join().expect("serve thread").expect("serve");
 }

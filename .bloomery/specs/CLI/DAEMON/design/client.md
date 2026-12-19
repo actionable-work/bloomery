@@ -39,6 +39,8 @@ The client acquires before the run crosses the machine boundary:
   Check discovery is a catalog evaluation, the plan evaluation of each
   system is the planner, evaluation-cost profiling runs are profiling
   evaluations, and reading a cutoff derivation graph is a cutoff evaluation.
+  A planner evaluation that finds the eval cap full queues until the cap has
+  headroom for the planner weight, and starts no Nix evaluation until then.
   A cutoff evaluation releases its lease before the cutoff build acquires a
   build lease, so no worker holds one lease while it waits for another.
 - **Builds.** Before submitting each batched Nix build invocation — each
