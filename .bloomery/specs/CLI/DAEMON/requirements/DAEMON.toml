@@ -59,3 +59,27 @@ type = "event"
 trigger = "the daemon receives a termination signal"
 system = "the daemon"
 action = "stop accepting connections, notify connected clients, release its listening resources, and exit"
+
+[[requirements]]
+id = "CLI-DAEMON-DAEMON-008"
+title = "The daemon serves an inherited socket"
+manual = false
+design = "design/packaging.md#socket-activation-and-lifecycle"
+
+[requirements.ears]
+type = "event"
+trigger = "the daemon starts with one listening socket passed through socket activation"
+system = "the daemon"
+action = "serve admission on the inherited socket without rebinding it or changing its permissions, and leave its path in place at exit"
+
+[[requirements]]
+id = "CLI-DAEMON-DAEMON-009"
+title = "Unusable activation descriptors are refused"
+manual = false
+design = "design/packaging.md#socket-activation-and-lifecycle"
+
+[requirements.ears]
+type = "unwanted_behavior"
+trigger = "socket activation addressed to the daemon passes other than one descriptor, or a descriptor that is not a listening Unix stream socket"
+system = "the daemon"
+action = "refuse to start with an error naming the problem"

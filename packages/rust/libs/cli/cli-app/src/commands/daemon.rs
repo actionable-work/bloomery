@@ -31,8 +31,13 @@ pub(crate) fn run_daemon(
         None => DaemonConfig::default(),
     };
     let shutdown = Shutdown::on_signals();
-    let listener = match Listener::bind(&socket) {
-        Ok(listener) => listener,
+    // A socket unit that owns the path passes its listener; otherwise bind it.
+    let listener = match Listener::activated(&socket) {
+        Ok(Some(listener)) => listener,
+        Ok(None) => match Listener::bind(&socket) {
+            Ok(listener) => listener,
+            Err(error) => return fail(error.to_string(), stdout, stderr),
+        },
         Err(error) => return fail(error.to_string(), stdout, stderr),
     };
     let _ = writeln!(stderr, "bloomery daemon: serving on {}", socket.display());

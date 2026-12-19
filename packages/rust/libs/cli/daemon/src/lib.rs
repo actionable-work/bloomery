@@ -12,7 +12,7 @@ pub mod protocol;
 pub mod server;
 
 pub use config::{ConfigError, DaemonConfig};
-pub use server::{BindError, Listener, Shutdown, serve};
+pub use server::{ActivationError, BindError, Listener, Shutdown, activation_descriptor, serve};
 
 /// Environment variable naming the daemon socket for clients and commands.
 pub const SOCKET_ENV: &str = "BLOOMERY_DAEMON_SOCKET";

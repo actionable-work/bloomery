@@ -59,6 +59,15 @@ impl Daemon {
         pressure: Box<dyn PressureSource>,
     ) -> Self {
         let listener = Listener::bind(&path).expect("bind");
+        Self::serving(listener, path, config, pressure)
+    }
+
+    fn serving(
+        listener: Listener,
+        path: PathBuf,
+        config: DaemonConfig,
+        pressure: Box<dyn PressureSource>,
+    ) -> Self {
         let shutdown = Shutdown::new();
         let log = Recording::default();
         let handle = {
@@ -614,5 +623,110 @@ fn connections_beyond_twice_the_bound_are_closed_without_a_reply() {
             .any(|event| event.decision == Decision::Rejected
                 && event.reason == Reason::ConnectionLimit),
         "the refusal is logged"
+    );
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-DAEMON-008"))]
+fn activation_variables_for_this_process_name_the_first_passed_descriptor() {
+    assert_eq!(
+        super::activation_descriptor(Some("42"), Some("1"), 42),
+        Ok(Some(3))
+    );
+    assert_eq!(super::activation_descriptor(None, None, 42), Ok(None));
+    assert_eq!(
+        super::activation_descriptor(Some("41"), Some("1"), 42),
+        Ok(None),
+        "variables inherited from a parent's activation are ignored"
+    );
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-DAEMON-008"))]
+fn an_inherited_socket_is_served_with_its_mode_and_left_in_place() {
+    use std::os::unix::fs::PermissionsExt;
+    let path = socket_path();
+    let socket = std::os::unix::net::UnixListener::bind(&path).expect("socket unit's bind");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o660)).expect("mode");
+    let listener = Listener::inherit(socket, &path).expect("inherit");
+    let daemon = Daemon::serving(
+        listener,
+        path.clone(),
+        config(1, 1),
+        Box::new(crate::pressure::NoPressure),
+    );
+    let mut client = daemon.client("ws");
+    client.acquire(1, EVAL);
+    assert_eq!(client.admitted(), (1, 1));
+    let mode = std::fs::metadata(&path)
+        .expect("socket")
+        .permissions()
+        .mode();
+    assert_eq!(
+        mode & 0o777,
+        0o660,
+        "the daemon keeps the unit's permissions"
+    );
+    daemon.stop().expect("clean stop");
+    assert!(
+        std::fs::symlink_metadata(&path).is_ok(),
+        "the socket unit owns the path"
+    );
+    std::fs::remove_file(&path).expect("cleanup");
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-DAEMON-009"))]
+fn activation_with_other_than_one_descriptor_is_refused() {
+    use super::ActivationError;
+    assert_eq!(
+        super::activation_descriptor(Some("42"), Some("2"), 42),
+        Err(ActivationError::Count(2))
+    );
+    assert_eq!(
+        super::activation_descriptor(Some("42"), Some("0"), 42),
+        Err(ActivationError::Count(0)),
+        "activation addressed here never falls back to binding"
+    );
+    assert_eq!(
+        super::activation_descriptor(Some("42"), None, 42),
+        Err(ActivationError::Missing)
+    );
+    assert_eq!(
+        super::activation_descriptor(Some("42"), Some("many"), 42),
+        Err(ActivationError::Malformed("many".to_owned()))
+    );
+}
+
+/// Hand `fd` to a listener the way activation does, without checking it.
+fn as_listener(fd: impl std::os::fd::IntoRawFd) -> std::os::unix::net::UnixListener {
+    use std::os::fd::FromRawFd;
+    // SAFETY: the descriptor comes from an object this test owns and gives away.
+    unsafe { std::os::unix::net::UnixListener::from_raw_fd(fd.into_raw_fd()) }
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-DAEMON-009"))]
+fn a_descriptor_that_is_not_a_socket_is_refused() {
+    let file = std::fs::File::open("/dev/null").expect("file");
+    assert_eq!(
+        Listener::inherit(as_listener(file), &socket_path()).err(),
+        Some(super::ActivationError::NotSocket)
+    );
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-DAEMON-009"))]
+fn a_socket_that_is_not_a_listening_unix_stream_is_refused() {
+    use super::ActivationError;
+    let (connected, _peer) = UnixStream::pair().expect("pair");
+    assert_eq!(
+        Listener::inherit(as_listener(connected), &socket_path()).err(),
+        Some(ActivationError::NotListening)
+    );
+    let (datagram, _peer) = std::os::unix::net::UnixDatagram::pair().expect("datagram pair");
+    assert_eq!(
+        Listener::inherit(as_listener(datagram), &socket_path()).err(),
+        Some(ActivationError::NotStream)
     );
 }
