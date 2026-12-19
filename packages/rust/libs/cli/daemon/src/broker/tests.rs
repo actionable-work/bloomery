@@ -767,3 +767,404 @@ fn unreadable_pressure_is_logged_once_and_ends_a_strain() {
         [(Decision::Unsampled, Reason::PressureUnavailable)]
     );
 }
+
+/// The snapshot sections over a fake clock: exact fields, no sleeps.
+fn status_config() -> DaemonConfig {
+    DaemonConfig {
+        heartbeat_interval: HEARTBEAT,
+        max_total: 1,
+        max_queued: 4,
+        max_build_jobs: 8,
+        max_eval_units: 4,
+        ..DaemonConfig::default()
+    }
+}
+
+fn default_thresholds() -> crate::status::ThresholdsReport {
+    crate::status::PressureState::thresholds_of(&crate::config::PressureThresholds::default())
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-STATUS-002"))]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-STATUS-004"))]
+fn the_snapshot_reports_daemon_rows_and_totals_exactly() {
+    use crate::status::{CapsReport, CheckRow, Cumulative, KindTotals};
+    let config = status_config();
+    let start = Instant::now();
+    let mut broker = Broker::with_version_at(&config, PROTOCOL, start);
+    broker.set_socket_path(std::path::PathBuf::from("/run/bloomery/daemon.sock"));
+    broker.connect(1, Some(1001), start);
+    let hello = ClientMessage::Hello {
+        version: PROTOCOL,
+        identity: "holder".to_owned(),
+        priority: Some(Priority::Interactive),
+    };
+    broker.receive(1, Inbound::Message(hello), start);
+    broker.connect(2, Some(1002), start);
+    let hello = ClientMessage::Hello {
+        version: PROTOCOL,
+        identity: "waiter".to_owned(),
+        priority: None,
+    };
+    broker.receive(2, Inbound::Message(hello), start);
+    // The build lease fills the only slot; the eval queues behind it.
+    broker.receive(
+        1,
+        Inbound::Message(ClientMessage::Acquire {
+            request_id: 1,
+            lease: LeaseRequest::Build { slots: 4 },
+            estimated_memory_bytes: None,
+        }),
+        start,
+    );
+    broker.receive(
+        2,
+        Inbound::Message(ClientMessage::Acquire {
+            request_id: 1,
+            lease: EVAL,
+            estimated_memory_bytes: None,
+        }),
+        start,
+    );
+    let now = start + Duration::from_secs(2);
+    assert_eq!(
+        broker.snapshot(now),
+        crate::status::Snapshot {
+            daemon: crate::status::DaemonState {
+                version: env!("CARGO_PKG_VERSION").to_owned(),
+                protocol_version: PROTOCOL,
+                socket_path: Some(std::path::PathBuf::from("/run/bloomery/daemon.sock")),
+                uptime_ms: 2000,
+                caps: CapsReport {
+                    build_jobs: 8,
+                    eval_units: 4,
+                    total_leases: 1,
+                    planner_eval_weight: 4,
+                    queued_requests: 4,
+                    connections: 64,
+                },
+                cumulative: Cumulative {
+                    eval: KindTotals {
+                        admitted: 0,
+                        queued: 1,
+                        released: 0,
+                        reclaimed: 0,
+                    },
+                    build: KindTotals {
+                        admitted: 1,
+                        queued: 0,
+                        released: 0,
+                        reclaimed: 0,
+                    },
+                },
+            },
+            pressure: crate::status::PressureState {
+                memory_some_avg10: None,
+                io_full_avg60: None,
+                mem_available_percent: None,
+                strained: false,
+                strained_ms: 0,
+                thresholds: default_thresholds(),
+            },
+            checks: vec![
+                CheckRow {
+                    identity: "holder".to_owned(),
+                    peer_uid: Some(1001),
+                    priority: Priority::Interactive,
+                    job_slots: 4,
+                    eval_units: 0,
+                    leases_eval: 0,
+                    leases_build: 1,
+                    queued: 0,
+                    queued_wait_ms: 0,
+                    last_activity_ms: 2000,
+                },
+                CheckRow {
+                    identity: "waiter".to_owned(),
+                    peer_uid: Some(1002),
+                    priority: Priority::Normal,
+                    job_slots: 0,
+                    eval_units: 0,
+                    leases_eval: 0,
+                    leases_build: 0,
+                    queued: 1,
+                    queued_wait_ms: 2000,
+                    last_activity_ms: 2000,
+                },
+            ],
+            totals: crate::status::Totals {
+                build_jobs_held: 4,
+                build_jobs_cap: 8,
+                eval_units_held: 0,
+                eval_units_cap: 4,
+                leases_eval: 0,
+                leases_build: 1,
+                leases_held: 1,
+                leases_cap: 1,
+                queue_depth: 1,
+                queue_wait_ms: 2000,
+                connections: 2,
+            },
+        }
+    );
+    // Releasing reclaims the build and admits the queued eval; closing the
+    // waiter then reclaims its eval lease.
+    broker.receive(
+        1,
+        Inbound::Message(ClientMessage::Release { lease_id: 1 }),
+        now,
+    );
+    broker.close(2, CloseCause::Disconnected, now);
+    let snapshot = broker.snapshot(now);
+    assert_eq!(
+        snapshot.daemon.cumulative,
+        Cumulative {
+            eval: KindTotals {
+                admitted: 1,
+                queued: 1,
+                released: 0,
+                reclaimed: 1,
+            },
+            build: KindTotals {
+                admitted: 1,
+                queued: 0,
+                released: 1,
+                reclaimed: 0,
+            },
+        }
+    );
+    assert_eq!(snapshot.totals.leases_held, 0);
+    assert_eq!(snapshot.totals.queue_depth, 0);
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-STATUS-003"))]
+fn the_pressure_section_tracks_samples_and_time_strained() {
+    let config = DaemonConfig {
+        heartbeat_interval: HEARTBEAT,
+        pressure: crate::config::PressureThresholds {
+            hold_down: Duration::from_secs(1),
+            ..Default::default()
+        },
+        ..DaemonConfig::default()
+    };
+    let start = Instant::now();
+    let mut broker = Broker::with_version_at(&config, PROTOCOL, start);
+    let empty = broker.snapshot(start);
+    assert_eq!(empty.pressure.memory_some_avg10, None);
+    assert_eq!(empty.pressure.strained_ms, 0);
+
+    let thresholds = crate::status::PressureState::thresholds_of(&config.pressure);
+    let strained_at = start + Duration::from_secs(1);
+    broker.observe(STRAINED, strained_at);
+    let held = broker.snapshot(strained_at + Duration::from_millis(1500));
+    assert_eq!(held.pressure.memory_some_avg10, Some(50.0));
+    assert_eq!(held.pressure.io_full_avg60, Some(0.0));
+    assert_eq!(held.pressure.mem_available_percent, Some(50.0));
+    assert!(held.pressure.strained);
+    assert_eq!(held.pressure.strained_ms, 1500);
+    assert_eq!(held.pressure.thresholds, thresholds);
+
+    // The clear sample starts the hold-down; the strain ends one window later.
+    broker.observe(CLEAR, strained_at + Duration::from_secs(2));
+    let waiting = broker.snapshot(strained_at + Duration::from_millis(2500));
+    assert!(waiting.pressure.strained);
+    assert_eq!(waiting.pressure.strained_ms, 2500);
+    broker.observe(CLEAR, strained_at + Duration::from_secs(3));
+    let relieved = broker.snapshot(strained_at + Duration::from_secs(3));
+    assert!(!relieved.pressure.strained);
+    // The strain ran from `strained_at` to the relieving sample: three seconds.
+    assert_eq!(relieved.pressure.strained_ms, 3000);
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-STATUS-001"))]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-STATUS-005"))]
+fn a_status_request_answers_one_snapshot_and_changes_no_admission_state() {
+    use crate::status::{CheckRow, Cumulative, KindTotals};
+    let config = status_config();
+    let start = Instant::now();
+    let mut broker = Broker::with_version_at(&config, PROTOCOL, start);
+    broker.connect(1, Some(1001), start);
+    let hello = ClientMessage::Hello {
+        version: PROTOCOL,
+        identity: "holder".to_owned(),
+        priority: None,
+    };
+    broker.receive(1, Inbound::Message(hello), start);
+    broker.receive(
+        1,
+        Inbound::Message(ClientMessage::Acquire {
+            request_id: 1,
+            lease: EVAL,
+            estimated_memory_bytes: None,
+        }),
+        start,
+    );
+    let before = broker.snapshot(start);
+    let effects = broker.receive(1, Inbound::Message(ClientMessage::Status), start);
+    assert!(effects.closes.is_empty(), "{:#?}", effects.closes);
+    // The only decision the request produces is nothing at all.
+    assert!(effects.events.is_empty(), "{:?}", effects.events);
+    assert_eq!(
+        effects.sends,
+        [(
+            1,
+            ServerMessage::Snapshot(Box::new(crate::status::Snapshot {
+                daemon: crate::status::DaemonState {
+                    version: env!("CARGO_PKG_VERSION").to_owned(),
+                    protocol_version: PROTOCOL,
+                    socket_path: None,
+                    uptime_ms: 0,
+                    caps: crate::status::CapsReport {
+                        build_jobs: 8,
+                        eval_units: 4,
+                        total_leases: 1,
+                        planner_eval_weight: 4,
+                        queued_requests: 4,
+                        connections: 64,
+                    },
+                    cumulative: Cumulative {
+                        eval: KindTotals {
+                            admitted: 1,
+                            queued: 0,
+                            released: 0,
+                            reclaimed: 0,
+                        },
+                        build: KindTotals::default(),
+                    },
+                },
+                pressure: crate::status::PressureState {
+                    memory_some_avg10: None,
+                    io_full_avg60: None,
+                    mem_available_percent: None,
+                    strained: false,
+                    strained_ms: 0,
+                    thresholds: default_thresholds(),
+                },
+                checks: vec![CheckRow {
+                    identity: "holder".to_owned(),
+                    peer_uid: Some(1001),
+                    priority: Priority::Normal,
+                    job_slots: 0,
+                    eval_units: 1,
+                    leases_eval: 1,
+                    leases_build: 0,
+                    queued: 0,
+                    queued_wait_ms: 0,
+                    last_activity_ms: 0,
+                }],
+                totals: crate::status::Totals {
+                    build_jobs_held: 0,
+                    build_jobs_cap: 8,
+                    eval_units_held: 1,
+                    eval_units_cap: 4,
+                    leases_eval: 1,
+                    leases_build: 0,
+                    leases_held: 1,
+                    leases_cap: 1,
+                    queue_depth: 0,
+                    queue_wait_ms: 0,
+                    connections: 1,
+                },
+            }))
+        )]
+    );
+    // Reading the snapshot left every piece of admission state untouched.
+    assert_eq!(broker.snapshot(start), before);
+    assert_eq!(broker.lease_count(), 1);
+    assert_eq!(broker.queued_count(), 0);
+    assert_eq!(broker.held_units(), (0, 1));
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-STATUS-001"))]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-STATUS-005"))]
+fn a_refused_status_next_to_a_queued_waiter_changes_no_admission_state() {
+    // A strained machine with a queued waiter: the waiter holds one lease,
+    // so strain keeps its second request waiting.
+    let config = DaemonConfig {
+        heartbeat_interval: HEARTBEAT,
+        max_total: 2,
+        max_queued: 4,
+        pressure: crate::config::PressureThresholds {
+            hold_down: Duration::from_secs(1),
+            ..Default::default()
+        },
+        ..DaemonConfig::default()
+    };
+    let start = Instant::now();
+    let mut broker = Broker::with_version_at(&config, PROTOCOL, start);
+    broker.observe(STRAINED, start);
+    broker.connect(1, Some(1001), start);
+    broker.receive(
+        1,
+        Inbound::Message(ClientMessage::Hello {
+            version: PROTOCOL,
+            identity: "waiter".to_owned(),
+            priority: None,
+        }),
+        start,
+    );
+    // Under strain the waiter is admitted its one lease; the second queues.
+    broker.receive(
+        1,
+        Inbound::Message(ClientMessage::Acquire {
+            request_id: 1,
+            lease: EVAL,
+            estimated_memory_bytes: None,
+        }),
+        start,
+    );
+    broker.receive(
+        1,
+        Inbound::Message(ClientMessage::Acquire {
+            request_id: 2,
+            lease: EVAL,
+            estimated_memory_bytes: None,
+        }),
+        start,
+    );
+    assert_eq!(broker.lease_count(), 1);
+    assert_eq!(broker.queued_count(), 1);
+    // A separate status connection that negotiated below the status minor.
+    broker.connect(2, Some(1002), start);
+    broker.receive(
+        2,
+        Inbound::Message(ClientMessage::Hello {
+            version: Version { major: 1, minor: 0 },
+            identity: "old reader".to_owned(),
+            priority: None,
+        }),
+        start,
+    );
+    let before = broker.snapshot(start);
+    // The refusal answers and touches nothing else: no close, no reclaim,
+    // no drain behind the waiter.
+    let effects = broker.receive(2, Inbound::Message(ClientMessage::Status), start);
+    assert!(
+        matches!(
+            effects.sends.as_slice(),
+            [(
+                2,
+                ServerMessage::Reject {
+                    reason: RejectReason::Protocol,
+                    message,
+                }
+            )] if message.contains("minor version 1")
+        ),
+        "{:#?}",
+        effects.sends
+    );
+    assert!(effects.closes.is_empty(), "{:#?}", effects.closes);
+    assert_eq!(
+        decisions(&effects),
+        [(Decision::Rejected, Reason::Protocol)]
+    );
+    // The snapshot and every piece of admission state are unchanged.
+    assert_eq!(broker.snapshot(start), before);
+    assert_eq!(broker.lease_count(), 1);
+    assert_eq!(broker.queued_count(), 1);
+    assert_eq!(broker.held_units(), (0, 1));
+    assert!(broker.strained());
+}

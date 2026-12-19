@@ -19,7 +19,10 @@ The daemon supports one major version at a time. A `Hello` naming a different
 major is rejected with an explicit version error naming both majors. When the
 majors match and the minors differ, the daemon negotiates the lower of the two
 minor versions and answers `Welcome` carrying the negotiated version; the
-client then uses only features of the negotiated minor. A client that receives
+client then uses only features of the negotiated minor. The status exchange —
+the `Status` request and its `Snapshot` reply — is a minor-version feature:
+it is available from minor version 1 on, and a connection that negotiated a
+lower minor is refused a snapshot. A client that receives
 a rejection continues under local limits instead of failing the run. Bumping
 the major version is a protocol change with a documented migration; adding
 optional fields never changes the major version.
@@ -59,7 +62,10 @@ A message the connection's state does not allow is a protocol error: a lease
 message before `Hello`, a second `Hello`, a request identifier already in
 flight, a build asking for zero slots, or a `Release` of a lease the
 connection does not hold. The daemon answers `Reject` with the `protocol`
-reason and closes the connection, reclaiming what it held. Fields a message
+reason and closes the connection, reclaiming what it held. The one exception
+is a `Status` on a connection that negotiated below the status minor: the
+daemon answers `Reject` and otherwise leaves the connection and its leases
+untouched, because the status exchange never changes admission state. Fields a message
 does not define are ignored and never reach daemon state.
 
 The protocol carries lease counters, identities, priorities, grants, and

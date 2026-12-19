@@ -6,6 +6,7 @@ bloomery-cli-parser = { workspace = true }
 bloomery-cli-types = { workspace = true }
 bloomery-config = { workspace = true }
 bloomery-daemon = { workspace = true }
+bloomery-daemon-status = { workspace = true }
 bloomery-disk = { workspace = true }
 bloomery-init = { workspace = true }
 bloomery-model = { workspace = true }

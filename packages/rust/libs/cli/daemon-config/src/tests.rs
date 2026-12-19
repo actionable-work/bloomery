@@ -1,4 +1,5 @@
 use super::{ConfigError, DaemonConfig, ParseFailure, PressureThresholds, Violation, load, parse};
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -142,4 +143,46 @@ fn pressure_thresholds_must_leave_room_for_hysteresis() {
             ),
         ])
     );
+}
+
+/// The daemon's reach extends into this crate: configuration parsing must
+/// not build, evaluate or run anything either. Every crate builds from
+/// isolated sources that cannot see their siblings, so instead of joining
+/// the daemon's scan this crate scans its own sources and manifest for the
+/// same forbidden tokens.
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-DAEMON-001"))]
+fn the_configuration_crate_never_builds_evaluates_or_runs() {
+    const MANIFEST: &str = include_str!("../Cargo.toml");
+    const SOURCE: &str = include_str!("lib.rs");
+    let manifest: toml::Table = toml::from_str(MANIFEST).expect("manifest");
+    let dependencies = |section: &str| -> BTreeSet<String> {
+        manifest
+            .get(section)
+            .and_then(toml::Value::as_table)
+            .map(|table| table.keys().cloned().collect())
+            .unwrap_or_default()
+    };
+    // The configuration crate parses TOML and builds nothing else.
+    let allowed: BTreeSet<String> = ["toml"].map(String::from).into();
+    assert_eq!(dependencies("dependencies"), allowed);
+    assert_eq!(dependencies("build-dependencies"), BTreeSet::new());
+
+    // Assembled at run time so this test's own text never matches.
+    let forbidden = [
+        ["/nix", "/store"].concat(),
+        ["nix", "-store"].concat(),
+        ["nix", "-instantiate"].concat(),
+        ["std::", "process"].concat(),
+        ["Command", "::new"].concat(),
+        ["bloomery", "_nix"].concat(),
+        ["fs::", "write"].concat(),
+        ["File", "::create"].concat(),
+        ["Open", "Options"].concat(),
+    ];
+    for (name, source) in [("lib.rs", SOURCE), ("Cargo.toml", MANIFEST)] {
+        for token in &forbidden {
+            assert!(!source.contains(token.as_str()), "{name} mentions {token}");
+        }
+    }
 }

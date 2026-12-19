@@ -2,8 +2,7 @@
 
 use crate::{output, report_runtime_error, report_usage_error};
 use bloomery_cli_types::{DaemonArgs, DaemonOperation};
-use bloomery_daemon::log::JsonLines;
-use bloomery_daemon::{DaemonConfig, Listener, SOCKET_ENV, Shutdown, serve};
+use bloomery_daemon::{DaemonConfig, Listener, SOCKET_ENV, Shutdown, log::JsonLines, serve};
 use std::io::{self, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -15,11 +14,27 @@ pub(crate) fn run_daemon(
     stdout: &mut impl Write,
     stderr: &mut impl Write,
 ) -> ExitCode {
-    let DaemonOperation::Serve { socket, config } = args.operation;
+    let command = args.operation.path();
+    let socket = args.operation.socket();
     let Some(socket) = socket.or_else(|| std::env::var_os(SOCKET_ENV).map(PathBuf::from)) else {
-        let message = format!("bloomery daemon serve needs --socket PATH or {SOCKET_ENV}");
+        let message = format!("bloomery {command} needs --socket PATH or {SOCKET_ENV}");
         return report_usage_error(Some("daemon"), &message, json_mode, color, stdout, stderr);
     };
+    match args.operation {
+        DaemonOperation::Serve { config, .. } => {
+            run_serve(socket, config, json_mode, stdout, stderr)
+        }
+        DaemonOperation::Status { .. } => run_status(socket, json_mode, stdout, stderr),
+    }
+}
+
+fn run_serve(
+    socket: PathBuf,
+    config: Option<PathBuf>,
+    json_mode: bool,
+    stdout: &mut impl Write,
+    stderr: &mut impl Write,
+) -> ExitCode {
     let fail = |message: String, stdout: &mut _, stderr: &mut _| {
         report_runtime_error("daemon", &message, json_mode, stdout, stderr)
     };
@@ -46,6 +61,21 @@ pub(crate) fn run_daemon(
     match serve(listener, &config, &shutdown, log, pressure) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => fail(error.to_string(), stdout, stderr),
+    }
+}
+
+/// Print one read-only snapshot of the daemon at `socket`. Dispatch only:
+/// the exchange, the table and the JSON envelope live in
+/// `bloomery-daemon-status`.
+fn run_status(
+    socket: PathBuf,
+    json_mode: bool,
+    stdout: &mut impl Write,
+    stderr: &mut impl Write,
+) -> ExitCode {
+    match bloomery_daemon_status::fetch_snapshot(&socket) {
+        Ok(snapshot) => bloomery_daemon_status::report(&snapshot, json_mode, stdout, stderr),
+        Err(error) => report_runtime_error("daemon", &error.to_string(), json_mode, stdout, stderr),
     }
 }
 

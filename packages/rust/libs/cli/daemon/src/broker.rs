@@ -5,15 +5,19 @@
 //! [`Effects`], which keeps every decision testable with a fake clock. Lease
 //! state lives only in this value, so a restarted daemon starts empty.
 
-use crate::config::DaemonConfig;
+use crate::config::{DaemonConfig, PressureThresholds};
 use crate::leases::{Caps, Grant, Ledger};
 use crate::log::{ConnectionId, Decision, DecisionEvent, PressureSnapshot, Reason};
 use crate::pressure::{Sample, Strain};
 use crate::protocol::{
     BusyReason, ClientMessage, GoodbyeReason, LeaseId, LeaseKind, LeaseRequest, MAX_IDENTITY_BYTES,
-    PROTOCOL, Priority, RejectReason, RequestId, ServerMessage, Version, negotiate,
+    PROTOCOL, Priority, RejectReason, RequestId, STATUS_MINOR, ServerMessage, Version, negotiate,
+};
+use crate::status::{
+    CapsReport, CheckRow, Cumulative, DaemonState, KindTotals, PressureState, Snapshot, Totals,
 };
 use std::collections::{BTreeMap, VecDeque};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 /// The job slots a strain-floor build lease is granted.
@@ -49,6 +53,8 @@ pub struct Effects {
 struct Session {
     identity: String,
     priority: Priority,
+    /// The version this connection negotiated in its hello.
+    negotiated: Version,
 }
 
 #[derive(Debug)]
@@ -57,6 +63,8 @@ struct Connection {
     session: Option<Session>,
     connected_at: Instant,
     last_sent: Instant,
+    /// The instant of the last inbound message, for status reporting.
+    last_activity: Instant,
 }
 
 #[derive(Debug)]
@@ -64,6 +72,21 @@ struct Pending {
     connection: ConnectionId,
     request_id: RequestId,
     lease: LeaseRequest,
+    enqueued_at: Instant,
+}
+
+/// One identity's position in the snapshot, accumulated across connections.
+#[derive(Debug, Default)]
+struct Row {
+    peer_uid: Option<u32>,
+    interactive: bool,
+    job_slots: u32,
+    eval_units: u32,
+    leases_eval: usize,
+    leases_build: usize,
+    queued: usize,
+    queued_wait_ms: u64,
+    last_activity: Option<Instant>,
 }
 
 #[derive(Debug)]
@@ -78,6 +101,8 @@ pub struct Broker {
     heartbeat: Duration,
     hello_timeout: Duration,
     ledger: Ledger,
+    caps: Caps,
+    thresholds: PressureThresholds,
     max_queued: usize,
     max_connections: usize,
     connections: BTreeMap<ConnectionId, Connection>,
@@ -88,6 +113,18 @@ pub struct Broker {
     strain: Strain,
     /// Whether the last pressure read failed, so the outage is logged once.
     unsampled: bool,
+    /// When this broker started serving, for the status uptime.
+    started_at: Instant,
+    /// The socket path the transport serves, filled in by `serve`.
+    socket_path: Option<PathBuf>,
+    /// Cumulative decisions per lease kind, in bounded memory: counters
+    /// only, with no per-lease history.
+    cumulative_eval: KindTotals,
+    cumulative_build: KindTotals,
+    /// Time spent strained since start, closed per strain interval.
+    strained_total: Duration,
+    /// When the current strain interval started, while strained.
+    strain_started: Option<Instant>,
     effects: Effects,
 }
 
@@ -98,11 +135,19 @@ impl Broker {
 
     /// A broker speaking `version`, so tests can exercise minor negotiation.
     pub fn with_version(config: &DaemonConfig, version: Version) -> Self {
+        Self::with_version_at(config, version, Instant::now())
+    }
+
+    /// A broker started at `started_at`, so tests pin the status uptime.
+    pub fn with_version_at(config: &DaemonConfig, version: Version, started_at: Instant) -> Self {
+        let caps = Caps::from_config(config);
         Self {
             version,
             heartbeat: config.heartbeat_interval,
             hello_timeout: config.hello_timeout,
-            ledger: Ledger::new(Caps::from_config(config)),
+            ledger: Ledger::new(caps),
+            caps,
+            thresholds: config.pressure,
             max_queued: config.max_queued,
             max_connections: config.max_connections,
             connections: BTreeMap::new(),
@@ -112,8 +157,19 @@ impl Broker {
             pressure: None,
             strain: Strain::new(config.pressure),
             unsampled: false,
+            started_at,
+            socket_path: None,
+            cumulative_eval: KindTotals::default(),
+            cumulative_build: KindTotals::default(),
+            strained_total: Duration::ZERO,
+            strain_started: None,
             effects: Effects::default(),
         }
+    }
+
+    /// Name the socket this broker serves, for the status snapshot.
+    pub fn set_socket_path(&mut self, path: PathBuf) {
+        self.socket_path = Some(path);
     }
 
     /// Register a new connection. Once twice `maxConnections` connections are
@@ -135,12 +191,16 @@ impl Broker {
                 session: None,
                 connected_at: now,
                 last_sent: now,
+                last_activity: now,
             },
         );
         self.take()
     }
 
     pub fn receive(&mut self, id: ConnectionId, inbound: Inbound, now: Instant) -> Effects {
+        if let Some(connection) = self.connections.get_mut(&id) {
+            connection.last_activity = now;
+        }
         if let Some(connection) = self.connections.get(&id) {
             let ready = connection.session.is_some();
             match inbound {
@@ -229,6 +289,11 @@ impl Broker {
             strained: self.strain.strained(),
         });
         if let Some(strained) = change {
+            if strained {
+                self.strain_started = Some(now);
+            } else if let Some(started) = self.strain_started.take() {
+                self.strained_total += now.saturating_duration_since(started);
+            }
             let decision = if strained {
                 Decision::Strained
             } else {
@@ -255,6 +320,9 @@ impl Broker {
             if let Some(pressure) = &mut self.pressure {
                 pressure.strained = false;
             }
+            if let Some(started) = self.strain_started.take() {
+                self.strained_total += now.saturating_duration_since(started);
+            }
             let mut event = DecisionEvent::new(Decision::Relieved, Reason::PressureUnavailable);
             event.pressure = self.pressure;
             self.event(event);
@@ -280,6 +348,134 @@ impl Broker {
         self.queue.len()
     }
 
+    /// The read-only snapshot of the live machine state, answering `Status`.
+    /// It admits, reclaims and modifies nothing.
+    pub fn snapshot(&self, now: Instant) -> Snapshot {
+        let mut rows: BTreeMap<String, Row> = BTreeMap::new();
+        for connection in self.connections.values() {
+            let Some(session) = &connection.session else {
+                continue;
+            };
+            let row = rows.entry(session.identity.clone()).or_default();
+            if let Some(uid) = connection.peer_uid {
+                row.peer_uid = Some(row.peer_uid.map_or(uid, |previous| previous.min(uid)));
+            }
+            row.interactive |= matches!(session.priority, Priority::Interactive);
+            row.last_activity = Some(
+                row.last_activity
+                    .map_or(connection.last_activity, |previous| {
+                        previous.max(connection.last_activity)
+                    }),
+            );
+        }
+        for lease in self.leases.values() {
+            let Some(row) = self
+                .identity(lease.connection)
+                .and_then(|id| rows.get_mut(id))
+            else {
+                continue;
+            };
+            match &lease.grant {
+                Grant::Build { slots } => row.job_slots += *slots,
+                Grant::Eval { units } => row.eval_units += *units,
+            }
+            match lease.kind {
+                LeaseKind::Eval => row.leases_eval += 1,
+                LeaseKind::Build => row.leases_build += 1,
+            }
+        }
+        let mut queue_wait_ms = 0_u64;
+        for pending in &self.queue {
+            let waited = now.saturating_duration_since(pending.enqueued_at);
+            queue_wait_ms = queue_wait_ms.max(waited.as_millis() as u64);
+            if let Some(row) = self
+                .identity(pending.connection)
+                .and_then(|id| rows.get_mut(id))
+            {
+                row.queued += 1;
+                row.queued_wait_ms = row.queued_wait_ms.max(waited.as_millis() as u64);
+            }
+        }
+        let checks: Vec<CheckRow> = rows
+            .into_iter()
+            .map(|(identity, row)| CheckRow {
+                identity,
+                peer_uid: row.peer_uid,
+                priority: if row.interactive {
+                    Priority::Interactive
+                } else {
+                    Priority::Normal
+                },
+                job_slots: row.job_slots,
+                eval_units: row.eval_units,
+                leases_eval: row.leases_eval,
+                leases_build: row.leases_build,
+                queued: row.queued,
+                queued_wait_ms: row.queued_wait_ms,
+                last_activity_ms: row.last_activity.map_or(0, |last_activity| {
+                    now.saturating_duration_since(last_activity).as_millis() as u64
+                }),
+            })
+            .collect();
+        let (leases_eval, leases_build) =
+            self.leases
+                .values()
+                .fold((0, 0), |(eval, build), lease| match lease.kind {
+                    LeaseKind::Eval => (eval + 1, build),
+                    LeaseKind::Build => (eval, build + 1),
+                });
+        Snapshot {
+            daemon: DaemonState {
+                version: env!("CARGO_PKG_VERSION").to_owned(),
+                protocol_version: self.version,
+                socket_path: self.socket_path.clone(),
+                uptime_ms: now.saturating_duration_since(self.started_at).as_millis() as u64,
+                caps: CapsReport {
+                    build_jobs: self.caps.max_build_jobs,
+                    eval_units: self.caps.max_eval_units,
+                    total_leases: self.caps.max_total,
+                    planner_eval_weight: self.caps.planner_eval_weight,
+                    queued_requests: self.max_queued,
+                    connections: self.max_connections,
+                },
+                cumulative: Cumulative {
+                    eval: self.cumulative_eval,
+                    build: self.cumulative_build,
+                },
+            },
+            pressure: PressureState {
+                memory_some_avg10: self.pressure.map(|pressure| pressure.memory_some_avg10),
+                io_full_avg60: self.pressure.map(|pressure| pressure.io_full_avg60),
+                mem_available_percent: self.pressure.map(|pressure| pressure.mem_available_percent),
+                strained: self.strain.strained(),
+                strained_ms: self.strained_since(now).as_millis() as u64,
+                thresholds: PressureState::thresholds_of(&self.thresholds),
+            },
+            checks,
+            totals: Totals {
+                build_jobs_held: self.ledger.build_jobs(),
+                build_jobs_cap: self.caps.max_build_jobs,
+                eval_units_held: self.ledger.eval_units(),
+                eval_units_cap: self.caps.max_eval_units,
+                leases_eval,
+                leases_build,
+                leases_held: self.leases.len(),
+                leases_cap: self.caps.max_total,
+                queue_depth: self.queue.len(),
+                queue_wait_ms,
+                connections: self.connections.len(),
+            },
+        }
+    }
+
+    /// Time spent strained since start, including the open strain interval.
+    fn strained_since(&self, now: Instant) -> Duration {
+        let open = self.strain_started.map_or(Duration::ZERO, |started| {
+            now.saturating_duration_since(started)
+        });
+        self.strained_total + open
+    }
+
     fn dispatch(&mut self, id: ConnectionId, ready: bool, message: ClientMessage, now: Instant) {
         match (ready, message) {
             (
@@ -297,6 +493,7 @@ impl Broker {
                 },
             ) => self.acquire(id, request_id, lease, now),
             (true, ClientMessage::Release { lease_id }) => self.release(id, lease_id, now),
+            (true, ClientMessage::Status) => self.status(id, now),
             (false, _) => self.protocol_error(id, "the first message must be a hello", now),
             (true, ClientMessage::Hello { .. }) => {
                 self.protocol_error(id, "the connection already completed its hello", now);
@@ -323,7 +520,11 @@ impl Broker {
             }
         };
         if let Some(connection) = self.connections.get_mut(&id) {
-            connection.session = Some(Session { identity, priority });
+            connection.session = Some(Session {
+                identity,
+                priority,
+                negotiated,
+            });
         }
         let welcome = ServerMessage::Welcome {
             version: negotiated,
@@ -355,6 +556,7 @@ impl Broker {
             connection: id,
             request_id,
             lease,
+            enqueued_at: now,
         };
         // Under strain only the strain floor admits, ahead of requests that wait
         // for relief.
@@ -374,7 +576,44 @@ impl Broker {
             };
             let event = self.request_event(Decision::Queued, reason, &pending);
             self.event(event);
+            self.count_for(pending.lease.kind()).queued += 1;
             self.queue.push_back(pending);
+        }
+    }
+
+    /// Answer one `Status` request with the snapshot, or refuse it on a
+    /// connection that negotiated below [`STATUS_MINOR`]. The refusal is
+    /// read-only like the answer: it reclaims no lease and changes no
+    /// admission state, because status never does.
+    fn status(&mut self, id: ConnectionId, now: Instant) {
+        let minor = self
+            .connections
+            .get(&id)
+            .and_then(|connection| connection.session.as_ref())
+            .map(|session| session.negotiated.minor);
+        if minor.is_some_and(|minor| minor < STATUS_MINOR) {
+            let message =
+                "the snapshot request needs protocol minor version 1 or higher".to_owned();
+            self.event(self.connection_event(Decision::Rejected, Reason::Protocol, id));
+            self.send(
+                id,
+                ServerMessage::Reject {
+                    reason: RejectReason::Protocol,
+                    message,
+                },
+                now,
+            );
+            return;
+        }
+        let snapshot = self.snapshot(now);
+        self.send(id, ServerMessage::Snapshot(Box::new(snapshot)), now);
+    }
+
+    /// The mutable cumulative counters of one lease kind.
+    fn count_for(&mut self, kind: LeaseKind) -> &mut KindTotals {
+        match kind {
+            LeaseKind::Eval => &mut self.cumulative_eval,
+            LeaseKind::Build => &mut self.cumulative_build,
         }
     }
 
@@ -463,6 +702,7 @@ impl Broker {
     fn admit(&mut self, pending: Pending, grant: Grant, now: Instant) {
         let lease_id = self.next_lease;
         self.next_lease += 1;
+        self.count_for(pending.lease.kind()).admitted += 1;
         self.ledger.take(grant);
         self.leases.insert(
             lease_id,
@@ -541,6 +781,11 @@ impl Broker {
     fn end_lease(&mut self, lease_id: LeaseId, decision: Decision, reason: Reason) {
         let lease = self.leases.remove(&lease_id).expect("lease present");
         self.ledger.give_back(lease.grant);
+        match decision {
+            Decision::Released => self.count_for(lease.kind).released += 1,
+            Decision::Reclaimed => self.count_for(lease.kind).reclaimed += 1,
+            _ => {}
+        }
         let mut event = self.connection_event(decision, reason, lease.connection);
         event.lease_kind = Some(lease.kind);
         event.lease_id = Some(lease_id);

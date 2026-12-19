@@ -1,9 +1,10 @@
 [dependencies]
+bloomery-daemon-config = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-toml = { workspace = true }
 
 [dev-dependencies]
+toml = { workspace = true }
 
 [package]
 edition = "2024"

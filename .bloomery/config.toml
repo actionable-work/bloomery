@@ -257,6 +257,12 @@ features = ["CLI/CONFIG"] # Feature identifiers owned by this crate.
 [checks.specifications.crates."packages/rust/libs/cli/daemon-client/Cargo.toml"]
 features = ["CLI/DAEMON"] # Feature identifiers owned by this crate.
 
+[checks.specifications.crates."packages/rust/libs/cli/daemon-config/Cargo.toml"]
+features = ["CLI/DAEMON"] # Feature identifiers owned by this crate.
+
+[checks.specifications.crates."packages/rust/libs/cli/daemon-status/Cargo.toml"]
+features = ["CLI/DAEMON"] # Feature identifiers owned by this crate.
+
 [checks.specifications.crates."packages/rust/libs/cli/daemon/Cargo.toml"]
 features = ["CLI/DAEMON"] # Feature identifiers owned by this crate.
 

@@ -287,9 +287,11 @@ pub fn serve(
     mut pressure: Box<dyn PressureSource>,
 ) -> io::Result<()> {
     listener.socket.set_nonblocking(true)?;
+    let mut broker = Broker::new(config);
+    broker.set_socket_path(listener.path().to_path_buf());
     let hub = Arc::new(Hub {
         state: Mutex::new(State {
-            broker: Broker::new(config),
+            broker,
             outboxes: HashMap::new(),
         }),
         log: Mutex::new(log),
