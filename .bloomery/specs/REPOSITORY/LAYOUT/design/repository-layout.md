@@ -1,3 +1,4 @@
+| `packages/rust/libs/cli/daemon-client` | `bloomery-daemon-client` | `CLI/DAEMON` |
 # Physical repository layout
 
 Bloomery is a Rust workspace and a Nix library. Its top-level layout separates

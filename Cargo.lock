@@ -250,6 +250,8 @@ dependencies = [
  "bloomery-check-support",
  "bloomery-cli-output",
  "bloomery-cli-types",
+ "bloomery-daemon",
+ "bloomery-daemon-client",
  "bloomery-model",
  "bloomery-unused-deps",
  "bloomery-workspace",
@@ -417,6 +419,14 @@ dependencies = [
  "serde",
  "serde_json",
  "toml",
+]
+
+[[package]]
+name = "bloomery-daemon-client"
+version = "0.1.0"
+dependencies = [
+ "bloomery-daemon",
+ "tracing",
 ]
 
 [[package]]

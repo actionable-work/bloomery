@@ -1,3 +1,4 @@
+use super::admission::RunAdmission;
 use super::catalog::{NixBackend, NixCli};
 use super::execution::run_checks;
 use super::health::{run_retrieve as run_health, run_update as run_health_update};
@@ -44,6 +45,8 @@ pub fn run_at(
     stdout: &mut impl Write,
     stderr: &mut impl Write,
 ) -> ExitCode {
+    // Only a check run admits work; retrieval subcommands open no connection.
+    let _admission = RunAdmission::from_environment(root, args.operation.is_none());
     let backend = NixCli::default();
     run_at_with(
         args,
@@ -81,6 +84,7 @@ pub fn run_gate_at(
     stdout: &mut impl Write,
     stderr: &mut impl Write,
 ) -> GateOutcome {
+    let _admission = RunAdmission::from_environment(root, true);
     let backend = NixCli::default();
     run_gate_at_with_backend_mode(args, root, cache_base, &backend, no_write, stdout, stderr)
 }

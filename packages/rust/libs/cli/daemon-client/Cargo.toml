@@ -1,0 +1,11 @@
+[dependencies]
+bloomery-daemon = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+
+[package]
+edition = "2024"
+license.workspace = true
+name = "bloomery-daemon-client"
+version = "0.1.0"

@@ -41,6 +41,10 @@ bloomery daemon serve (one per machine)
 
 ## Opt-in and discovery
 
+The client half lives in its own crate, `bloomery-daemon-client`, which
+`bloomery check` and `bloomery build` link; the daemon crate keeps only the
+protocol, admission core and transport.
+
 A client coordinates only when a daemon socket is configured through the
 `BLOOMERY_DAEMON_SOCKET` environment variable. Without it, behavior is exactly
 as without a daemon: no socket is opened and no admission code path runs. A
