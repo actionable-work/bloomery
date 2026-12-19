@@ -3,7 +3,7 @@
 use crate::protocol::{LeaseId, LeaseKind, Priority, RequestId};
 use serde::Serialize;
 use std::io::Write;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 
 /// Daemon-assigned identifier of one client connection.
 pub type ConnectionId = u64;
@@ -125,23 +125,36 @@ impl<W: Write + Send> DecisionLog for JsonLines<W> {
     }
 }
 
-/// Keeps events in memory so callers can inspect them.
+/// Keeps events in memory so callers can inspect them, and wakes callers that
+/// wait for an event instead of polling for it.
 #[derive(Clone, Default)]
 pub struct Recording {
-    events: Arc<Mutex<Vec<DecisionEvent>>>,
+    events: Arc<(Mutex<Vec<DecisionEvent>>, Condvar)>,
 }
 
 impl Recording {
     pub fn events(&self) -> Vec<DecisionEvent> {
-        self.events.lock().expect("recording lock").clone()
+        self.events.0.lock().expect("recording lock").clone()
+    }
+
+    /// Block until `found` yields a value for the events recorded so far,
+    /// re-checking after every new event.
+    pub fn await_events<T>(&self, mut found: impl FnMut(&[DecisionEvent]) -> Option<T>) -> T {
+        let (events, recorded) = &*self.events;
+        let mut events = events.lock().expect("recording lock");
+        loop {
+            if let Some(value) = found(&events) {
+                return value;
+            }
+            events = recorded.wait(events).expect("recording lock");
+        }
     }
 }
 
 impl DecisionLog for Recording {
     fn record(&mut self, event: &DecisionEvent) {
-        self.events
-            .lock()
-            .expect("recording lock")
-            .push(event.clone());
+        let (events, recorded) = &*self.events;
+        events.lock().expect("recording lock").push(event.clone());
+        recorded.notify_all();
     }
 }

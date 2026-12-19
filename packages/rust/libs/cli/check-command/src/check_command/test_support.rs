@@ -202,7 +202,12 @@ impl NixBackend for FakeNix {
         Ok("x86_64-linux".to_owned())
     }
 
-    fn catalog(&self, _root: &Path, system: &str) -> Result<SystemCatalog, String> {
+    fn catalog(
+        &self,
+        _root: &Path,
+        system: &str,
+        _cancellation: CancellationToken,
+    ) -> Result<SystemCatalog, String> {
         self.catalog_events
             .lock()
             .expect("catalog event lock")

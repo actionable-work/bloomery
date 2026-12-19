@@ -42,12 +42,13 @@ pub fn host_catalog(
     root: &Path,
     backend: &dyn NixBackend,
     catalog: &Catalog,
+    cancellation: CancellationToken,
 ) -> Result<(String, SystemCatalog), CheckError> {
     let system = backend.host_system(root).map_err(CheckError::operational)?;
     let host = match catalog.catalogs.get(&system) {
         Some(host) => host.clone(),
         None => backend
-            .catalog(root, &system)
+            .catalog(root, &system, cancellation)
             .map_err(CheckError::operational)?,
     };
     Ok((system, host))
@@ -391,6 +392,7 @@ pub fn discover_for_selection(
     selectors: &[String],
     requested_systems: &[String],
     backend: &dyn NixBackend,
+    cancellation: CancellationToken,
 ) -> Result<Catalog, CheckError> {
     let (static_ids, systems) = match selection_scope(root, selectors, requested_systems, backend)?
     {
@@ -407,8 +409,8 @@ pub fn discover_for_selection(
             systems,
         } => (static_ids, systems),
     };
-    let discovered =
-        catalog::discover_catalog(root, &systems, backend).map_err(CheckError::operational)?;
+    let discovered = catalog::discover_catalog(root, &systems, backend, cancellation)
+        .map_err(CheckError::operational)?;
     let mut ids = discovered.ids;
     ids.extend(static_ids);
     ids.sort();

@@ -1,6 +1,7 @@
 use crate::check_command::command::{
     CheckArgs, CheckOperation, FailureArgs, ListArgs, discover_for_selection, validate_args,
 };
+use crate::check_command::interrupt::{CancellationToken, InterruptFlag};
 use crate::check_command::test_support::{
     FakeNix, fixture, fixture_without_specs, invoke, request,
 };
@@ -8,6 +9,11 @@ use bloomery_check_selection::selection::validate_execution_selection;
 use serde_json::Value;
 use std::fs;
 use std::sync::atomic::Ordering;
+
+/// Catalog discovery that never cancels, for tests of the selection itself.
+fn never_canceled() -> CancellationToken {
+    CancellationToken::new(InterruptFlag::new())
+}
 
 #[test]
 #[cfg_attr(any(), bloomery("CLI-CHECK-SELECT-001"))]
@@ -102,7 +108,7 @@ fn specification_checks_require_their_explicit_enable_control() {
     let (root, cache) = fixture_without_specs(true, config);
     let backend = FakeNix::default();
     let selectors = vec!["static:*".to_owned()];
-    let catalog = discover_for_selection(&root, &selectors, &[], &backend)
+    let catalog = discover_for_selection(&root, &selectors, &[], &backend, never_canceled())
         .expect("catalog should contain no disabled spec checks");
     assert!(catalog.ids.is_empty());
     let mut args = request();
@@ -174,8 +180,8 @@ fn unused_dependency_check_is_independently_selectable_and_fails_on_unused_entri
     fs::write(root.join("src/lib.rs"), "pub fn fixture() {}\n").expect("library source");
     let backend = FakeNix::default();
     let selectors = vec!["static:*".to_owned()];
-    let catalog =
-        discover_for_selection(&root, &selectors, &[], &backend).expect("static-only catalog");
+    let catalog = discover_for_selection(&root, &selectors, &[], &backend, never_canceled())
+        .expect("static-only catalog");
     assert_eq!(catalog.ids, ["static:unused-dependencies"]);
 
     let mut args = request();
@@ -194,7 +200,7 @@ fn unused_dependency_check_is_independently_selectable_and_fails_on_unused_entri
         ),
     )
     .expect("disable unused dependency policy");
-    let catalog = discover_for_selection(&root, &selectors, &[], &backend)
+    let catalog = discover_for_selection(&root, &selectors, &[], &backend, never_canceled())
         .expect("disabled static-only catalog");
     assert!(catalog.ids.is_empty());
     let _ = fs::remove_dir_all(root);
@@ -215,14 +221,15 @@ fn health_catalog_enablement_ignores_specs_scanners_build_toggle_and_system_coun
         ..FakeNix::default()
     };
     let selectors = vec!["static:*".to_owned()];
-    let catalog =
-        discover_for_selection(&root, &selectors, &[], &backend).expect("static-only catalog");
+    let catalog = discover_for_selection(&root, &selectors, &[], &backend, never_canceled())
+        .expect("static-only catalog");
     assert_eq!(catalog.ids, ["static:code-health"]);
     let catalog = discover_for_selection(
         &root,
         &[],
         &["aarch64-linux".to_owned(), "x86_64-linux".to_owned()],
         &backend,
+        never_canceled(),
     )
     .expect("multi-system catalog");
     assert_eq!(
@@ -243,7 +250,7 @@ fn health_catalog_enablement_ignores_specs_scanners_build_toggle_and_system_coun
         ),
     )
     .expect("disable health");
-    let catalog = discover_for_selection(&root, &selectors, &[], &backend)
+    let catalog = discover_for_selection(&root, &selectors, &[], &backend, never_canceled())
         .expect("disabled static-only catalog");
     assert!(catalog.ids.is_empty());
     let _ = fs::remove_dir_all(root);
@@ -464,7 +471,8 @@ fn disabled_spec_management_omits_static_checks_from_the_catalog() {
         names: vec!["core:test".to_owned()],
         ..FakeNix::default()
     };
-    let catalog = discover_for_selection(&root, &[], &[], &backend).expect("catalog");
+    let catalog =
+        discover_for_selection(&root, &[], &[], &backend, never_canceled()).expect("catalog");
     assert!(
         !catalog.ids.iter().any(|id| id.starts_with("static:")),
         "static checks must be absent from the catalog when management is disabled"
@@ -589,7 +597,9 @@ enable = true
         names: vec!["greeting".into()],
         ..FakeNix::default()
     };
-    let catalog = discover_for_selection(&root, &["static:*".into()], &[], &backend).unwrap();
+    let catalog =
+        discover_for_selection(&root, &["static:*".into()], &[], &backend, never_canceled())
+            .unwrap();
     assert_eq!(
         catalog.ids,
         [
@@ -615,7 +625,9 @@ enable = true
         "[package]\nname = 'first'\nversion = '0.1.0'\n",
     )
     .unwrap();
-    let catalog = discover_for_selection(&root, &["static:*".into()], &[], &backend).unwrap();
+    let catalog =
+        discover_for_selection(&root, &["static:*".into()], &[], &backend, never_canceled())
+            .unwrap();
     for check in [
         "static:code-health",
         "static:clippy-suppressions",
@@ -631,7 +643,7 @@ enable = true
 #[cfg_attr(any(), bloomery("CLI-CHECK-RUN-022"))]
 fn check_rejects_non_root_manifest() {
     let (root, cache) = fixture_without_specs(true, "[build]\ncargoToml = 'other/Cargo.toml'\n");
-    let error = discover_for_selection(&root, &[], &[], &FakeNix::default())
+    let error = discover_for_selection(&root, &[], &[], &FakeNix::default(), never_canceled())
         .err()
         .unwrap();
     assert!(error.message.contains("build.cargoToml"));

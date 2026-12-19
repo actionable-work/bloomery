@@ -322,8 +322,15 @@ pub trait NixBackend: Send + Sync {
     ) -> Result<Vec<HuntVariant>, String> {
         Err("Nix backend does not support seeded builds".into())
     }
-    /// Read one system's check catalog.
-    fn catalog(&self, root: &Path, system: &str) -> Result<SystemCatalog, String>;
+    /// Read one system's check catalog. The catalog evaluation lease is
+    /// acquired cancellably: once `cancellation` fires while the acquisition
+    /// waits for admission, no Nix invocation starts.
+    fn catalog(
+        &self,
+        root: &Path,
+        system: &str,
+        cancellation: CancellationToken,
+    ) -> Result<SystemCatalog, String>;
     /// Resolve derivation paths and output metadata for the requested
     /// attributes of one system in a single Nix invocation.
     fn plan_checks(
@@ -969,11 +976,21 @@ impl NixBackend for NixCli {
         bloomery_nix::host_nix_system()
     }
 
-    fn catalog(&self, root: &Path, system: &str) -> Result<SystemCatalog, String> {
+    fn catalog(
+        &self,
+        root: &Path,
+        system: &str,
+        cancellation: CancellationToken,
+    ) -> Result<SystemCatalog, String> {
         if !valid_system_name(system) {
             return Err(format!("invalid Nix system name '{system}'"));
         }
-        let _lease = self.leases.eval(EvalKind::Catalog, &|| false);
+        // A canceled wait starts no discovery; a grant that races the
+        // cancellation is released by the client instead of leaking.
+        let _lease = self
+            .leases
+            .eval(EvalKind::Catalog, &|| cancellation.is_canceled())
+            .ok_or("catalog canceled")?;
         if let Some(record) = self.read_record(root, system, &CATALOG_RECORD)? {
             return parse_recorded_catalog(&record);
         }
@@ -1629,10 +1646,11 @@ pub fn discover_catalog(
     root: &Path,
     systems: &[String],
     backend: &dyn NixBackend,
+    cancellation: CancellationToken,
 ) -> Result<DiscoveredCatalog, String> {
     let mut discovered = DiscoveredCatalog::default();
     for system in systems {
-        let catalog = backend.catalog(root, system)?;
+        let catalog = backend.catalog(root, system, cancellation.clone())?;
         for attribute in &catalog.attributes {
             if attribute == LEGACY_CHECK_ATTRIBUTE {
                 discovered.notices.push(legacy_check_notice(system));
@@ -1900,7 +1918,12 @@ mod tests {
             Ok("x86_64-linux".to_owned())
         }
 
-        fn catalog(&self, _root: &Path, _system: &str) -> Result<SystemCatalog, String> {
+        fn catalog(
+            &self,
+            _root: &Path,
+            _system: &str,
+            _cancellation: CancellationToken,
+        ) -> Result<SystemCatalog, String> {
             Ok(SystemCatalog {
                 attributes: self.names.clone(),
                 recorded: None,
@@ -1967,8 +1990,13 @@ mod tests {
             ids: catalog,
             notices,
             ..
-        } = discover_catalog(Path::new("."), &["x86_64-linux".to_owned()], &backend)
-            .expect("catalog");
+        } = discover_catalog(
+            Path::new("."),
+            &["x86_64-linux".to_owned()],
+            &backend,
+            CancellationToken::new(InterruptFlag::new()),
+        )
+        .expect("catalog");
 
         assert!(catalog.windows(2).all(|pair| pair[0] <= pair[1]));
         assert!(catalog.contains(&"nix:x86_64-linux:unit-tests".to_owned()));
@@ -1991,8 +2019,13 @@ mod tests {
             ids: catalog,
             notices,
             ..
-        } = discover_catalog(Path::new("."), &["x86_64-linux".to_owned()], &backend)
-            .expect("catalog");
+        } = discover_catalog(
+            Path::new("."),
+            &["x86_64-linux".to_owned()],
+            &backend,
+            CancellationToken::new(InterruptFlag::new()),
+        )
+        .expect("catalog");
 
         assert!(catalog.contains(&"nix:x86_64-linux:basic-workspace:workspace:lock".to_owned()));
         assert!(catalog.contains(&"nix:x86_64-linux:aggregate:checks".to_owned()));
@@ -2217,7 +2250,11 @@ mod tests {
     fn a_missing_nix_executable_is_an_operational_error() {
         let missing = NixCli::with_executable("/missing/bloomery-nix-cli");
         let error = missing
-            .catalog(Path::new("."), "x86_64-linux")
+            .catalog(
+                Path::new("."),
+                "x86_64-linux",
+                CancellationToken::new(InterruptFlag::new()),
+            )
             .expect_err("missing executable");
         assert!(error.contains("nix"));
     }

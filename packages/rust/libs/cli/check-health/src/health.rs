@@ -9,6 +9,7 @@ use bloomery_check_storage::decisions::{encode, retain_close_floors};
 use bloomery_check_storage::store::{RunStore, load_run};
 use bloomery_check_storage::store::{atomic_replace, validate_destination};
 use bloomery_check_support::context::{CheckError, HealthContext};
+use bloomery_check_support::interrupt::CancellationToken;
 use bloomery_check_support::model::{Outcome, RunMode, RunRecord, RunStatus};
 use bloomery_cli_output::{ColorMode, Status, error_envelope, success_envelope};
 use bloomery_cli_types::{HealthArgs, HealthUpdateArgs};
@@ -267,9 +268,10 @@ fn current_health_sources(
         .backend
         .host_system(context.root)
         .map_err(|message| stale_export(run, message))?;
+    let cancellation = CancellationToken::new(context.interrupt.clone());
     let catalog = context
         .backend
-        .catalog(context.root, &system)
+        .catalog(context.root, &system, cancellation)
         .map_err(|message| stale_export(run, message))?;
     bloomery_check_catalog::catalog::catalog_health_sources(
         context.root,

@@ -169,3 +169,17 @@ design = "design/client.md#admission-points"
 type = "ubiquitous"
 system = "a client"
 action = "multiplex its concurrent build lanes, cutoff build, and evaluation workers on one connection with unique per-connection request identifiers and match every response to its request"
+
+[[requirements]]
+id = "CLI-DAEMON-CLIENT-018"
+title = "A queued catalog acquisition is cancellable"
+manual = false
+design = "design/client.md#deadlines-heartbeats-and-loss"
+ears = { type = "unwanted_behavior", trigger = "the caller cancels while its catalog evaluation lease acquisition waits for admission", system = "a client", action = "stop waiting at once and acquire nothing, so no Nix discovery starts for the canceled acquisition" }
+
+[[requirements]]
+id = "CLI-DAEMON-CLIENT-019"
+title = "A catalog grant racing its cancellation is released"
+manual = false
+design = "design/client.md#deadlines-heartbeats-and-loss"
+ears = { type = "unwanted_behavior", trigger = "the daemon admits the queued catalog lease while the caller cancels it", system = "a client", action = "release the admitted lease at once, so no lease leaks and the freed capacity returns to the pool" }
