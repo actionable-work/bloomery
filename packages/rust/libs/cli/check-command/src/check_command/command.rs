@@ -221,15 +221,9 @@ pub(super) fn run_at_with(
         terminal,
     };
     match args.operation {
-        Some(CheckOperation::List(list)) => run_list(
-            context.root,
-            list,
-            json_mode,
-            color,
-            stdout,
-            stderr,
-            context.backend,
-        ),
+        Some(CheckOperation::List(list)) => {
+            run_list(list, &health_context(&context), stdout, stderr)
+        }
         Some(CheckOperation::Failures(failures)) => run_failures(
             context.root,
             failures,
@@ -279,6 +273,7 @@ fn health_context<'a>(
         color: context.color,
         backend: context.backend,
         cache_base: context.cache_base,
+        interrupt: context.interrupt.clone(),
     }
 }
 

@@ -118,7 +118,7 @@ fn plan_calls(script: &mut NixFixture, names: &[(&str, &str)], metadata: Value) 
     script.expect(&args, &metadata.to_string());
 }
 
-fn discover_calls(script: &mut NixFixture, system: &str, names: &[&str]) {
+pub(crate) fn discover_calls(script: &mut NixFixture, system: &str, names: &[&str]) {
     missing_record(script, "bloomeryCatalog", system);
     let mut names = names.to_vec();
     names.sort();
@@ -334,7 +334,13 @@ fn production_adapter_preserves_names_and_builds_shared_derivations_once() {
     discover_calls(&mut script, "x86_64-linux", &names);
     let backend = script.backend();
     assert_eq!(
-        backend.catalog(&root, "x86_64-linux").unwrap(),
+        backend
+            .catalog(
+                &root,
+                "x86_64-linux",
+                CancellationToken::new(InterruptFlag::new()),
+            )
+            .unwrap(),
         SystemCatalog {
             attributes: sorted.iter().map(|name| (*name).to_owned()).collect(),
             recorded: None,
@@ -492,7 +498,11 @@ fn operational_nix_error_falls_back_to_status_and_non_notice_detail() {
 
     let backend = script.backend();
     let error = backend
-        .catalog(&root, "x86_64-linux")
+        .catalog(
+            &root,
+            "x86_64-linux",
+            CancellationToken::new(InterruptFlag::new()),
+        )
         .expect_err("failed Nix discovery");
 
     assert!(error.contains("Nix check discovery failed with exit code 7"));
@@ -858,7 +868,11 @@ fn independent_fixture_scenarios_can_run_concurrently() {
                 assert_eq!(
                     script
                         .backend()
-                        .catalog(&root, "x86_64-linux")
+                        .catalog(
+                            &root,
+                            "x86_64-linux",
+                            CancellationToken::new(InterruptFlag::new()),
+                        )
                         .unwrap()
                         .attributes,
                     [name]

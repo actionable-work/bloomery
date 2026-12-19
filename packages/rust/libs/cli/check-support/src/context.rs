@@ -1,3 +1,4 @@
+use crate::interrupt::InterruptFlag;
 use bloomery_cli_output as output;
 use std::path::Path;
 
@@ -37,4 +38,6 @@ pub struct HealthContext<'a, Backend: ?Sized> {
     pub color: output::ColorMode,
     pub backend: &'a Backend,
     pub cache_base: Option<&'a Path>,
+    /// The run's interrupt signal, so retained commands cancel like a check.
+    pub interrupt: InterruptFlag,
 }

@@ -131,11 +131,13 @@ fn prepare_check_run(
     } else {
         &args.selectors
     };
+    let cancellation = CancellationToken::new(context.interrupt.clone());
     let catalog = discover_for_selection(
         context.root,
         discovery_selectors,
         &args.systems,
         context.backend,
+        cancellation.clone(),
     )?;
     if context.no_write {
         let missing = catalog
@@ -169,7 +171,12 @@ fn prepare_check_run(
     let needs_host_catalog = (!context.no_write && !catalog.catalogs.is_empty())
         || selected.contains("static:code-health");
     let host_catalog = if needs_host_catalog {
-        Some(host_catalog(context.root, context.backend, &catalog)?)
+        Some(host_catalog(
+            context.root,
+            context.backend,
+            &catalog,
+            cancellation,
+        )?)
     } else {
         None
     };

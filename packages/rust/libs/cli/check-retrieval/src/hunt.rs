@@ -3,6 +3,7 @@ use bloomery_check_output::{hunt::Report, render::report_error};
 use bloomery_check_selection::selection::{discover_for_selection, select_ids};
 use bloomery_check_storage::store::RunStore;
 use bloomery_check_support::context::{CheckError, HealthContext};
+use bloomery_check_support::interrupt::CancellationToken;
 use std::io::Write;
 use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -36,7 +37,8 @@ fn hunt(
     stdout: &mut impl Write,
 ) -> Result<ExitCode, CheckError> {
     let selectors = [check];
-    let catalog = discover_for_selection(ctx.root, &selectors, &[], ctx.backend)?;
+    let cancellation = CancellationToken::new(ctx.interrupt.clone());
+    let catalog = discover_for_selection(ctx.root, &selectors, &[], ctx.backend, cancellation)?;
     let selected = select_ids(&catalog.ids, &selectors).map_err(CheckError::usage)?;
     let system = catalog
         .systems
