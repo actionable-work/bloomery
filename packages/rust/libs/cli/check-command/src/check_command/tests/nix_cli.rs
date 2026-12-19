@@ -2499,16 +2499,24 @@ fn discovery_deadline_covers_derivations_and_path_info() {
             )
         };
         fs::write(call.join("block"), "").unwrap();
-        let start = Instant::now();
+        // The deadline never passes on its own: the budget expires once the
+        // blocked call has started, so the calls before it cannot use it up.
         let budget = bloomery_check_support::client::PushBudget::new(
-            Duration::from_millis(250),
+            Duration::from_secs(60),
             CancellationToken::new(InterruptFlag::new()),
         );
-        let result = script
-            .backend()
-            .local_check_outputs(&root, &strings(&[SHARED]), &budget);
+        let backend = script.backend();
+        let result = std::thread::scope(|scope| {
+            let discovery =
+                scope.spawn(|| backend.local_check_outputs(&root, &strings(&[SHARED]), &budget));
+            while !call.join("blocked").exists() {
+                assert!(!discovery.is_finished(), "discovery ended before blocking");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            budget.expire();
+            discovery.join().unwrap()
+        });
         assert_eq!(result.unwrap_err(), "timed out");
-        assert!(start.elapsed() < Duration::from_secs(1));
         script.verify().unwrap();
     }
 }
