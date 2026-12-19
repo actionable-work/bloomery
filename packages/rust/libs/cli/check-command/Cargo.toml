@@ -10,12 +10,14 @@ bloomery-check-storage = { workspace = true }
 bloomery-check-support = { workspace = true }
 bloomery-cli-output = { workspace = true }
 bloomery-cli-types = { workspace = true }
+bloomery-daemon-client = { workspace = true }
 bloomery-model = { workspace = true }
 bloomery-unused-deps = { workspace = true }
 bloomery-workspace = { workspace = true }
 serde_json = { workspace = true }
 
 [dev-dependencies]
+bloomery-daemon = { workspace = true }
 toml = { workspace = true }
 
 [package]

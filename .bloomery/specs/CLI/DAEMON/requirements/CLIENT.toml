@@ -1,6 +1,120 @@
-# Requirement records for this group land with the slice that implements
-# them, together with their tests (see docs/plans/DAEMON.md). This design
-# phase lands the design documents and the plan only.
+# Further records for this group land with the slice that implements them,
+# together with their tests (see docs/plans/DAEMON.md).
 schema_version = 1
 group = "CLIENT"
-requirements = []
+
+[[requirements]]
+id = "CLI-DAEMON-CLIENT-001"
+title = "Coordination is opt-in"
+manual = false
+design = "design/client.md#discovery"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "a client"
+action = "run exactly as without a daemon and open no daemon connection when no daemon socket is configured"
+
+[[requirements]]
+id = "CLI-DAEMON-CLIENT-004"
+title = "Every exchange is bounded and refreshed by heartbeats"
+manual = false
+design = "design/client.md#deadlines-heartbeats-and-loss"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "a client"
+action = "bound every protocol exchange with a read deadline, refresh that deadline on any incoming message including heartbeats, and treat an expired deadline as daemon loss"
+
+[[requirements]]
+id = "CLI-DAEMON-CLIENT-005"
+title = "An unreachable daemon at start degrades"
+manual = false
+design = "design/client.md#deadlines-heartbeats-and-loss"
+
+[requirements.ears]
+type = "event"
+trigger = "the configured daemon is unreachable when a run starts"
+system = "the client"
+action = "proceed without admission and emit one warning naming the socket path"
+
+[[requirements]]
+id = "CLI-DAEMON-CLIENT-006"
+title = "A lost daemon is recovered by reconnecting"
+manual = false
+design = "design/client.md#deadlines-heartbeats-and-loss"
+
+[requirements.ears]
+type = "event"
+trigger = "the daemon connection breaks or a deadline expires during a run"
+system = "the client"
+action = "reconnect with exponential backoff and jitter, resume coordination on reconnect, and proceed under local limits only for acquisitions attempted while the daemon stays away, emitting one warning"
+
+[[requirements]]
+id = "CLI-DAEMON-CLIENT-007"
+title = "Version mismatch degrades instead of failing"
+manual = false
+design = "design/client.md#deadlines-heartbeats-and-loss"
+
+[requirements.ears]
+type = "event"
+trigger = "the handshake rejects the client protocol major version"
+system = "the client"
+action = "continue under local limits and emit one warning instead of failing the run"
+
+[[requirements]]
+id = "CLI-DAEMON-CLIENT-008"
+title = "Leases are released on every exit path"
+manual = false
+design = "design/client.md#release-and-cleanup"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "a client"
+action = "release every lease it holds when the run completes, is canceled, or fails, and close its connection"
+
+[[requirements]]
+id = "CLI-DAEMON-CLIENT-009"
+title = "Priority comes from the environment"
+manual = false
+design = "design/client.md#identity-and-priority"
+
+[requirements.ears]
+type = "optional"
+feature = "a check priority is configured"
+system = "the client"
+action = "send the priority class from BLOOMERY_DAEMON_PRIORITY and degrade to normal with a warning on an invalid value"
+
+[[requirements]]
+id = "CLI-DAEMON-CLIENT-012"
+title = "Connecting and the handshake are bounded"
+manual = false
+design = "design/client.md#deadlines-heartbeats-and-loss"
+ears = { type = "unwanted_behavior", trigger = "the daemon accepts a connection but never answers, or its listen backlog is full", system = "a client", action = "give up the connection attempt within the handshake deadline, outside its shared state, and proceed under local limits" }
+
+[[requirements]]
+id = "CLI-DAEMON-CLIENT-013"
+title = "Any rejection degrades with its reason"
+manual = false
+design = "design/client.md#deadlines-heartbeats-and-loss"
+ears = { type = "unwanted_behavior", trigger = "the daemon rejects the client for any reason", system = "a client", action = "continue under local limits and emit one warning that reports the rejection and the daemon reason" }
+
+[[requirements]]
+id = "CLI-DAEMON-CLIENT-014"
+title = "An overlong workspace path still coordinates"
+manual = false
+design = "design/client.md#identity-and-priority"
+ears = { type = "unwanted_behavior", trigger = "the workspace root makes the run identity longer than the protocol identity limit", system = "a client", action = "send an identity within the limit made of a hash of the whole root and the root end, so the run still coordinates" }
+
+[[requirements]]
+id = "CLI-DAEMON-CLIENT-015"
+title = "Cancellation interrupts a busy retry"
+manual = false
+design = "design/client.md#deadlines-heartbeats-and-loss"
+ears = { type = "unwanted_behavior", trigger = "a caller gives up while its acquisition waits to retry after a busy answer", system = "a client", action = "stop waiting at once and acquire nothing" }
+
+[[requirements]]
+id = "CLI-DAEMON-CLIENT-016"
+title = "A failed write closes the connection"
+manual = false
+design = "design/client.md#deadlines-heartbeats-and-loss"
+ears = { type = "unwanted_behavior", trigger = "a write to the daemon fails", system = "a client", action = "shut the connection down in both directions, so its reader stops and the daemon reclaims every lease the connection held" }

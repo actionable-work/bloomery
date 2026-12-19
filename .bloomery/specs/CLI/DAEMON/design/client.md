@@ -18,11 +18,14 @@ stay unchanged.
 ## Identity and priority
 
 At run start the client generates an opaque identity stable for the run: the
-workspace root plus a run identifier. The priority class comes from
-`BLOOMERY_DAEMON_PRIORITY`, which accepts `interactive` or `normal` and
-defaults to `normal`; an invalid value warns and degrades to `normal`. The
-daemon additionally records the connection's peer user id from `SO_PEERCRED`;
-the client sends nothing about it. Fairness accounts key on both.
+workspace root plus a run identifier. A root too long for the protocol's
+identity limit is replaced by a hash of the whole path followed by the
+path's end, so the run still coordinates under a distinct identity. The
+priority class comes from `BLOOMERY_DAEMON_PRIORITY`, which accepts
+`interactive` or `normal` and defaults to `normal`; an invalid value warns
+and degrades to `normal`. The daemon additionally records the connection's
+peer user id from `SO_PEERCRED`; the client sends nothing about it. Fairness
+accounts key on both.
 
 ## Admission points
 
@@ -70,12 +73,32 @@ carries a bounded read deadline. Any incoming message, including a
 like daemon loss. An expired deadline is treated as daemon loss. The client
 never waits indefinitely on a broken connection.
 
+Connecting and the handshake are bounded by a two-second handshake deadline,
+which also covers a full listen backlog on Linux, and every write carries the
+same timeout. They run outside the client's shared state, so a daemon that
+accepts but never answers stalls no acquisition beyond the handshake deadline
+at the first connection, or beyond the reconnect budget after a loss. When
+the reader stops, at loss or at an expired deadline, it shuts the socket
+down, and so does a write that fails, even while the daemon keeps sending, so
+the old reader stops and the daemon reclaims what the connection held.
+
+The read deadline is thirty seconds and at least three heartbeat intervals.
+An acquisition made while the daemon is lost waits at most the reconnect
+budget of ten seconds before it proceeds under local limits; later
+acquisitions in the same absence proceed at once, while reconnection
+continues with exponential backoff and jitter. A caller that gives up a
+queued acquisition abandons it, and an admission that arrives for it, even
+one delivered as the caller gives up, is released at once. A caller that
+gives up during a `Busy` retry stops waiting at once. The client warns once
+when the daemon is unreachable at the first connection, once when the daemon
+rejects it, naming the daemon's reason, and once per loss.
+
 | Situation | Client behavior |
 | --- | --- |
 | Socket configured but unreachable at run start | Proceed without admission; one warning naming the socket path |
-| Handshake rejects the protocol major version | Continue under local limits; one warning |
+| Handshake rejects the client, such as for its protocol major version | Continue under local limits; one warning naming the reason |
 | Daemon lost mid-run (connection error or deadline) | Reconnect with exponential backoff and jitter; resume coordination on reconnect |
-| Reconnect not recovered within the negotiated wait budget | Proceed under local limits for the acquisitions attempted meanwhile; keep reconnecting in the background |
+| Reconnect not recovered within the reconnect budget | Proceed under local limits for the acquisitions attempted meanwhile; keep reconnecting in the background |
 | `Busy` answer | Retry with backoff while the connection is healthy |
 | `Goodbye` on shutdown | Treat as daemon loss; reconnect with backoff |
 
@@ -84,8 +107,9 @@ activation restarts the daemon on demand, and falling back for the rest of the
 run would stampede the machine with uncoordinated builds. A run in degraded
 mode is never a failure of the run itself; warnings name the socket and the
 cause. The daemon's lease state is memory-only, so leases held before a
-restart are gone; after reconnecting, the client re-acquires for the work it
-still runs.
+loss are gone. Work admitted before the loss runs to completion on its old
+grant without re-acquiring, and every acquisition after reconnecting goes
+through the daemon again.
 
 ## Release and cleanup
 
