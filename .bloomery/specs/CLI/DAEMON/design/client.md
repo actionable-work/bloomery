@@ -81,10 +81,10 @@ never waits indefinitely on a broken connection.
 
 Connecting and the handshake are bounded by a two-second handshake deadline,
 which also covers a full listen backlog on Linux, and every write carries the
-same timeout. They run outside the client's shared state, so a daemon that
-accepts but never answers stalls no acquisition beyond the handshake deadline
-at the first connection, or beyond the reconnect budget after a loss. When
-the reader stops, at loss or at an expired deadline, it shuts the socket
+same timeout. They run outside the lock on the client's shared state, so a
+daemon that accepts but never answers stalls no acquisition of the run,
+concurrent acquirers included, beyond the handshake deadline at the first
+connection, or beyond the reconnect budget after a loss. When the reader stops, at loss or at an expired deadline, it shuts the socket
 down, and so does a write that fails, even while the daemon keeps sending, so
 the old reader stops and the daemon reclaims what the connection held.
 
