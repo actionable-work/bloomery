@@ -197,7 +197,7 @@ pub fn run_at(
     );
     admission.register();
     let _closes = ClosesAdmission(admission.clone());
-    let backend = NixCli::with_builds(bloomery_daemon_client::Builds::new(admission, None));
+    let backend = NixCli::with_leases(bloomery_daemon_client::Leases::new(admission, None));
     run_at_with_backends_and_mode(
         BuildRunOptions {
             args,

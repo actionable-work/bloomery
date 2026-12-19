@@ -3,7 +3,7 @@ use bloomery_daemon::log::{Decision, Reason, Recording};
 use bloomery_daemon::protocol::{EvalKind, LeaseRequest};
 use bloomery_daemon::{DaemonConfig, Listener, Shutdown, serve};
 use bloomery_daemon_client::discovery::run_identity;
-use bloomery_daemon_client::{Admission, Builds, ClientOptions};
+use bloomery_daemon_client::{Admission, ClientOptions, Leases};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -83,7 +83,7 @@ fn each_batch_holds_a_fresh_build_lease_and_passes_its_granted_jobs() {
     let admission = Admission::new(options, Arc::new(|message: &str| panic!("{message}")));
     let backend = script
         .backend()
-        .with_builds(Builds::new(admission.clone(), Some(5)));
+        .with_leases(Leases::new(admission.clone(), Some(5)));
     let (sender, _receiver) = std::sync::mpsc::channel();
     let progress = ProgressSink::new(sender, false).with_run_start(Instant::now());
     let plans = [CheckPlan {

@@ -2,6 +2,7 @@ use super::{
     CancellationToken, CheckPlan, NixCli, batch_build_args, catalog_failure, valid_derivation_path,
 };
 use bloomery_check::cutoff;
+use bloomery_daemon_client::protocol::EvalKind;
 use serde_json::Value;
 use std::ffi::OsString;
 use std::path::Path;
@@ -31,19 +32,22 @@ impl NixCli {
         if inputs.is_empty() || inputs.iter().any(|d| !valid_derivation_path(d) || d == drv) {
             return Err("expected a nonempty list of cutoff package derivations".into());
         }
+        let canceled = || cancel.is_canceled();
+        let lease = (self.leases.eval(EvalKind::Cutoff, &canceled)).ok_or("cutoff canceled")?;
         let shown = run(vec![
             "derivation".into(),
             "show".into(),
             "--recursive".into(),
             drv.into(),
         ])?;
+        drop(lease);
         let data: Value = serde_json::from_slice(&shown).map_err(|e| e.to_string())?;
         drop(shown);
         let graph = &data["derivations"];
         bloomery_nix::cutoff::require_sandbox(graph)?;
         let (lease, jobs) = self
-            .builds
-            .lease(&|| cancel.is_canceled())
+            .leases
+            .build(&|| cancel.is_canceled())
             .ok_or("cutoff build canceled")?;
         run(batch_build_args(inputs, true, Some(link), jobs))?;
         drop(lease);

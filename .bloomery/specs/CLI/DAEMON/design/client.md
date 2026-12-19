@@ -36,6 +36,11 @@ The client acquires before the run crosses the machine boundary:
   acquires an eval lease tagged with its eval kind and releases it when the
   worker retires. An evaluation fork server, if adopted later, admits its
   workers the same way.
+  Check discovery is a catalog evaluation, the plan evaluation of each
+  system is the planner, evaluation-cost profiling runs are profiling
+  evaluations, and reading a cutoff derivation graph is a cutoff evaluation.
+  A cutoff evaluation releases its lease before the cutoff build acquires a
+  build lease, so no worker holds one lease while it waits for another.
 - **Builds.** Before submitting each batched Nix build invocation — each
   dependency-chain batch the graph-aware scheduler streams on its two lanes,
   the planner's cutoff build, and the `bloomery build` and `build --check`

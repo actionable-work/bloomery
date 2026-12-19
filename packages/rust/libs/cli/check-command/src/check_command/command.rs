@@ -10,7 +10,7 @@ use bloomery_cli_output::TerminalFacts;
 pub use bloomery_cli_types::{CheckArgs, CheckOperation};
 #[cfg(test)]
 pub use bloomery_cli_types::{DetailsArgs, FailureArgs, HealthArgs, HealthUpdateArgs, ListArgs};
-use bloomery_daemon_client::Builds;
+use bloomery_daemon_client::Leases;
 use std::fs;
 use std::io::Write;
 use std::path::Path;
@@ -282,11 +282,11 @@ fn health_context<'a>(
     }
 }
 
-/// The Nix backend admitting its batched builds through the run's daemon
+/// The Nix backend admitting its evaluations and batched builds through the run's daemon
 /// connection, asking for the run's own job count per invocation.
 fn admitted_backend(admission: &RunAdmission, args: &CheckArgs) -> NixCli {
     let jobs = args
         .jobs
         .map(|jobs| u32::try_from(jobs).unwrap_or(u32::MAX));
-    NixCli::default().with_builds(Builds::new(admission.handle().clone(), jobs))
+    NixCli::default().with_leases(Leases::new(admission.handle().clone(), jobs))
 }

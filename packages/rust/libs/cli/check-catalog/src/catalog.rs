@@ -3,7 +3,8 @@ use bloomery_check_support::interrupt::{CancellationToken, InterruptFlag};
 use bloomery_check_support::model::{Notice, valid_system_name};
 use bloomery_check_support::private_file::{private_open_options, restrict_to_owner};
 use bloomery_check_support::progress::ProgressSink;
-use bloomery_daemon_client::Builds;
+use bloomery_daemon_client::Leases;
+use bloomery_daemon_client::protocol::EvalKind;
 use bloomery_nix::{
     batch_build_args, eval_base_args, evaluated_derivation, format_args, formatter_build_args,
     group_output_paths, metadata_args, nix_start_error, parse_valid_outputs, record_args,
@@ -384,7 +385,7 @@ pub struct NixCli {
     stream: Option<(PlanListener, CancellationToken)>,
     executable: OsString,
     store_executable: OsString,
-    builds: Builds,
+    leases: Leases,
 }
 
 impl Default for NixCli {
@@ -393,7 +394,7 @@ impl Default for NixCli {
             stream: None,
             executable: OsString::from("nix"),
             store_executable: OsString::from("nix-store"),
-            builds: Builds::default(),
+            leases: Leases::default(),
         }
     }
 }
@@ -424,13 +425,13 @@ impl NixCli {
             stream: None,
             executable: executable.into(),
             store_executable: store_executable.into(),
-            builds: Builds::default(),
+            leases: Leases::default(),
         }
     }
 
-    /// Admit every batched build through `builds`.
-    pub fn with_builds(mut self, builds: Builds) -> Self {
-        self.builds = builds;
+    /// Admit every batched build through `leases`.
+    pub fn with_leases(mut self, leases: Leases) -> Self {
+        self.leases = leases;
         self
     }
 
@@ -845,7 +846,7 @@ impl NixBackend for NixCli {
         if !valid_derivation_path(&drv) {
             return Err("invalid confirmation derivation".into());
         }
-        let (_lease, jobs) = self.builds.hold();
+        let (_lease, jobs) = self.leases.hold();
         let mut args = batch_build_args(&[drv], true, None, jobs);
         args.extend(["--log-format".into(), "internal-json".into(), "-L".into()]);
         let output = self.run_catalog_output(root, &args, "binary confirmation")?;
@@ -895,6 +896,9 @@ impl NixBackend for NixCli {
         cancel: &CancellationToken,
     ) -> Result<EvalCost, String> {
         let _cleanup = ProfileStats(stats);
+        let canceled = || cancel.is_canceled();
+        let _lease = (self.leases.eval(EvalKind::Profiling, &canceled))
+            .ok_or("evaluation profiling canceled")?;
         let output = profile_output(
             Command::new(&self.executable)
                 .current_dir(root)
@@ -939,7 +943,7 @@ impl NixBackend for NixCli {
             if !paths.iter().all(|path| valid_derivation_path(path)) {
                 return Err("invalid hunting derivation".into());
             }
-            let (lease, jobs) = self.builds.hold();
+            let (lease, jobs) = self.leases.hold();
             let args = batch_build_args(&paths, false, None, jobs);
             let output = self.run_catalog_output(root, &args, "hunt builds")?;
             drop(lease);
@@ -969,6 +973,7 @@ impl NixBackend for NixCli {
         if !valid_system_name(system) {
             return Err(format!("invalid Nix system name '{system}'"));
         }
+        let _lease = self.leases.eval(EvalKind::Catalog, &|| false);
         if let Some(record) = self.read_record(root, system, &CATALOG_RECORD)? {
             return parse_recorded_catalog(&record);
         }
@@ -1046,6 +1051,13 @@ impl NixBackend for NixCli {
             .and_then(|catalog| catalog.format_check.clone())
             .filter(|_| request.attributes.contains(TREEFMT_CHECK_ATTRIBUTE));
         let evaluate = |args: &[OsString], operation: &str| {
+            let canceled = || {
+                self.stream
+                    .as_ref()
+                    .is_some_and(|(_, cancel)| cancel.is_canceled())
+            };
+            let _lease =
+                (self.leases.eval(EvalKind::Planner, &canceled)).ok_or("planning canceled")?;
             self.evaluate_plan(root, system, request.attributes, args, operation)
         };
         let (legacy, mut plans) = if recorded.is_some() && request.complete() {
@@ -1156,7 +1168,7 @@ impl NixBackend for NixCli {
             collector.set_output_metadata(metadata);
             collector.defer_unmapped_substitutions();
         }
-        let Some((lease, jobs)) = self.builds.lease(&|| cancellation.is_canceled()) else {
+        let Some((lease, jobs)) = self.leases.build(&|| cancellation.is_canceled()) else {
             return BatchRealization {
                 canceled: true,
                 ..BatchRealization::default()

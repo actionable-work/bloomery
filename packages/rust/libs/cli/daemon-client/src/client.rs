@@ -10,7 +10,7 @@
 //! it stays away.
 
 use crate::protocol::{
-    ClientMessage, FRAME_LIMIT, LeaseId, LeaseRequest, PROTOCOL, Priority, RequestId,
+    ClientMessage, EvalKind, FRAME_LIMIT, LeaseId, LeaseRequest, PROTOCOL, Priority, RequestId,
     ServerMessage, decode, read_message, write_message,
 };
 use std::collections::{BTreeSet, HashMap};
@@ -128,38 +128,45 @@ impl Drop for Permit {
     }
 }
 
-/// How one client admits its batched builds: the job slots it asks for per
-/// invocation. Only a daemon grant becomes `--max-jobs`; without one the
-/// user's Nix configuration decides.
+/// How one client admits its Nix work: an eval lease per evaluation, and a
+/// build lease per batched build asking for `jobs` slots. Only a daemon grant
+/// becomes `--max-jobs`; without one the user's Nix configuration decides.
 #[derive(Clone, Debug)]
-pub struct Builds {
+pub struct Leases {
     admission: Admission,
     jobs: u32,
 }
 
-impl Default for Builds {
+impl Default for Leases {
     fn default() -> Self {
         Self::new(Admission::disabled(), None)
     }
 }
 
-impl Builds {
+impl Leases {
     /// Ask for `jobs` slots per invocation, else the machine's parallelism.
     pub fn new(admission: Admission, jobs: Option<u32>) -> Self {
         let jobs = jobs.unwrap_or_else(local_jobs).max(1);
         Self { admission, jobs }
     }
 
+    /// Hold an eval lease of `kind` until the returned permit drops; `None`
+    /// once `canceled` reports true first.
+    pub fn eval(&self, kind: EvalKind, canceled: &dyn Fn() -> bool) -> Option<Permit> {
+        self.admission
+            .acquire(LeaseRequest::Eval { eval: kind }, canceled)
+    }
+
     /// Wait for a build lease for one invocation that cannot be canceled.
     pub fn hold(&self) -> (Permit, Option<u32>) {
-        self.lease(&|| false)
+        self.build(&|| false)
             .expect("an acquisition that is never canceled")
     }
 
     /// Hold a build lease for one invocation and return the granted job slots
     /// to pass as `--max-jobs`, if the daemon granted any; `None` once
     /// `canceled` reports true first.
-    pub fn lease(&self, canceled: &dyn Fn() -> bool) -> Option<(Permit, Option<u32>)> {
+    pub fn build(&self, canceled: &dyn Fn() -> bool) -> Option<(Permit, Option<u32>)> {
         let request = LeaseRequest::Build { slots: self.jobs };
         let permit = self.admission.acquire(request, canceled)?;
         let jobs = permit.admitted().then(|| permit.slots()).flatten();
