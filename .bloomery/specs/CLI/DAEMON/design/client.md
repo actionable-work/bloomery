@@ -95,7 +95,9 @@ acquisitions in the same absence proceed at once, while reconnection
 continues with exponential backoff and jitter. A caller that gives up a
 queued acquisition abandons it, and an admission that arrives for it, even
 one delivered as the caller gives up, is released at once. A caller that
-gives up during a `Busy` retry stops waiting at once. The client warns once
+gives up during a `Busy` retry stops waiting at once. Catalog discovery
+accepts the caller's cancellation like every other acquisition, and a
+canceled catalog acquisition starts no Nix invocation. The client warns once
 when the daemon is unreachable at the first connection, once when the daemon
 rejects it, naming the daemon's reason, and once per loss.
 

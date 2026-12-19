@@ -10,6 +10,7 @@ use bloomery_check_support::details::{
 };
 use bloomery_check_support::{
     context::{CheckError, HealthContext},
+    interrupt::CancellationToken,
     model::FailureRecord,
 };
 use bloomery_cli_types::{DetailsArgs, FailureArgs, ListArgs};
@@ -19,22 +20,34 @@ use std::path::Path;
 use std::process::ExitCode;
 
 pub fn run_list(
-    root: &Path,
     args: ListArgs,
-    json_mode: bool,
-    color: bloomery_cli_output::ColorMode,
+    context: &HealthContext<'_, dyn NixBackend + '_>,
     stdout: &mut impl Write,
     stderr: &mut impl Write,
-    backend: &dyn NixBackend,
 ) -> ExitCode {
-    let catalog = match discover_for_selection(root, &args.selectors, &args.systems, backend) {
+    let cancellation = CancellationToken::new(context.interrupt.clone());
+    let catalog = match discover_for_selection(
+        context.root,
+        &args.selectors,
+        &args.systems,
+        context.backend,
+        cancellation,
+    ) {
         Ok(catalog) => catalog,
-        Err(error) => return report_error(json_mode, &error, None, stdout, stderr),
+        Err(error) => {
+            return report_error(context.json_mode, &error, None, stdout, stderr);
+        }
     };
     let ids = match select_ids(&catalog.ids, &args.selectors) {
         Ok(ids) => ids,
         Err(message) => {
-            return report_error(json_mode, &CheckError::usage(message), None, stdout, stderr);
+            return report_error(
+                context.json_mode,
+                &CheckError::usage(message),
+                None,
+                stdout,
+                stderr,
+            );
         }
     };
     let page = match output::list_page(
@@ -47,7 +60,7 @@ pub fn run_list(
         Ok(page) => page,
         Err(message) => {
             return report_error(
-                json_mode,
+                context.json_mode,
                 &CheckError::operational(message),
                 None,
                 stdout,
@@ -55,12 +68,12 @@ pub fn run_list(
             );
         }
     };
-    let bytes = if json_mode {
+    let bytes = if context.json_mode {
         page.bytes.clone()
     } else {
         output::list_text(&ids, &catalog.systems, args.offset, &page).into_bytes()
     };
-    write_page(json_mode, color, bytes, stdout, stderr)
+    write_page(context.json_mode, context.color, bytes, stdout, stderr)
 }
 
 pub fn run_failures(
