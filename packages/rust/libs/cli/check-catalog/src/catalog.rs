@@ -24,6 +24,7 @@ use std::thread;
 use std::time::Duration;
 
 mod cutoff;
+mod input;
 
 const LEGACY_CHECK_ATTRIBUTE: &str = "bloomery:check";
 
@@ -415,8 +416,7 @@ struct LoggedCommand<'a> {
     args: &'a [OsString],
     log_path: &'a Path,
     cancellation: CancellationToken,
-    capture_stdout: bool,
-    failure_code: Option<&'a str>,
+    failure_code: &'a str,
     failure_description: &'a str,
     progress: Option<&'a NixProgressCollector>,
 }
@@ -450,8 +450,7 @@ impl NixCli {
         args: &[OsString],
         operation: &str,
     ) -> Result<Output, String> {
-        Command::new(&self.executable)
-            .args(args)
+        input::command(&self.executable, args)?
             .current_dir(root)
             .output()
             .map_err(|error| nix_start_error(operation, error))
@@ -495,7 +494,7 @@ impl NixCli {
         formatter: &RecordedFormatter,
         log_path: &Path,
         cancellation: CancellationToken,
-    ) -> NixTaskResult<Vec<u8>> {
+    ) -> NixTaskResult<()> {
         if !valid_derivation_path(&formatter.derivation)
             || !Path::new(&formatter.program).is_absolute()
         {
@@ -516,8 +515,7 @@ impl NixCli {
             args: &[],
             log_path,
             cancellation,
-            capture_stdout: false,
-            failure_code: Some("NixFormatFailed"),
+            failure_code: "NixFormatFailed",
             failure_description: "formatter failed",
             progress: None,
         })
@@ -552,14 +550,13 @@ impl NixCli {
         Ok(log)
     }
 
-    fn run_logged_command(&self, command: LoggedCommand<'_>) -> NixTaskResult<Vec<u8>> {
+    fn run_logged_command(&self, command: LoggedCommand<'_>) -> NixTaskResult<()> {
         let LoggedCommand {
             program,
             root,
             args,
             log_path,
             cancellation,
-            capture_stdout,
             failure_code,
             failure_description,
             progress,
@@ -574,33 +571,27 @@ impl NixCli {
         };
         let collector = progress.cloned().filter(NixProgressCollector::is_active);
 
-        let mut command = Command::new(program.unwrap_or(&self.executable));
-        command.args(args).current_dir(root);
-        if collector.is_some() {
-            command.stderr(Stdio::piped());
-        } else {
-            let stderr = match log.try_clone() {
-                Ok(file) => file,
-                Err(error) => {
-                    return NixTaskResult::OperationalError(format!(
-                        "unable to prepare retained task log: {error}"
-                    ));
-                }
+        let mut command = match input::command(program.unwrap_or(&self.executable), args) {
+            Ok(command) => command,
+            Err(error) => return NixTaskResult::OperationalError(error),
+        };
+        command.current_dir(root);
+        let prepare = || -> io::Result<(Stdio, Stdio)> {
+            let stderr = if collector.is_some() {
+                Stdio::piped()
+            } else {
+                log.try_clone()?.into()
             };
-            command.stderr(Stdio::from(stderr));
-        }
-        if capture_stdout {
-            command.stdout(Stdio::piped());
-        } else {
-            match log.try_clone() {
-                Ok(file) => {
-                    command.stdout(Stdio::from(file));
-                }
-                Err(error) => {
-                    return NixTaskResult::OperationalError(format!(
-                        "unable to prepare retained task log: {error}"
-                    ));
-                }
+            Ok((log.try_clone()?.into(), stderr))
+        };
+        match prepare() {
+            Ok((stdout, stderr)) => {
+                command.stdout(stdout).stderr(stderr);
+            }
+            Err(error) => {
+                return NixTaskResult::OperationalError(format!(
+                    "unable to prepare retained task log: {error}"
+                ));
             }
         }
 
@@ -609,18 +600,6 @@ impl NixCli {
             Err(error) => {
                 return NixTaskResult::OperationalError(nix_start_error("task", error));
             }
-        };
-
-        let stdout_reader = if capture_stdout {
-            child.stdout().map(|mut stdout| {
-                thread::spawn(move || {
-                    let mut bytes = Vec::new();
-                    let result = stdout.read_to_end(&mut bytes);
-                    (bytes, result)
-                })
-            })
-        } else {
-            None
         };
 
         let stderr_reader = match (collector, child.stderr()) {
@@ -642,10 +621,6 @@ impl NixCli {
             if cancellation.is_canceled() {
                 child.terminate();
                 let stderr_result = join_progress_stderr(stderr_reader);
-                let captured = join_stdout(stdout_reader);
-                if let Some(bytes) = captured {
-                    let _ = log.write_all(&bytes);
-                }
                 let _ = log.flush();
                 if let Err(error) = stderr_result {
                     return NixTaskResult::OperationalError(format!(
@@ -655,10 +630,8 @@ impl NixCli {
                 return NixTaskResult::Canceled;
             }
             // A grandchild may still hold a pipe after its parent exits.
-            // Keep checking cancellation until both drains finish.
-            if stderr_reader.as_ref().is_some_and(|r| !r.is_finished())
-                || stdout_reader.as_ref().is_some_and(|r| !r.is_finished())
-            {
+            // Keep checking cancellation until the drain finishes.
+            if stderr_reader.as_ref().is_some_and(|r| !r.is_finished()) {
                 thread::sleep(Duration::from_millis(20));
                 continue;
             }
@@ -676,23 +649,7 @@ impl NixCli {
         };
         let stderr_result = join_progress_stderr(stderr_reader);
 
-        let stdout = match stdout_reader {
-            Some(reader) => match reader.join() {
-                Ok((bytes, Ok(_))) => bytes,
-                Ok((_bytes, Err(error))) => {
-                    return NixTaskResult::OperationalError(format!(
-                        "unable to capture Nix output: {error}"
-                    ));
-                }
-                Err(_) => {
-                    return NixTaskResult::OperationalError(
-                        "Nix output reader terminated unexpectedly".to_owned(),
-                    );
-                }
-            },
-            None => Vec::new(),
-        };
-        if log.write_all(&stdout).is_err() || log.flush().is_err() {
+        if log.flush().is_err() {
             return NixTaskResult::OperationalError("unable to retain Nix task output".to_owned());
         }
         if let Err(error) = stderr_result {
@@ -701,17 +658,12 @@ impl NixCli {
             ));
         }
         if status.success() {
-            NixTaskResult::Succeeded(stdout)
-        } else if let Some(code) = failure_code {
+            NixTaskResult::Succeeded(())
+        } else {
             NixTaskResult::Failed {
-                code: code.to_owned(),
+                code: failure_code.to_owned(),
                 message: format!("{failure_description} with {}", status_text(status)),
             }
-        } else {
-            NixTaskResult::OperationalError(format!(
-                "{failure_description} with {}",
-                status_text(status)
-            ))
         }
     }
 }
@@ -849,6 +801,7 @@ impl NixBackend for NixCli {
             "--apply".into(),
             projection.into(),
         ]);
+        let _projection = input::projection(&mut args)?;
         let drv =
             String::from_utf8(self.run_catalog_command(root, &args, "confirmation planning")?)
                 .map_err(|e| e.to_string())?;
@@ -908,10 +861,12 @@ impl NixBackend for NixCli {
         let canceled = || cancel.is_canceled();
         let _lease = (self.leases.eval(EvalKind::Profiling, &canceled))
             .ok_or("evaluation profiling canceled")?;
+        let mut args = projection_args(system, names, baseline);
+        let _projection = input::projection(&mut args)?;
         let output = profile_output(
             Command::new(&self.executable)
                 .current_dir(root)
-                .args(projection_args(system, names, baseline))
+                .args(args)
                 .arg("--no-eval-cache")
                 .env("NIX_SHOW_STATS", "1")
                 .env("NIX_SHOW_STATS_PATH", stats),
@@ -942,6 +897,7 @@ impl NixBackend for NixCli {
             "--apply".into(),
             projection.into(),
         ]);
+        let _projection = input::projection(&mut args)?;
         let bytes = self.run_catalog_command(root, &args, "hunt planning")?;
         let plans: Vec<(String, u64, String, String)> =
             serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
@@ -1034,7 +990,7 @@ impl NixBackend for NixCli {
         log_path: &Path,
         cancellation: CancellationToken,
     ) -> NixTaskResult<()> {
-        let result = match formatter {
+        match formatter {
             Some(formatter) => self.run_recorded_formatter(root, formatter, log_path, cancellation),
             None => self.run_logged_command(LoggedCommand {
                 program: None,
@@ -1042,17 +998,10 @@ impl NixBackend for NixCli {
                 args: &format_args(),
                 log_path,
                 cancellation,
-                capture_stdout: false,
-                failure_code: Some("NixFormatFailed"),
+                failure_code: "NixFormatFailed",
                 failure_description: "nix fmt failed",
                 progress: None,
             }),
-        };
-        match result {
-            NixTaskResult::Succeeded(_) => NixTaskResult::Succeeded(()),
-            NixTaskResult::Failed { code, message } => NixTaskResult::Failed { code, message },
-            NixTaskResult::Canceled => NixTaskResult::Canceled,
-            NixTaskResult::OperationalError(message) => NixTaskResult::OperationalError(message),
         }
     }
 
@@ -1101,7 +1050,9 @@ impl NixBackend for NixCli {
             if evaluated.is_empty() {
                 (false, Vec::new())
             } else {
-                let output = evaluate(&plan_args(system, &evaluated), "check catalog evaluation")?;
+                let mut args = plan_args(system, &evaluated);
+                let _projection = input::projection(&mut args)?;
+                let output = evaluate(&args, "check catalog evaluation")?;
                 let value: Value = serde_json::from_slice(&output)
                     .map_err(|error| format!("Nix returned invalid check catalog JSON: {error}"))?;
                 parse_plan(&value)?
@@ -1204,8 +1155,7 @@ impl NixBackend for NixCli {
             args: &args,
             log_path,
             cancellation,
-            capture_stdout: false,
-            failure_code: Some("NixBatchFailed"),
+            failure_code: "NixBatchFailed",
             failure_description: "batched Nix realization failed",
             progress: active.then_some(&collector),
         });
@@ -1338,9 +1288,10 @@ impl NixCli {
         }
         args.extend(derivations.iter().map(OsString::from));
         let output = if let Some(budget) = budget {
+            let input = bloomery_nix::installable_input(&mut args)?;
             let result = discovery_output(
                 Command::new(&self.executable).args(&args).current_dir(root),
-                None,
+                input,
                 budget,
             )?;
             if !result.status.success() {
@@ -1362,7 +1313,7 @@ impl NixCli {
     }
 
     /// Nix omits `path` for fixed-output derivations in `nix derivation show`.
-    /// Resolve those paths in one batched store query so cached outputs remain
+    /// Resolve those paths in bounded store queries so cached outputs remain
     /// measurable across large dependency closures.
     fn resolve_output_paths(
         &self,
@@ -1370,9 +1321,20 @@ impl NixCli {
         derivations: &[(String, usize)],
         budget: Option<&PushBudget>,
     ) -> Result<BTreeMap<String, Vec<String>>, String> {
-        if derivations.is_empty() {
-            return Ok(BTreeMap::new());
+        let mut resolved = BTreeMap::new();
+        // nix-store lacks --stdin. Keep counts aligned with each query.
+        for batch in derivations.chunks(64) {
+            resolved.extend(self.query_outputs(root, batch, budget)?);
         }
+        Ok(resolved)
+    }
+
+    fn query_outputs(
+        &self,
+        root: &Path,
+        derivations: &[(String, usize)],
+        budget: Option<&PushBudget>,
+    ) -> Result<BTreeMap<String, Vec<String>>, String> {
         let mut command = Command::new(&self.store_executable);
         command
             .arg("--query")
@@ -1770,12 +1732,6 @@ fn open_private_log(path: &Path) -> io::Result<File> {
         .open(path)?;
     restrict_to_owner(path)?;
     Ok(file)
-}
-
-fn join_stdout(
-    reader: Option<thread::JoinHandle<(Vec<u8>, io::Result<usize>)>>,
-) -> Option<Vec<u8>> {
-    reader.and_then(|reader| reader.join().ok().map(|(bytes, _)| bytes))
 }
 
 /// Continuously drain a Nix progress pipe into the retained log and parser.

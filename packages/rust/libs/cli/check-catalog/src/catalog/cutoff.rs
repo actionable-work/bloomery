@@ -17,11 +17,14 @@ impl NixCli {
         plan: &CheckPlan,
         cancel: &CancellationToken,
     ) -> Result<String, String> {
-        let run = |args: Vec<OsString>| {
+        let run = |mut args: Vec<OsString>| {
+            let input = bloomery_nix::installable_input(&mut args)?;
             let mut command = Command::new(&self.executable);
             command.current_dir(root).args(args);
-            let output = bloomery_nix::cancellable_output(&mut command, || cancel.is_canceled())
-                .map_err(|e| e.to_string())?;
+            let output = bloomery_nix::cancellable_input_output(&mut command, input, || {
+                cancel.is_canceled()
+            })
+            .map_err(|e| e.to_string())?;
             if !output.status.success() {
                 return Err(catalog_failure("output cutoff", &output));
             }

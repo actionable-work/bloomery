@@ -5,7 +5,7 @@ use bloomery_nix::{eval_base_args, evaluated_derivation, full_store_path, parse_
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 /// One discovered production package and its evaluated derivation.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,12 +65,17 @@ impl NixCli {
     }
 
     fn run(&self, root: &Path, args: &[OsString]) -> Result<std::process::Output, String> {
-        Command::new(&self.executable)
-            .args(args)
-            .current_dir(root)
-            .stdin(Stdio::null())
-            .output()
-            .map_err(|error| format!("unable to run nix: {error}"))
+        let mut args = args.to_vec();
+        let input = bloomery_nix::installable_input(&mut args)?;
+        let mut command = Command::new(&self.executable);
+        command.args(args).current_dir(root);
+        match input {
+            Some(data) => {
+                bloomery_nix::cancellable_input_output(&mut command, Some(data), || false)
+            }
+            None => command.output(),
+        }
+        .map_err(|error| format!("unable to run nix: {error}"))
     }
 }
 

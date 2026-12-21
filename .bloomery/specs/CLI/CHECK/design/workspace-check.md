@@ -61,6 +61,9 @@ formatter. Disable lockfile writes and updates for every Nix operation.
 
 ## Catalog evaluation
 
+Keep large projections in hash-pinned local files so pure evaluation measures
+the entire selection without placing it in arguments or environment variables.
+
 `bloomery check` reads each selected system's check catalog once per run,
 before formatting or planning, to validate selectors. When the flake exposes
 [`bloomeryCatalog.<system>`](../../../NIXLIB/FLAKE/design/output-contract.md#check-catalog),
@@ -153,6 +156,9 @@ failure details; pass/fail never depends on the localized block text. A check
 that failed only because a dependency failed retains that causal failed
 derivation path from the plan's dependency metadata, so `check details` can
 resolve a useful log.
+
+Stream large installable lists over stdin. Bound store queries that require
+positional paths and group their outputs within each batch.
 
 Use Nix's CLI directly without an external build scheduler. Use argument-safe
 subprocess invocation, not shell interpolation of attribute names or store

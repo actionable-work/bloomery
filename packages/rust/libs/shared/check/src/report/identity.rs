@@ -3,7 +3,7 @@ use bloomery_workspace::source::{MemoryTree, SourceTree, TreeIndex};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-pub(super) fn digest(bytes: &[u8]) -> String {
+pub fn digest(bytes: &[u8]) -> String {
     format!("sha256:{:x}", Sha256::digest(bytes))
 }
 

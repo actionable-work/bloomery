@@ -9,9 +9,9 @@ mod system;
 pub use failures::{FailureBlock, failure_blocks, log_hint_path, log_messages};
 pub use path_info::{PathEntry, PathInfo, parse_path_info, parse_valid_outputs};
 pub use store::{
-    batch_build_args, eval_base_args, evaluated_derivation, format_args, formatter_build_args,
-    full_store_path, is_store_path, metadata_args, parse_cannot_build, record_args,
-    valid_derivation_path, validity_args,
+    INLINE_BYTES, batch_build_args, eval_base_args, evaluated_derivation, format_args,
+    formatter_build_args, full_store_path, installable_input, is_store_path, metadata_args,
+    parse_cannot_build, record_args, valid_derivation_path, validity_args,
 };
 pub use system::{deduplicate_systems, host_nix_system, valid_system_name};
 
