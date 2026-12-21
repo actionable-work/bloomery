@@ -33,6 +33,7 @@ pub(crate) enum AssignedWork {
 pub(crate) struct NixRecord {
     pub(crate) action: String,
     pub(crate) id: Option<u64>,
+    pub(crate) parent: Option<u64>,
     pub(crate) kind: Option<u64>,
     pub(crate) fields: Vec<Value>,
     pub(crate) payload: Option<Value>,
@@ -101,6 +102,7 @@ fn parse_record(line: &[u8]) -> Option<NixRecord> {
     Some(NixRecord {
         action,
         id,
+        parent: value.get("parent").and_then(Value::as_u64),
         kind,
         fields,
         payload,
@@ -523,6 +525,55 @@ fn finish_assigned(state: &CollectorState, outcome: Finish) {
     }
 }
 
+pub enum BuilderOutput {
+    PlainText,
+    MissingActivity,
+    Captured(String),
+}
+
+/// Distinguish a silent builder from a batch without its activity.
+pub fn builder_output(bytes: &[u8], derivation: &str) -> BuilderOutput {
+    let mut active = std::collections::BTreeSet::new();
+    let mut captured = None;
+    let mut structured = false;
+    for line in bytes.split(|byte| *byte == b'\n') {
+        structured |= line.starts_with(b"@nix ");
+        let Some(record) = parse_record(line) else {
+            continue;
+        };
+        let Some(id) = record.id else {
+            continue;
+        };
+        match record.action.as_str() {
+            "start"
+                if record.kind == Some(BUILD_ACTIVITY)
+                    && record.first_string() == Some(derivation) =>
+            {
+                active.insert(id);
+                captured.get_or_insert_with(String::new);
+            }
+            "start" if record.parent.is_some_and(|parent| active.contains(&parent)) => {
+                active.insert(id);
+            }
+            "start" | "stop" => {
+                active.remove(&id);
+            }
+            "result" if record.kind == Some(BUILD_LOG_LINE) && active.contains(&id) => {
+                if let (Some(text), Some(line)) = (&mut captured, record.first_string()) {
+                    text.push_str(line);
+                    text.push('\n');
+                }
+            }
+            _ => {}
+        }
+    }
+    match captured {
+        Some(text) => BuilderOutput::Captured(text),
+        None if structured => BuilderOutput::MissingActivity,
+        None => BuilderOutput::PlainText,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{AssignedWork, InternalJsonParser, NixProgressCollector, NixRecord, parse_record};
@@ -879,6 +930,7 @@ mod tests {
             vec![NixRecord {
                 action: "start".to_owned(),
                 id: Some(7),
+                parent: None,
                 kind: Some(105),
                 fields: vec![serde_json::Value::String("/nix/store/a.drv".to_owned())],
                 payload: None,
