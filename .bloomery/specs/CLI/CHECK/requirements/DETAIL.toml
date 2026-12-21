@@ -273,7 +273,7 @@ design = "design/details.md#detail-stream-and-seek"
 
 [requirements.ears]
 type = "event"
-trigger = "details are first requested for a retained Nix store path without a snapshot"
+trigger = "details are first requested for a retained Nix store path without a snapshot or matching captured build activity"
 system = "bloomery check details"
 action = "load the derivation log and include it in the detail stream"
 
@@ -287,7 +287,7 @@ design = "design/details.md#detail-stream-and-seek"
 type = "unwanted_behavior"
 trigger = "a referenced Nix derivation log cannot be retrieved"
 system = "bloomery check details"
-action = "preserve captured Nix output and return an explanatory detail record"
+action = "preserve captured failure messages in the detail stream"
 
 [[requirements]]
 id = "CLI-CHECK-DETAIL-027"
@@ -396,3 +396,38 @@ title = "Budget rendered details"
 manual = false
 design = "design/details.md#expanded-failures"
 ears = { type = "ubiquitous", system = "bloomery check", action = "retain the newest complete records within an independent per-failure byte budget set by flag or configuration, defaulting to 64 KiB" }
+
+[[requirements]]
+id = "CLI-CHECK-DETAIL-041"
+title = "Isolate concurrent builder output"
+manual = false
+design = "design/details.md#detail-stream-and-seek"
+ears = { type = "ubiquitous", system = "expanded and retrieved Nix failure details", action = "select only captured log lines from the failed derivation's build activities and their descendants before pagination" }
+
+[[requirements]]
+id = "CLI-CHECK-DETAIL-042"
+title = "Explain silent builder failures"
+manual = false
+design = "design/details.md#detail-stream-and-seek"
+ears = { type = "event", trigger = "the failed derivation's captured build activity has no log lines", system = "expanded and retrieved Nix failure details", action = "state that the builder produced no output before failing" }
+
+[[requirements]]
+id = "CLI-CHECK-DETAIL-043"
+title = "Explain unavailable derivation logs"
+manual = false
+design = "design/details.md#detail-stream-and-seek"
+ears = { type = "unwanted_behavior", trigger = "a referenced Nix derivation log cannot be retrieved", system = "bloomery check details", action = "explain that logs may be disabled, remote, in another store or absent because substitution or a failed dependency prevented a local build" }
+
+[[requirements]]
+id = "CLI-CHECK-DETAIL-044"
+title = "Keep internal events out of failure details"
+manual = false
+design = "design/details.md#detail-stream-and-seek"
+ears = { type = "ubiquitous", system = "expanded and retrieved failure details", action = "exclude raw Nix event records even without an attributed derivation or progress display" }
+
+[[requirements]]
+id = "CLI-CHECK-DETAIL-045"
+title = "Identify the source of derivation output"
+manual = false
+design = "design/details.md#detail-stream-and-seek"
+ears = { type = "event", trigger = "details show a derivation log", system = "expanded and retrieved failure details", action = "name the derivation in the header and identify when it is a failing dependency" }

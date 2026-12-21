@@ -19,11 +19,7 @@ configured health-baseline path and whether write mode initialized it.
 A missing Git command or unavailable revision/status leaves the corresponding
 field null and does not fail the run. Working-tree state includes normal
 untracked files. When a selected check fails during batched realization, retain its derivation
-store path with the failure record. On `check details`, resolve that path with
-`nix log` once and retain its normalized output or unavailability result in a
-shared run-local derivation snapshot. Keep the batched realization output;
-failure to retrieve a referenced log does not hide retained details or change
-the failed-check outcome.
+store path with the failure record.
 
 Allocate a run before execution. Write an atomic completed manifest after
 execution; completed runs are immutable. Concurrent runs have distinct storage.
@@ -62,6 +58,24 @@ rerunning checks or builds. The first derivation-log retrieval may invoke
 errors. The run defaults to the latest completed run for this workspace.
 
 ## Detail stream and seek
+
+Use Nix's internal JSON logger for every batched build, including CI runs
+without progress. Retaining activity metadata and encoded builder lines grows
+the shared log even for quiet runs. Keep one complete log per batch so display
+limits do not discard early activity starts or output needed for later seeks.
+
+For expanded failures and `check details`, name the derivation in the header
+and identify a failing dependency. Match type 105 starts by exact derivation
+path. Select type 101 result lines from the active build and its descendants
+by parent ID in stream order. For a silent build, state that the builder
+produced no output before failing. Show the failure message for plan errors.
+Never display raw internal JSON.
+
+Without a matching activity, preserve captured messages and resolve the
+retained path with `nix log` once. Share the normalized log or unavailability
+result in a run-local snapshot. Logs may be disabled, on a remote builder or
+in another store. The derivation may not have been built in this run
+(substituted, or a dependency failed).
 
 Normalize captured Nix output and any on-demand derivation log into a stable
 UTF-8 detail stream with LF separators, replacement for invalid UTF-8, and

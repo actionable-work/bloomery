@@ -2690,7 +2690,19 @@ fn configured_caps_and_flag_overrides() {
     );
     let mut args = request();
     args.failure_details = Some(true);
-    let (_, bytes, _) = invoke(args.clone(), &root, &cache, &detail_backend(), false);
+    let captured = |first: &str| {
+        format!(
+            r#"@nix {{"action":"start","type":105,"id":7,"fields":["/nix/store/check.drv"]}}
+@nix {{"action":"result","type":101,"id":7,"fields":["{first}"]}}
+@nix {{"action":"result","type":101,"id":7,"fields":["second detail"]}}
+@nix {{"action":"result","type":101,"id":7,"fields":["third detail"]}}
+"#
+        )
+        .into_bytes()
+    };
+    let mut backend = detail_backend();
+    backend.log_contents = Some(captured("first detail"));
+    let (_, bytes, _) = invoke(args.clone(), &root, &cache, &backend, false);
     let text = String::from_utf8(bytes).unwrap();
     assert!(text.contains("--- f1 · "), "{text}");
     assert!(!text.contains("--- f2 · "), "{text}");
@@ -2713,12 +2725,11 @@ fn configured_caps_and_flag_overrides() {
         )),
         "{text}"
     );
-    assert!(text.contains("no fake log configured"), "{text}");
+    assert!(text.contains("third detail"), "{text}");
+    assert!(text.contains("Nix derivation log: /nix/store/check.drv"));
     args.failure_details_limit = std::num::NonZeroUsize::new(2);
     args.failure_details_lines = std::num::NonZeroUsize::new(40);
-    let mut backend = detail_backend();
-    backend.log_contents =
-        Some(format!("{}\nsecond detail\nthird detail\n", "a".repeat(300)).into_bytes());
+    backend.log_contents = Some(captured(&"a".repeat(300)));
     let (_, bytes, _) = invoke(args.clone(), &root, &cache, &backend, false);
     let text = String::from_utf8(bytes).unwrap();
     assert!(!text.contains(&"a".repeat(300)), "{text}");
@@ -2793,14 +2804,14 @@ details: `bloomery check details f1 --run {id}`
 built 0 · cached 0 · pending 1 · total 1
 
 --- f1 · nix:x86_64-linux:alpha ---
-run {id} · f1 · failed BuildFailed · records 1–5 of 5
+run {id} · f1 · failed BuildFailed · records 1–4 of 4
 check: nix:x86_64-linux:alpha
 build failed
+Nix derivation log: /nix/store/check.drv
 first detail
 second detail
 third detail
-Nix derivation log: /nix/store/check.drv
-Nix derivation log unavailable: no fake log configured for /nix/store/check.drv
+Nix derivation log unavailable: no fake log configured for /nix/store/check.drv. Logs may be disabled, on a remote builder or in another store. The derivation may not have been built in this run (substituted, or a dependency failed).
 "
         )
     );

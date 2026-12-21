@@ -661,9 +661,10 @@ fn production_batch_retains_sibling_success_causal_failure_and_log() {
         offset: None,
         limit: 100,
     }));
-    let (status, stdout, _) = invoke(args, &root, &cache, &backend, true);
+    let (status, stdout, _) = invoke(args, &root, &cache, &backend, false);
     assert_eq!(status, ExitCode::SUCCESS);
     assert!(String::from_utf8_lossy(&stdout).contains("full causal builder log"));
+    assert!(String::from_utf8_lossy(&stdout).contains(&format!("Failing dependency: {fail}")));
     script.verify().unwrap();
 }
 

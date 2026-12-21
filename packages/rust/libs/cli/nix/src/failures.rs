@@ -18,15 +18,17 @@ pub struct FailureBlock {
 pub fn log_messages(text: &str) -> String {
     let mut extracted = String::new();
     for line in text.lines() {
-        if let Some(payload) = line.strip_prefix("@nix ")
-            && let Ok(value) = serde_json::from_str::<Value>(payload)
-            && let Some(message) = value.get("msg").and_then(Value::as_str)
-        {
+        if let Some(payload) = line.trim_start().strip_prefix("@nix ") {
+            let Ok(value) = serde_json::from_str::<Value>(payload) else {
+                continue;
+            };
+            let Some(message) = value.get("msg").and_then(Value::as_str) else {
+                continue;
+            };
             extracted.push_str(message);
-            extracted.push('\n');
-            continue;
+        } else {
+            extracted.push_str(line);
         }
-        extracted.push_str(line);
         extracted.push('\n');
     }
     extracted

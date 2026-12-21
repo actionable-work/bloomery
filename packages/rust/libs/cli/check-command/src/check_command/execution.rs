@@ -1961,12 +1961,7 @@ fn apply_nix_plan(
     }
     if let Some(error) = plan.output_error(inputs.valid) {
         outcome.outcome = Outcome::Failed;
-        failures.push(nix_plan_failure(
-            id,
-            &error,
-            inputs.batch_log.clone(),
-            failures.len(),
-        ));
+        failures.push(nix_plan_failure(id, &error, failures.len()));
         return;
     }
     let Some(derivation) = plan.derivation.as_ref() else {
@@ -1989,7 +1984,7 @@ fn apply_nix_plan(
             id,
             &cause,
             inputs.batch_log.clone(),
-            cause.derivation.clone(),
+            derivation,
             failures.len(),
         ));
         return;
@@ -2000,7 +1995,7 @@ fn apply_nix_plan(
             id,
             block,
             inputs.batch_log.clone(),
-            derivation.clone(),
+            derivation,
             failures.len(),
         ));
         return;
@@ -2018,12 +2013,7 @@ fn apply_nix_plan(
                 "Outputs of {derivation} are missing after realization. Run the check again."
             ),
         };
-        failures.push(nix_plan_failure(
-            id,
-            &error,
-            inputs.batch_log.clone(),
-            failures.len(),
-        ));
+        failures.push(nix_plan_failure(id, &error, failures.len()));
         Outcome::Failed
     } else {
         Outcome::NotRun
@@ -2033,7 +2023,6 @@ fn apply_nix_plan(
 fn nix_plan_failure(
     id: &str,
     error: &super::catalog::PlanError,
-    batch_log: Option<String>,
     occurrence: usize,
 ) -> FailureDraft {
     FailureDraft {
@@ -2043,7 +2032,7 @@ fn nix_plan_failure(
         location: None,
         message: error.message.clone(),
         notes: Vec::new(),
-        log: batch_log,
+        log: None,
         nix_log: None,
         focus_tail: false,
         occurrence,
@@ -2054,13 +2043,14 @@ fn failure_from_block(
     check: &str,
     block: &super::catalog::FailureBlock,
     log: Option<String>,
-    nix_log: String,
+    check_derivation: &str,
     occurrence: usize,
 ) -> FailureDraft {
+    let drv = block.log_hint.as_ref().unwrap_or(&block.derivation);
     FailureDraft {
         check: check.to_owned(),
         code: block.code.clone(),
-        subject: None,
+        subject: (drv != check_derivation).then(|| drv.clone()),
         location: None,
         message: if block.message.is_empty() {
             "Nix check failed".to_owned()
@@ -2069,7 +2059,7 @@ fn failure_from_block(
         },
         notes: block.excerpt.clone(),
         log,
-        nix_log: block.log_hint.clone().or(Some(nix_log)),
+        nix_log: Some(drv.clone()),
         focus_tail: true,
         occurrence,
     }

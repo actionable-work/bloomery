@@ -930,6 +930,10 @@ fn details_document(page: &DetailPage<'_>, offset: usize, count: usize) -> Value
         "next": (end < page.records.len()).then_some(end),
         "metadata_truncated": check_truncated || code_truncated || message_truncated,
     });
+    if let Some(drv) = &page.failure.nix_log {
+        document["derivation"] = json!(safe_field(drv, 512));
+        document["dependency"] = json!(page.failure.subject.as_ref() == Some(drv));
+    }
     if let Some(location) = &page.failure.location {
         let mut location_value = Map::new();
         location_value.insert(
@@ -1011,6 +1015,14 @@ fn render_details(page: &DetailPage<'_>, offset: usize, count: usize) -> String 
         safe_field(&page.failure.check, 512),
         safe_field(&page.failure.message, 1024),
     );
+    if let Some(drv) = &page.failure.nix_log {
+        let label = if page.failure.subject.as_ref() == Some(drv) {
+            "Failing dependency"
+        } else {
+            "Nix derivation log"
+        };
+        output.push_str(&format!("{label}: {}\n", safe_field(drv, 512)));
+    }
     if let Some(location) = &page.failure.location {
         output.push_str("location: ");
         output.push_str(&safe_field(&location.path, 512));

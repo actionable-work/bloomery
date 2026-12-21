@@ -5,12 +5,14 @@ use bloomery_check_support::private_file::{private_open_options, restrict_to_own
 use bloomery_check_support::progress::ProgressSink;
 use bloomery_daemon_client::Leases;
 use bloomery_daemon_client::protocol::EvalKind;
+pub use bloomery_nix::log_messages;
 use bloomery_nix::{
     batch_build_args, eval_base_args, evaluated_derivation, format_args, formatter_build_args,
     group_output_paths, metadata_args, nix_start_error, parse_valid_outputs, record_args,
     status_text, valid_derivation_path, validity_args,
 };
 use bloomery_nix_progress::NixProgressCollector;
+pub use bloomery_nix_progress::{BuilderOutput, builder_output};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};
@@ -855,7 +857,7 @@ impl NixBackend for NixCli {
         }
         let (_lease, jobs) = self.leases.hold();
         let mut args = batch_build_args(&[drv], true, None, jobs);
-        args.extend(["--log-format".into(), "internal-json".into(), "-L".into()]);
+        args.extend(["--log-format".into(), "internal-json".into()]);
         let output = self.run_catalog_output(root, &args, "binary confirmation")?;
         if !output.status.success() {
             return Err(format!("confirmation failed for {id} {selector}"));
@@ -1195,10 +1197,7 @@ impl NixBackend for NixCli {
         if options.rebuild {
             args.push("--rebuild".into());
         }
-        if active {
-            args.push(OsString::from("--log-format"));
-            args.push(OsString::from("internal-json"));
-        }
+        args.extend(["--log-format".into(), "internal-json".into()]);
         let result = self.run_logged_command(LoggedCommand {
             program: None,
             root,
@@ -1675,7 +1674,7 @@ pub fn parse_nix_id(id: &str) -> Option<(&str, &str)> {
 pub fn nix_log_store_path(output: &[u8]) -> Option<String> {
     let text = String::from_utf8_lossy(output);
     bloomery_nix::log_hint_path(&bloomery_check_support::details::normalize_display_text(
-        &text,
+        &log_messages(&text),
     ))
 }
 

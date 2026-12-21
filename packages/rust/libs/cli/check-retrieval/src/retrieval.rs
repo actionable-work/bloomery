@@ -1,4 +1,4 @@
-use bloomery_check_catalog::catalog::NixBackend;
+use bloomery_check_catalog::catalog::{BuilderOutput, NixBackend, builder_output, log_messages};
 use bloomery_check_output::{
     output::{self, DetailPage},
     render::{report_error, write_page},
@@ -291,7 +291,25 @@ fn detail_records(
                 path.display()
             )
         })?;
-        normalize_display_bytes(&bytes)
+        match failure
+            .nix_log
+            .as_deref()
+            .map(|drv| builder_output(&bytes, drv))
+        {
+            Some(BuilderOutput::Captured(text)) if text.is_empty() => {
+                return Ok(vec![
+                    "the builder produced no output before failing".to_owned(),
+                ]);
+            }
+            Some(BuilderOutput::Captured(text)) => {
+                return Ok(normalize_display_bytes(text.as_bytes()));
+            }
+            Some(BuilderOutput::PlainText) => normalize_display_bytes(&bytes),
+            Some(BuilderOutput::MissingActivity) | None => {
+                let messages = log_messages(&String::from_utf8_lossy(&bytes));
+                normalize_display_bytes(messages.as_bytes())
+            }
+        }
     } else {
         display_records(&diagnostic_detail_text(
             &failure.code,
@@ -301,15 +319,14 @@ fn detail_records(
         ))
     };
     if let Some(nix_log) = &failure.nix_log {
-        records.extend(display_records(&format!("Nix derivation log: {nix_log}")));
         let derivation_records = store::retain_derivation_records(directory, nix_log, || {
             match backend.read_derivation_log(root, nix_log) {
                 Ok(log) => normalize_display_bytes(&log),
-                Err(error) => {
-                    display_records(&bloomery_check_support::details::normalize_display_text(
-                        &format!("Nix derivation log unavailable: {error}"),
-                    ))
-                }
+                Err(error) => display_records(
+                    &bloomery_check_support::details::normalize_display_text(&format!(
+                        "Nix derivation log unavailable: {error}. Logs may be disabled, on a remote builder or in another store. The derivation may not have been built in this run (substituted, or a dependency failed)."
+                    )),
+                ),
             }
         })?;
         records.extend(derivation_records);

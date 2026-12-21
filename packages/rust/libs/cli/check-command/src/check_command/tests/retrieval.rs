@@ -192,7 +192,8 @@ fn concurrent_alias_retrieval_freezes_one_shared_derivation_log_snapshot() {
     });
     assert_eq!(backend.nix_log_requests.load(Ordering::SeqCst), 1);
     assert_eq!(pages.0["result"]["records"], pages.1["result"]["records"]);
-    assert_eq!(pages.0["result"]["total"], 82);
+    assert_eq!(pages.0["result"]["total"], 81);
+    assert_eq!(pages.0["result"]["derivation"], store_path);
     backend
         .nix_logs
         .lock()
@@ -374,6 +375,69 @@ fn retrieval_pages_failures_and_details_without_reexecuting_work() {
     let _ = fs::remove_dir_all(cache);
 }
 
+fn missing_activity_log(drv: &str) -> Vec<u8> {
+    let msg = format!("For full logs, run: nix log {drv}\noriginal build output");
+    let record = serde_json::json!({"action": "msg", "msg": msg});
+    format!(
+        r#"@nix {{"action":"start","type":105,"id":1,"fields":["/nix/store/other.drv"]}}
+@nix {{"action":"result","type":101,"id":1,"fields":["unrelated"]}}
+@nix {record}
+"#
+    )
+    .into_bytes()
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DETAIL-044"))]
+fn ci_plan_failure_omits_the_batch_stream_without_progress() {
+    use crate::check_command::interrupt::InterruptFlag;
+    use crate::check_command::test_support::invoke_with_terminal;
+
+    let (root, cache) = fixture(true);
+    let backend = FakeNix {
+        names: vec!["broken".into(), "other".into()],
+        plan_eval_failures: vec!["broken".into()],
+        log_contents: Some(missing_activity_log("/nix/store/other.drv")),
+        ..FakeNix::default()
+    };
+    let (status, stdout, stderr) = invoke_with_terminal(
+        request(),
+        &root,
+        &cache,
+        &backend,
+        false,
+        InterruptFlag::new(),
+        bloomery_cli_output::TerminalFacts {
+            ci: Some("true".into()),
+            progress_interval: Some("0".into()),
+            ..Default::default()
+        },
+    );
+    assert_eq!(status, std::process::ExitCode::FAILURE);
+    let text = String::from_utf8(stdout).unwrap();
+    assert!(text.contains("--- f1 · "));
+    assert!(text.contains("attribute evaluation failed for broken"));
+    assert!(!text.contains("@nix"));
+    assert!(!text.contains("original build output"));
+    assert!(!String::from_utf8_lossy(&stderr).contains("@nix"));
+    assert!(!String::from_utf8_lossy(&stderr).contains("progress:"));
+    let mut args = request();
+    args.operation = Some(CheckOperation::Details(DetailsArgs {
+        failure: "f1".into(),
+        run: None,
+        offset: None,
+        limit: 40,
+    }));
+    let (status, page, _) = invoke(args, &root, &cache, &backend, true);
+    assert_eq!(status, std::process::ExitCode::SUCCESS);
+    let page = String::from_utf8(page).unwrap();
+    assert!(page.contains("attribute evaluation failed for broken"));
+    assert!(!page.contains("@nix"));
+    assert!(!page.contains("original build output"));
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(cache).unwrap();
+}
+
 #[test]
 #[cfg_attr(any(), bloomery("CLI-CHECK-DETAIL-025"))]
 fn detail_retrieval_loads_a_retained_nix_log_on_demand() {
@@ -385,7 +449,7 @@ fn detail_retrieval_loads_a_retained_nix_log_on_demand() {
             code: "NixCheckFailed".to_owned(),
             message: "build failed".to_owned(),
         }),
-        log_contents: Some(format!("For full logs, run: nix log {store_path}\n").into_bytes()),
+        log_contents: Some(missing_activity_log(store_path)),
         nix_logs: Mutex::new(BTreeMap::from([(
             store_path.to_owned(),
             Ok(b"full derivation log: missing requirement\n".to_vec()),
@@ -424,12 +488,15 @@ fn detail_retrieval_loads_a_retained_nix_log_on_demand() {
         .collect::<Vec<_>>()
         .join("\n");
     assert!(records.contains("full derivation log: missing requirement"));
+    assert!(!records.contains("@nix"));
+    assert!(!records.contains("unrelated"));
     let _ = fs::remove_dir_all(root);
     let _ = fs::remove_dir_all(cache);
 }
 
 #[test]
 #[cfg_attr(any(), bloomery("CLI-CHECK-DETAIL-026"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DETAIL-043"))]
 #[cfg_attr(any(), bloomery("CLI-CHECK-DETAIL-027"))]
 fn an_unavailable_nix_log_preserves_captured_failure_details() {
     let (root, cache) = fixture(true);
@@ -440,10 +507,7 @@ fn an_unavailable_nix_log_preserves_captured_failure_details() {
             code: "NixCheckFailed".to_owned(),
             message: "build failed".to_owned(),
         }),
-        log_contents: Some(
-            format!("For full logs, run: nix log {store_path}\noriginal build output\n")
-                .into_bytes(),
-        ),
+        log_contents: Some(missing_activity_log(store_path)),
         nix_logs: Mutex::new(BTreeMap::from([(
             store_path.to_owned(),
             Err("store log is unavailable".to_owned()),
@@ -479,6 +543,10 @@ fn an_unavailable_nix_log_preserves_captured_failure_details() {
         .collect::<Vec<_>>()
         .join("\n");
     assert!(records.contains("original build output"));
+    assert!(!records.contains("@nix"));
+    assert!(!records.contains("unrelated"));
+    assert!(records.contains("not have been built in this run"));
+    assert!(records.contains("substituted, or a dependency failed"));
     assert!(records.contains("Nix derivation log unavailable: store log is unavailable"));
     backend
         .nix_logs
@@ -521,4 +589,71 @@ fn retrieval_rejects_missing_runs_and_preserves_only_safe_display_records() {
     assert_eq!(error["error"]["code"], "RetrievalError");
     let _ = fs::remove_dir_all(root);
     let _ = fs::remove_dir_all(cache);
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DETAIL-041"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DETAIL-045"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DETAIL-042"))]
+fn expanded_and_retrieved_details_isolate_concurrent_builders() {
+    let (root, cache) = fixture(true);
+    let log = br#"@nix {"action":"start","type":105,"id":7,"fields":["/nix/store/alpha.drv"]}
+@nix {"action":"start","type":105,"id":8,"fields":["/nix/store/beta.drv"]}
+@nix {"action":"start","type":105,"id":9,"fields":["/nix/store/other.drv"]}
+@nix {"action":"result","type":101,"id":7,"fields":["first line"]}
+@nix {"action":"result","type":101,"id":9,"fields":["unrelated"]}
+@nix {"action":"result","type":110,"id":8,"fields":["unrelated status"]}
+@nix {"action":"start","id":10,"parent":7,"type":10113}
+@nix {"action":"start","id":11,"parent":10,"type":0}
+@nix {"action":"result","type":101,"id":11,"fields":["nested line"]}
+@nix {"action":"stop","id":11}
+@nix {"action":"result","type":101,"id":11,"fields":["unrelated late child"]}
+@nix {"action":"stop","id":10}
+@nix {"action":"result","type":101,"id":7,"fields":["second line"]}
+@nix {"action":"stop","id":7}
+@nix {"action":"result","type":101,"id":7,"fields":["unrelated late line"]}
+@nix {"action":"result","type":101,"id":9,"fields":["unrelated tail"]}
+"#;
+    let backend = FakeNix {
+        names: vec!["alpha".into(), "beta".into()],
+        unique_derivations: true,
+        realization_result: Some(NixTaskResult::Failed {
+            code: "NixCheckFailed".into(),
+            message: "builder failed with exit code 1".into(),
+        }),
+        log_contents: Some(log.to_vec()),
+        ..FakeNix::default()
+    };
+    let mut args = request();
+    args.failure_details = Some(true);
+    let (status, stdout, _) = invoke(args, &root, &cache, &backend, false);
+    assert_eq!(status, std::process::ExitCode::FAILURE);
+    let text = String::from_utf8(stdout).unwrap();
+    let silent = "the builder produced no output before failing";
+    assert!(text.contains(
+        "Nix derivation log: /nix/store/alpha.drv\nfirst line\nnested line\nsecond line"
+    ));
+    assert!(text.contains(&format!(
+        "Nix derivation log: /nix/store/beta.drv\n{silent}"
+    )));
+    assert!(!text.contains("unrelated"));
+    for (failure, expected) in [
+        ("f1", vec!["first line", "nested line", "second line"]),
+        ("f2", vec![silent]),
+    ] {
+        let mut args = request();
+        args.operation = Some(CheckOperation::Details(DetailsArgs {
+            failure: failure.into(),
+            run: None,
+            offset: None,
+            limit: 40,
+        }));
+        let (status, bytes, _) = invoke(args, &root, &cache, &backend, true);
+        assert_eq!(status, std::process::ExitCode::SUCCESS);
+        let details: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(details["result"]["records"], serde_json::json!(expected));
+    }
+    assert_eq!(backend.nix_log_requests.load(Ordering::SeqCst), 0);
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(cache).unwrap();
 }
