@@ -133,3 +133,14 @@ Health update explicitly publishes reviewed floors from a retained report. See
 realizes the selected production packages and reports their output store paths.
 Retrieval never executes tests or builds. Config commands are specified
 separately by [CONFIG](../../CONFIG/README.md).
+
+## Daemon benchmark
+
+`bloomery bench daemon` compares concurrent synthetic checks on Linux.
+Reject existing output directories. Refuse overlapping checks and load above
+one quarter of available cores unless forced. Use fresh derivations for each
+check and a private socket for coordinated runs. Record elapsed times, CPU
+utilization, CPU and I/O pressure and sampled queue delay in TOML.
+Warm shared inputs before paired runs. Include the revision, Nix version,
+UTC date and starting load. Resolve packaged fixtures independently of the
+working directory.

@@ -54,17 +54,16 @@ request identifiers, as the protocol requires.
 
 ## Grants and explicit parallelism
 
-An admitted build lease carries granted job slots `k`. The client passes
-`--max-jobs k` explicitly on the invocation's command line. Nix gives
-command-line settings precedence over `nix.conf`, so the grant reaches the
-build through Nix itself even for a client whose Nix configuration the daemon
-neither controls nor trusts, such as a CI container that ships without a
-`nix.conf`.
-Each invocation asks for the run's job count — `bloomery check --jobs`, else
-the machine's available parallelism. Without a grant — no daemon configured,
-or the daemon unreachable or lost — the client passes no `--max-jobs`, so the
-user's Nix configuration applies unchanged, including `max-jobs = 0` on a
-host that builds only on remote builders.
+A confirmation requests one slot. Hunts count distinct variants with built
+inputs. Primary, short, cutoff and `bloomery build` batches count distinct
+unbuilt derivations in the input closure, stopping at realized outputs.
+Request at least one slot and at most the job limit. When the planner lacks
+complete closure metadata, request the job limit, which defaults to available
+parallelism. For a grant of `k` slots pass `--max-jobs k` and set `--cores` to
+the smaller of a positive configured `cores` and
+`max(1, available_parallelism / k)` using integer division. A container can
+expose fewer CPUs than the host daemon sees. Nix applies both settings even
+for untrusted clients. Other stores and remote builders may differ. Without a grant omit both flags.
 
 The lease covers the whole batched invocation; per-derivation concurrency
 inside it stays governed by Nix. When a batch completes, the lane releases the
@@ -139,3 +138,14 @@ the scheduler, the formatter gate, and exit codes. Retrieval subcommands
 nothing and do not admit. `bloomery disk` realizes nothing and does not admit.
 The admission library is command-agnostic so later commands adopt it without a
 protocol change.
+
+## Partial grants
+
+When a grant falls below jobs, take nine roots per slot initially and three
+per slot on renewal. Fold a single trailing root into the previous chunk. Request the
+next grant while the first chunk runs, with at most two invocations and
+one outstanding acquisition per batch. Request jobs for the remainder
+because shared dependencies make its unbuilt count unknown. Merge separate
+logs in root order. Retain structured builder output per derivation even
+when progress is hidden. Stop scheduling on fail-fast and retain earlier failures
+when continuing.

@@ -61,23 +61,29 @@ fn a_run_registers_at_start_and_releases_everything_when_it_ends() {
 #[test]
 #[cfg_attr(any(), bloomery("CLI-DAEMON-CLIENT-003"))]
 #[cfg_attr(any(), bloomery("CLI-DAEMON-CLIENT-010"))]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-CLIENT-023"))]
 fn each_batch_holds_a_fresh_build_lease_and_passes_its_granted_jobs() {
-    use crate::check_command::catalog::{BatchOptions, CheckPlan, NixBackend};
+    use crate::check_command::catalog::{
+        BatchOptions, BuilderOutput, CheckPlan, NixBackend, builder_output,
+    };
     use crate::check_command::interrupt::{CancellationToken, InterruptFlag};
     use crate::check_command::progress::ProgressSink;
     use crate::check_command::test_support::fixture;
     use crate::check_command::test_support::subprocess::NixFixture;
     use crate::check_command::tests::nix_cli::build_args;
 
-    const DRV: &str = "/nix/store/shared.drv";
+    let names = (0..15)
+        .map(|i| format!("/nix/store/root-{i}.drv"))
+        .collect::<Vec<_>>();
+    let drvs = names.iter().map(String::as_str).collect::<Vec<_>>();
     let path = std::env::temp_dir().join(format!("bcb-{}.sock", std::process::id()));
     let listener = Listener::bind(&path).expect("bind");
     let (log, shutdown) = (Recording::default(), Shutdown::new());
     let server = {
         let (log, shutdown) = (log.clone(), shutdown.clone());
-        // The machine has two job slots; the run asks for five per batch.
+        // The machine has one job slot; the run allows five per batch.
         let config = DaemonConfig {
-            max_build_jobs: 2,
+            max_build_jobs: 1,
             ..DaemonConfig::default()
         };
         std::thread::spawn(move || {
@@ -92,9 +98,28 @@ fn each_batch_holds_a_fresh_build_lease_and_passes_its_granted_jobs() {
     };
     let (root, _) = fixture(true);
     let mut script = NixFixture::new(&root);
-    for _ in 0..2 {
-        script.expect(&build_args(&[DRV], false, false, Some("2")), "");
+    let config = script.expect(&["config".into(), "show".into(), "cores".into()], "");
+    std::fs::write(config.join("status"), "1").unwrap();
+    for (index, chunk) in [&drvs[..9], &drvs[9..12], &drvs[12..]]
+        .into_iter()
+        .enumerate()
+    {
+        let call = script.expect(&build_args(chunk, false, false, Some("1")), "");
+        let drv = chunk[0];
+        let output = format!(
+            r#"@nix {{"action":"start","id":1,"type":105,"fields":["{drv}"]}}
+@nix {{"action":"result","id":1,"type":101,"fields":["wave {index}"]}}
+@nix {{"action":"stop","id":1}}
+"#
+        );
+        std::fs::write(call.join("stderr"), output).unwrap();
+        if index == 0 {
+            std::fs::write(call.join("status"), "1").unwrap();
+        }
     }
+    let mut recursive = vec!["derivation".into(), "show".into(), "--recursive".into()];
+    recursive.extend(names.clone());
+    script.expect(&recursive, "{}");
     let options = ClientOptions::new(path.clone(), run_identity(&root));
     let admission = Admission::new(options, Arc::new(|message: &str| panic!("{message}")));
     let backend = script
@@ -102,30 +127,38 @@ fn each_batch_holds_a_fresh_build_lease_and_passes_its_granted_jobs() {
         .with_leases(Leases::new(admission.clone(), Some(5)));
     let (sender, _receiver) = std::sync::mpsc::channel();
     let progress = ProgressSink::new(sender, false).with_run_start(Instant::now());
-    let plans = [CheckPlan {
-        cutoff: None,
-        attribute: "one".into(),
-        derivation: Some(DRV.into()),
-        eval_error: None,
-        outputs: vec!["/nix/store/shared-out".into()],
-    }];
-    for batch in 0..2 {
-        let result = backend.realize_batch(
-            &root,
-            &plans,
-            BatchOptions {
-                fail_fast: false,
-                rebuild: false,
-            },
-            &root.join(format!("batch-{batch}.log")),
-            CancellationToken::new(InterruptFlag::new()),
-            &progress,
-        );
-        assert!(result.operational_error.is_none(), "{result:?}");
+    let plans = drvs
+        .iter()
+        .map(|&drv| CheckPlan {
+            cutoff: None,
+            attribute: "one".into(),
+            derivation: Some(drv.into()),
+            eval_error: None,
+            outputs: vec!["/nix/store/shared-out".into()],
+        })
+        .collect::<Vec<_>>();
+
+    let result = backend.realize_batch(
+        &root,
+        &plans,
+        BatchOptions {
+            unbuilt: None,
+            fail_fast: false,
+            rebuild: false,
+        },
+        &root.join("batch.log"),
+        CancellationToken::new(InterruptFlag::new()),
+        &progress,
+    );
+    assert!(result.operational_error.is_none(), "{result:?}");
+    let retained = std::fs::read_to_string(root.join("batch.log")).unwrap();
+    for (index, drv) in [drvs[0], drvs[9], drvs[12]].into_iter().enumerate() {
+        let BuilderOutput::Captured(text) = builder_output(retained.as_bytes(), drv) else {
+            panic!("missing builder output for {drv}");
+        };
+        assert_eq!(text, format!("wave {index}\n"));
     }
-    script
-        .verify()
-        .expect("both batches passed the granted --max-jobs 2");
+    script.verify().expect("each invocation used its grant");
     admission.close();
     // The daemon logs the last release on its own thread; stop it only after.
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -134,7 +167,7 @@ fn each_batch_holds_a_fresh_build_lease_and_passes_its_granted_jobs() {
         .iter()
         .filter(|event| event.decision == Decision::Released)
         .count()
-        < 2
+        < 3
     {
         assert!(Instant::now() < deadline, "the last release never arrived");
         std::thread::sleep(Duration::from_millis(2));
@@ -148,15 +181,13 @@ fn each_batch_holds_a_fresh_build_lease_and_passes_its_granted_jobs() {
         .filter(|event| event.lease_kind.is_some() || event.decision == Decision::Released)
         .map(|event| (event.decision, event.slots))
         .collect::<Vec<_>>();
-    // Each batch acquires before it submits and releases when it completes.
+    let grants = decisions
+        .into_iter()
+        .filter(|(d, _)| matches!(d, Decision::Admitted | Decision::Released))
+        .collect::<Vec<_>>();
     assert_eq!(
-        decisions,
-        [
-            (Decision::Admitted, Some(2)),
-            (Decision::Released, Some(2)),
-            (Decision::Admitted, Some(2)),
-            (Decision::Released, Some(2)),
-        ]
+        grants,
+        [(Decision::Admitted, Some(1)), (Decision::Released, Some(1))].repeat(3)
     );
 }
 

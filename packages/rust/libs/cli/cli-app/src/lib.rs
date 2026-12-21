@@ -6,6 +6,7 @@ use bloomery_cli_output as output;
 use bloomery_cli_parser::{ParseError, ParseErrorKind, parse_from};
 use bloomery_cli_types::{
     CliCommand, CliInvocation, ColorChoice, MISSING_FLAKE_MESSAGE, flake_present,
+    write_required_operation,
 };
 use bloomery_model::render_diagnostics;
 #[cfg(test)]
@@ -20,6 +21,7 @@ use commands::init::run_init_request;
 use commands::review::run_review_at;
 use commands::spec::run_spec_at;
 use commands::sync::run_sync_at;
+use output::{emit_json, report_runtime_error, write_json};
 use serde_json::Value;
 use std::ffi::OsString;
 use std::io::{self, Write};
@@ -125,6 +127,20 @@ fn run_invocation_at(
         CliCommand::Config(args) => {
             run_config_at(args, invocation.json_mode, color, root, stdout, stderr)
         }
+        CliCommand::BenchDaemon {
+            checks,
+            mode,
+            output,
+            force,
+        } => commands::bench::run(
+            checks,
+            &mode,
+            &output,
+            force,
+            invocation.json_mode,
+            stdout,
+            stderr,
+        ),
         CliCommand::Daemon(args) => {
             commands::daemon::run_daemon(args, invocation.json_mode, color, stdout, stderr)
         }
@@ -138,44 +154,6 @@ fn run_invocation_at(
             stderr,
         ),
     }
-}
-
-fn write_required_operation(command: &CliCommand) -> Option<String> {
-    use bloomery_cli_types::{CheckOperation, ConfigOperation, SpecOperation};
-    let writes = match command {
-        CliCommand::SkillExport { out, .. } => out.as_ref().map(|_| "skill export --out"),
-        CliCommand::Init(_) | CliCommand::Sync { .. } => Some(command.name()),
-        CliCommand::Config(args) => match &args.operation {
-            ConfigOperation::Set { .. }
-            | ConfigOperation::Unset { .. }
-            | ConfigOperation::Document
-            | ConfigOperation::Upgrade {
-                dry_run: false,
-                diff: false,
-            } => Some(args.operation.path()),
-            ConfigOperation::Get { .. }
-            | ConfigOperation::List { .. }
-            | ConfigOperation::Upgrade { .. } => None,
-        },
-        CliCommand::Spec(args) => match &args.operation {
-            SpecOperation::Add { .. }
-            | SpecOperation::Set { .. }
-            | SpecOperation::Remove { .. } => Some(args.operation.path()),
-            SpecOperation::List { .. }
-            | SpecOperation::Show { .. }
-            | SpecOperation::Trace { .. }
-            | SpecOperation::TraceReport { .. }
-            | SpecOperation::Candidates => None,
-        },
-        CliCommand::Check(args) => match &args.operation {
-            Some(operation @ CheckOperation::HealthUpdate(_)) => Some(operation.path()),
-            _ => None,
-        },
-        CliCommand::Build(_) | CliCommand::Disk(_) | CliCommand::Review | CliCommand::Daemon(_) => {
-            None
-        }
-    };
-    writes.map(|path| format!("bloomery {path}"))
 }
 
 fn report_usage_error(
@@ -385,7 +363,9 @@ fn run_workspace_command_at_with_mode(
         CliCommand::Init(_) => unreachable!("init is dispatched before workspace loading"),
         CliCommand::Sync { .. } => unreachable!("sync is dispatched before workspace loading"),
         CliCommand::Config(_) => unreachable!("config is dispatched before workspace loading"),
-        CliCommand::Daemon(_) => unreachable!("daemon is dispatched before workspace loading"),
+        CliCommand::BenchDaemon { .. } | CliCommand::Daemon(_) => {
+            unreachable!("daemon is dispatched before workspace loading")
+        }
     }
 }
 
@@ -405,56 +385,6 @@ fn run_workspace_command_from_current_dir(
         }
     };
     run_workspace_command_at(command, json_mode, color, &root, stdout, stderr)
-}
-
-/// Write a JSON document; on failure report `bloomery: unable to render JSON
-/// <subject>` on stderr and return the exit code the command should end with.
-fn emit_json(
-    stdout: &mut impl Write,
-    stderr: &mut impl Write,
-    value: &Value,
-    subject: &str,
-) -> Result<(), ExitCode> {
-    if write_json(stdout, value).is_err() {
-        let _ = writeln!(stderr, "bloomery: unable to render JSON {subject}");
-        return Err(ExitCode::from(1));
-    }
-    Ok(())
-}
-
-fn write_json(writer: &mut impl Write, value: &Value) -> io::Result<()> {
-    serde_json::to_writer_pretty(&mut *writer, value).map_err(io::Error::other)?;
-    writer.write_all(b"\n")
-}
-
-fn report_runtime_error(
-    command: &str,
-    message: &str,
-    json_mode: bool,
-    stdout: &mut impl Write,
-    stderr: &mut impl Write,
-) -> ExitCode {
-    if json_mode {
-        let document = output::error_envelope(
-            Some(command),
-            None,
-            output::Status::Error,
-            "RuntimeError",
-            "runtime",
-            message,
-            None,
-        );
-        if let Err(code) = emit_json(stdout, stderr, &document, "error") {
-            return code;
-        }
-    } else {
-        let _ = output::write_error(
-            stderr,
-            format_args!("bloomery: {message}"),
-            output::ColorMode::Auto,
-        );
-    }
-    ExitCode::from(1)
 }
 
 #[cfg(test)]

@@ -1,3 +1,5 @@
+mod logged;
+mod waves;
 use bloomery_check_support::client::PushBudget;
 use bloomery_check_support::interrupt::{CancellationToken, InterruptFlag};
 use bloomery_check_support::model::{Notice, valid_system_name};
@@ -13,6 +15,9 @@ use bloomery_nix::{
 };
 use bloomery_nix_progress::NixProgressCollector;
 pub use bloomery_nix_progress::{BuilderOutput, builder_output};
+#[cfg(test)]
+use logged::drain_progress_stderr;
+use logged::open_private_log;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};
@@ -240,11 +245,17 @@ pub struct BatchRealization {
 
 #[derive(Clone, Copy, Default)]
 pub struct BatchOptions {
+    pub unbuilt: Option<usize>,
     pub fail_fast: bool,
     pub rebuild: bool,
 }
 
-pub use bloomery_nix::{EvalCost, EvalSamples, Projection};
+pub use bloomery_nix::{EvalCost, EvalSamples, Projection, cores_per_job, parallelism_args};
+
+pub use bloomery_nix::unbuilt_closure;
+
+#[cfg(test)]
+mod closure_tests;
 
 pub use bloomery_check_support::model::HuntVariant;
 
@@ -394,6 +405,7 @@ pub trait NixBackend: Send + Sync {
 pub struct NixCli {
     stream: Option<(PlanListener, CancellationToken)>,
     executable: OsString,
+    cores: std::sync::Arc<std::sync::OnceLock<usize>>,
     store_executable: OsString,
     leases: Leases,
 }
@@ -405,6 +417,7 @@ impl Default for NixCli {
             executable: OsString::from("nix"),
             store_executable: OsString::from("nix-store"),
             leases: Leases::default(),
+            cores: Default::default(),
         }
     }
 }
@@ -422,6 +435,17 @@ struct LoggedCommand<'a> {
 }
 
 impl NixCli {
+    fn limits(&self, root: &Path, jobs: Option<u32>) -> Option<(u32, usize)> {
+        jobs.map(|k| {
+            (
+                k,
+                *self.cores.get_or_init(|| {
+                    bloomery_nix::configured_cores(&self.executable, root).unwrap_or_default()
+                }),
+            )
+        })
+    }
+
     pub fn with_executable(executable: impl Into<OsString>) -> Self {
         Self::with_executables(executable, "/missing/bloomery-nix-store-cli")
     }
@@ -435,6 +459,7 @@ impl NixCli {
             executable: executable.into(),
             store_executable: store_executable.into(),
             leases: Leases::default(),
+            cores: Default::default(),
         }
     }
 
@@ -548,123 +573,6 @@ impl NixCli {
             log.extend_from_slice(&output.stderr);
         }
         Ok(log)
-    }
-
-    fn run_logged_command(&self, command: LoggedCommand<'_>) -> NixTaskResult<()> {
-        let LoggedCommand {
-            program,
-            root,
-            args,
-            log_path,
-            cancellation,
-            failure_code,
-            failure_description,
-            progress,
-        } = command;
-        let mut log = match open_private_log(log_path) {
-            Ok(file) => file,
-            Err(error) => {
-                return NixTaskResult::OperationalError(format!(
-                    "unable to open retained task log: {error}"
-                ));
-            }
-        };
-        let collector = progress.cloned().filter(NixProgressCollector::is_active);
-
-        let mut command = match input::command(program.unwrap_or(&self.executable), args) {
-            Ok(command) => command,
-            Err(error) => return NixTaskResult::OperationalError(error),
-        };
-        command.current_dir(root);
-        let prepare = || -> io::Result<(Stdio, Stdio)> {
-            let stderr = if collector.is_some() {
-                Stdio::piped()
-            } else {
-                log.try_clone()?.into()
-            };
-            Ok((log.try_clone()?.into(), stderr))
-        };
-        match prepare() {
-            Ok((stdout, stderr)) => {
-                command.stdout(stdout).stderr(stderr);
-            }
-            Err(error) => {
-                return NixTaskResult::OperationalError(format!(
-                    "unable to prepare retained task log: {error}"
-                ));
-            }
-        }
-
-        let mut child = match bloomery_nix::OwnedCommand::spawn(&mut command) {
-            Ok(child) => child,
-            Err(error) => {
-                return NixTaskResult::OperationalError(nix_start_error("task", error));
-            }
-        };
-
-        let stderr_reader = match (collector, child.stderr()) {
-            (Some(collector), Some(pipe)) => match log.try_clone() {
-                Ok(log_for_stderr) => Some(thread::spawn(move || {
-                    drain_progress_stderr(pipe, log_for_stderr, &collector)
-                })),
-                Err(error) => {
-                    child.terminate();
-                    return NixTaskResult::OperationalError(format!(
-                        "unable to prepare retained task log: {error}"
-                    ));
-                }
-            },
-            _ => None,
-        };
-
-        let status = loop {
-            if cancellation.is_canceled() {
-                child.terminate();
-                let stderr_result = join_progress_stderr(stderr_reader);
-                let _ = log.flush();
-                if let Err(error) = stderr_result {
-                    return NixTaskResult::OperationalError(format!(
-                        "unable to retain Nix task log: {error}"
-                    ));
-                }
-                return NixTaskResult::Canceled;
-            }
-            // A grandchild may still hold a pipe after its parent exits.
-            // Keep checking cancellation until the drain finishes.
-            if stderr_reader.as_ref().is_some_and(|r| !r.is_finished()) {
-                thread::sleep(Duration::from_millis(20));
-                continue;
-            }
-            match child.try_wait() {
-                Ok(Some(status)) => break status,
-                Ok(None) => thread::sleep(Duration::from_millis(20)),
-                Err(error) => {
-                    child.terminate();
-                    let _ = join_progress_stderr(stderr_reader);
-                    return NixTaskResult::OperationalError(format!(
-                        "unable to wait for Nix task: {error}"
-                    ));
-                }
-            }
-        };
-        let stderr_result = join_progress_stderr(stderr_reader);
-
-        if log.flush().is_err() {
-            return NixTaskResult::OperationalError("unable to retain Nix task output".to_owned());
-        }
-        if let Err(error) = stderr_result {
-            return NixTaskResult::OperationalError(format!(
-                "unable to retain Nix task log: {error}"
-            ));
-        }
-        if status.success() {
-            NixTaskResult::Succeeded(())
-        } else {
-            NixTaskResult::Failed {
-                code: failure_code.to_owned(),
-                message: format!("{failure_description} with {}", status_text(status)),
-            }
-        }
     }
 }
 
@@ -808,8 +716,8 @@ impl NixBackend for NixCli {
         if !valid_derivation_path(&drv) {
             return Err("invalid confirmation derivation".into());
         }
-        let (_lease, jobs) = self.leases.hold();
-        let mut args = batch_build_args(&[drv], true, None, jobs);
+        let (_lease, jobs) = self.leases.hold(std::slice::from_ref(&drv));
+        let mut args = batch_build_args(&[drv], true, None, self.limits(root, jobs));
         args.extend(["--log-format".into(), "internal-json".into()]);
         let output = self.run_catalog_output(root, &args, "binary confirmation")?;
         if !output.status.success() {
@@ -908,8 +816,8 @@ impl NixBackend for NixCli {
             if !paths.iter().all(|path| valid_derivation_path(path)) {
                 return Err("invalid hunting derivation".into());
             }
-            let (lease, jobs) = self.leases.hold();
-            let args = batch_build_args(&paths, false, None, jobs);
+            let (lease, jobs) = self.leases.hold(&paths);
+            let args = batch_build_args(&paths, false, None, self.limits(root, jobs));
             let output = self.run_catalog_output(root, &args, "hunt builds")?;
             drop(lease);
             let valid = if output.status.success() {
@@ -1125,47 +1033,29 @@ impl NixBackend for NixCli {
             return BatchRealization::default();
         }
         let collector = NixProgressCollector::new(progress.clone());
-        let active = collector.is_active();
         if progress.is_enabled() {
             let mut metadata = progress.output_metadata();
             for plan in plans {
-                for output in &plan.outputs {
-                    if let Some(derivation) = &plan.derivation {
-                        metadata.insert(output.clone(), derivation.clone());
-                    }
-                }
+                let Some(drv) = &plan.derivation else {
+                    continue;
+                };
+                metadata.extend(plan.outputs.iter().map(|out| (out.clone(), drv.clone())));
             }
             collector.set_output_metadata(metadata);
             collector.defer_unmapped_substitutions();
         }
-        let Some((lease, jobs)) = self.leases.build(&|| cancellation.is_canceled()) else {
-            return BatchRealization {
-                canceled: true,
-                ..BatchRealization::default()
-            };
-        };
-        let mut args = batch_build_args(&derivations, options.fail_fast, None, jobs);
-        if options.rebuild {
-            args.push("--rebuild".into());
-        }
-        args.extend(["--log-format".into(), "internal-json".into()]);
-        let result = self.run_logged_command(LoggedCommand {
-            program: None,
+        let result = self.run_waves(
             root,
-            args: &args,
+            &derivations,
+            options,
             log_path,
             cancellation,
-            failure_code: "NixBatchFailed",
-            failure_description: "batched Nix realization failed",
-            progress: active.then_some(&collector),
-        });
-        // The invocation is complete: its job slots return to the pool.
-        drop(lease);
+            collector.is_active().then_some(&collector),
+        );
         let needs_graph = matches!(result, NixTaskResult::Failed { .. })
             || (matches!(result, NixTaskResult::Succeeded(_)) && collector.needs_output_metadata());
         let dependencies =
             self.reconcile_dependency_metadata(root, &derivations, &collector, needs_graph);
-        let retained = fs::read(log_path).unwrap_or_default();
         match result {
             NixTaskResult::Succeeded(_) => {
                 collector.finish_success();
@@ -1173,6 +1063,7 @@ impl NixBackend for NixCli {
             }
             NixTaskResult::Failed { .. } => {
                 collector.finish_failure();
+                let retained = fs::read(log_path).unwrap_or_default();
                 let text = String::from_utf8_lossy(&retained);
                 // A failed rebuild can leave every original output valid.
                 let operational_error = options.rebuild.then(|| {
@@ -1705,113 +1596,9 @@ pub fn plan_expression(attributes: &[String]) -> String {
     format!("checks: ({NIX_PLAN_EXPRESSION}) [{names}] checks")
 }
 
-/// Quote a value as a Nix string literal that never interpolates.
-fn nix_string_literal(value: &str) -> String {
-    let mut literal = String::with_capacity(value.len() + 2);
-    literal.push('"');
-    for character in value.chars() {
-        match character {
-            '"' => literal.push_str("\\\""),
-            '\\' => literal.push_str("\\\\"),
-            '$' => literal.push_str("\\$"),
-            '\n' => literal.push_str("\\n"),
-            '\r' => literal.push_str("\\r"),
-            '\t' => literal.push_str("\\t"),
-            other => literal.push(other),
-        }
-    }
-    literal.push('"');
-    literal
-}
+use bloomery_nix::nix_string_literal;
 
-fn open_private_log(path: &Path) -> io::Result<File> {
-    let file = private_open_options()
-        .create(true)
-        .truncate(true)
-        .write(true)
-        .open(path)?;
-    restrict_to_owner(path)?;
-    Ok(file)
-}
-
-/// Continuously drain a Nix progress pipe into the retained log and parser.
-/// The first read, write, or flush failure is returned so retention failures
-/// become operational errors; parser errors stay best-effort inside the
-/// collector and cannot change the returned result.
-fn drain_progress_stderr<R: Read, W: Write>(
-    mut pipe: R,
-    mut log: W,
-    collector: &NixProgressCollector,
-) -> io::Result<()> {
-    let mut buffer = [0u8; 8192];
-    loop {
-        match pipe.read(&mut buffer) {
-            Ok(0) => break,
-            Ok(count) => {
-                log.write_all(&buffer[..count])?;
-                collector.consume(&buffer[..count]);
-            }
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-            Err(error) => return Err(error),
-        }
-    }
-    log.flush()
-}
-
-fn join_progress_stderr(reader: Option<thread::JoinHandle<io::Result<()>>>) -> io::Result<()> {
-    match reader {
-        None => Ok(()),
-        Some(reader) => reader.join().unwrap_or_else(|_| {
-            Err(io::Error::other(
-                "Nix stderr reader terminated unexpectedly",
-            ))
-        }),
-    }
-}
-
-fn bounded_process_error(bytes: &[u8]) -> String {
-    let text = String::from_utf8_lossy(bytes);
-    let safe = bloomery_check_support::details::normalize_display_text(&text);
-    let lines = safe
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .collect::<Vec<_>>();
-    let fatal = lines.iter().enumerate().find_map(|(index, line)| {
-        let remainder = line.strip_prefix("error:")?.trim();
-        if remainder.is_empty() {
-            lines
-                .iter()
-                .skip(index + 1)
-                .copied()
-                .find(|line| !is_nix_notice(line))
-        } else {
-            Some(remainder)
-        }
-    });
-    let cause = fatal.unwrap_or_else(|| {
-        lines
-            .iter()
-            .copied()
-            .find(|line| !is_nix_notice(line))
-            .unwrap_or("")
-    });
-    let builder_detail = lines.iter().copied().find_map(|line| {
-        let detail = line.strip_prefix("error:").unwrap_or(line).trim();
-        let lower = detail.to_ascii_lowercase();
-        (lower.contains("builder for ") && lower.contains("failed")).then_some(detail)
-    });
-    let message = match builder_detail {
-        Some(detail) if !cause.contains(detail) => format!("{cause}; {detail}"),
-        _ => cause.to_owned(),
-    };
-    bloomery_check_support::model::truncate_utf8(&message, 512).0
-}
-
-fn is_nix_notice(line: &str) -> bool {
-    let line = line.to_ascii_lowercase();
-    line.starts_with("trace:") || line.starts_with("warning:")
-}
+use bloomery_check_support::details::bounded_process_error;
 
 #[cfg(test)]
 mod tests {
@@ -2172,7 +1959,7 @@ mod tests {
             "/nix/store/0123456789abcdfghijklmnpqrsvwxyz-first.drv".to_owned(),
             "/nix/store/0123456789abcdfghijklmnpqrsvwxyz-second.drv".to_owned(),
         ];
-        let build = strings(&batch_build_args(&derivations, false, None, Some(4)));
+        let build = strings(&batch_build_args(&derivations, false, None, Some((4, 0))));
         let fail_fast_build = strings(&batch_build_args(&derivations, true, None, None));
         let validity = strings(&validity_args());
         let format = strings(&format_args());

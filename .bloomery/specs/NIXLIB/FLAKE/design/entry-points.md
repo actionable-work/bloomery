@@ -53,7 +53,7 @@ generated development shell already provides `cargo`, so this injected CLI does
 not depend on a wrapped package.
 
 The Bloomery flake also exports a `bloomery-wrapped` package. It wraps the
-default executable so its hard runtime tool dependencies, currently `cargo`, are
+default executable so its hard runtime tool dependencies, `cargo` and Python 3, are
 available on the runtime `PATH`. `nix` is the sole global runtime exception and
 is assumed to be provided by the host, so it is not wrapped. Optional metadata
 tools such as `git` are not runtime dependencies and are not wrapped. The

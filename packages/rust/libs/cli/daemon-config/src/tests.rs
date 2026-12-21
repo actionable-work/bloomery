@@ -19,7 +19,7 @@ fn an_empty_file_selects_the_defaults() {
 fn every_key_is_read() {
     let config = parse(
         "[daemon]\nheartbeatIntervalMs = 250\nhelloTimeoutMs = 750\noutboundBufferBytes = 4096\n\
-         [admission]\nmaxBuildJobs = 12\nmaxEvalUnits = 6\nmaxTotal = 3\n\
+         [admission]\nmaxSlotsPerLease = 3\nmaxBuildJobs = 12\nmaxEvalUnits = 6\nmaxTotal = 3\n\
          plannerEvalWeight = 5\nmaxQueued = 9\nmaxConnections = 7\n\
          [pressure]\nsampleIntervalMs = 200\nholdDownMs = 9000\n\
          memorySomeHighPercent = 30\nmemorySomeLowPercent = 5\n\
@@ -34,6 +34,7 @@ fn every_key_is_read() {
             hello_timeout: Duration::from_millis(750),
             outbound_buffer_bytes: 4096,
             max_build_jobs: 12,
+            max_slots_per_lease: 3,
             max_eval_units: 6,
             max_total: 3,
             planner_eval_weight: 5,

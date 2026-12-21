@@ -67,8 +67,7 @@ The daemon executes no user code, evaluates nothing, and never reads or writes
 the Nix store; it only grants and reclaims leases. Admission is cooperative: a
 client that ignores the daemon can still build, so the daemon reduces
 oversubscription but is not a security boundary for the machine. A cooperating
-client's grant reaches the build through an explicit `--max-jobs` flag that
-Nix enforces independently of any `nix.conf`. The daemon holds lease state
+client passes `--max-jobs` and `--cores` to Nix. The daemon holds lease state
 only in memory and stores nothing in the workspace. It does not replace the
 caller's Nix builder limits, does not schedule individual derivations, and does
 not own evaluation caching or build execution. Command syntax belongs to

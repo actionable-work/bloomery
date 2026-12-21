@@ -382,3 +382,10 @@ design = "design/commands.md"
 type = "ubiquitous"
 system = "bloomery"
 action = "expose the daemon status operation"
+
+[[requirements]]
+id = "CLI-INTERFACE-COMMANDS-035"
+title = "The CLI exposes the daemon benchmark"
+manual = false
+design = "design/commands.md#daemon-benchmark"
+ears = { type = "ubiquitous", system = "bloomery bench daemon", action = "accept a positive check count, a native, daemon or both mode, a new output directory and an optional force override" }

@@ -164,7 +164,7 @@ Files:
 
 - `packages/rust/libs/cli/daemon/src/policy.rs` and `leases.rs`.
 - Daemon configuration keys `admission.maxBuildJobs`, `admission.maxEvalUnits`,
-  `admission.maxTotal`, `admission.plannerEvalWeight`.
+  `admission.maxTotal`, `admission.maxSlotsPerLease`, `admission.plannerEvalWeight`.
 
 Requirements (4):
 
@@ -237,7 +237,30 @@ Validation: `nix run .#bloomery:dev -- check`.
 
 ## Slice 4: fairness and bounds
 
-Ship fairness: weighted round-robin across accounts keyed on peer user id
+### Implemented fairness
+
+Independent queues serve eligible requests in order (ADMISSION-018).
+Builds share slots per check across concurrent leases (ADMISSION-019).
+Small demands leave capacity for larger ones. Grants never shrink.
+The optional `admission.maxSlotsPerLease` ceiling defaults to none.
+Set it below `maxBuildJobs` to leave room for later arrivals.
+By default `maxTotal` is the larger of 32 and `maxBuildJobs + maxEvalUnits`.
+Status shows requested and granted slots and queue depths by kind.
+Clients size requests by missing closure work when known and ask for the job
+limit otherwise. Confirmation takes one slot and hunts count distinct variants.
+
+### Operating with a Nix daemon
+
+Clients pass `--max-jobs k` and divide available parallelism among those jobs,
+respecting a lower positive `cores` setting. Container CPU limits can reduce
+the parallelism visible to the client.
+[Upstream Nix](https://github.com/NixOS/nix/blob/master/src/libstore/daemon.cc)
+applies client `max-jobs` and `cores` even for untrusted clients.
+Other stores and remote builders may apply different limits.
+
+### Remaining fairness work
+
+Plan for weighted round-robin across accounts keyed on peer user id
 (`SO_PEERCRED`) and check identity, first-in-first-out within an account,
 interactive preference while capacity is scarce, the starvation bound, reserved
 minimum leases under a named key tied to the connection bound, and the
@@ -560,7 +583,7 @@ Validation: `nix run .#bloomery:dev -- check`.
   Nix schedules each invocation's closure under `max-jobs` and the batch args
   passed none. Build leases now carry a weighted grant of job slots, the caps
   count job units, and the client passes the grant as explicit command-line
-  flags that Nix applies over any `nix.conf`. A grant never shrinks mid-
+  flags subject to store policy. A grant never shrinks mid-
   invocation, so a batch stays bounded; between batches the client releases and
   re-acquires to reclaim a serial tail's idle slots.
 - **Push-based admission replacing `Queued` plus polling** (review blocking):

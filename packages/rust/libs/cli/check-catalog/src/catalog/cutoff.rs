@@ -48,11 +48,21 @@ impl NixCli {
         drop(shown);
         let graph = &data["derivations"];
         bloomery_nix::cutoff::require_sandbox(graph)?;
+        let unbuilt = bloomery_nix::plan_metadata(&data)
+            .ok()
+            .and_then(|metadata| {
+                super::unbuilt_closure(inputs.iter(), &metadata.dependencies, &metadata.outputs)
+            });
         let (lease, jobs) = self
             .leases
-            .build(&|| cancel.is_canceled())
+            .build(unbuilt, &|| cancel.is_canceled())
             .ok_or("cutoff build canceled")?;
-        run(batch_build_args(inputs, true, Some(link), jobs))?;
+        run(batch_build_args(
+            inputs,
+            true,
+            Some(link),
+            self.limits(root, jobs),
+        ))?;
         drop(lease);
         let paths = bloomery_nix::cutoff::output_hashes(graph, inputs, run)?;
         let system = id.split(':').nth(1).ok_or("missing system")?;

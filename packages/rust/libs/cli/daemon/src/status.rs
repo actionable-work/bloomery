@@ -95,6 +95,8 @@ pub struct CheckRow {
     pub identity: String,
     pub peer_uid: Option<u32>,
     pub priority: Priority,
+    /// Held and queued build requests. Older daemons omit this field.
+    pub requested_slots: Option<u64>,
     pub job_slots: u32,
     pub eval_units: u32,
     pub leases_eval: usize,
@@ -119,6 +121,8 @@ pub struct Totals {
     pub leases_held: usize,
     pub leases_cap: usize,
     pub queue_depth: usize,
+    pub queued_eval: Option<usize>,
+    pub queued_build: Option<usize>,
     /// The longest wait among the currently queued requests, in ms.
     pub queue_wait_ms: u64,
     pub connections: usize,

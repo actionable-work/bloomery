@@ -318,6 +318,13 @@ fn a_release_admits_another_connection_at_once() {
     let mut waiter = daemon.client("waiter");
     holder.acquire(1, EVAL);
     let (_, lease) = holder.admitted();
+    // The reply precedes logging. Establish the log order across the two
+    // reader threads before testing the release and its immediate regrant.
+    daemon.events_once(|events| {
+        events
+            .iter()
+            .any(|event| event.decision == Decision::Admitted)
+    });
     waiter.acquire(1, EVAL);
     daemon.await_queued(1);
     holder.release(lease);

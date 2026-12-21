@@ -22,6 +22,8 @@ pub struct DaemonConfig {
     pub outbound_buffer_bytes: usize,
     /// Maximum concurrent build job slots, the sum of granted slots.
     pub max_build_jobs: u32,
+    /// Additional ceiling on each build grant, unlimited by default.
+    pub max_slots_per_lease: u32,
     /// Maximum concurrent eval units, the sum of eval weights.
     pub max_eval_units: u32,
     /// Maximum concurrent leases of both kinds.
@@ -76,8 +78,9 @@ impl Default for DaemonConfig {
             hello_timeout: Duration::from_secs(10),
             outbound_buffer_bytes: 256 * 1024,
             max_build_jobs: cores,
+            max_slots_per_lease: u32::MAX,
             max_eval_units: 8,
-            max_total: 32,
+            max_total: (cores as usize + 8).max(32),
             planner_eval_weight: 4,
             max_queued: 256,
             max_connections: 64,
@@ -179,6 +182,7 @@ const TABLES: &[(&str, &[&str])] = &[
         "admission",
         &[
             "maxBuildJobs",
+            "maxSlotsPerLease",
             "maxConnections",
             "maxEvalUnits",
             "maxQueued",
@@ -247,10 +251,13 @@ fn read_daemon(reader: &mut Reader<'_>, config: &mut DaemonConfig) {
 
 fn read_admission(reader: &mut Reader<'_>, config: &mut DaemonConfig) {
     config.max_build_jobs = reader.count("admission.maxBuildJobs", config.max_build_jobs);
+    config.max_slots_per_lease =
+        reader.count("admission.maxSlotsPerLease", config.max_slots_per_lease);
     config.max_eval_units = reader.count("admission.maxEvalUnits", config.max_eval_units);
     config.planner_eval_weight =
         reader.count("admission.plannerEvalWeight", config.planner_eval_weight);
-    config.max_total = reader.integer("admission.maxTotal", config.max_total as u64, 1) as usize;
+    let total = u64::from(config.max_build_jobs) + u64::from(config.max_eval_units);
+    config.max_total = reader.integer("admission.maxTotal", total.max(32), 1) as usize;
     config.max_queued = reader.integer("admission.maxQueued", config.max_queued as u64, 1) as usize;
     config.max_connections =
         reader.integer("admission.maxConnections", config.max_connections as u64, 1) as usize;

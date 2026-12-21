@@ -9,13 +9,61 @@ mod system;
 pub use failures::{FailureBlock, failure_blocks, log_hint_path, log_messages};
 pub use path_info::{PathEntry, PathInfo, parse_path_info, parse_valid_outputs};
 pub use store::{
-    INLINE_BYTES, batch_build_args, eval_base_args, evaluated_derivation, format_args,
-    formatter_build_args, full_store_path, installable_input, is_store_path, metadata_args,
-    parse_cannot_build, record_args, valid_derivation_path, validity_args,
+    INLINE_BYTES, batch_build_args, configured_cores, cores_per_job, eval_base_args,
+    evaluated_derivation, format_args, formatter_build_args, full_store_path, installable_input,
+    is_store_path, metadata_args, parallelism_args, parse_cannot_build, record_args,
+    valid_derivation_path, validity_args,
 };
 pub use system::{deduplicate_systems, host_nix_system, valid_system_name};
 
 use std::{fs, path::Path};
+
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Estimate local work only if every missing input has planner metadata.
+/// Stop at realized outputs, even when their build inputs have been collected.
+pub fn unbuilt_closure<'a>(
+    roots: impl Iterator<Item = &'a String>,
+    graph: &'a BTreeMap<String, Vec<String>>,
+    outputs: &BTreeMap<String, Vec<String>>,
+) -> Option<usize> {
+    let mut stack: Vec<_> = roots.collect();
+    let mut seen = BTreeSet::new();
+    let mut count = 0;
+    while let Some(drv) = stack.pop() {
+        if !seen.insert(drv) {
+            continue;
+        }
+        let paths = outputs.get(drv)?;
+        if paths.is_empty() {
+            return None;
+        }
+        if !paths.iter().all(|path| Path::new(path).exists()) {
+            count += 1;
+            stack.extend(graph.get(drv)?);
+        }
+    }
+    Some(count)
+}
+
+/// Quote a value as a Nix string literal that never interpolates.
+pub fn nix_string_literal(value: &str) -> String {
+    let mut literal = String::with_capacity(value.len() + 2);
+    literal.push('"');
+    for character in value.chars() {
+        match character {
+            '"' => literal.push_str("\\\""),
+            '\\' => literal.push_str("\\\\"),
+            '$' => literal.push_str("\\$"),
+            '\n' => literal.push_str("\\n"),
+            '\r' => literal.push_str("\\r"),
+            '\t' => literal.push_str("\\t"),
+            other => literal.push(other),
+        }
+    }
+    literal.push('"');
+    literal
+}
 
 pub fn visit_evaluation_inputs(
     dir: &Path,
@@ -399,9 +447,14 @@ pub struct DerivationMetadata {
 
 pub fn parse_plan_metadata(output: &[u8]) -> Result<DerivationMetadata, String> {
     use serde_json::Value;
-    use std::collections::BTreeMap;
     let value: Value = serde_json::from_slice(output)
         .map_err(|error| format!("Nix derivation metadata is not JSON: {error}"))?;
+    plan_metadata(&value)
+}
+
+pub fn plan_metadata(value: &serde_json::Value) -> Result<DerivationMetadata, String> {
+    use serde_json::Value;
+    use std::collections::BTreeMap;
     let entries = value
         .get("derivations")
         .and_then(Value::as_object)

@@ -129,7 +129,7 @@ impl Drop for Permit {
 }
 
 /// How one client admits its Nix work: an eval lease per evaluation, and a
-/// build lease per batched build asking for `jobs` slots. Only a daemon grant
+/// build lease per batch asking for at most `jobs` slots. Only a daemon grant
 /// becomes `--max-jobs`; without one the user's Nix configuration decides.
 #[derive(Clone, Debug)]
 pub struct Leases {
@@ -144,7 +144,7 @@ impl Default for Leases {
 }
 
 impl Leases {
-    /// Ask for `jobs` slots per invocation, else the machine's parallelism.
+    /// Allow up to `jobs` slots per invocation, else the machine's parallelism.
     pub fn new(admission: Admission, jobs: Option<u32>) -> Self {
         let jobs = jobs.unwrap_or_else(local_jobs).max(1);
         Self { admission, jobs }
@@ -157,17 +157,32 @@ impl Leases {
             .acquire(LeaseRequest::Eval { eval: kind }, canceled)
     }
 
+    fn build_request(&self, unbuilt: Option<usize>) -> LeaseRequest {
+        // Without a complete closure let the daemon cap the full job limit.
+        let count = unbuilt.unwrap_or(usize::MAX);
+        let slots = self
+            .jobs
+            .min(u32::try_from(count).unwrap_or(u32::MAX))
+            .max(1);
+        LeaseRequest::Build { slots }
+    }
+
     /// Wait for a build lease for one invocation that cannot be canceled.
-    pub fn hold(&self) -> (Permit, Option<u32>) {
-        self.build(&|| false)
+    pub fn hold(&self, derivations: &[String]) -> (Permit, Option<u32>) {
+        let count = derivations.iter().collect::<BTreeSet<_>>().len();
+        self.build(Some(count), &|| false)
             .expect("an acquisition that is never canceled")
     }
 
     /// Hold a build lease for one invocation and return the granted job slots
     /// to pass as `--max-jobs`, if the daemon granted any; `None` once
     /// `canceled` reports true first.
-    pub fn build(&self, canceled: &dyn Fn() -> bool) -> Option<(Permit, Option<u32>)> {
-        let request = LeaseRequest::Build { slots: self.jobs };
+    pub fn build(
+        &self,
+        unbuilt: Option<usize>,
+        canceled: &dyn Fn() -> bool,
+    ) -> Option<(Permit, Option<u32>)> {
+        let request = self.build_request(unbuilt);
         let permit = self.admission.acquire(request, canceled)?;
         let jobs = permit.admitted().then(|| permit.slots()).flatten();
         Some((permit, jobs))
@@ -857,3 +872,6 @@ impl Frames {
 
 #[cfg(test)]
 mod tests;
+
+mod waves;
+pub use waves::Waves;

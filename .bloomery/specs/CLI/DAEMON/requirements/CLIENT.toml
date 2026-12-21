@@ -150,7 +150,7 @@ design = "design/client.md#grants-and-explicit-parallelism"
 [requirements.ears]
 type = "ubiquitous"
 system = "a client"
-action = "pass the daemon-granted slots as --max-jobs on every batched Nix build invocation under an admitted lease, and pass no --max-jobs without a grant so the user Nix configuration applies unchanged"
+action = "pass the daemon-granted slots as --max-jobs and available parallelism divided by granted slots rounded down to at least one and capped by any lower positive configured cores as --cores on every batched Nix build invocation under an admitted lease, and pass neither flag without a grant so the user Nix configuration applies unchanged"
 
 [[requirements]]
 id = "CLI-DAEMON-CLIENT-017"
@@ -202,3 +202,17 @@ title = "Cancellation abandons a queued planning eval"
 manual = false
 design = "design/client.md#deadlines-heartbeats-and-loss"
 ears = { type = "unwanted_behavior", trigger = "a client is canceled while its planning evaluation waits for eval-cap headroom", system = "a client", action = "stop waiting at once, report the planning as canceled, and release any admission delivered after it gave up" }
+
+[[requirements]]
+id = "CLI-DAEMON-CLIENT-022"
+title = "Build requests follow unbuilt closure size"
+manual = false
+design = "design/client.md#grants-and-explicit-parallelism"
+ears = { type = "ubiquitous", system = "the client", action = "request one slot for confirmation, count distinct variants for hunts with built inputs, and size other batches by distinct unbuilt closure derivations when known or jobs otherwise, bounded between one and jobs" }
+
+[[requirements]]
+id = "CLI-DAEMON-CLIENT-023"
+title = "Renew narrow grants"
+manual = false
+design = "design/client.md#partial-grants"
+ears = { type = "event", trigger = "a check batch receives fewer slots than jobs", system = "the client", action = "take nine roots per slot initially and three on renewal plus any singleton tail and request jobs ahead for remaining roots even with unknown closure size, limiting the batch to two simultaneous invocations and retaining builder output by derivation across their separate logs" }

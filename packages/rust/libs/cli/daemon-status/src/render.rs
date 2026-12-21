@@ -107,6 +107,9 @@ fn write_totals_section(out: &mut String, totals: &Totals) {
         totals.queue_depth,
         seconds(totals.queue_wait_ms)
     );
+    if let (Some(eval), Some(build)) = (totals.queued_eval, totals.queued_build) {
+        let _ = writeln!(out, "  queued       eval {eval}, build {build}");
+    }
     let _ = writeln!(out, "  connections  {}", totals.connections);
 }
 
@@ -130,10 +133,12 @@ fn write_check_row(out: &mut String, row: &CheckRow) {
     };
     let _ = writeln!(
         out,
-        "  {}{self_label}  peer {}  {}  jobs {}  units {}  leases {}+{}  queued {} (wait {})  last activity {} ago",
+        "  {}{self_label}  peer {}  {}  jobs {} requested, {} granted  units {}  leases {}+{}  queued {} (wait {})  last activity {} ago",
         row.identity,
         row.peer_uid.map_or("n/a".to_owned(), |uid| uid.to_string()),
         priority_name(row.priority),
+        row.requested_slots
+            .map_or_else(|| "n/a".to_owned(), |slots| slots.to_string()),
         row.job_slots,
         row.eval_units,
         row.leases_eval,

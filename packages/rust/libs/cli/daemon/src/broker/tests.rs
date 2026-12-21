@@ -871,6 +871,7 @@ fn the_snapshot_reports_daemon_rows_and_totals_exactly() {
                     identity: "holder".to_owned(),
                     peer_uid: Some(1001),
                     priority: Priority::Interactive,
+                    requested_slots: Some(4),
                     job_slots: 4,
                     eval_units: 0,
                     leases_eval: 0,
@@ -883,6 +884,7 @@ fn the_snapshot_reports_daemon_rows_and_totals_exactly() {
                     identity: "waiter".to_owned(),
                     peer_uid: Some(1002),
                     priority: Priority::Normal,
+                    requested_slots: Some(0),
                     job_slots: 0,
                     eval_units: 0,
                     leases_eval: 0,
@@ -901,6 +903,8 @@ fn the_snapshot_reports_daemon_rows_and_totals_exactly() {
                 leases_build: 1,
                 leases_held: 1,
                 leases_cap: 1,
+                queued_eval: Some(1),
+                queued_build: Some(0),
                 queue_depth: 1,
                 queue_wait_ms: 2000,
                 connections: 2,
@@ -1046,6 +1050,7 @@ fn a_status_request_answers_one_snapshot_and_changes_no_admission_state() {
                     identity: "holder".to_owned(),
                     peer_uid: Some(1001),
                     priority: Priority::Normal,
+                    requested_slots: Some(0),
                     job_slots: 0,
                     eval_units: 1,
                     leases_eval: 1,
@@ -1063,6 +1068,8 @@ fn a_status_request_answers_one_snapshot_and_changes_no_admission_state() {
                     leases_build: 0,
                     leases_held: 1,
                     leases_cap: 1,
+                    queued_eval: Some(0),
+                    queued_build: Some(0),
                     queue_depth: 0,
                     queue_wait_ms: 0,
                     connections: 1,
@@ -1167,4 +1174,201 @@ fn a_refused_status_next_to_a_queued_waiter_changes_no_admission_state() {
     assert_eq!(broker.queued_count(), 1);
     assert_eq!(broker.held_units(), (0, 1));
     assert!(broker.strained());
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-ADMISSION-018"))]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-ADMISSION-019"))]
+fn saturated_builds_leave_the_planner_and_small_evals_running() {
+    let mut h = Harness::new(32, 256);
+    h.broker = Broker::new(&DaemonConfig {
+        max_build_jobs: 32,
+        max_eval_units: 4,
+        ..DaemonConfig::default()
+    });
+    for id in 1..=3 {
+        h.join(id, &format!("check-{id}"), None);
+    }
+    let batch = LeaseRequest::Build { slots: 32 };
+    let planner = LeaseRequest::Eval {
+        eval: EvalKind::Planner,
+    };
+    assert_eq!(
+        h.acquire(1, 1, LeaseRequest::Build { slots: 1 }).sends,
+        [(1, admitted(1, 1, Some(1)))]
+    );
+    assert_eq!(
+        h.acquire(2, 1, batch).sends,
+        [(2, admitted(1, 2, Some(31)))]
+    );
+    assert!(h.acquire(3, 1, batch).sends.is_empty());
+    assert_eq!(h.acquire(3, 2, planner).sends, [(3, admitted(2, 3, None))]);
+    assert!(h.acquire(3, 3, EVAL).sends.is_empty());
+    let snapshot = h.broker.snapshot(h.now);
+    assert_eq!(
+        (snapshot.totals.queued_build, snapshot.totals.queued_eval),
+        (Some(1), Some(1))
+    );
+    assert_eq!(snapshot.checks[2].requested_slots, Some(32));
+    assert_eq!(snapshot.checks[2].job_slots, 0);
+    assert_eq!(
+        h.send(3, ClientMessage::Release { lease_id: 3 }).sends,
+        [(3, admitted(3, 4, None))]
+    );
+    assert_eq!(
+        h.send(2, ClientMessage::Release { lease_id: 2 }).sends,
+        [(3, admitted(1, 5, Some(31)))]
+    );
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-ADMISSION-018"))]
+fn a_build_can_pass_a_waiting_planner_but_a_small_eval_cannot() {
+    let mut h = Harness::new(128, 256);
+    h.join(1, "run", None);
+    for id in 1..=61 {
+        h.acquire(1, id, EVAL);
+    }
+    let planner = LeaseRequest::Eval {
+        eval: EvalKind::Planner,
+    };
+    assert!(h.acquire(1, 62, planner).sends.is_empty());
+    assert!(h.acquire(1, 63, EVAL).sends.is_empty());
+    assert_eq!(
+        h.acquire(1, 64, BUILD).sends,
+        [(1, admitted(64, 62, Some(4)))]
+    );
+    assert_eq!(
+        h.send(1, ClientMessage::Release { lease_id: 1 }).sends,
+        [(1, admitted(62, 63, None))]
+    );
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-ADMISSION-019"))]
+fn build_shares_count_checks_once_including_waiters_and_respect_the_ceiling() {
+    for (checks, ceiling, expected) in [(1, 64, 64), (2, 64, 32), (4, 64, 16), (1, 7, 7)] {
+        let mut h = Harness::new(32, 256);
+        h.broker = Broker::new(&DaemonConfig {
+            max_build_jobs: 64,
+            max_slots_per_lease: ceiling,
+            ..DaemonConfig::default()
+        });
+        h.join(1, "first", None);
+        let batch = LeaseRequest::Build { slots: 64 };
+        assert_eq!(
+            h.acquire(1, 1, batch).sends,
+            [(1, admitted(1, 1, Some(ceiling)))]
+        );
+        if checks == 1 {
+            assert_eq!(h.broker.held_units().0, expected);
+            continue;
+        }
+        for id in 2..=checks + 1 {
+            h.join(id, &format!("check-{id}"), None);
+            assert!(h.acquire(id, 1, batch).sends.is_empty());
+        }
+        assert!(h.acquire(2, 2, batch).sends.is_empty());
+        let grants = h.send(1, ClientMessage::Release { lease_id: 1 }).sends;
+        assert_eq!(
+            grants,
+            (2..=checks + 1)
+                .map(|id| (id, admitted(1, id, Some(expected))))
+                .collect::<Vec<_>>()
+        );
+    }
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-ADMISSION-018"))]
+fn default_total_leaves_room_for_the_planner() {
+    let mut h = Harness::new(32, 256);
+    let config = crate::config::parse("[admission]\nmaxBuildJobs = 48").unwrap();
+    h.broker = Broker::new(&config);
+    h.join(1, "build", None);
+    for id in 1..=48 {
+        assert_eq!(
+            h.acquire(1, id, LeaseRequest::Build { slots: 1 })
+                .sends
+                .len(),
+            1
+        );
+    }
+    let planner = LeaseRequest::Eval {
+        eval: EvalKind::Planner,
+    };
+    assert_eq!(
+        h.acquire(1, 49, planner).sends,
+        [(1, admitted(49, 49, None))]
+    );
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-ADMISSION-019"))]
+fn concurrent_leases_share_one_checks_budget() {
+    let mut h = Harness::new(32, 256);
+    h.broker = Broker::new(&DaemonConfig {
+        max_build_jobs: 32,
+        ..Default::default()
+    });
+    for id in 1..=3 {
+        h.join(id, &format!("run-{id}"), None);
+    }
+    let batch = LeaseRequest::Build { slots: 32 };
+    h.acquire(1, 1, batch);
+    h.acquire(2, 1, LeaseRequest::Build { slots: 10 });
+    h.acquire(2, 2, batch);
+    h.acquire(2, 3, batch);
+    h.acquire(3, 1, batch);
+    assert_eq!(
+        h.send(1, ClientMessage::Release { lease_id: 1 }).sends,
+        [
+            (2, admitted(1, 2, Some(10))),
+            (2, admitted(2, 3, Some(6))),
+            (3, admitted(1, 4, Some(16))),
+        ]
+    );
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-ADMISSION-019"))]
+fn uneven_capacity_distributes_remainders_in_queue_order() {
+    let mut h = Harness::new(32, 256);
+    h.broker = Broker::new(&DaemonConfig {
+        max_build_jobs: 10,
+        ..Default::default()
+    });
+    for id in 1..=4 {
+        h.join(id, &format!("check-{id}"), None);
+        h.acquire(id, 1, LeaseRequest::Build { slots: 10 });
+    }
+    assert_eq!(
+        h.send(1, ClientMessage::Release { lease_id: 1 }).sends,
+        [
+            (2, admitted(1, 2, Some(4))),
+            (3, admitted(1, 3, Some(3))),
+            (4, admitted(1, 4, Some(3))),
+        ]
+    );
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-ADMISSION-019"))]
+fn a_queued_renewal_at_the_common_share_gets_the_spare_slot() {
+    let mut h = Harness::new(32, 256);
+    h.broker = Broker::new(&DaemonConfig {
+        max_build_jobs: 3,
+        ..Default::default()
+    });
+    h.join(1, "first", None);
+    h.join(2, "second", None);
+    let build = LeaseRequest::Build { slots: 2 };
+    h.acquire(1, 1, build);
+    h.acquire(2, 1, build);
+    assert!(h.acquire(1, 2, build).sends.is_empty());
+    assert!(h.acquire(2, 2, build).sends.is_empty());
+    assert_eq!(
+        h.send(1, ClientMessage::Release { lease_id: 1 }).sends,
+        [(1, admitted(2, 3, Some(1))), (2, admitted(2, 4, Some(1)))],
+    );
 }

@@ -43,7 +43,7 @@ design = "design/status.md#snapshot"
 [requirements.ears]
 type = "ubiquitous"
 system = "the status snapshot"
-action = "report one row per connected identity with its peer user id, priority class, held job slots and eval units, lease counts, queued acquire count with its wait, and last activity, plus totals of concurrent build job slots, eval units and leases by kind against their caps, the current queue depth, the longest current queue wait, and the connection count"
+action = "report one row per connected identity with its peer user id, priority class, requested slots across held and queued builds, granted job slots and eval units, lease counts, queued acquire count with its wait, and last activity, plus totals of concurrent build job slots, eval units and leases by kind against their caps, the current queue depth overall and by kind, the longest current queue wait, and the connection count"
 
 [[requirements]]
 id = "CLI-DAEMON-STATUS-005"

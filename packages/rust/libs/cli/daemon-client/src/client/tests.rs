@@ -744,3 +744,13 @@ fn concurrent_acquirers_share_one_connection_with_distinct_request_ids() {
     assert_eq!(requests.len(), lanes.len(), "distinct request ids");
     assert!(warnings.all().is_empty());
 }
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-CLIENT-022"))]
+fn confirmation_requests_one_slot_and_batches_count_distinct_derivations() {
+    let leases = super::Leases::new(Admission::disabled(), Some(3));
+    let paths = ["a", "a", "b", "c", "d"].map(String::from);
+    assert_eq!(leases.hold(&paths[..1]).0.slots(), Some(1));
+    assert_eq!(leases.hold(&paths[..3]).0.slots(), Some(2));
+    assert_eq!(leases.hold(&paths).0.slots(), Some(3));
+}

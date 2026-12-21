@@ -417,7 +417,7 @@ fn plan_evaluates_the_packages_output() {
 #[cfg_attr(any(), bloomery("CLI-BUILD-EXECUTION-014"))]
 #[cfg_attr(any(), bloomery("CLI-DAEMON-CLIENT-010"))]
 fn realize_args_are_link_safe_and_keep_going() {
-    let args = realize_args(&[drv("app")], Some(3));
+    let args = realize_args(&[drv("app")], Some((3, 0)));
     let args = args
         .iter()
         .map(|arg| arg.to_string_lossy().into_owned())
@@ -427,7 +427,15 @@ fn realize_args_are_link_safe_and_keep_going() {
     assert!(args.contains(&"--keep-going".to_owned()));
     assert!(args.windows(2).any(|pair| pair == ["--max-jobs", "3"]));
     let local = realize_args(&[drv("app")], None);
-    assert!(!local.iter().any(|arg| arg == "--max-jobs"));
+    assert!(
+        args.windows(2)
+            .any(|pair| pair[0] == "--cores" && pair[1].parse::<usize>().is_ok_and(|n| n > 0))
+    );
+    assert!(
+        !local
+            .iter()
+            .any(|arg| arg == "--max-jobs" || arg == "--cores")
+    );
     assert!(args.iter().any(|arg| arg.ends_with("^*")));
     assert!(!args.iter().any(|arg| arg.starts_with("--out-link")));
 }

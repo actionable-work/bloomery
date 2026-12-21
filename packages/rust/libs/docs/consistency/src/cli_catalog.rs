@@ -49,6 +49,8 @@ pub fn command_paths() -> BTreeSet<String> {
             paths.insert(args.operation.path().to_string());
         }
     }
+    paths.insert("bench".to_string());
+    paths.insert("bench daemon".to_string());
     paths.insert("skill export".to_string());
     // `disk tree` is a subcommand represented by a boolean flag in the model.
     paths.insert("disk tree".to_string());

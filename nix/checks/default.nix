@@ -67,6 +67,7 @@
   "core:benchmarks" = import ./benchmarks.nix {
     inherit lib pkgs nixpkgs bloomery system root;
   };
+  "core:daemon-bench" = import ./daemon-bench.nix {inherit pkgs root;};
   "core:benchmarks-report" = import ./benchmarks-report.nix {inherit pkgs root;};
   "core:benchmarks-snapshot" = import ./benchmarks-snapshot.nix {inherit pkgs root;};
 }

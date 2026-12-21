@@ -45,6 +45,51 @@ pub fn format_args() -> Vec<OsString> {
         .collect()
 }
 
+/// Divide the available cores among the jobs in this invocation.
+pub fn parallelism_args(jobs: u32, configured: usize) -> [OsString; 4] {
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let jobs = jobs.max(1);
+    let per_job = cores_per_job(cores, jobs, configured);
+    [
+        "--max-jobs".into(),
+        jobs.to_string().into(),
+        "--cores".into(),
+        per_job.to_string().into(),
+    ]
+}
+
+// Ask Nix to resolve includes and environment overrides once per run.
+pub fn configured_cores(executable: &std::ffi::OsStr, root: &Path) -> Option<usize> {
+    let output = std::process::Command::new(executable)
+        .current_dir(root)
+        .args(["config", "show", "cores"])
+        .output()
+        .ok()?;
+    output.status.success().then_some(())?;
+    std::str::from_utf8(&output.stdout)
+        .ok()?
+        .trim()
+        .parse()
+        .ok()
+}
+
+pub fn cores_per_job(available: usize, jobs: u32, configured: usize) -> usize {
+    let per_job = (available / jobs as usize).max(1);
+    if configured == 0 {
+        per_job
+    } else {
+        per_job.min(configured)
+    }
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-CLIENT-010"))]
+fn granted_jobs_respect_lower_configured_cores() {
+    assert_eq!(cores_per_job(32, 4, 2), 2);
+    assert_eq!(cores_per_job(32, 4, 0), 8);
+    assert_eq!(cores_per_job(2, 4, 8), 1);
+}
+
 /// Arguments for one batched build of `derivations`, optionally keeping the
 /// outputs rooted at a caller-owned link. `max_jobs` is the daemon's grant;
 /// without one no `--max-jobs` is passed and the user's `nix.conf` applies.
@@ -52,7 +97,7 @@ pub fn batch_build_args(
     derivations: &[String],
     fail_fast: bool,
     link: Option<&Path>,
-    max_jobs: Option<u32>,
+    max_jobs: Option<(u32, usize)>,
 ) -> Vec<OsString> {
     let mut args = vec![OsString::from("build")];
     match link {
@@ -63,8 +108,8 @@ pub fn batch_build_args(
         OsString::from("--no-write-lock-file"),
         OsString::from("--no-update-lock-file"),
     ]);
-    if let Some(jobs) = max_jobs {
-        args.extend(["--max-jobs".into(), jobs.max(1).to_string().into()]);
+    if let Some((jobs, configured)) = max_jobs {
+        args.extend(parallelism_args(jobs, configured));
     }
     if !fail_fast {
         args.push(OsString::from("--keep-going"));
@@ -197,7 +242,7 @@ fn large_build_streams_all_installables_in_order() {
     let paths: Vec<_> = (0..12000)
         .map(|i| format!("/nix/store/{i}-{}.drv", "x".repeat(180)))
         .collect();
-    let mut args = batch_build_args(&paths, false, None, Some(3));
+    let mut args = batch_build_args(&paths, false, None, Some((3, 0)));
     let input = installable_input(&mut args).unwrap().unwrap();
     assert!(input.len() > 2 * 1024 * 1024);
     assert!(input.lines().eq(paths.iter().map(|p| format!("{p}^*"))));
