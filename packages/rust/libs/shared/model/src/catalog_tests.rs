@@ -31,6 +31,9 @@ fn catalog_enumerates_every_recognized_key() {
         "checks.enable",
         "checks.profile",
         "checks.soak",
+        "checks.failureDetailsLimit",
+        "checks.failureDetailsLines",
+        "checks.failureDetailsBytes",
         "build.unify",
         "formatters.toml-sort.before",
         "checks.codeHealth.enable",
@@ -502,7 +505,7 @@ fn nix_test_paths_are_catalogued() {
 #[test]
 #[cfg_attr(any(), bloomery("PARSER-CONFIGURATION-CATALOG-005"))]
 fn catalog_version_tracks_the_binary() {
-    assert_eq!(CATALOG_VERSION, 26);
+    assert_eq!(CATALOG_VERSION, 27);
     assert!(!CATALOG.is_empty());
 }
 

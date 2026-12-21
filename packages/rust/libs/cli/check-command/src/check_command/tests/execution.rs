@@ -2607,3 +2607,309 @@ fn worker_panics_become_operational_errors() {
         fs::remove_dir_all(cache).unwrap();
     }
 }
+
+fn detail_backend() -> FakeNix {
+    FakeNix {
+        names: vec!["alpha".into(), "beta".into()],
+        log_contents: Some(b"first detail\nsecond detail\nthird detail\n".to_vec()),
+        realization_result: Some(NixTaskResult::Failed {
+            code: "BuildFailed".into(),
+            message: "build failed".into(),
+        }),
+        ..FakeNix::default()
+    }
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DETAIL-030"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DETAIL-033"))]
+fn expanded_details_follow_ci_and_flags() {
+    let (root, cache) = fixture(true);
+    for (ci, flag, expected) in [
+        ("true", None, true),
+        ("0", None, false),
+        ("False", None, false),
+        ("", None, false),
+        ("", Some(true), true),
+        ("1", Some(false), false),
+    ] {
+        let backend = detail_backend();
+        let mut args = request();
+        args.failure_details = flag;
+        let mut stdout = Vec::new();
+        let status = run_at_with(
+            args,
+            CheckContext {
+                root: &root,
+                json_mode: false,
+                color: bloomery_cli_output::ColorMode::Auto,
+                no_write: false,
+                backend: &backend,
+                interrupt: InterruptFlag::new(),
+                cache_base: Some(&cache),
+                terminal: bloomery_cli_output::TerminalFacts {
+                    ci: Some(ci.into()),
+                    ..Default::default()
+                },
+            },
+            &mut stdout,
+            &mut Vec::new(),
+        );
+        assert_eq!(status, std::process::ExitCode::FAILURE);
+        let text = String::from_utf8(stdout).unwrap();
+        assert_eq!(text.contains("--- f1 · "), expected, "{text}");
+        assert!(!text.contains('\x1b'));
+        let mut details = request();
+        details.operation = Some(CheckOperation::Details(DetailsArgs {
+            failure: "f1".into(),
+            run: None,
+            offset: None,
+            limit: bloomery_cli_types::DETAIL_PAGE_LIMIT,
+        }));
+        let (_, page, _) = invoke(details, &root, &cache, &backend, false);
+        assert_eq!(
+            text.contains(&String::from_utf8(page).unwrap()),
+            expected,
+            "{text}"
+        );
+    }
+    let _ = fs::remove_dir_all(root);
+    let _ = fs::remove_dir_all(cache);
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DETAIL-031"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DETAIL-034"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DETAIL-035"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DETAIL-039"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DETAIL-040"))]
+fn configured_caps_and_flag_overrides() {
+    let (root, cache) = fixture_without_specs(
+        true,
+        "[checks]\nfailureDetailsLimit = 1\nfailureDetailsLines = 1\nfailureDetailsBytes = 320",
+    );
+    let mut args = request();
+    args.failure_details = Some(true);
+    let (_, bytes, _) = invoke(args.clone(), &root, &cache, &detail_backend(), false);
+    let text = String::from_utf8(bytes).unwrap();
+    assert!(text.contains("--- f1 · "), "{text}");
+    assert!(!text.contains("--- f2 · "), "{text}");
+    assert!(!text.contains("second detail"), "{text}");
+    let (run, _) = RunStore::open(&root, Some(&cache))
+        .unwrap()
+        .latest()
+        .unwrap();
+    assert!(
+        text.contains(&format!(
+            "bloomery check details f1 --run {} --offset 0",
+            run.id
+        )),
+        "{text}"
+    );
+    assert!(
+        text.contains(&format!(
+            "bloomery check failures --run {} --offset 1",
+            run.id
+        )),
+        "{text}"
+    );
+    assert!(text.contains("no fake log configured"), "{text}");
+    args.failure_details_limit = std::num::NonZeroUsize::new(2);
+    args.failure_details_lines = std::num::NonZeroUsize::new(40);
+    let mut backend = detail_backend();
+    backend.log_contents =
+        Some(format!("{}\nsecond detail\nthird detail\n", "a".repeat(300)).into_bytes());
+    let (_, bytes, _) = invoke(args.clone(), &root, &cache, &backend, false);
+    let text = String::from_utf8(bytes).unwrap();
+    assert!(!text.contains(&"a".repeat(300)), "{text}");
+    assert!(text.contains("third detail"), "{text}");
+    args.failure_details_bytes = std::num::NonZeroUsize::new(1024);
+    let (_, bytes, _) = invoke(args, &root, &cache, &backend, false);
+    let text = String::from_utf8(bytes).unwrap();
+    assert!(text.contains("--- f2 · "), "{text}");
+    assert!(text.contains("second detail"), "{text}");
+    assert!(!text.contains("details truncated"), "{text}");
+    let _ = fs::remove_dir_all(root);
+    let _ = fs::remove_dir_all(cache);
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DETAIL-032"))]
+fn successful_and_json_runs_keep_compact_summaries() {
+    let (root, cache) = fixture(true);
+    let mut args = request();
+    args.failure_details = Some(true);
+    let (status, bytes, _) = invoke(args.clone(), &root, &cache, &FakeNix::default(), false);
+    assert_eq!(status, std::process::ExitCode::SUCCESS);
+    assert!(!String::from_utf8(bytes).unwrap().contains("--- f"));
+    let (status, bytes, _) = invoke(args, &root, &cache, &detail_backend(), true);
+    assert_eq!(status, std::process::ExitCode::FAILURE);
+    let summary: Value = serde_json::from_slice(&bytes).unwrap();
+    assert!(summary["result"]["failures"][0].get("message").is_none());
+    assert!(!summary.to_string().contains("second detail"));
+    let _ = fs::remove_dir_all(root);
+    let _ = fs::remove_dir_all(cache);
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DETAIL-030"))]
+fn expanded_stdout_follows_final_metrics() {
+    let (root, cache) = fixture(true);
+    let mut backend = detail_backend();
+    backend.names.truncate(1);
+    backend.scripted_events.lock().unwrap().push(
+        crate::check_command::progress::DerivationEvent::BuildFailed {
+            drv: "/nix/store/check.drv".into(),
+        },
+    );
+    let mut args = request();
+    args.selectors = vec!["nix:*".into()];
+    args.failure_details = Some(true);
+    let (_, stdout, _) = crate::check_command::test_support::invoke_with_terminal(
+        args,
+        &root,
+        &cache,
+        &backend,
+        false,
+        InterruptFlag::new(),
+        bloomery_cli_output::TerminalFacts {
+            stderr_is_terminal: true,
+            columns: Some("200".into()),
+            ..Default::default()
+        },
+    );
+    let (run, _) = RunStore::open(&root, Some(&cache))
+        .unwrap()
+        .latest()
+        .unwrap();
+    let id = run.id;
+    assert_eq!(
+        String::from_utf8(stdout).unwrap(),
+        format!(
+            "✗ failed · 1 passed · 1 failed · 1 failure record
+partial selection: nix:* · systems x86_64-linux
+f1 nix:x86_64-linux:alpha BuildFailed
+details: `bloomery check details f1 --run {id}`
+built 0 · cached 0 · pending 1 · total 1
+
+--- f1 · nix:x86_64-linux:alpha ---
+run {id} · f1 · failed BuildFailed · records 1–5 of 5
+check: nix:x86_64-linux:alpha
+build failed
+first detail
+second detail
+third detail
+Nix derivation log: /nix/store/check.drv
+Nix derivation log unavailable: no fake log configured for /nix/store/check.drv
+"
+        )
+    );
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(cache).unwrap();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DETAIL-040"))]
+fn expanded_panic_keeps_all_three_hundred_lines() {
+    let (root, cache) = fixture(true);
+    let mut backend = detail_backend();
+    let mut panic = String::from(
+        "thread 'tests::example' panicked at src/lib.rs:42:5:\nassertion failed: result.is_ok()\nstack backtrace:\n",
+    );
+    for frame in 0..297 {
+        panic.push_str(&format!(
+            "  {frame:3}: example::tests::example::frame at src/lib.rs:42:5\n"
+        ));
+    }
+    backend.log_contents = Some(panic.as_bytes().to_vec());
+    let mut args = request();
+    args.failure_details = Some(true);
+    let (_, stdout, _) = invoke(args, &root, &cache, &backend, false);
+    assert!(String::from_utf8(stdout).unwrap().contains(&panic));
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(cache).unwrap();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DETAIL-036"))]
+fn forced_color_reaches_expanded_log_lines() {
+    let (root, cache) = fixture(true);
+    let mut backend = detail_backend();
+    backend.log_contents = Some(b"FAIL example\n".to_vec());
+    let mut args = request();
+    args.failure_details = Some(true);
+    let mut stdout = Vec::new();
+    run_at_with(
+        args,
+        CheckContext {
+            root: &root,
+            backend: &backend,
+            json_mode: false,
+            color: bloomery_cli_output::ColorMode::Always,
+            no_write: false,
+            interrupt: InterruptFlag::new(),
+            cache_base: Some(&cache),
+            terminal: Default::default(),
+        },
+        &mut stdout,
+        &mut Vec::new(),
+    );
+    let text = String::from_utf8(stdout).unwrap();
+    assert!(
+        text.lines()
+            .any(|line| line.contains("FAIL example") && line.contains('\x1b')),
+        "{text}"
+    );
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(cache).unwrap();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DETAIL-037"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DETAIL-038"))]
+fn unavailable_log_explains_error_and_interrupt_stops_expansion() {
+    let (root, cache) = fixture(true);
+    let backend = detail_backend();
+    invoke(request(), &root, &cache, &backend, false);
+    let (run, directory) = RunStore::open(&root, Some(&cache))
+        .unwrap()
+        .latest()
+        .unwrap();
+    let context = bloomery_check_support::context::HealthContext {
+        root: &root,
+        backend: &backend as &dyn crate::check_command::catalog::NixBackend,
+        json_mode: false,
+        color: bloomery_cli_output::ColorMode::Never,
+        cache_base: Some(&cache),
+        interrupt: InterruptFlag::new(),
+    };
+    let limits = crate::check_command::retrieval::DetailLimits {
+        failures: 2,
+        lines: 400,
+        bytes: 65536,
+    };
+    let mut stdout = Vec::new();
+    limits
+        .write(
+            &run,
+            &directory.join("\x1b[31mmissing"),
+            &context,
+            &mut stdout,
+        )
+        .unwrap();
+    let text = String::from_utf8(stdout).unwrap();
+    assert!(
+        text.contains("Details unavailable: retained detail log is unavailable:"),
+        "{text}"
+    );
+    assert!(!text.contains('\x1b'));
+    assert!(text.contains("--- f2"));
+    context.interrupt.interrupt();
+    let mut stdout = Vec::new();
+    limits
+        .write(&run, &directory, &context, &mut stdout)
+        .unwrap();
+    assert!(stdout.is_empty());
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(cache).unwrap();
+}

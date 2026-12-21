@@ -103,7 +103,7 @@ impl KeySpec {
 }
 
 /// Increment when the catalog changes.
-pub const CATALOG_VERSION: u32 = 26;
+pub const CATALOG_VERSION: u32 = 27;
 
 fn is_check_control(path: &[&str]) -> bool {
     matches!(
@@ -781,6 +781,24 @@ pub const CATALOG: &[CatalogEntry] = &[
         value_type: ValueType::UnsignedUpTo(u32::MAX as u64),
         recommended: None,
         documentation: "Maximum serial binary confirmations per run (default 3).",
+    },
+    CatalogEntry {
+        path: &["checks", "failureDetailsLimit"],
+        value_type: ValueType::PositiveInteger,
+        recommended: None,
+        documentation: "Maximum failures expanded after a text summary (default 20).",
+    },
+    CatalogEntry {
+        path: &["checks", "failureDetailsLines"],
+        value_type: ValueType::PositiveInteger,
+        recommended: None,
+        documentation: "Maximum display lines per expanded failure (default 400).",
+    },
+    CatalogEntry {
+        path: &["checks", "failureDetailsBytes"],
+        value_type: ValueType::PositiveInteger,
+        recommended: None,
+        documentation: "Maximum bytes per expanded failure (default 65536).",
     },
     recommended_check!("slowTests", "Fail on long literal waits in tests."),
     CatalogEntry {

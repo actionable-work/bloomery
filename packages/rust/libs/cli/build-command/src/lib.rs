@@ -152,15 +152,9 @@ pub struct CheckCommandGate;
 impl CheckGate for CheckCommandGate {
     fn run(&self, root: &Path, systems: &[String], no_write: bool) -> GateOutcome {
         let args = bloomery_check_command::CheckArgs {
-            operation: None,
-            selectors: Vec::new(),
             systems: systems.to_vec(),
-            jobs: None,
-            fail_fast: false,
-            no_cutoff: false,
-            init_durations: false,
-            init_eval_costs: false,
-            eval_costs: None,
+            failure_details: Some(false),
+            ..Default::default()
         };
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();

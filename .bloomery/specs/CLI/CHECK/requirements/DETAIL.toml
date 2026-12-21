@@ -319,3 +319,80 @@ title = "Human retrieval pages show one range"
 manual = false
 design = "design/details.md#detail-stream-and-seek"
 ears = { type = "ubiquitous", system = "bloomery check retrieval", action = "show the actual page range once and a next offset only when more records remain" }
+
+[[requirements]]
+id = "CLI-CHECK-DETAIL-030"
+title = "Expand failures in CI"
+manual = false
+design = "design/details.md#expanded-failures"
+ears = { type = "ubiquitous", system = "bloomery check", action = "append retained failure details after failed text summaries and any final metrics by default in CI" }
+
+[[requirements]]
+id = "CLI-CHECK-DETAIL-031"
+title = "Bound expanded failures"
+manual = false
+design = "design/details.md#expanded-failures"
+ears = { type = "ubiquitous", system = "bloomery check", action = "bound the number of expanded failures using the flag, configuration or default in that order" }
+
+[[requirements]]
+id = "CLI-CHECK-DETAIL-032"
+title = "Preserve compact results"
+manual = false
+design = "design/details.md#expanded-failures"
+ears = { type = "ubiquitous", system = "bloomery check", action = "omit expanded details from successful runs and JSON output" }
+
+[[requirements]]
+id = "CLI-CHECK-DETAIL-033"
+title = "Override automatic expansion"
+manual = false
+design = "design/details.md#expanded-failures"
+ears = { type = "ubiquitous", system = "bloomery check", action = "honor explicit enable and disable flags regardless of CI" }
+
+[[requirements]]
+id = "CLI-CHECK-DETAIL-034"
+title = "Retrieve trimmed logs"
+manual = false
+design = "design/details.md#expanded-failures"
+ears = { type = "ubiquitous", system = "bloomery check", action = "direct users to the start of the retained log by run and failure when details are shortened" }
+
+[[requirements]]
+id = "CLI-CHECK-DETAIL-035"
+title = "Retrieve omitted failures"
+manual = false
+design = "design/details.md#expanded-failures"
+ears = { type = "ubiquitous", system = "bloomery check", action = "link to the first omitted offset in the run failure list" }
+
+[[requirements]]
+id = "CLI-CHECK-DETAIL-036"
+title = "Color expanded text"
+manual = false
+design = "design/details.md#expanded-failures"
+ears = { type = "ubiquitous", system = "bloomery check", action = "apply the details stdout color policy to expanded failure text" }
+
+[[requirements]]
+id = "CLI-CHECK-DETAIL-037"
+title = "Explain unavailable details"
+manual = false
+design = "design/details.md#expanded-failures"
+ears = { type = "ubiquitous", system = "bloomery check", action = "show the sanitized retrieval reason and retry command when expansion fails" }
+
+[[requirements]]
+id = "CLI-CHECK-DETAIL-038"
+title = "Stop expanding on interrupt"
+manual = false
+design = "design/details.md#expanded-failures"
+ears = { type = "ubiquitous", system = "bloomery check", action = "check for interruption before fetching each failure" }
+
+[[requirements]]
+id = "CLI-CHECK-DETAIL-039"
+title = "Keep recent display lines"
+manual = false
+design = "design/details.md#expanded-failures"
+ears = { type = "ubiquitous", system = "bloomery check", action = "keep the newest display lines within the flag or configured line limit, defaulting to 400" }
+
+[[requirements]]
+id = "CLI-CHECK-DETAIL-040"
+title = "Budget rendered details"
+manual = false
+design = "design/details.md#expanded-failures"
+ears = { type = "ubiquitous", system = "bloomery check", action = "retain the newest complete records within an independent per-failure byte budget set by flag or configuration, defaulting to 64 KiB" }

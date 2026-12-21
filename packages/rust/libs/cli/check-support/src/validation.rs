@@ -7,6 +7,10 @@ pub fn validate_args(args: &CheckArgs) -> Result<(), CheckError> {
         && (!args.selectors.is_empty()
             || !args.systems.is_empty()
             || args.jobs.is_some()
+            || args.failure_details.is_some()
+            || args.failure_details_limit.is_some()
+            || args.failure_details_lines.is_some()
+            || args.failure_details_bytes.is_some()
             || args.no_cutoff
             || args.init_durations
             || args.eval_costs.is_some()
@@ -14,7 +18,7 @@ pub fn validate_args(args: &CheckArgs) -> Result<(), CheckError> {
             || args.fail_fast)
     {
         return Err(CheckError::usage(
-            "execution options --check, --system, --jobs, --no-cutoff, --init-durations, --init-eval-costs, --eval-costs, and --fail-fast are not accepted before retrieval subcommands",
+            "execution options --failure-details, --no-failure-details, --failure-details-limit, --failure-details-lines, --failure-details-bytes, --check, --system, --jobs, --no-cutoff, --init-durations, --init-eval-costs, --eval-costs, and --fail-fast are not accepted before retrieval subcommands",
         ));
     }
     if args.jobs == Some(0) {

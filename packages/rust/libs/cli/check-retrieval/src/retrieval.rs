@@ -11,7 +11,7 @@ use bloomery_check_support::details::{
 use bloomery_check_support::{
     context::{CheckError, HealthContext},
     interrupt::CancellationToken,
-    model::FailureRecord,
+    model::{FailureRecord, RunRecord},
 };
 use bloomery_cli_types::{DetailsArgs, FailureArgs, ListArgs};
 use std::fs;
@@ -174,39 +174,107 @@ pub fn run_details(
             );
         }
     };
-    let outcome = record
+    let detail = detail_page(&record, failure, &records, args.offset, args.limit);
+    let page = output::details_page(detail);
+    let bytes = if context.json_mode {
+        page.bytes
+    } else {
+        output::details_text(&detail, &page).into_bytes()
+    };
+    write_page(context.json_mode, context.color, bytes, stdout, stderr)
+}
+
+fn detail_page<'a>(
+    run: &'a RunRecord,
+    failure: &'a FailureRecord,
+    records: &'a [String],
+    offset: Option<usize>,
+    limit: usize,
+) -> DetailPage<'a> {
+    let outcome = run
         .outcomes
         .iter()
         .find(|outcome| outcome.id == failure.check);
-    let requested_offset = args.offset.unwrap_or_else(|| {
+    let requested_offset = offset.unwrap_or_else(|| {
         if failure.focus_tail {
-            output::failure_focused_offset(&record, failure, outcome, &records, args.limit)
+            output::failure_focused_offset(run, failure, outcome, records, limit)
         } else {
             0
         }
     });
-    let detail_page = DetailPage {
-        run: &record,
+    DetailPage {
+        run,
         failure,
         outcome,
-        records: &records,
+        records,
         requested_offset,
-        limit: args.limit,
-    };
-    let page = output::details_page(DetailPage {
-        run: detail_page.run,
-        failure: detail_page.failure,
-        outcome: detail_page.outcome,
-        records: detail_page.records,
-        requested_offset: detail_page.requested_offset,
-        limit: detail_page.limit,
-    });
-    let bytes = if context.json_mode {
-        page.bytes
-    } else {
-        output::details_text(&detail_page, &page).into_bytes()
-    };
-    write_page(context.json_mode, context.color, bytes, stdout, stderr)
+        limit,
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct DetailLimits {
+    pub failures: usize,
+    pub lines: usize,
+    pub bytes: usize,
+}
+
+impl DetailLimits {
+    pub fn write(
+        self,
+        run: &RunRecord,
+        directory: &Path,
+        context: &HealthContext<'_, dyn NixBackend + '_>,
+        stdout: &mut impl Write,
+    ) -> std::io::Result<()> {
+        let color = bloomery_cli_output::color_enabled(
+            bloomery_cli_output::Stream::Stdout,
+            false,
+            context.color,
+        );
+        for failure in run.failures.iter().take(self.failures) {
+            if context.interrupt.is_set() {
+                return Ok(());
+            }
+            writeln!(
+                stdout,
+                "\n--- {} · {} ---",
+                failure.id,
+                output::safe_field(&failure.check, 512)
+            )?;
+            let records = match detail_records(failure, directory, context.root, context.backend) {
+                Ok(records) => records,
+                Err(reason) => {
+                    writeln!(
+                        stdout,
+                        "Details unavailable: {}. Run `bloomery check details {} --run {}`.",
+                        output::safe_field(&reason, 512),
+                        failure.id,
+                        run.id
+                    )?;
+                    continue;
+                }
+            };
+            let detail = detail_page(run, failure, &records, Some(0), self.lines);
+            let (text, truncated) = output::expanded_details(&detail, self.bytes, color);
+            stdout.write_all(text.as_bytes())?;
+            if truncated {
+                writeln!(
+                    stdout,
+                    "Failure details truncated; run `bloomery check details {} --run {} --offset 0`",
+                    failure.id, run.id
+                )?;
+            }
+        }
+        if run.failures.len() > self.failures {
+            writeln!(
+                stdout,
+                "More failures: `bloomery check failures --run {} --offset {}`",
+                run.id, self.failures
+            )?;
+        }
+        Ok(())
+    }
 }
 
 fn detail_records(

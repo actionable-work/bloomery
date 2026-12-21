@@ -608,6 +608,22 @@ struct RawCheckArgs {
     #[arg(long)]
     fail_fast: bool,
 
+    /// Print retained failure details after the text summary (default in CI).
+    #[arg(long, conflicts_with = "no_failure_details")]
+    failure_details: bool,
+    /// Suppress retained failure details even in CI.
+    #[arg(long)]
+    no_failure_details: bool,
+    /// Maximum failures to expand (default 20).
+    #[arg(long, value_name = "N")]
+    failure_details_limit: Option<std::num::NonZeroUsize>,
+    /// Maximum log lines per failure (default 400).
+    #[arg(long, value_name = "N")]
+    failure_details_lines: Option<std::num::NonZeroUsize>,
+    /// Maximum bytes per expanded failure (default 65536).
+    #[arg(long, value_name = "N")]
+    failure_details_bytes: Option<std::num::NonZeroUsize>,
+
     /// Run without reading or recording output cutoff results.
     #[arg(long)]
     no_cutoff: bool,
@@ -632,6 +648,11 @@ impl From<RawCheckArgs> for CheckArgs {
             systems: args.systems,
             jobs: args.jobs,
             fail_fast: args.fail_fast,
+            failure_details: (args.failure_details || args.no_failure_details)
+                .then_some(args.failure_details),
+            failure_details_limit: args.failure_details_limit,
+            failure_details_lines: args.failure_details_lines,
+            failure_details_bytes: args.failure_details_bytes,
             no_cutoff: args.no_cutoff,
             init_durations: args.init_durations,
             init_eval_costs: args.init_eval_costs,
@@ -865,6 +886,42 @@ pub fn command_paths() -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::{CheckOperation, CliCommand, parse_from};
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-DETAIL-033"))]
+    fn failure_detail_options() {
+        for (flag, enabled) in [("--failure-details", true), ("--no-failure-details", false)] {
+            let invocation = parse_from([
+                "bloomery",
+                "check",
+                flag,
+                "--failure-details-limit",
+                "2",
+                "--failure-details-lines",
+                "3",
+                "--failure-details-bytes",
+                "4",
+            ])
+            .unwrap();
+            let CliCommand::Check(args) = invocation.command else {
+                panic!("expected check")
+            };
+            assert_eq!(args.failure_details, Some(enabled));
+            assert_eq!(args.failure_details_limit.unwrap().get(), 2);
+            assert_eq!(args.failure_details_lines.unwrap().get(), 3);
+            assert_eq!(args.failure_details_bytes.unwrap().get(), 4);
+        }
+        assert!(
+            parse_from([
+                "bloomery",
+                "check",
+                "--failure-details",
+                "--no-failure-details"
+            ])
+            .is_err()
+        );
+        assert!(parse_from(["bloomery", "check", "--failure-details-lines", "0"]).is_err());
+    }
 
     #[test]
     #[cfg_attr(any(), bloomery("CLI-CHECK-CUTOFF-009"))]

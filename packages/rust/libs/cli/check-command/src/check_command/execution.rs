@@ -16,6 +16,7 @@ use super::output;
 use super::progress::{
     PlainUpdate, ProgressEvent, ProgressReducer, ProgressReporter, ProgressSink,
 };
+use super::retrieval::DetailLimits;
 use super::scheduler::{
     FollowupSchedule, ScheduleReport, ScheduledState, WorkerTracker, run_with_followups,
 };
@@ -57,12 +58,26 @@ pub(super) fn run_checks(
         execute(&args, context, stderr, None)
     };
     match result {
-        Ok((record, metrics, roots)) => {
-            let code = write_run_summary(context, &record, metrics.as_deref(), stdout, stderr);
+        Ok(run) => {
+            let code =
+                write_run_summary(context, &run.record, run.metrics.as_deref(), stdout, stderr);
+            if !context.json_mode
+                && run.record.status == RunStatus::Failed
+                && args
+                    .failure_details
+                    .unwrap_or_else(|| context.terminal.ci_variable_active())
+            {
+                let _ = run.limits.write(
+                    &run.record,
+                    &run.directory,
+                    &super::command::health_context(context),
+                    stdout,
+                );
+            }
             if let Some(notice) = bloomery_check_selection::push::after_check(
                 context.root,
                 context.backend,
-                &roots,
+                &run.roots,
                 CancellationToken::new(context.interrupt.clone()),
             ) {
                 let _ = writeln!(stderr, "{}", notice.message);
@@ -75,7 +90,15 @@ pub(super) fn run_checks(
     }
 }
 
-type CheckResult = Result<(RunRecord, Option<String>, Vec<String>), (CheckError, Option<String>)>;
+struct CompletedRun {
+    record: RunRecord,
+    metrics: Option<String>,
+    roots: Vec<String>,
+    directory: std::path::PathBuf,
+    limits: DetailLimits,
+}
+
+type CheckResult = Result<CompletedRun, (CheckError, Option<String>)>;
 
 fn execute(
     args: &CheckArgs,
@@ -196,6 +219,15 @@ fn prepare_check_run(
         .and_then(|(_, catalog)| catalog.recorded.as_ref())
         .and_then(|recorded| recorded.formatter.clone());
     let mut policies = StaticPolicies::load(context.root, &selected)?;
+    if let Some(limit) = args.failure_details_limit {
+        policies.limits.failures = limit.get();
+    }
+    if let Some(lines) = args.failure_details_lines {
+        policies.limits.lines = lines.get();
+    }
+    if let Some(bytes) = args.failure_details_bytes {
+        policies.limits.bytes = bytes.get();
+    }
     policies.eval_mode = args.eval_mode(context.terminal.ci.as_deref());
     if policies.eval_mode == EvalCosts::Off {
         policies.eval = None;
@@ -408,11 +440,13 @@ fn complete_check_run(
         });
         return Err((CheckError::operational(message), Some(record.id)));
     }
-    Ok((
+    Ok(CompletedRun {
         record,
-        final_metrics,
-        prepared.push_roots.into_inner().unwrap_or_default(),
-    ))
+        metrics: final_metrics,
+        roots: prepared.push_roots.into_inner().unwrap_or_default(),
+        directory: prepared.allocation.directory,
+        limits: prepared.policies.limits,
+    })
 }
 
 fn assemble_run_record(
@@ -913,6 +947,7 @@ const UNUSED_DEPENDENCIES_ID: &str = "static:unused-dependencies";
 /// policy is present exactly when its check is selected.
 #[derive(Clone)]
 struct StaticPolicies {
+    limits: DetailLimits,
     duration_path: String,
     health_path: String,
     eval_mode: EvalCosts,
@@ -932,12 +967,22 @@ impl StaticPolicies {
         let operational = |diagnostic: Diagnostic| CheckError::operational(diagnostic.message);
         let loaded = bloomery_model::config::load_with_raw(root).map_err(operational)?;
         let raw = loaded.raw.as_ref();
+        let limit = |key| {
+            raw.and_then(|value| bloomery_model::catalog::raw_at(value, &["checks", key]))
+                .and_then(|value| value.as_integer())
+                .and_then(|value| usize::try_from(value).ok())
+        };
         let baseline = |key| {
             bloomery_model::catalog::effective_value(raw, &["checks", key, "baseline"])
                 .and_then(|path| path.as_str().map(str::to_owned))
                 .ok_or_else(|| CheckError::operational(format!("invalid checks.{key}.baseline")))
         };
         Ok(Self {
+            limits: DetailLimits {
+                failures: limit("failureDetailsLimit").unwrap_or(20),
+                lines: limit("failureDetailsLines").unwrap_or(400),
+                bytes: limit("failureDetailsBytes").unwrap_or(64 * 1024),
+            },
             health_path: baseline("codeHealth")?,
             duration_path: baseline("testDuration")?,
             eval_mode: EvalCosts::Off,

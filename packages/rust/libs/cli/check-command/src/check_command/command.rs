@@ -264,7 +264,7 @@ pub(super) fn run_at_with(
     }
 }
 
-fn health_context<'a>(
+pub(super) fn health_context<'a>(
     context: &CheckContext<'a>,
 ) -> bloomery_check_support::context::HealthContext<'a, dyn NixBackend + 'a> {
     bloomery_check_support::context::HealthContext {
