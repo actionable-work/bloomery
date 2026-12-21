@@ -21,6 +21,8 @@ pure and disables lockfile writes.
 
 ## Batched realization
 
+Stream large package, metadata and validity path lists to Nix over stdin.
+
 Realize the selected derivation plan with one `nix build --no-link` invocation
 for the run, passing each evaluated derivation as an output installable
 (`<drv>^*`) so no flake attribute is re-evaluated. Nix owns the dependency graph

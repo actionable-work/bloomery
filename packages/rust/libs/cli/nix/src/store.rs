@@ -159,3 +159,48 @@ mod tests {
         assert_eq!(parse_cannot_build("error: Cannot build 'nope'."), None);
     }
 }
+
+/// Leave ample room for flags, argv pointers and the inherited environment.
+pub const INLINE_BYTES: usize = 16 * 1024;
+
+/// For commands with store installables, use Nix's whitespace-separated
+/// stdin protocol once the inline budget is exhausted.
+pub fn installable_input(args: &mut Vec<OsString>) -> Result<Option<String>, String> {
+    if args.iter().map(|a| a.len() + 1).sum::<usize>() <= INLINE_BYTES {
+        return Ok(None);
+    }
+    let store_path = |a: &OsString| a.as_encoded_bytes().starts_with(b"/nix/store/");
+    let start = args
+        .iter()
+        .position(store_path)
+        .ok_or("missing store paths in large Nix invocation")?;
+    let count = args[start..].iter().take_while(|a| store_path(a)).count();
+    let mut input = String::new();
+    for arg in args.drain(start..start + count) {
+        let path = arg.to_str().ok_or("invalid store path encoding")?;
+        if path.contains(char::is_whitespace) {
+            return Err("invalid whitespace in Nix installable".into());
+        }
+        input.push_str(path);
+        input.push('\n');
+    }
+    if args.iter().map(|a| a.len() + 1).sum::<usize>() > INLINE_BYTES {
+        return Err("expected store installables for large Nix invocation".into());
+    }
+    args.push("--stdin".into());
+    Ok(Some(input))
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-NIX-052"))]
+fn large_build_streams_all_installables_in_order() {
+    let paths: Vec<_> = (0..12000)
+        .map(|i| format!("/nix/store/{i}-{}.drv", "x".repeat(180)))
+        .collect();
+    let mut args = batch_build_args(&paths, false, None, Some(3));
+    let input = installable_input(&mut args).unwrap().unwrap();
+    assert!(input.len() > 2 * 1024 * 1024);
+    assert!(input.lines().eq(paths.iter().map(|p| format!("{p}^*"))));
+    assert_eq!(args.last().unwrap(), "--stdin");
+    assert!(args.iter().map(|a| a.len() + 1).sum::<usize>() < INLINE_BYTES);
+}

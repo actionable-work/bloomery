@@ -430,3 +430,17 @@ title = "Release the short slot after planning"
 manual = false
 design = "design/workspace-check.md#batched-realization"
 ears = { type = "event", trigger = "planning has finished and the short slot is available", system = "bloomery check", action = "admit pending long chains in the same batch after the shortest chains" }
+
+[[requirements]]
+id = "CLI-CHECK-NIX-051"
+title = "Bound projection arguments"
+manual = false
+design = "design/workspace-check.md#catalog-evaluation"
+ears = { type = "ubiquitous", system = "bloomery check", action = "bound Nix command arguments independently of selected attribute names while profiling the complete selection in one evaluation" }
+
+[[requirements]]
+id = "CLI-CHECK-NIX-052"
+title = "Bound store path arguments"
+manual = false
+design = "design/workspace-check.md#batched-realization"
+ears = { type = "ubiquitous", system = "bloomery check", action = "bound Nix arguments independently of the number of store paths while preserving every requested installable" }
