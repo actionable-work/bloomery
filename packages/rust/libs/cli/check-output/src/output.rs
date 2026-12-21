@@ -840,10 +840,11 @@ fn human_output_fits(text: &str) -> bool {
     bloomery_cli_output::colorize_check(text, true).len() <= OUTPUT_BYTE_LIMIT
 }
 
-fn safe_field(value: &str, limit: usize) -> String {
+pub fn safe_field(value: &str, limit: usize) -> String {
     truncate_utf8(normalize_display_text(value).trim(), limit).0
 }
 
+#[derive(Clone, Copy)]
 pub struct DetailPage<'a> {
     pub run: &'a RunRecord,
     pub failure: &'a FailureRecord,
@@ -953,47 +954,77 @@ pub fn details_text(page: &DetailPage<'_>, bounded: &BoundedPage) -> String {
         .and_then(Value::as_array)
         .map_or(0, Vec::len);
     for count in (0..=available).rev() {
-        let end = bounded.offset.saturating_add(count).min(page.records.len());
-        let next = (end < page.records.len()).then_some(end);
-        let mut header = format!(
-            "run {} · {} · {} {} · {}",
-            safe_field(&page.run.id, 128),
-            safe_field(&page.failure.id, 32),
-            page.outcome
-                .map_or("failed", |outcome| outcome.outcome.as_str()),
-            safe_field(&page.failure.code, 128),
-            page_range(
-                "records",
-                bounded.offset,
-                count,
-                page.records.len(),
-                page.requested_offset,
-            ),
-        );
-        append_next_offset(&mut header, next);
-        let mut output = format!(
-            "{header}\ncheck: {}\n{}\n",
-            safe_field(&page.failure.check, 512),
-            safe_field(&page.failure.message, 1024),
-        );
-        if let Some(location) = &page.failure.location {
-            output.push_str("location: ");
-            output.push_str(&safe_field(&location.path, 512));
-            if let Some(line) = location.line {
-                output.push(':');
-                output.push_str(&line.to_string());
-            }
-            output.push('\n');
-        }
-        for record in &page.records[bounded.offset..end] {
-            output.push_str(record);
-            output.push('\n');
-        }
+        let output = render_details(page, bounded.offset, count);
         if human_output_fits(&output) {
             return output;
         }
     }
     String::new()
+}
+
+/// Fit a suffix of complete display records, including header and color costs.
+pub fn expanded_details(page: &DetailPage<'_>, bytes: usize, color: bool) -> (String, bool) {
+    let total = page.records.len();
+    let mut high = page.limit.min(total);
+    let mut low = 0;
+    let mut best = String::new();
+    while low <= high {
+        let count = low + (high - low).div_ceil(2);
+        let plain = render_details(page, total - count, count);
+        let text = bloomery_cli_output::colorize_check(&plain, color);
+        if text.len() <= bytes {
+            if count == total {
+                return (text, false);
+            }
+            best = text;
+            low = count + 1;
+        } else if count == 0 {
+            break;
+        } else {
+            high = count - 1;
+        }
+    }
+    (best, true)
+}
+
+fn render_details(page: &DetailPage<'_>, offset: usize, count: usize) -> String {
+    let end = offset.saturating_add(count).min(page.records.len());
+    let next = (end < page.records.len()).then_some(end);
+    let mut header = format!(
+        "run {} · {} · {} {} · {}",
+        safe_field(&page.run.id, 128),
+        safe_field(&page.failure.id, 32),
+        page.outcome
+            .map_or("failed", |outcome| outcome.outcome.as_str()),
+        safe_field(&page.failure.code, 128),
+        page_range(
+            "records",
+            offset,
+            count,
+            page.records.len(),
+            page.requested_offset,
+        ),
+    );
+    append_next_offset(&mut header, next);
+    let mut output = format!(
+        "{header}\ncheck: {}\n{}\n",
+        safe_field(&page.failure.check, 512),
+        safe_field(&page.failure.message, 1024),
+    );
+    if let Some(location) = &page.failure.location {
+        output.push_str("location: ");
+        output.push_str(&safe_field(&location.path, 512));
+        if let Some(line) = location.line {
+            output.push(':');
+            output.push_str(&line.to_string());
+        }
+        output.push('\n');
+    }
+    for record in &page.records[offset..end] {
+        output.push_str(record);
+        output.push('\n');
+    }
+    output
 }
 
 pub fn failures_text(record: &RunRecord, requested_offset: usize, page: &BoundedPage) -> String {

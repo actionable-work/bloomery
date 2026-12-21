@@ -11,6 +11,20 @@ quote a glob as in `bloomery check --check '*:test'`. Repeat the selector to
 include more checks. Finish with `bloomery check`. Cargo tests alone miss
 Bloomery's static validation and Nix checks.
 
+Failure logs now appear in CI job output by default. In public CI, use
+`bloomery check --no-failure-details` to avoid publishing sensitive logs.
+A failed text summary includes details when `CI` is nonempty except for
+`0` or `false` (case-insensitive). Use `bloomery check --failure-details`
+locally. JSON and exit codes are unchanged.
+
+The first 20 failures each show up to 400 display lines and 64 KiB,
+keeping the newest lines. Set positive integers `failureDetailsLimit`,
+`failureDetailsLines` and `failureDetailsBytes` under `[checks]` in
+`.bloomery/config.toml`. Override them for one run with
+`bloomery check --failure-details-limit 10 --failure-details-lines 100`
+or `bloomery check --failure-details-bytes 32768`.
+Follow truncation hints while the runner still has the retained cache.
+
 Keep sources stable during a run. The default run formats files first.
 Use `bloomery check --no-write` to verify without changing project files.
 

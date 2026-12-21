@@ -54,6 +54,20 @@ with an exact key and reason such as `"example@1.2.3" = "Waiting for upstream fi
 
 ## Check progress
 
+Failure logs now appear in CI job output by default. In public CI, use
+`bloomery check --no-failure-details` to avoid publishing sensitive logs.
+A failed text summary includes details when `CI` is nonempty except for
+`0` or `false` (case-insensitive). Use `bloomery check --failure-details`
+locally. JSON and exit codes are unchanged.
+
+The first 20 failures each show up to 400 display lines and 64 KiB,
+keeping the newest lines. Set positive integers `failureDetailsLimit`,
+`failureDetailsLines` and `failureDetailsBytes` under `[checks]` in
+`.bloomery/config.toml`. Override them for one run with
+`--failure-details-limit`, `--failure-details-lines` and
+`--failure-details-bytes`.
+Follow truncation hints while the runner still has the retained cache.
+
 In CI, with redirected stderr or with `TERM=dumb`, `bloomery check` prints
 plain progress to stderr at each stage, every 30 seconds and at completion.
 Set `BLOOMERY_PROGRESS_INTERVAL` to whole seconds or `0` to silence these lines.

@@ -100,6 +100,20 @@ This runs Cargo's normal workspace resolution, preserving compatible locked vers
 
 The `check`, `review`, and `sync` commands all accept the same `--json` flag for machine-readable output. Human-readable output is colorized when writing to a terminal and respects `NO_COLOR`.
 
+Failure logs now appear in CI job output by default. In public CI, use
+`bloomery check --no-failure-details` to avoid publishing sensitive logs.
+A failed text summary includes details when `CI` is nonempty except for
+`0` or `false` (case-insensitive). Use `bloomery check --failure-details`
+locally. JSON and exit codes are unchanged.
+
+The first 20 failures each show up to 400 display lines and 64 KiB,
+keeping the newest lines. Set positive integers `failureDetailsLimit`,
+`failureDetailsLines` and `failureDetailsBytes` under `[checks]` in
+`.bloomery/config.toml`. Override them for one run with
+`--failure-details-limit`, `--failure-details-lines` and
+`--failure-details-bytes`.
+Follow truncation hints while the runner still has the retained cache.
+
 In CI, with redirected stderr or with `TERM=dumb`, `bloomery check` prints
 plain progress to stderr at each stage, every 30 seconds and at completion.
 Set `BLOOMERY_PROGRESS_INTERVAL` to whole seconds or `0` to silence these lines.

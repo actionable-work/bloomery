@@ -110,3 +110,22 @@ bloomery check details f2 --run r42 --offset 20 --limit 20 --json
 
 Retrieval commands exit zero when retrieval succeeds even if the stored check
 failed, and exit 2 for invalid requests or unavailable retained data.
+
+## Expanded failures
+
+After a failed text summary and its final metrics, show each failure ID and
+check followed by normalized details. Enable this for nonempty `CI` except
+`0` and case-insensitive `false`. Respect `--failure-details` and
+`--no-failure-details`. Use the same stdout color policy as `details`,
+including automatic color on eligible terminals and plain redirected output.
+Keep successful and JSON output and exit codes unchanged.
+
+Show the first 20 failures. Keep the newest 400 display records per failure
+within 64 KiB of rendered detail text, independent of retrieval page limits.
+Positive `checks.failureDetailsLimit`, `checks.failureDetailsLines` and
+`checks.failureDetailsBytes` override the defaults. Give `--failure-details-limit`,
+`--failure-details-lines` and `--failure-details-bytes` precedence.
+For trimmed logs point to `details` from offset zero. For omitted failures
+point to `failures` at the first omitted offset. Include the run ID in both.
+Show a bounded, normalized retrieval error and retry command for unavailable
+details. Stop before retrieving another failure after interruption.

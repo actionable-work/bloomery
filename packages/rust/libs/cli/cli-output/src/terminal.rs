@@ -40,11 +40,16 @@ impl TerminalFacts {
         }
     }
 
+    /// The CI variable alone, independent of provider-specific progress hints.
+    pub fn ci_variable_active(&self) -> bool {
+        self.ci.as_deref().is_some_and(ci_value_active)
+    }
+
     /// A non-empty `CI` value is active unless it is `0` or `false`
     /// (case-insensitive). The provider markers always mark CI when non-empty,
     /// even when `CI` itself is falsy.
     pub fn ci_active(&self) -> bool {
-        let direct = self.ci.as_deref().is_some_and(ci_value_active);
+        let direct = self.ci_variable_active();
         let provider = [
             &self.github_actions,
             &self.gitlab_ci,

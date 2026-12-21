@@ -54,7 +54,7 @@
     ];
     flags = ["rustc" "test" "clippy" "doc" "doctest"];
     devShell = ["enable" "packages" "shellHook"];
-    checks = ["soak" "enable" "profile" "crates" "packages" "lockFreshness" "workspaceDependencies" "noDefaultFeatures" "yanked" "vulnerabilities" "licenses" "bans" "codeHealth" "specifications" "clippySuppressions" "slowTests" "testDuration" "evalCost" "unusedDependencies"];
+    checks = ["failureDetailsLimit" "failureDetailsLines" "failureDetailsBytes" "soak" "enable" "profile" "crates" "packages" "lockFreshness" "workspaceDependencies" "noDefaultFeatures" "yanked" "vulnerabilities" "licenses" "bans" "codeHealth" "specifications" "clippySuppressions" "slowTests" "testDuration" "evalCost" "unusedDependencies"];
     features = ["cratesIoIndex"];
   };
 
@@ -76,7 +76,9 @@
     else config;
 
   checkCheckProfile = checks:
-    if checks ? soak && !(isInt checks.soak && checks.soak >= 0)
+    if builtins.any (key: checks ? ${key} && !(isInt checks.${key} && checks.${key} > 0)) ["failureDetailsLimit" "failureDetailsLines" "failureDetailsBytes"]
+    then throw "bloomery: checks.failureDetailsLimit, checks.failureDetailsLines and checks.failureDetailsBytes must be positive integers"
+    else if checks ? soak && !(isInt checks.soak && checks.soak >= 0)
     then throw "bloomery: checks.soak must be a nonnegative integer"
     else if checks ? profile && !(elem checks.profile ["dev" "cargo" "release"])
     then throw "bloomery: checks.profile must be one of \"dev\", \"cargo\", or \"release\""
@@ -568,6 +570,9 @@
     checkedUnusedDependencies = lib.optionalAttrs (rawChecks ? unusedDependencies) {unusedDependencies = checkUnusedDependencies rawChecks.unusedDependencies;};
     checks = builtins.deepSeq [checkedCrates checkedPackages checkedLockFreshness checkedWorkspaceDependencies checkedNoDefaultFeatures checkedVulnerabilities checkedBans checkedLicenses checkedHealth checkedSpecifications checkedEval checkedDuration checkedSlowTests checkedClippySuppressions checkedUnusedDependencies] (
       builtins.removeAttrs rawChecks [
+        "failureDetailsLimit"
+        "failureDetailsLines"
+        "failureDetailsBytes"
         "crates"
         "packages"
         "lockFreshness"
