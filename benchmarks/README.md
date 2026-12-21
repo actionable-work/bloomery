@@ -177,3 +177,32 @@ The unchanged phase adds under half a millisecond at 300 entries and about
 7 ms at 5,000. The existing `toml` crate handles quoting, duplicate detection
 and number spelling directly. These costs leave little benefit to implementing
 a specialized parser or constructing a format-preserving `toml_edit` document.
+
+## Concurrent daemon measurements
+
+On an idle Linux machine with Nix
+and readable procfs pressure counters, run
+`bloomery bench daemon --checks 6 --mode both NEW_DIR`. Choose `native` or
+`daemon` to measure just one policy. The output directory must be new.
+Another running check or one-minute load above one quarter of the available
+logical CPUs blocks startup unless you pass `--force`.
+
+Each process gets a temporary copy of `tests/daemon-bench` with the Nix
+template's pinned inputs and a fresh nonce. Each flake combines 32 independent
+builders, eight chains of three and one chain of 24. Every builder hashes
+128 MiB in eight rounds. Both modes set Nix max-jobs to the available CPU
+count. The default wrapped CLI supplies Python 3 and pinned fixture files.
+For a raw development binary, provide Python 3 and Git and run inside a
+Bloomery checkout. Paired measurements warm shared inputs with an untimed
+native run. Native checks run without an admission socket. A private daemon grants
+the coordinated batches their actual limits. Shared toolchain inputs can be
+warm, so compare repeated runs on a quiet host before drawing conclusions.
+
+The weekly job may skip measurements when a shared runner is busy.
+`report.toml` records the Bloomery revision, Nix version, UTC date,
+starting load, elapsed seconds by launch order and total wall time,
+host CPU utilization excluding idle and iowait, and the percent of elapsed
+time with some CPU or I/O pressure. Daemon queue percentiles summarize the
+oldest current wait sampled every 250 ms, including idle samples as zero.
+Short waits can fall between samples. Inspect sibling logs for individual
+checks and admission decisions. Each mode has a 30-minute limit.

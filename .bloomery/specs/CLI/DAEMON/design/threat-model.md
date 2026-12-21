@@ -25,14 +25,9 @@ administrator admits.
 A client inside the trust group may behave arbitrarily. The design limits what
 that behavior can achieve:
 
-- **Oversubscription.** Caps are hard; no client can push concurrent leases
-  or job slots past the configured maxima, so no client can drive the machine
-  into the oversubscription the daemon exists to prevent. A build grant is
-  enforced through the explicit `--max-jobs` command-line flag a cooperating
-  client passes to Nix, which takes precedence over any `nix.conf` the client
-  controls; the daemon neither trusts nor needs a client's Nix configuration.
-  Without a grant the client passes no flag, so the user's Nix configuration
-  applies unchanged.
+- **Oversubscription.** Caps limit grants. Cooperating clients pass
+  `--max-jobs` and `--cores` to Nix. Nix applies both settings even for
+  untrusted clients. Other stores and remote builders may differ.
 - **Monopoly.** Fairness accounts and per-identity and per-peer bounds key on
   the peer user id from `SO_PEERCRED` together with the client identity, so
   one member cannot monopolize the machine by opening many identities.

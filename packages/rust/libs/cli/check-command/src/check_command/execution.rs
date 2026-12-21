@@ -1157,6 +1157,7 @@ fn plan_and_build(
         cutoff: (!prepared.bypass_cutoff).then_some(&prepared.cutoff),
         background: prepared.policies.eval_mode.background(),
         options: super::catalog::BatchOptions {
+            unbuilt: None,
             fail_fast,
             rebuild: prepared.policies.init_durations,
         },

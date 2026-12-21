@@ -93,6 +93,10 @@ loss (no message before the deadline), never a long legitimate wait.
 
 ## Lease lifecycle
 
+A reply can precede its decision log entry. Independent connections can
+record decisions in a different order from their replies.
+
+
 1. The client connects, sends `Hello`, and waits for `Welcome` or `Reject`
    under a bounded deadline.
 2. Before starting evaluation work or submitting a batched build, the client

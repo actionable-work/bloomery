@@ -50,6 +50,12 @@ pub enum CliCommand {
     },
     Config(ConfigArgs),
     Spec(SpecArgs),
+    BenchDaemon {
+        checks: std::num::NonZeroUsize,
+        mode: String,
+        output: PathBuf,
+        force: bool,
+    },
     Daemon(DaemonArgs),
 }
 
@@ -334,6 +340,44 @@ pub struct DetailsArgs {
     pub limit: usize,
 }
 
+pub fn write_required_operation(command: &CliCommand) -> Option<String> {
+    let writes = match command {
+        CliCommand::SkillExport { out, .. } => out.as_ref().map(|_| "skill export --out"),
+        CliCommand::BenchDaemon { .. } => Some("bench daemon"),
+        CliCommand::Init(_) | CliCommand::Sync { .. } => Some(command.name()),
+        CliCommand::Config(args) => match &args.operation {
+            ConfigOperation::Set { .. }
+            | ConfigOperation::Unset { .. }
+            | ConfigOperation::Document
+            | ConfigOperation::Upgrade {
+                dry_run: false,
+                diff: false,
+            } => Some(args.operation.path()),
+            ConfigOperation::Get { .. }
+            | ConfigOperation::List { .. }
+            | ConfigOperation::Upgrade { .. } => None,
+        },
+        CliCommand::Spec(args) => match &args.operation {
+            SpecOperation::Add { .. }
+            | SpecOperation::Set { .. }
+            | SpecOperation::Remove { .. } => Some(args.operation.path()),
+            SpecOperation::List { .. }
+            | SpecOperation::Show { .. }
+            | SpecOperation::Trace { .. }
+            | SpecOperation::TraceReport { .. }
+            | SpecOperation::Candidates => None,
+        },
+        CliCommand::Check(args) => match &args.operation {
+            Some(operation @ CheckOperation::HealthUpdate(_)) => Some(operation.path()),
+            _ => None,
+        },
+        CliCommand::Build(_) | CliCommand::Disk(_) | CliCommand::Review | CliCommand::Daemon(_) => {
+            None
+        }
+    };
+    writes.map(|path| format!("bloomery {path}"))
+}
+
 impl CliCommand {
     /// Top-level command name as typed after `bloomery`.
     pub fn name(&self) -> &'static str {
@@ -347,6 +391,7 @@ impl CliCommand {
             Self::Sync { .. } => "sync",
             Self::Config(_) => "config",
             Self::Spec(_) => "spec",
+            Self::BenchDaemon { .. } => "bench",
             Self::Daemon(_) => "daemon",
         }
     }

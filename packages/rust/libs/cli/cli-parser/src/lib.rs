@@ -106,6 +106,7 @@ fn command_from_arguments(arguments: &[OsString]) -> Option<&'static str> {
             "init" => Some("init"),
             "config" => Some("config"),
             "spec" => Some("spec"),
+            "bench" => Some("bench"),
             "daemon" => Some("daemon"),
             _ => None,
         })
@@ -189,6 +190,9 @@ enum RawCommand {
     Config(RawConfigArgs),
     /// List, edit, and trace repository specification records.
     Spec(RawSpecArgs),
+    /// Measure Bloomery on an idle machine.
+    #[command(subcommand)]
+    Bench(RawBenchOperation),
     /// Serve the opt-in machine admission daemon; needs no workspace.
     #[command(subcommand)]
     Daemon(RawDaemonOperation),
@@ -229,6 +233,17 @@ impl From<RawCommand> for CliCommand {
             },
             RawCommand::Config(args) => Self::Config(args.into()),
             RawCommand::Spec(args) => Self::Spec(args.into()),
+            RawCommand::Bench(RawBenchOperation::Daemon {
+                checks,
+                mode,
+                output,
+                force,
+            }) => Self::BenchDaemon {
+                checks,
+                mode,
+                output,
+                force,
+            },
             RawCommand::Daemon(operation) => Self::Daemon(operation.into()),
         }
     }
@@ -296,6 +311,23 @@ impl From<RawConfigOperation> for ConfigOperation {
             RawConfigOperation::Document => Self::Document,
         }
     }
+}
+
+#[derive(Debug, Subcommand)]
+enum RawBenchOperation {
+    /// Compare concurrent checks from the Bloomery repository on Linux.
+    Daemon {
+        /// Number of concurrent checks.
+        #[arg(long)]
+        checks: std::num::NonZeroUsize,
+        #[arg(long, value_parser = ["native", "daemon", "both"])]
+        mode: String,
+        /// Allow other checks or high load.
+        #[arg(long)]
+        force: bool,
+        /// New directory for report.toml and logs.
+        output: PathBuf,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -886,6 +918,24 @@ pub fn command_paths() -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::{CheckOperation, CliCommand, parse_from};
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-INTERFACE-COMMANDS-035"))]
+    fn daemon_benchmark_requires_positive_count_and_known_policy() {
+        let parse = |count, mode| {
+            parse_from([
+                "bloomery", "bench", "daemon", "--checks", count, "--mode", mode, "--force",
+                "results",
+            ])
+        };
+        for policy in ["native", "daemon", "both"] {
+            assert!(matches!(parse("6",policy).unwrap().command,
+                CliCommand::BenchDaemon { checks, mode, output, force:true }
+                if checks.get()==6 && mode==policy && output==std::path::Path::new("results")));
+        }
+        assert!(parse("0", "both").is_err());
+        assert!(parse("1", "unknown").is_err());
+    }
 
     #[test]
     #[cfg_attr(any(), bloomery("CLI-CHECK-DETAIL-033"))]

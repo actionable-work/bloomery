@@ -161,7 +161,15 @@ pub(crate) fn build_args(
         "--no-update-lock-file",
     ]);
     if let Some(jobs) = jobs {
-        args.extend(strings(&["--max-jobs", jobs]));
+        let cores = super::super::catalog::parallelism_args(jobs.parse().unwrap(), 0)[3]
+            .to_string_lossy()
+            .into_owned();
+        args.extend(strings(&[
+            "--max-jobs",
+            jobs,
+            "--cores",
+            &cores.to_string(),
+        ]));
     }
     if !fail_fast {
         args.push("--keep-going".into());
@@ -915,6 +923,7 @@ fn fail_fast_batch_omits_keep_going_and_cancels_its_owned_process() {
                 &root,
                 &plans,
                 super::super::catalog::BatchOptions {
+                    unbuilt: None,
                     fail_fast: true,
                     rebuild: false,
                 },
@@ -2624,9 +2633,9 @@ fn evaluations_hold_eval_leases_of_their_kind_until_they_retire() {
         &[("a", SHARED)],
         metadata(&[(SHARED, OUTPUT, &[])]),
     );
-    // The daemon grants the whole request, which reaches Nix as --max-jobs.
-    let jobs = bloomery_daemon_client::local_jobs().to_string();
-    let batch = script.expect(&build_args(&[SHARED], false, false, Some(&jobs)), "");
+    script.expect(&strings(&["config", "show", "cores"]), "0");
+    // A shared derivation asks for just one slot.
+    let batch = script.expect(&build_args(&[SHARED], false, false, Some("1")), "");
     fs::write(
         batch.join("stderr"),
         format!(

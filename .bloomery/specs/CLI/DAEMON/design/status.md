@@ -22,10 +22,10 @@ The snapshot carries:
   strain state, the configured thresholds, and the time spent strained since
   start.
 - **Checks**: one row per connected identity with its peer user id, priority
-  class, held job slots and eval units, lease counts, queued acquire count
+  class, requested slots across held and queued builds, granted job slots and eval units, lease counts, queued acquire count
   with its wait, and last activity.
 - **Totals**: concurrent build job slots, eval units, and leases by kind,
-  each against its cap, plus the current queue depth, the longest current
+  each against its cap, plus the current queue depth overall and by kind, the longest current
   queue wait, and the connection count.
 
 Identity rows make an oversubscribed or stalled machine diagnosable from one

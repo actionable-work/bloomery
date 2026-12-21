@@ -50,6 +50,7 @@ fn sample() -> Snapshot {
             identity: "ws run".to_owned(),
             peer_uid: Some(1000),
             priority: Priority::Interactive,
+            requested_slots: Some(4),
             job_slots: 4,
             eval_units: 4,
             leases_eval: 2,
@@ -67,6 +68,8 @@ fn sample() -> Snapshot {
             leases_build: 1,
             leases_held: 3,
             leases_cap: 16,
+            queued_eval: Some(1),
+            queued_build: Some(0),
             queue_depth: 1,
             queue_wait_ms: 1_500,
             connections: 2,
@@ -94,9 +97,10 @@ fn the_table_orders_the_sections_and_renders_exact_figures() {
         "build jobs   4/8",
         "eval units   4/4",
         "leases       3/16 (eval 2, build 1)",
+        "queued       eval 1, build 0",
         "queue        depth 1, longest wait 1.5s",
         "connections  2",
-        "ws run  peer 1000  interactive  jobs 4  units 4  leases 2+1  queued 1 (wait 1.5s)  last activity 0.3s ago",
+        "ws run  peer 1000  interactive  jobs 4 requested, 4 granted  units 4  leases 2+1  queued 1 (wait 1.5s)  last activity 0.3s ago",
     ] {
         assert!(text.contains(expected), "missing {expected:?} in {text}");
     }
@@ -119,6 +123,7 @@ fn the_readers_own_connection_is_labelled() {
         identity: STATUS_IDENTITY.to_owned(),
         peer_uid: None,
         priority: Priority::Normal,
+        requested_slots: Some(0),
         job_slots: 0,
         eval_units: 0,
         leases_eval: 0,

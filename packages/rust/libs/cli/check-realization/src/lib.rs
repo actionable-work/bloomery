@@ -156,6 +156,19 @@ fn merge(result: &mut BatchRealization, batch: BatchRealization, fail_fast: bool
 }
 
 impl Realization<'_> {
+    fn batch_options(&self, plans: &[CheckPlan], planned: &PlannedCatalog) -> BatchOptions {
+        let roots = plans.iter().filter_map(|plan| plan.derivation.as_ref());
+        let unbuilt = bloomery_check_catalog::catalog::unbuilt_closure(
+            roots,
+            &planned.dependencies,
+            &planned.outputs_by_derivation,
+        );
+        BatchOptions {
+            unbuilt,
+            ..self.options
+        }
+    }
+
     fn pending_checks(
         &self,
         planned: &PlannedCatalog,
@@ -178,8 +191,7 @@ impl Realization<'_> {
         cancellation: CancellationToken,
     ) -> BatchRealization {
         let run = self;
-        let options = run.options;
-        let fail_fast = options.fail_fast;
+        let fail_fast = run.options.fail_fast;
         let profiling = cancellation.child();
         let builds = cancellation.child();
         let mut result = BatchRealization::default();
@@ -202,7 +214,6 @@ impl Realization<'_> {
             let mut logs = Vec::new();
             let mut progress = sink.clone();
             let mut planning = true;
-            let mut graph = BTreeMap::new();
             let mut last_launch = Instant::now();
             let mut delay = Duration::ZERO;
             loop {
@@ -234,7 +245,6 @@ impl Realization<'_> {
                             Ok(plan) => {
                                 *refreshed = plan;
                                 let planned = run.preflight.unwrap_or(refreshed);
-                                graph.clone_from(&planned.dependencies);
                                 let checks = run.pending_checks(planned, sink);
                                 complete_plan(
                                     planned,
@@ -274,10 +284,12 @@ impl Realization<'_> {
                         (_, _, true) => priority::Lane::Short,
                         (_, _, false) => priority::Lane::ShortPreferred,
                     };
-                    let plans = queue.take(&graph, lane);
+                    let planned = run.preflight.unwrap_or(refreshed);
+                    let plans = queue.take(&planned.dependencies, lane);
                     if plans.is_empty() {
                         break;
                     }
+                    let options = run.batch_options(&plans, planned);
                     let name = if logs.is_empty() {
                         "nix-batch.log".to_owned()
                     } else {

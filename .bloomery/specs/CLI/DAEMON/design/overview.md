@@ -94,9 +94,8 @@ The daemon does not replace the check scheduler or the graph-aware build
 stream. It gates the moments those mechanisms cross the machine boundary: one
 acquire before each evaluation worker starts, one acquire before each batched
 Nix build invocation is submitted. Each admitted build grant sizes its
-invocation — the client passes the granted slots as an explicit `--max-jobs` on
-the command line — so the daemon's caps bound real build parallelism instead of
-trusting each run's Nix configuration. Per-derivation
+invocation — the client passes the granted slots as `--max-jobs` and sizes
+`--cores` per job. Per-derivation
 scheduling inside a batched invocation stays governed by Nix. See
 [check execution](../CHECK/design/execution.md) and
 [Nix orchestration](../CHECK/design/workspace-check.md).

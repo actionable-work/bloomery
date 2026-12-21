@@ -111,3 +111,45 @@ title = "Unreadable pressure is logged once and ends a strain"
 manual = false
 design = "design/admission.md#pressure-gate"
 ears = { type = "unwanted_behavior", trigger = "the pressure files cannot be read", system = "the daemon", action = "log one unsampled event per outage, leave any strained state at once, and admit by the caps alone until samples return" }
+
+[[requirements]]
+id = "CLI-DAEMON-ADMISSION-018"
+title = "Independent admission queues"
+manual = false
+design = "design/admission.md#fairness"
+ears = { type = "ubiquitous", system = "the daemon", action = "serve eligible requests in FIFO order within each kind without letting a blocked head delay the other kind" }
+
+[[requirements]]
+id = "CLI-DAEMON-ADMISSION-019"
+title = "Build grants follow demand"
+manual = false
+design = "design/admission.md#fairness"
+ears = { type = "ubiquitous", system = "the daemon", action = "limit each build grant to the request, free slots, the configured lease ceiling and the remaining max-min share across all leases of the requesting check after accounting for smaller demands, reserving remainder slots first for queued renewals at the whole-slot share" }
+
+[[requirements]]
+id = "CLI-DAEMON-ADMISSION-020"
+title = "Concurrent throughput"
+manual = false
+design = "design/admission.md#throughput"
+ears = { type = "ubiquitous", system = "the daemon", action = "finish each simulated workload within 110% of native makespan" }
+
+[[requirements]]
+id = "CLI-DAEMON-ADMISSION-021"
+title = "Completion tail"
+manual = false
+design = "design/admission.md#throughput"
+ears = { type = "ubiquitous", system = "the daemon", action = "keep simulated p95 completion at or below native for mixed and burst arrivals" }
+
+[[requirements]]
+id = "CLI-DAEMON-ADMISSION-022"
+title = "Solo throughput"
+manual = false
+design = "design/admission.md#throughput"
+ears = { type = "ubiquitous", system = "the daemon", action = "match native simulated solo makespan within two percent" }
+
+[[requirements]]
+id = "CLI-DAEMON-ADMISSION-023"
+title = "Planner latency"
+manual = false
+design = "design/admission.md#throughput"
+ears = { type = "ubiquitous", system = "the daemon", action = "admit planners immediately despite saturated builds when eval and total capacity remain" }

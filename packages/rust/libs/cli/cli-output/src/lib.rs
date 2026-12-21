@@ -5,8 +5,55 @@ pub use terminal::{TerminalFacts, TransientLine};
 use bloomery_cli_types::{MISSING_FLAKE_CODE, MISSING_FLAKE_MESSAGE};
 use bloomery_model::Diagnostic;
 use serde_json::{Map, Value, json};
-use std::io::{self, IsTerminal};
+use std::io::{self, IsTerminal, Write};
 use std::path::Path;
+use std::process::ExitCode;
+
+/// Write a JSON document; on failure report `bloomery: unable to render JSON
+/// <subject>` on stderr and return the exit code the command should end with.
+pub fn emit_json(
+    stdout: &mut impl Write,
+    stderr: &mut impl Write,
+    value: &Value,
+    subject: &str,
+) -> Result<(), ExitCode> {
+    if write_json(stdout, value).is_err() {
+        let _ = writeln!(stderr, "bloomery: unable to render JSON {subject}");
+        return Err(ExitCode::from(1));
+    }
+    Ok(())
+}
+
+pub fn write_json(writer: &mut impl Write, value: &Value) -> io::Result<()> {
+    serde_json::to_writer_pretty(&mut *writer, value).map_err(io::Error::other)?;
+    writer.write_all(b"\n")
+}
+
+pub fn report_runtime_error(
+    command: &str,
+    message: &str,
+    json_mode: bool,
+    stdout: &mut impl Write,
+    stderr: &mut impl Write,
+) -> ExitCode {
+    if json_mode {
+        let document = error_envelope(
+            Some(command),
+            None,
+            Status::Error,
+            "RuntimeError",
+            "runtime",
+            message,
+            None,
+        );
+        if let Err(code) = emit_json(stdout, stderr, &document, "error") {
+            return code;
+        }
+    } else {
+        let _ = write_error(stderr, format_args!("bloomery: {message}"), ColorMode::Auto);
+    }
+    ExitCode::from(1)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stream {

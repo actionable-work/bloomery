@@ -88,7 +88,10 @@
           } ''
             mkdir -p "$out/bin"
             makeWrapper "${bloomery}/bin/bloomery" "$out/bin/bloomery" \
-              --prefix PATH : "${lib.makeBinPath [pkgs.cargo]}"
+              --prefix PATH : "${lib.makeBinPath [pkgs.cargo pkgs.python3]}" \
+              --set BLOOMERY_BENCH_FIXTURE "${./tests/daemon-bench}" \
+              --set BLOOMERY_BENCH_LOCK "${./tests/template-nix/flake.lock}" \
+              --set BLOOMERY_REVISION "${self.rev or self.dirtyRev or self.narHash}"
           '';
       in {
         checks = eachSystem (

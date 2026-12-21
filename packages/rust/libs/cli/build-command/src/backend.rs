@@ -43,6 +43,7 @@ pub trait NixBackend {
 #[derive(Debug, Clone)]
 pub struct NixCli {
     executable: OsString,
+    cores: std::sync::Arc<std::sync::OnceLock<usize>>,
     leases: Leases,
 }
 
@@ -51,11 +52,23 @@ impl Default for NixCli {
         Self {
             executable: OsString::from("nix"),
             leases: Leases::default(),
+            cores: Default::default(),
         }
     }
 }
 
 impl NixCli {
+    fn limits(&self, root: &Path, jobs: Option<u32>) -> Option<(u32, usize)> {
+        jobs.map(|k| {
+            (
+                k,
+                *self.cores.get_or_init(|| {
+                    bloomery_nix::configured_cores(&self.executable, root).unwrap_or_default()
+                }),
+            )
+        })
+    }
+
     /// Admit each realization through `leases`.
     pub fn with_leases(leases: Leases) -> Self {
         Self {
@@ -100,10 +113,10 @@ impl NixBackend for NixCli {
         if derivations.is_empty() {
             return Realization::default();
         }
-        let Some((lease, jobs)) = self.leases.build(&|| false) else {
+        let Some((lease, jobs)) = self.leases.build(None, &|| false) else {
             return Realization::default();
         };
-        let output = self.run(root, &realize_args(derivations, jobs));
+        let output = self.run(root, &realize_args(derivations, self.limits(root, jobs)));
         // The invocation is complete: its job slots return to the pool.
         drop(lease);
         let output = match output {
@@ -264,7 +277,10 @@ pub(crate) fn plan_args(system: &str) -> Vec<OsString> {
 }
 
 /// `max_jobs` is the daemon's grant; without one the user's `nix.conf` applies.
-pub(crate) fn realize_args(derivations: &[String], max_jobs: Option<u32>) -> Vec<OsString> {
+pub(crate) fn realize_args(
+    derivations: &[String],
+    max_jobs: Option<(u32, usize)>,
+) -> Vec<OsString> {
     let mut args = vec![
         OsString::from("build"),
         OsString::from("--no-link"),
@@ -272,8 +288,8 @@ pub(crate) fn realize_args(derivations: &[String], max_jobs: Option<u32>) -> Vec
         OsString::from("--no-write-lock-file"),
         OsString::from("--no-update-lock-file"),
     ];
-    if let Some(jobs) = max_jobs {
-        args.extend(["--max-jobs".into(), jobs.max(1).to_string().into()]);
+    if let Some((jobs, configured)) = max_jobs {
+        args.extend(bloomery_nix::parallelism_args(jobs, configured));
     }
     args.extend(
         derivations

@@ -10,9 +10,9 @@ pressure gate is held in the fairness queue and admitted when capacity frees.
 Work is accounted in weighted units, never raw lease counts.
 
 - A build lease carries a grant of `k` job slots. The client passes
-  `--max-jobs k` to its `nix build` invocation (see [client](client.md)), so
-  the grant bounds the invocation's real parallelism. The grant is job slots
-  only: cores play no part in the grant, admission, or accounting.
+  `--max-jobs k` and `--cores max(1, available_parallelism / k)` to Nix,
+  capped by a lower positive configured core count.
+  Only job slots count toward admission.
 - An eval lease carries a weight by eval kind: the streaming planner eval is
   the heavy kind (`admission.plannerEvalWeight`, default 4); catalog,
   profiling, and cutoff evals are the small kind (weight 1).
@@ -26,9 +26,9 @@ tail.
 
 The daemon accounts the slots it granted, never a client's self-reported
 figures, so an untrusted client cannot inflate or deflate the machine's
-accounting. Enforcement at the build comes from the explicit `--max-jobs`
-command-line flag a cooperating client passes, which Nix applies over any
-`nix.conf`; the daemon neither trusts nor needs a client's Nix configuration.
+accounting. Local Nix enforces both settings for untrusted clients.
+Query the selected Nix executable once per run for configured cores. Zero
+or an unsuccessful query leaves the computed core count uncapped.
 
 ## Machine caps
 
@@ -37,13 +37,14 @@ The daemon configuration carries three positive caps:
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `admission.maxBuildJobs` | available parallelism | Maximum concurrent build job slots (sum of granted slots) |
+| `admission.maxSlotsPerLease` | none | Optional positive ceiling on each grant |
 | `admission.maxEvalUnits` | 8 | Maximum concurrent eval units (sum of eval weights) |
-| `admission.maxTotal` | 32 | Maximum concurrent leases of both kinds |
+| `admission.maxTotal` | max(32, maxBuildJobs + maxEvalUnits) | Maximum concurrent leases of both kinds |
 | `admission.plannerEvalWeight` | 4 | Weight of the streaming planner eval; at most `admission.maxEvalUnits` |
 
 Every acquire must fit all three caps. A build is granted the free job slots
-up to the slots it requested, so under contention it starts with fewer slots
-instead of waiting; it waits only while no slot is free. Caps are hard: no fairness rule,
+up to its request and fair share, so under contention it starts with fewer slots
+and waits when its share is exhausted. Caps are hard: no fairness rule,
 priority, or reservation ever admits past a cap. An inconsistent configuration
 is rejected at startup with the offending keys and constraints.
 
@@ -101,6 +102,18 @@ state transitions are logged as `strained` and `relieved` events, with reason
 sample.
 
 ## Fairness
+
+Eval and build requests have independent FIFO queues under a shared bound.
+A head that cannot fit blocks only its own kind. Strain floor requests
+retain precedence over requests held for relief.
+
+Group held slots and pending build demand by peer uid and check identity.
+Cap each pending request by `maxSlotsPerLease` when set. Divide build capacity
+equally, satisfying smaller demands first and redistributing the remainder.
+Reserve fractional slots first for waiting checks already at the common
+whole-slot share. Distribute ties in queue order within free capacity. Subtract
+the check’s held slots from its share before granting another lease.
+Skip checks with no remaining share. Existing grants never shrink.
 
 Admission is fair across running checks. A fairness account is keyed on the
 peer user id from `SO_PEERCRED` together with the opaque identity from
@@ -166,3 +179,18 @@ non-positive caps, an inconsistent `maxTotal`, `maxTotal` below twice
 hold-down window, a non-positive planner eval weight, a non-positive maximum
 wait, a per-identity maximum below the reserved minimum of two, or unknown
 keys. The NixOS module generates this configuration and is its usual author.
+
+## Throughput
+
+Compare identical seeded DAGs on eight cores with processor sharing and
+per-invocation job limits. Drive the broker with simulated arrivals and
+releases. Measure makespan, elapsed time from each arrival, utilization,
+median and p95 lease delay and maximum planner delay. Cover serial chains,
+wide batches, overlapping evaluation and builds, burst arrivals and solo work.
+
+Charge each invocation 150 ms of startup. Allow 24 eval units so overlapping
+planner startups have capacity. Use fixed thread counts for dedicated
+builders. In mixed and burst batches use a 25% serial fraction and divide
+the parallel work among the threads allowed by the build core limit. Use the
+production wave driver and sizing policy with unknown counts for primary
+and short batches and recursive metadata only for cutoff.

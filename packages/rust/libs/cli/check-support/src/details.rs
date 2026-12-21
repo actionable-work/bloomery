@@ -145,3 +145,48 @@ mod tests {
         assert!(!normalized.chars().any(char::is_control));
     }
 }
+
+/// Select the fatal Nix diagnostic, ignoring notices and limiting retained text.
+pub fn bounded_process_error(bytes: &[u8]) -> String {
+    let text = String::from_utf8_lossy(bytes);
+    let safe = normalize_display_text(&text);
+    let lines = safe
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>();
+    let fatal = lines.iter().enumerate().find_map(|(index, line)| {
+        let remainder = line.strip_prefix("error:")?.trim();
+        if remainder.is_empty() {
+            lines
+                .iter()
+                .skip(index + 1)
+                .copied()
+                .find(|line| !is_nix_notice(line))
+        } else {
+            Some(remainder)
+        }
+    });
+    let cause = fatal.unwrap_or_else(|| {
+        lines
+            .iter()
+            .copied()
+            .find(|line| !is_nix_notice(line))
+            .unwrap_or("")
+    });
+    let builder_detail = lines.iter().copied().find_map(|line| {
+        let detail = line.strip_prefix("error:").unwrap_or(line).trim();
+        let lower = detail.to_ascii_lowercase();
+        (lower.contains("builder for ") && lower.contains("failed")).then_some(detail)
+    });
+    let message = match builder_detail {
+        Some(detail) if !cause.contains(detail) => format!("{cause}; {detail}"),
+        _ => cause.to_owned(),
+    };
+    crate::model::truncate_utf8(&message, 512).0
+}
+
+fn is_nix_notice(line: &str) -> bool {
+    let line = line.to_ascii_lowercase();
+    line.starts_with("trace:") || line.starts_with("warning:")
+}

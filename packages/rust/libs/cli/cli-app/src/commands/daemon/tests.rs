@@ -202,6 +202,7 @@ fn sample_snapshot() -> bloomery_daemon::status::Snapshot {
             identity: "ws run".to_owned(),
             peer_uid: Some(1000),
             priority: Priority::Interactive,
+            requested_slots: Some(7),
             job_slots: 4,
             eval_units: 4,
             leases_eval: 2,
@@ -219,6 +220,8 @@ fn sample_snapshot() -> bloomery_daemon::status::Snapshot {
             leases_build: 1,
             leases_held: 3,
             leases_cap: 16,
+            queued_eval: Some(1),
+            queued_build: Some(0),
             queue_depth: 1,
             queue_wait_ms: 1_500,
             connections: 2,
@@ -296,7 +299,7 @@ fn daemon_status_prints_a_table_and_one_json_document() {
         "leases       3/16 (eval 2, build 1)",
         "queue        depth 1, longest wait 1.5s",
         "connections  2",
-        "ws run  peer 1000  interactive  jobs 4  units 4  leases 2+1  queued 1 (wait 1.5s)  last activity 0.3s ago",
+        "ws run  peer 1000  interactive  jobs 7 requested, 4 granted  units 4  leases 2+1  queued 1 (wait 1.5s)  last activity 0.3s ago",
     ] {
         assert!(
             stdout.contains(expected),

@@ -118,3 +118,6 @@ with project names. Check omission behavior before removing a value.
   `formatters.shellcheck` and `formatters.shfmt` for shell,
   `formatters.taplo` and `formatters.toml-sort` for TOML, and
   `formatters.yamlfmt` for YAML. Extra tools use `formatters.<name>`.
+
+From the Bloomery checkout on an idle Linux host, use
+`bloomery bench daemon --checks 6 --mode both NEW_DIR` for a manual comparison.

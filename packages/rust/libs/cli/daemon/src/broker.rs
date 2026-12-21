@@ -75,11 +75,24 @@ struct Pending {
     enqueued_at: Instant,
 }
 
+#[derive(Default)]
+struct BuildDemand {
+    held: u32,
+    waiting: u32,
+}
+
+impl BuildDemand {
+    fn at_level(&self, level: u32) -> u32 {
+        level.clamp(self.held, self.held.saturating_add(self.waiting))
+    }
+}
+
 /// One identity's position in the snapshot, accumulated across connections.
 #[derive(Debug, Default)]
 struct Row {
     peer_uid: Option<u32>,
     interactive: bool,
+    requested_slots: u64,
     job_slots: u32,
     eval_units: u32,
     leases_eval: usize,
@@ -93,6 +106,7 @@ struct Row {
 struct Lease {
     connection: ConnectionId,
     kind: LeaseKind,
+    requested: LeaseRequest,
     grant: Grant,
 }
 
@@ -103,9 +117,11 @@ pub struct Broker {
     ledger: Ledger,
     caps: Caps,
     thresholds: PressureThresholds,
+    max_slots_per_lease: u32,
     max_queued: usize,
     max_connections: usize,
     connections: BTreeMap<ConnectionId, Connection>,
+    // Interleave the two FIFOs to preserve arrival order at the shared total cap.
     queue: VecDeque<Pending>,
     leases: BTreeMap<LeaseId, Lease>,
     next_lease: LeaseId,
@@ -148,6 +164,7 @@ impl Broker {
             ledger: Ledger::new(caps),
             caps,
             thresholds: config.pressure,
+            max_slots_per_lease: config.max_slots_per_lease,
             max_queued: config.max_queued,
             max_connections: config.max_connections,
             connections: BTreeMap::new(),
@@ -375,6 +392,9 @@ impl Broker {
             else {
                 continue;
             };
+            if let LeaseRequest::Build { slots } = lease.requested {
+                row.requested_slots += u64::from(slots);
+            }
             match &lease.grant {
                 Grant::Build { slots } => row.job_slots += *slots,
                 Grant::Eval { units } => row.eval_units += *units,
@@ -384,6 +404,7 @@ impl Broker {
                 LeaseKind::Build => row.leases_build += 1,
             }
         }
+        let mut queued_build = 0;
         let mut queue_wait_ms = 0_u64;
         for pending in &self.queue {
             let waited = now.saturating_duration_since(pending.enqueued_at);
@@ -392,6 +413,10 @@ impl Broker {
                 .identity(pending.connection)
                 .and_then(|id| rows.get_mut(id))
             {
+                if let LeaseRequest::Build { slots } = pending.lease {
+                    queued_build += 1;
+                    row.requested_slots += u64::from(slots);
+                }
                 row.queued += 1;
                 row.queued_wait_ms = row.queued_wait_ms.max(waited.as_millis() as u64);
             }
@@ -406,6 +431,7 @@ impl Broker {
                 } else {
                     Priority::Normal
                 },
+                requested_slots: Some(row.requested_slots),
                 job_slots: row.job_slots,
                 eval_units: row.eval_units,
                 leases_eval: row.leases_eval,
@@ -462,6 +488,8 @@ impl Broker {
                 leases_held: self.leases.len(),
                 leases_cap: self.caps.max_total,
                 queue_depth: self.queue.len(),
+                queued_eval: Some(self.queue.len() - queued_build),
+                queued_build: Some(queued_build),
                 queue_wait_ms,
                 connections: self.connections.len(),
             },
@@ -561,10 +589,13 @@ impl Broker {
         // Under strain only the strain floor admits, ahead of requests that wait
         // for relief.
         let allowed = self.pressure_allows(id);
-        let first = allowed && (self.queue.is_empty() || self.strain.strained());
+        let first = allowed
+            && !self.queue.iter().any(|queued| {
+                queued.lease.kind() == lease.kind() && self.pressure_allows(queued.connection)
+            });
         if self.beyond_connection_bound(id) {
             self.busy(pending, BusyReason::ConnectionLimit, now);
-        } else if let Some(grant) = first.then(|| self.offer(&lease)).flatten() {
+        } else if let Some(grant) = first.then(|| self.offer(&pending)).flatten() {
             self.admit(pending, grant, now);
         } else if self.queue.len() >= self.max_queued || self.queue_share_used(id) {
             self.busy(pending, BusyReason::QueueFull, now);
@@ -578,6 +609,9 @@ impl Broker {
             self.event(event);
             self.count_for(pending.lease.kind()).queued += 1;
             self.queue.push_back(pending);
+            if allowed && !first {
+                self.drain(now);
+            }
         }
     }
 
@@ -652,33 +686,94 @@ impl Broker {
     /// Admit queued requests in arrival order while they fit. Under strain only
     /// strain-floor requests are eligible; the rest keep their place.
     fn drain(&mut self, now: Instant) {
+        let mut eval_blocked = false;
         let mut index = 0;
         while let Some(pending) = self.queue.get(index) {
-            if !self.pressure_allows(pending.connection) {
+            let kind = pending.lease.kind();
+            if (eval_blocked && kind == LeaseKind::Eval)
+                || !self.pressure_allows(pending.connection)
+            {
                 index += 1;
                 continue;
             }
-            let Some(grant) = self.offer(&pending.lease) else {
-                break;
-            };
-            let pending = self.queue.remove(index).expect("queued request");
-            self.admit(pending, grant, now);
+            if let Some(grant) = self.offer(pending) {
+                let pending = self.queue.remove(index).expect("queued request");
+                self.admit(pending, grant, now);
+            } else {
+                // Skip checks already at their share.
+                eval_blocked |= kind == LeaseKind::Eval;
+                index += 1;
+            }
         }
     }
 
-    /// The grant `lease` would receive now. Under strain only floor requests
-    /// are admitted, and a floor build gets a single job slot, the least that
-    /// keeps its check moving.
-    fn offer(&self, lease: &LeaseRequest) -> Option<Grant> {
-        match lease {
-            LeaseRequest::Build { slots } if self.strain.strained() => {
-                let floor = LeaseRequest::Build {
-                    slots: (*slots).min(STRAIN_FLOOR_SLOTS),
-                };
-                self.ledger.offer(&floor)
+    fn offer(&self, pending: &Pending) -> Option<Grant> {
+        let grant = self.ledger.offer(&pending.lease)?;
+        let Grant::Build { slots } = grant else {
+            return Some(grant);
+        };
+        let limit = if self.strain.strained() {
+            STRAIN_FLOOR_SLOTS
+        } else {
+            self.build_share(pending).min(self.max_slots_per_lease)
+        };
+        (limit > 0).then_some(Grant::Build {
+            slots: slots.min(limit),
+        })
+    }
+
+    fn build_share(&self, requester: &Pending) -> u32 {
+        let key = |id| (self.connections[&id].peer_uid, self.identity(id));
+        let check = key(requester.connection);
+        let mut demand = BTreeMap::<_, BuildDemand>::new();
+        for lease in self.leases.values() {
+            if let Some(slots) = lease.grant.slots() {
+                demand.entry(key(lease.connection)).or_default().held += slots;
             }
-            _ => self.ledger.offer(lease),
         }
+        // An immediate offer has not entered the queue yet.
+        for pending in self
+            .queue
+            .iter()
+            .filter(|p| !std::ptr::eq(*p, requester))
+            .chain([requester])
+        {
+            if let LeaseRequest::Build { slots } = pending.lease {
+                let row = demand.entry(key(pending.connection)).or_default();
+                row.waiting = row
+                    .waiting
+                    .saturating_add(slots.min(self.max_slots_per_lease));
+            }
+        }
+        let capacity = self.caps.max_build_jobs;
+        let used = |level| {
+            demand
+                .values()
+                .map(|row| u64::from(row.at_level(level)))
+                .sum::<u64>()
+        };
+        // Find the highest common level that fits without shrinking grants.
+        let (mut low, mut high) = (0, capacity);
+        while low < high {
+            let level = low + (high - low).div_ceil(2);
+            if used(level) <= u64::from(capacity) {
+                low = level;
+            } else {
+                high = level - 1;
+            }
+        }
+        // Give checks already at the common level a turn at the remainder.
+        // Otherwise an early renewal can reclaim the same extra slot forever.
+        let waiting_at_level = demand
+            .values()
+            .filter(|row| row.held == low && row.waiting > 0)
+            .count() as u64;
+        let remainder = u64::from(capacity) - used(low);
+        let extra = u32::from(
+            remainder > waiting_at_level || (remainder > 0 && demand[&check].held == low),
+        );
+        low.saturating_add(extra)
+            .saturating_sub(demand[&check].held)
     }
 
     /// Whether pressure lets `connection` take another lease: always while
@@ -709,6 +804,7 @@ impl Broker {
             Lease {
                 connection: pending.connection,
                 kind: pending.lease.kind(),
+                requested: pending.lease,
                 grant,
             },
         );
