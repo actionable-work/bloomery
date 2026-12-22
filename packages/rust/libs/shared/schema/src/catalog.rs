@@ -103,7 +103,7 @@ impl KeySpec {
 }
 
 /// Increment when the catalog changes.
-pub const CATALOG_VERSION: u32 = 27;
+pub const CATALOG_VERSION: u32 = 28;
 
 fn is_check_control(path: &[&str]) -> bool {
     matches!(
@@ -783,6 +783,12 @@ pub const CATALOG: &[CatalogEntry] = &[
         documentation: "Maximum serial binary confirmations per run (default 3).",
     },
     CatalogEntry {
+        path: &["checks", "allowWorkspaceIFD"],
+        value_type: ValueType::String,
+        recommended: None,
+        documentation: "Reason to permit evaluation builds across the entire workspace, including discovery.",
+    },
+    CatalogEntry {
         path: &["checks", "failureDetailsLimit"],
         value_type: ValueType::PositiveInteger,
         recommended: None,
@@ -1159,6 +1165,14 @@ pub fn resolve(path: &[&str]) -> Option<KeySpec> {
     if let Some(entry) = lookup(path) {
         return Some(KeySpec::from_entry(entry));
     }
+    if let ["checks", "allowIFD", _] = path {
+        return Some(KeySpec {
+            path: path.iter().map(|segment| (*segment).to_owned()).collect(),
+            value_type: ValueType::String,
+            recommended: None,
+            documentation: "Reason this exact check attribute may build during evaluation.",
+        });
+    }
     if let ["checks", "slowTests", "exceptions", _] = path {
         return Some(KeySpec {
             path: path.iter().map(|segment| (*segment).to_owned()).collect(),
@@ -1442,6 +1456,7 @@ pub const DYNAMIC_TABLES: &[&[&str]] = &[
     &["checks", "specifications", "testExceptions", "<test>"],
     &["checks", "specifications", "crates", "<manifest>"],
     &["checks", "codeHealth", "crateExceptions", "<manifest>"],
+    &["checks", "allowIFD"],
     &["checks", "slowTests", "exceptions"],
     &["checks", "licenses", "overrides"],
     &["checks", "yanked", "exceptions", "<selector>"],
@@ -1617,6 +1632,26 @@ fn validate_slow_tests(raw: &Value) -> Result<(), Diagnostic> {
 
 /// Validate a raw configuration tree against the schema catalog.
 pub fn validate_raw(raw: &Value) -> Result<(), Diagnostic> {
+    if let Some(reason) = raw_at(raw, &["checks", "allowWorkspaceIFD"])
+        && !reason.as_str().is_some_and(|s| !s.trim().is_empty())
+    {
+        return Err(Diagnostic::new(
+            "ConfigurationError",
+            "checks.allowWorkspaceIFD requires a nonblank reason",
+        ));
+    }
+    if let Some(entries) = raw_at(raw, &["checks", "allowIFD"])
+        && !entries.as_table().is_some_and(|map| {
+            map.iter().all(|(name, reason)| {
+                !name.trim().is_empty() && reason.as_str().is_some_and(|s| !s.trim().is_empty())
+            })
+        })
+    {
+        return Err(Diagnostic::new(
+            "ConfigurationError",
+            "checks.allowIFD must map exact check attributes to nonblank reasons",
+        ));
+    }
     if let Some(entries) =
         raw_at(raw, &["checks", "yanked", "exceptions"]).and_then(Value::as_table)
     {

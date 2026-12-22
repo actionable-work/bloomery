@@ -19,7 +19,7 @@ id = "CLI-CHECK-TESTING-003"
 title = "Production Nix adapter uses strict subprocess tests"
 manual = false
 design = "design/testing.md#test-boundaries"
-ears = { type = "ubiquitous", system = "the Nix adapter test suite", action = "exercise production NixCli methods against scripted subprocesses that reject unexpected calls and fail when expected calls are absent" }
+ears = { type = "ubiquitous", system = "the Nix adapter test suite", action = "exercise production NixCli methods with four ordinary test threads against scripted subprocesses that reject unexpected calls and fail when expected calls are absent" }
 
 [[requirements]]
 id = "CLI-CHECK-TESTING-004"

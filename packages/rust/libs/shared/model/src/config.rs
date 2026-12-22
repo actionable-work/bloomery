@@ -1,5 +1,6 @@
 use crate::{Diagnostic, catalog};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
@@ -215,6 +216,42 @@ pub struct LoadedConfig {
     /// The user-authored TOML tree, before typed defaults are inserted.
     /// `None` means that the configuration file does not exist.
     pub raw: Option<toml::Value>,
+}
+
+/// One command's validated import-from-derivation policy, shared by planning
+/// and profiling workers.
+#[derive(Default)]
+pub struct EvaluationExceptions(std::sync::OnceLock<(PathBuf, EvaluationPolicy)>);
+
+#[derive(Default)]
+pub struct EvaluationPolicy {
+    pub workspace: bool,
+    pub checks: BTreeSet<String>,
+}
+
+impl EvaluationExceptions {
+    pub fn for_root(&self, root: &Path) -> &EvaluationPolicy {
+        let (path, policy) = self.0.get_or_init(|| (root.to_owned(), read(root)));
+        static STRICT: EvaluationPolicy = EvaluationPolicy {
+            workspace: false,
+            checks: BTreeSet::new(),
+        };
+        if path == root { policy } else { &STRICT }
+    }
+}
+
+fn read(root: &Path) -> EvaluationPolicy {
+    let Some(checks) = load(root).ok().and_then(|c| c.checks) else {
+        return EvaluationPolicy::default();
+    };
+    EvaluationPolicy {
+        workspace: checks.get("allowWorkspaceIFD").is_some(),
+        checks: checks
+            .get("allowIFD")
+            .and_then(|v| v.as_table())
+            .map(|table| table.keys().cloned().collect())
+            .unwrap_or_default(),
+    }
 }
 
 pub fn load(root: &Path) -> Result<Config, Diagnostic> {

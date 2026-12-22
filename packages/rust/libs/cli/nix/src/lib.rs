@@ -1,8 +1,10 @@
 //! Nix CLI conventions shared by the commands that drive Nix.
 
 pub mod cutoff;
+pub mod evaluation;
 mod failures;
 mod path_info;
+pub mod plan;
 mod store;
 mod system;
 
@@ -223,7 +225,12 @@ pub fn plan_output(
 ) -> std::io::Result<std::process::Output> {
     // Recorded plans must stay quiet for ordinary flake consumers.
     if recorded {
-        let mut config = std::env::var_os("NIX_CONFIG").unwrap_or_default();
+        let mut config = command
+            .get_envs()
+            .find(|(key, _)| *key == "NIX_CONFIG")
+            .and_then(|(_, value)| value.map(ToOwned::to_owned))
+            .or_else(|| std::env::var_os("NIX_CONFIG"))
+            .unwrap_or_default();
         config.push("\ntrace-verbose = true");
         command.env("NIX_CONFIG", config);
     }

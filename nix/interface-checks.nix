@@ -32,7 +32,15 @@
         "NIXLIB-FLAKE-ENTRYPOINTS-017"
       ];
     } ''
-      echo "Bloomery's own development shell omits the prebuilt CLI."
+      cat > nix <<'EOF'
+      #!${pkgs.runtimeShell}
+      printf '%s\n' "$@"
+      EOF
+      chmod +x nix
+      export PATH="$PWD:${lib.makeBinPath bloomery.devShells.${system}.default.nativeBuildInputs}:$PATH"
+      bloomery check --check "two words" > actual
+      printf '%s\n' run .#bloomery:dev -- check --check "two words" > expected
+      diff expected actual
       mkdir "$out"
       echo "passed" > "$out/success"
     '';

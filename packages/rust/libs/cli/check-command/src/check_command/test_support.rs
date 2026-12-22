@@ -365,6 +365,7 @@ impl NixBackend for FakeNix {
             }
         }
         Ok(PlannedSystem {
+            uncached: false,
             legacy: false,
             plans,
             outputs_by_derivation,

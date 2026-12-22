@@ -9,9 +9,9 @@ use bloomery_daemon_client::Leases;
 use bloomery_daemon_client::protocol::EvalKind;
 pub use bloomery_nix::log_messages;
 use bloomery_nix::{
-    batch_build_args, eval_base_args, evaluated_derivation, format_args, formatter_build_args,
-    group_output_paths, metadata_args, nix_start_error, parse_valid_outputs, record_args,
-    status_text, valid_derivation_path, validity_args,
+    batch_build_args, eval_base_args, format_args, formatter_build_args, group_output_paths,
+    metadata_args, nix_start_error, parse_valid_outputs, status_text, valid_derivation_path,
+    validity_args,
 };
 use bloomery_nix_progress::NixProgressCollector;
 pub use bloomery_nix_progress::{BuilderOutput, builder_output};
@@ -29,6 +29,7 @@ use std::thread;
 use std::time::Duration;
 
 mod cutoff;
+mod ifd;
 mod input;
 
 const LEGACY_CHECK_ATTRIBUTE: &str = "bloomery:check";
@@ -39,6 +40,15 @@ pub const TREEFMT_CHECK_ATTRIBUTE: &str = "core:treefmt-check";
 /// Catalog identifier of a Nix check: `nix:<system>:<attribute>`.
 pub fn nix_check_id(system: &str, attribute: &str) -> String {
     format!("nix:{system}:{attribute}")
+}
+
+pub fn uncached_notice(system: &str, record: &str) -> Notice {
+    Notice {
+        code: "UncachedBloomeryRecord".into(),
+        message: format!(
+            "Reading the {system} {record} without the Nix evaluation cache can slow planning. Re-export bloomeryStrictCatalog, bloomeryStrictPlan and bloomeryExemptPlan from the Bloomery flake outputs."
+        ),
+    }
 }
 
 /// Notice that a system's legacy recursive check output was excluded.
@@ -65,80 +75,8 @@ pub enum NixTaskResult<T> {
     OperationalError(String),
 }
 
-/// One discovered check attribute and the evaluation result for its derivation.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CheckPlan {
-    pub cutoff: Option<Vec<String>>,
-    pub attribute: String,
-    pub derivation: Option<String>,
-    pub eval_error: Option<PlanError>,
-    pub outputs: Vec<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PlanError {
-    pub code: String,
-    pub message: String,
-}
-
-impl CheckPlan {
-    pub fn output_error(&self, valid: &BTreeSet<String>) -> Option<PlanError> {
-        if self.eval_error.is_some()
-            || !self.attribute.ends_with("workspace:yanked")
-            || !self.outputs.iter().all(|p| valid.contains(p))
-        {
-            return self.eval_error.clone();
-        }
-        check_yank_expiry(&self.outputs)
-            .err()
-            .map(|message| PlanError {
-                code: "YankExceptionExpiry".into(),
-                message,
-            })
-    }
-}
-
-fn parse_expiries(text: &str) -> Result<BTreeMap<String, u64>, String> {
-    let mut deadlines = BTreeMap::new();
-    for line in text.lines() {
-        let (end, key) = line.split_once(' ').ok_or("missing yank exception key")?;
-        let end = end.parse::<u64>().map_err(|e| e.to_string())?;
-        if key.is_empty() || deadlines.insert(key.to_owned(), end).is_some() {
-            return Err("invalid yank exception key".into());
-        }
-    }
-    Ok(deadlines)
-}
-
-// A cached derivation can outlive its reviewed exceptions.
-fn check_yank_expiry(outputs: &[String]) -> Result<(), String> {
-    for output in outputs {
-        let deadlines = match std::fs::read_to_string(Path::new(output).join("yank-expiries.txt")) {
-            Ok(text) => parse_expiries(&text)?,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                // Older cached outputs are immutable.
-                match std::fs::read(Path::new(output).join("yank-expiries.json")) {
-                    Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| e.to_string())?,
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-                    Err(e) => return Err(e.to_string()),
-                }
-            }
-            Err(e) => return Err(e.to_string()),
-        };
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_err(|e| e.to_string())?
-            .as_secs();
-        for (key, end) in deadlines {
-            if now >= end {
-                return Err(format!(
-                    "{key} yank exception expired. Run `bloomery sync --update`."
-                ));
-            }
-        }
-    }
-    Ok(())
-}
+pub use bloomery_nix::plan::{CheckPlan, PlanError};
+use bloomery_nix::plan::{parse_plan, plan_entry};
 
 /// Maps derivation store paths to their output paths and direct input
 /// derivations: `(outputs_by_derivation, dependencies_by_derivation)`.
@@ -147,6 +85,7 @@ type PlanMetadata = (BTreeMap<String, Vec<String>>, BTreeMap<String, Vec<String>
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PlannedSystem {
     pub legacy: bool,
+    pub uncached: bool,
     pub plans: Vec<CheckPlan>,
     /// Output paths for selected derivations; recursive metadata is loaded only
     /// when realization evidence needs dependency identities.
@@ -172,6 +111,7 @@ pub enum EvalBaseline {
 /// Catalog facts available only from a flake's `bloomeryCatalog.<system>`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RecordedCatalog {
+    pub uncached: bool,
     pub evaluation_baseline: EvalBaseline,
     /// Absent on older Bloomery flakes.
     pub project_checks: Option<BTreeSet<String>>,
@@ -292,6 +232,10 @@ fn discovery_output(
 pub type PlanListener = std::sync::Arc<dyn Fn(String, CheckPlan) + Send + Sync>;
 
 pub trait NixBackend: Send + Sync {
+    fn evaluation_policy(&self, _root: &Path) -> Option<&bloomery_model::config::EvaluationPolicy> {
+        None
+    }
+
     fn local_check_outputs(
         &self,
         _root: &Path,
@@ -425,6 +369,7 @@ pub trait NixBackend: Send + Sync {
 pub struct NixCli {
     stream: Option<(PlanListener, CancellationToken)>,
     executable: OsString,
+    ifd: std::sync::Arc<bloomery_model::config::EvaluationExceptions>,
     cores: std::sync::Arc<std::sync::OnceLock<usize>>,
     store_executable: OsString,
     leases: Leases,
@@ -437,6 +382,7 @@ impl Default for NixCli {
             executable: OsString::from("nix"),
             store_executable: OsString::from("nix-store"),
             leases: Leases::default(),
+            ifd: Default::default(),
             cores: Default::default(),
         }
     }
@@ -479,6 +425,7 @@ impl NixCli {
             executable: executable.into(),
             store_executable: store_executable.into(),
             leases: Leases::default(),
+            ifd: Default::default(),
             cores: Default::default(),
         }
     }
@@ -495,7 +442,14 @@ impl NixCli {
         args: &[OsString],
         operation: &str,
     ) -> Result<Output, String> {
-        input::command(&self.executable, args)?
+        let mut command = input::command(&self.executable, args)?;
+        if args
+            .iter()
+            .any(|arg| arg.to_string_lossy().starts_with(".#"))
+        {
+            guard(&mut command, self.ifd.for_root(root).workspace);
+        }
+        command
             .current_dir(root)
             .output()
             .map_err(|error| nix_start_error(operation, error))
@@ -521,16 +475,26 @@ impl NixCli {
         root: &Path,
         system: &str,
         record: &CatalogRecord,
-    ) -> Result<Option<Value>, String> {
-        let output =
-            self.run_catalog_output(root, &record_args(record.output, system), record.operation)?;
+    ) -> Result<Option<(Value, bool)>, String> {
+        let workspace = self.ifd.for_root(root).workspace;
+        let target = if workspace {
+            record.output
+        } else {
+            "bloomeryStrictCatalog"
+        };
+        let (output, old) = record_output(
+            system,
+            target,
+            (!workspace).then_some(record.output),
+            |args| self.run_catalog_output(root, args, record.operation),
+        )?;
         if !output.status.success() {
             if missing_flake_attribute(&output.stderr) {
                 return Ok(None);
             }
-            return Err(catalog_failure(record.operation, &output));
+            return Err(record_failure(record.operation, &output, old));
         }
-        parse_record(&output.stdout, record.field).map(Some)
+        Ok(Some((parse_record(&output.stdout, record.field)?, old)))
     }
 
     fn run_recorded_formatter(
@@ -596,30 +560,8 @@ impl NixCli {
     }
 }
 
-pub fn hunt_expression(attributes: &[&str], first: u64, repeat: u32) -> String {
-    let names = attributes
-        .iter()
-        .map(|name| nix_string_literal(name))
-        .collect::<Vec<_>>()
-        .join(" ");
-    format!(
-        r#"checks: builtins.concatMap (name:
-            let check = builtins.getAttr name checks; in
-            if check ? hunt then builtins.genList (i:
-                let seed = {first} + i; variant = check.hunt seed; in
-                [name seed variant.drvPath variant.outPath]) {repeat}
-            else []) [{names}]"#
-    )
-}
-
-fn confirmation_expression(name: &str, selector: &str, nonce: &str) -> String {
-    format!(
-        "checks: (checks.{}.overrideAttrs {{ BLOOMERY_REPLAY = {}; BLOOMERY_NONCE = {}; allowSubstitutes = false; }}).drvPath",
-        nix_string_literal(name),
-        nix_string_literal(selector),
-        nix_string_literal(nonce)
-    )
-}
+pub use bloomery_nix::evaluation::confirmation_expression;
+pub use bloomery_nix::evaluation::hunt_expression;
 #[test]
 #[cfg_attr(any(), bloomery("CLI-CHECK-DURATION-059"))]
 fn confirmation_inputs_are_unique() {
@@ -656,6 +598,10 @@ fn profile_output(command: &mut Command, cancel: &CancellationToken) -> Result<V
 }
 
 impl NixBackend for NixCli {
+    fn evaluation_policy(&self, root: &Path) -> Option<&bloomery_model::config::EvaluationPolicy> {
+        Some(self.ifd.for_root(root))
+    }
+
     fn local_check_outputs(
         &self,
         root: &Path,
@@ -730,9 +676,13 @@ impl NixBackend for NixCli {
             projection.into(),
         ]);
         let _projection = input::projection(&mut args)?;
-        let drv =
-            String::from_utf8(self.run_catalog_command(root, &args, "confirmation planning")?)
-                .map_err(|e| e.to_string())?;
+        let drv = String::from_utf8(self.variant_plan(
+            root,
+            &args,
+            "confirmation planning",
+            self.ifd.for_root(root).checks.contains(name),
+        )?)
+        .map_err(|e| e.to_string())?;
         if !valid_derivation_path(&drv) {
             return Err("invalid confirmation derivation".into());
         }
@@ -785,28 +735,35 @@ impl NixBackend for NixCli {
         stats: &Path,
         cancel: &CancellationToken,
     ) -> Result<EvalCost, String> {
-        let _cleanup = ProfileStats(stats);
         let canceled = || cancel.is_canceled();
         let _lease = (self.leases.eval(EvalKind::Profiling, &canceled))
             .ok_or("evaluation profiling canceled")?;
-        let mut args = projection_args(system, names, baseline);
-        let _projection = input::projection(&mut args)?;
-        let output = profile_output(
-            Command::new(&self.executable)
-                .current_dir(root)
-                .args(args)
-                .arg("--no-eval-cache")
-                .env("NIX_SHOW_STATS", "1")
-                .env("NIX_SHOW_STATS_PATH", stats),
-            cancel,
-        )?;
-        let plan: Value = serde_json::from_slice(&output).map_err(|e| e.to_string())?;
-        for name in names {
-            if plan["plan"][name]["success"] != true {
-                return Err(format!("could not evaluate {system}.{name} for profiling"));
-            }
-        }
-        EvalCost::read(stats)
+        bloomery_nix::evaluation::measure(
+            names,
+            &self.ifd.for_root(root).checks,
+            |names, allowed| {
+                let _cleanup = ProfileStats(stats);
+                let mut args = projection_args(system, names, baseline);
+                let _projection = input::projection(&mut args)?;
+                let output = profile_output(
+                    guard(
+                        Command::new(&self.executable).current_dir(root).args(args),
+                        allowed || self.ifd.for_root(root).workspace,
+                    )
+                    .arg("--no-eval-cache")
+                    .env("NIX_SHOW_STATS", "1")
+                    .env("NIX_SHOW_STATS_PATH", stats),
+                    cancel,
+                )?;
+                let plan: Value = serde_json::from_slice(&output).map_err(|e| e.to_string())?;
+                for name in names {
+                    if plan["plan"][name]["success"] != true {
+                        return Err(format!("could not evaluate {system}.{name} for profiling"));
+                    }
+                }
+                EvalCost::read(stats)
+            },
+        )
     }
 
     fn hunt(
@@ -817,18 +774,7 @@ impl NixBackend for NixCli {
         first: u64,
         repeat: u32,
     ) -> Result<Vec<HuntVariant>, String> {
-        let projection = hunt_expression(attributes, first, repeat);
-        let mut args = eval_base_args();
-        args.extend([
-            "--json".into(),
-            format!(".#checks.{system}").into(),
-            "--apply".into(),
-            projection.into(),
-        ]);
-        let _projection = input::projection(&mut args)?;
-        let bytes = self.run_catalog_command(root, &args, "hunt planning")?;
-        let plans: Vec<(String, u64, String, String)> =
-            serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+        let plans = self.hunt_plans(root, system, attributes, first, repeat)?;
         let mut variants = Vec::new();
         // Bound argv size while letting Nix schedule the variants concurrently.
         for batch in plans.chunks(512) {
@@ -877,8 +823,11 @@ impl NixBackend for NixCli {
             .leases
             .eval(EvalKind::Catalog, &|| cancellation.is_canceled())
             .ok_or("catalog canceled")?;
-        if let Some(record) = self.read_record(root, system, &CATALOG_RECORD)? {
-            return parse_recorded_catalog(&record);
+        if !self.ifd.for_root(root).workspace {
+            bloomery_nix::evaluation::check_flake_config(&self.executable, root, catalog_failure)?;
+        }
+        if let Some((record, old)) = self.read_record(root, system, &CATALOG_RECORD)? {
+            return parse_recorded_catalog(&record, old);
         }
         let output = self.run_catalog_command(root, &discover_args(system), "check discovery")?;
         let value: Value = serde_json::from_slice(&output)
@@ -946,7 +895,8 @@ impl NixBackend for NixCli {
         let format_check = recorded
             .and_then(|catalog| catalog.format_check.clone())
             .filter(|_| request.attributes.contains(TREEFMT_CHECK_ATTRIBUTE));
-        let evaluate = |args: &[OsString], operation: &str| {
+        let policy = self.ifd.for_root(root);
+        let evaluate = |args: &[OsString], operation: &str, allowed: bool| {
             let canceled = || {
                 self.stream
                     .as_ref()
@@ -954,58 +904,11 @@ impl NixBackend for NixCli {
             };
             let _lease =
                 (self.leases.eval(EvalKind::Planner, &canceled)).ok_or("planning canceled")?;
-            self.evaluate_plan(root, system, request.attributes, args, operation)
+            self.evaluate_plan(root, system, request.attributes, args, operation, allowed)
         };
-        let (legacy, mut plans) = if recorded.is_some() && request.complete() {
-            let bytes = evaluate(
-                &record_args(PLAN_RECORD.output, system),
-                PLAN_RECORD.operation,
-            )?;
-            let record = parse_record(&bytes, PLAN_RECORD.field)?;
-            let (legacy, plans) = parse_plan(&record)?;
-            let selected = plans
-                .into_iter()
-                .filter(|plan| request.attributes.contains(&plan.attribute))
-                .collect();
-            (legacy, selected)
-        } else {
-            let evaluated = request
-                .attributes
-                .iter()
-                .filter(|attribute| format_check.is_none() || *attribute != TREEFMT_CHECK_ATTRIBUTE)
-                .cloned()
-                .collect::<Vec<_>>();
-            if evaluated.is_empty() {
-                (false, Vec::new())
-            } else {
-                let mut args = plan_args(system, &evaluated);
-                let _projection = input::projection(&mut args)?;
-                let output = evaluate(&args, "check catalog evaluation")?;
-                let value: Value = serde_json::from_slice(&output)
-                    .map_err(|error| format!("Nix returned invalid check catalog JSON: {error}"))?;
-                parse_plan(&value)?
-            }
-        };
-        plans.extend(format_check);
-        plans.sort_by(|left, right| left.attribute.cmp(&right.attribute));
-        let relevant = plans
-            .iter()
-            .filter_map(|plan| plan.derivation.clone())
-            .collect::<Vec<_>>();
-        let (outputs, dependencies) = self.load_plan_metadata(root, &relevant, false, None)?;
-        for plan in &mut plans {
-            if let Some(derivation) = &plan.derivation
-                && let Some(paths) = outputs.get(derivation)
-            {
-                plan.outputs = paths.clone();
-            }
-        }
-        Ok(PlannedSystem {
-            legacy,
-            plans,
-            outputs_by_derivation: outputs,
-            dependencies,
-        })
+        let mut planned = ifd::plan(system, request, format_check.is_some(), policy, evaluate)?;
+        planned.plans.extend(format_check);
+        self.with_metadata(root, planned)
     }
 
     fn validate_outputs(
@@ -1088,6 +991,30 @@ impl NixBackend for NixCli {
 }
 
 impl NixCli {
+    fn with_metadata(
+        &self,
+        root: &Path,
+        mut planned: PlannedSystem,
+    ) -> Result<PlannedSystem, String> {
+        let plans = &mut planned.plans;
+        plans.sort_by(|left, right| left.attribute.cmp(&right.attribute));
+        let relevant = plans
+            .iter()
+            .filter_map(|plan| plan.derivation.clone())
+            .collect::<Vec<_>>();
+        let (outputs, dependencies) = self.load_plan_metadata(root, &relevant, false, None)?;
+        for plan in plans {
+            if let Some(derivation) = &plan.derivation
+                && let Some(paths) = outputs.get(derivation)
+            {
+                plan.outputs = paths.clone();
+            }
+        }
+        planned.outputs_by_derivation = outputs;
+        planned.dependencies = dependencies;
+        Ok(planned)
+    }
+
     fn evaluate_plan(
         &self,
         root: &Path,
@@ -1095,16 +1022,20 @@ impl NixCli {
         attributes: &BTreeSet<String>,
         args: &[OsString],
         operation: &str,
-    ) -> Result<Vec<u8>, String> {
+        allowed: bool,
+    ) -> Result<Output, String> {
+        let mut command = Command::new(&self.executable);
+        guard(
+            command.args(args).current_dir(root),
+            allowed || self.ifd.for_root(root).workspace,
+        );
         let Some((listener, cancel)) = &self.stream else {
-            return self.run_catalog_command(root, args, operation);
+            return command.output().map_err(|e| nix_start_error(operation, e));
         };
         let listener = listener.clone();
         let selected = attributes.clone();
         let system = system.to_owned();
-        let mut command = Command::new(&self.executable);
-        command.args(args).current_dir(root);
-        let output = bloomery_nix::plan_output(
+        bloomery_nix::plan_output(
             &mut command,
             operation == PLAN_RECORD.operation,
             || cancel.is_canceled(),
@@ -1117,11 +1048,7 @@ impl NixCli {
                 }
             },
         )
-        .map_err(|error| nix_start_error(operation, error))?;
-        if !output.status.success() {
-            return Err(catalog_failure(operation, &output));
-        }
-        Ok(output.stdout)
+        .map_err(|error| nix_start_error(operation, error))
     }
 
     fn reconcile_dependency_metadata(
@@ -1237,26 +1164,16 @@ impl NixCli {
     }
 }
 
-/// A catalog record read from a flake attribute with `nix derivation show`.
-struct CatalogRecord {
-    output: &'static str,
-    field: &'static str,
-    operation: &'static str,
-}
-
-const CATALOG_RECORD: CatalogRecord = CatalogRecord {
-    output: "bloomeryCatalog",
-    field: "catalog",
-    operation: "check catalog read",
-};
-
-const PLAN_RECORD: CatalogRecord = CatalogRecord {
-    output: "bloomeryPlan",
-    field: "plan",
-    operation: "check plan read",
-};
+use bloomery_nix::evaluation::{CATALOG_RECORD, CatalogRecord, PLAN_RECORD};
 
 fn catalog_failure(operation: &str, output: &Output) -> String {
+    record_failure(operation, output, false)
+}
+
+fn record_failure(operation: &str, output: &Output, old: bool) -> String {
+    if let Some(message) = diagnostic(&output.stderr, old) {
+        return message;
+    }
     let detail = bounded_process_error(&output.stderr);
     if detail.is_empty() {
         format!("Nix {operation} failed with {}", status_text(output.status))
@@ -1268,48 +1185,11 @@ fn catalog_failure(operation: &str, output: &Output) -> String {
     }
 }
 
-/// Nix reports an absent flake attribute with this phrase; any other failure
-/// is an operational error.
-fn missing_flake_attribute(stderr: &[u8]) -> bool {
-    String::from_utf8_lossy(stderr).contains("does not provide attribute")
-}
+use bloomery_nix::evaluation::{
+    diagnostic, guard, missing_flake_attribute, parse_record, record_output, string_list,
+};
 
-/// Decode the JSON stored in one environment field of a shown record.
-fn parse_record(output: &[u8], field: &str) -> Result<Value, String> {
-    let value: Value = serde_json::from_slice(output)
-        .map_err(|error| format!("Nix returned invalid catalog record JSON: {error}"))?;
-    let derivations = value
-        .get("derivations")
-        .and_then(Value::as_object)
-        .or_else(|| value.as_object())
-        .ok_or_else(|| "Nix catalog record has no derivation map".to_owned())?;
-    let mut entries = derivations.values();
-    let (Some(derivation), None) = (entries.next(), entries.next()) else {
-        return Err("Nix catalog record must show exactly one derivation".to_owned());
-    };
-    let text = derivation
-        .get("env")
-        .and_then(|env| env.get(field))
-        .and_then(Value::as_str)
-        .ok_or_else(|| format!("Nix catalog record has no {field} field"))?;
-    serde_json::from_str(text).map_err(|error| format!("Nix catalog {field} is not JSON: {error}"))
-}
-
-fn string_list(value: &Value, subject: &str) -> Result<Vec<String>, String> {
-    value
-        .as_array()
-        .ok_or_else(|| format!("{subject} is not an array"))?
-        .iter()
-        .map(|entry| {
-            entry
-                .as_str()
-                .map(str::to_owned)
-                .ok_or_else(|| format!("{subject} contains a non-string name"))
-        })
-        .collect()
-}
-
-fn parse_recorded_catalog(value: &Value) -> Result<SystemCatalog, String> {
+fn parse_recorded_catalog(value: &Value, uncached: bool) -> Result<SystemCatalog, String> {
     let mut attributes = string_list(
         value.get("checks").unwrap_or(&Value::Null),
         "Nix check catalog",
@@ -1348,6 +1228,7 @@ fn parse_recorded_catalog(value: &Value) -> Result<SystemCatalog, String> {
     Ok(SystemCatalog {
         attributes,
         recorded: Some(RecordedCatalog {
+            uncached,
             evaluation_baseline: if value["evaluationBaseline"] == true {
                 EvalBaseline::Workspace
             } else {
@@ -1362,47 +1243,6 @@ fn parse_recorded_catalog(value: &Value) -> Result<SystemCatalog, String> {
             health_sources,
         }),
     })
-}
-
-fn plan_entry(attribute: &str, entry: &Value) -> CheckPlan {
-    match evaluated_derivation(entry) {
-        (true, Some(derivation)) => CheckPlan {
-            cutoff: entry
-                .get("cutoff")
-                .map(|v| serde_json::from_value(v.clone()).unwrap_or_default()),
-            attribute: attribute.to_owned(),
-            derivation: Some(derivation),
-            eval_error: None,
-            outputs: Vec::new(),
-        },
-        _ => CheckPlan {
-            cutoff: None,
-            attribute: attribute.to_owned(),
-            derivation: None,
-            eval_error: Some(PlanError {
-                code: "EvaluationFailed".to_owned(),
-                message: format!("{attribute} did not evaluate to a derivation"),
-            }),
-            outputs: Vec::new(),
-        },
-    }
-}
-
-/// Parse a `{legacy, plan}` projection into per-attribute plans.
-fn parse_plan(value: &Value) -> Result<(bool, Vec<CheckPlan>), String> {
-    let legacy = value
-        .get("legacy")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    let plan_object = value
-        .get("plan")
-        .and_then(Value::as_object)
-        .ok_or_else(|| "Nix check catalog has no plan map".to_owned())?;
-    let plans = plan_object
-        .iter()
-        .map(|(attribute, entry)| plan_entry(attribute, entry))
-        .collect();
-    Ok((legacy, plans))
 }
 
 fn parse_health_sources(value: &Value) -> Result<Vec<bloomery_check::HealthSourceCrate>, String> {
@@ -1488,6 +1328,9 @@ pub fn discover_catalog(
     let mut discovered = DiscoveredCatalog::default();
     for system in systems {
         let catalog = backend.catalog(root, system, cancellation.clone())?;
+        if catalog.recorded.as_ref().is_some_and(|r| r.uncached) {
+            discovered.notices.push(uncached_notice(system, "catalog"));
+        }
         for attribute in &catalog.attributes {
             if attribute == LEGACY_CHECK_ATTRIBUTE {
                 discovered.notices.push(legacy_check_notice(system));
@@ -1496,6 +1339,27 @@ pub fn discover_catalog(
             discovered.ids.push(nix_check_id(system, attribute));
         }
         discovered.catalogs.insert(system.clone(), catalog);
+    }
+    let policy = backend.evaluation_policy(root);
+    if policy.is_some_and(|p| p.workspace) {
+        discovered.notices.push(Notice {
+            code: "WorkspaceIFD".into(),
+            message: "checks.allowWorkspaceIFD turns off the import-from-derivation guard for the entire workspace.".into(),
+        });
+    }
+    for name in policy.into_iter().flat_map(|p| &p.checks) {
+        if !discovered
+            .catalogs
+            .values()
+            .any(|catalog| catalog.attributes.contains(name))
+        {
+            discovered.notices.push(Notice {
+                code: "UnknownIFDCheck".into(),
+                message: format!(
+                    "checks.allowIFD entry {name:?} matches no check on the selected systems"
+                ),
+            });
+        }
     }
     discovered.ids.sort();
     discovered.ids.dedup();
@@ -1529,58 +1393,27 @@ pub const NIX_DISCOVER_EXPRESSION: &str = include_str!("nix/discover.nix");
 pub const NIX_PLAN_EXPRESSION: &str = include_str!("nix/plan.nix");
 
 fn discover_args(system: &str) -> Vec<OsString> {
-    let mut args = eval_base_args();
-    args.extend([
-        OsString::from("--json"),
-        OsString::from(format!(".#checks.{system}")),
-        OsString::from("--apply"),
-        OsString::from(NIX_DISCOVER_EXPRESSION),
-    ]);
-    args
+    bloomery_nix::evaluation::discover_args(system, NIX_DISCOVER_EXPRESSION)
 }
-
-fn health_sources_args(system: &str) -> Vec<OsString> {
-    let mut args = eval_base_args();
-    args.extend([
-        OsString::from("--json"),
-        OsString::from(format!(".#healthSources.{system}")),
-    ]);
-    args
-}
+use bloomery_nix::evaluation::health_sources_args;
 
 fn plan_args(system: &str, attributes: &[String]) -> Vec<OsString> {
     projection_args(system, attributes, EvalBaseline::Discovery)
 }
 
 fn projection_args(system: &str, attributes: &[String], baseline: EvalBaseline) -> Vec<OsString> {
-    let plan = plan_expression(attributes);
-    let (target, expression) = match baseline {
-        EvalBaseline::Discovery => (format!(".#checks.{system}"), plan),
-        EvalBaseline::Workspace => (
-            format!(".#bloomeryCatalog.{system}.evaluation"),
-            format!("x: builtins.deepSeq x.baseline (({plan}) x.checks)"),
-        ),
-    };
-    let mut args = eval_base_args();
-    args.extend([
-        OsString::from("--json"),
-        target.into(),
-        OsString::from("--apply"),
-        expression.into(),
-    ]);
-    args
+    bloomery_nix::evaluation::projection_args(
+        system,
+        plan_expression(attributes),
+        baseline == EvalBaseline::Workspace,
+    )
 }
 
-/// The plan projection applied to the selected attribute names.
 pub fn plan_expression(attributes: &[String]) -> String {
-    let names = attributes
-        .iter()
-        .map(|attribute| nix_string_literal(attribute))
-        .collect::<Vec<_>>()
-        .join(" ");
-    format!("checks: ({NIX_PLAN_EXPRESSION}) [{names}] checks")
+    bloomery_nix::evaluation::plan_expression(attributes, NIX_PLAN_EXPRESSION)
 }
 
+#[cfg(test)]
 use bloomery_nix::nix_string_literal;
 
 use bloomery_check_support::details::bounded_process_error;
@@ -1778,7 +1611,7 @@ mod tests {
             "/nix/store/x-bloomery-catalog.drv": {"env": {"catalog": value.to_string()}},
         }});
         let record = parse_record(shown.to_string().as_bytes(), "catalog").expect("record");
-        let catalog = parse_recorded_catalog(&record).expect("catalog");
+        let catalog = parse_recorded_catalog(&record, false).expect("catalog");
         assert_eq!(
             catalog.attributes,
             ["core:treefmt-check", "unit-tests", LEGACY_CHECK_ATTRIBUTE]

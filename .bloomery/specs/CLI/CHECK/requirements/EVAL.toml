@@ -252,3 +252,66 @@ title = "Enforce measured local evaluation costs"
 manual = false
 design = "design/evaluation.md"
 ears = { type = "event", trigger = "a default local run reduces evaluation results", system = "bloomery check", action = "enforce every valid fresh or cached check measurement and only note incomplete coverage for unmeasured checks" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-040"
+title = "Identify evaluation builds"
+manual = false
+design = "design/evaluation.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "reject a check that reads a derivation output during planning before building it and identify the check, derivation and available source position and advise upgrading only for a legacy record fallback" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-041"
+title = "Isolate evaluation exceptions"
+manual = false
+design = "design/evaluation.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "permit a documented checks.allowIFD exception only for the exact named check attribute" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-042"
+title = "Explain blocked discovery"
+manual = false
+design = "design/evaluation.md"
+ears = { type = "event", trigger = "check discovery requires a build", system = "Bloomery", action = "identify the blocked derivation and explain how to permit workspace evaluation builds with a nonblank checks.allowWorkspaceIFD reason" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-043"
+title = "Reuse policy-specific records"
+manual = false
+design = "design/evaluation.md"
+ears = { type = "event", trigger = "a clean commit is checked again with a warm evaluation cache", system = "bloomery check", action = "reuse the catalog and each complete plan without reevaluating them or sharing cache entries with permissive evaluations of the same attribute and announce uncached fallbacks for missing policy-specific outputs" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-044"
+title = "Preserve flake configuration"
+manual = false
+design = "design/evaluation.md"
+ears = { type = "event", trigger = "the workspace guard is active", system = "bloomery check", action = "preserve unrelated flake settings and reject nixConfig enabling import from derivation before discovery regardless of trust" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-045"
+title = "Recover collected records"
+manual = false
+design = "design/evaluation.md"
+ears = { type = "event", trigger = "Nix cannot recreate a cached store derivation", system = "bloomery check", action = "retry the record once without the evaluation cache" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-046"
+title = "Measure repeatable evaluation costs"
+manual = false
+design = "design/evaluation.md"
+ears = { type = "event", trigger = "the same projection is profiled twice on a clean commit", system = "bloomery check", action = "measure the same thunk count independently of the Nix evaluation cache" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-047"
+title = "Identify the failed builder"
+manual = false
+design = "design/evaluation.md"
+ears = { type = "event", trigger = "Nix reports a failed build followed by dependency failures", system = "Bloomery", action = "name the first failed derivation" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-048"
+title = "Preserve the evaluation cause"
+manual = false
+design = "design/evaluation.md"
+ears = { type = "event", trigger = "Nix reports nested evaluation errors", system = "Bloomery", action = "show the last evaluation error" }

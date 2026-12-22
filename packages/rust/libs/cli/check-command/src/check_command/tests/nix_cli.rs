@@ -36,6 +36,10 @@ fn eval_args(system: &str, expression: String) -> Vec<String> {
         format!(".#checks.{system}"),
         "--apply".into(),
         expression,
+        "--show-trace".into(),
+        "--option".into(),
+        "allow-import-from-derivation".into(),
+        "false".into(),
     ]
 }
 
@@ -60,12 +64,23 @@ fn record_args(output: &str, system: &str) -> Vec<String> {
         "--no-write-lock-file".into(),
         "--no-update-lock-file".into(),
         format!(".#{output}.{system}"),
+        "--show-trace".into(),
+        "--option".into(),
+        "allow-import-from-derivation".into(),
+        "false".into(),
     ]
 }
 
 /// A generic flake without Bloomery catalog records.
 fn missing_record(script: &mut NixFixture, output: &str, system: &str) -> PathBuf {
-    let call = script.expect(&record_args(output, system), "");
+    if output == "bloomeryCatalog" {
+        missing_record(script, "bloomeryStrictCatalog", system);
+    }
+    let mut args = record_args(output, system);
+    if output == "bloomeryCatalog" {
+        args.insert(5, "--no-eval-cache".into());
+    }
+    let call = script.expect(&args, "");
     fs::write(call.join("status"), "1").unwrap();
     fs::write(
         call.join("stderr"),
@@ -80,7 +95,11 @@ fn record(script: &mut NixFixture, output: &str, field: &str, system: &str, valu
     let shown = json!({"derivations": {
         format!("/nix/store/{output}.drv"): {"env": {field: value.to_string()}},
     }});
-    script.expect(&record_args(output, system), &shown.to_string());
+    let mut args = record_args(output, system);
+    if output == "bloomeryStrictPlan" {
+        args.insert(5, "--no-eval-cache".into());
+    }
+    script.expect(&args, &shown.to_string());
 }
 
 fn host() -> String {
@@ -956,7 +975,7 @@ const FORMAT_OUTPUT: &str = "/nix/store/treefmt-check-out";
 fn recorded_catalog(script: &mut NixFixture, system: &str, formatter: Value) {
     record(
         script,
-        "bloomeryCatalog",
+        "bloomeryStrictCatalog",
         "catalog",
         system,
         &json!({
@@ -973,14 +992,22 @@ fn recorded_catalog(script: &mut NixFixture, system: &str, formatter: Value) {
 #[cfg_attr(any(), bloomery("CLI-CHECK-NIX-033"))]
 #[cfg_attr(any(), bloomery("CLI-CHECK-NIX-037"))]
 #[cfg_attr(any(), bloomery("CLI-CHECK-NIX-039"))]
-fn complete_no_write_selections_read_recorded_catalog_and_plan() {
+#[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-045"))]
+fn complete_no_write_selections_retry_collected_plan_once() {
     let (root, cache) = fixture(true);
     let mut script = NixFixture::new(&root);
     let two = "/nix/store/two.drv";
     recorded_catalog(&mut script, "x86_64-linux", Value::Null);
+    let stale = script.expect(&record_args("bloomeryStrictPlan", "x86_64-linux"), "");
+    fs::write(stale.join("status"), "1").unwrap();
+    fs::write(
+        stale.join("stderr"),
+        "error: don't know how to recreate store derivation '/nix/store/plan.drv'",
+    )
+    .unwrap();
     record(
         &mut script,
-        "bloomeryPlan",
+        "bloomeryStrictPlan",
         "plan",
         "x86_64-linux",
         &json!({"legacy": false, "plan": {
@@ -1090,11 +1117,11 @@ fn recorded_formatters_are_realized_and_run_without_nix_fmt() {
 fn catalog_read_failures_other_than_a_missing_attribute_are_operational() {
     let (root, cache) = fixture(true);
     let mut script = NixFixture::new(&root);
-    let failed = script.expect(&record_args("bloomeryCatalog", "x86_64-linux"), "");
+    let failed = script.expect(&record_args("bloomeryStrictCatalog", "x86_64-linux"), "");
     fs::write(failed.join("status"), "1").unwrap();
     fs::write(
         failed.join("stderr"),
-        "error: syntax error, unexpected '}'\n",
+        "error: outer trace\n       error: syntax error, unexpected '}'\n",
     )
     .unwrap();
     let mut args = request();
@@ -1108,6 +1135,10 @@ fn catalog_read_failures_other_than_a_missing_attribute_are_operational() {
             .as_str()
             .unwrap()
             .contains("check catalog read failed")
+            && error["error"]["message"]
+                .as_str()
+                .unwrap()
+                .ends_with("syntax error, unexpected '}'")
     );
     script.verify().unwrap();
 }
@@ -2316,7 +2347,8 @@ fn subprocess_invocation_budgets() {
     };
     assert_eq!(
         observed,
-        json!({"cold":counts(6,2,1),"warm":counts(2,2,1),"mixed":counts(2,3,0),"off":counts(2,2,0)}),
+        // A generic flake lacks both the strict and legacy catalog attributes.
+        json!({"cold":counts(6,3,1),"warm":counts(2,3,1),"mixed":counts(2,4,0),"off":counts(2,3,0)}),
         "ordered calls {:?}",
         script.trace()
     );
@@ -3205,6 +3237,128 @@ fn registration_during_planning(block_probe: bool) {
     let (status, _, _) = invoke(selected(), &root, &cache, &script.backend(), true);
     script.verify().unwrap();
     assert_eq!(status, ExitCode::SUCCESS);
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(cache).unwrap();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-041"))]
+fn variant_plans_isolate_ifd_permissions() {
+    use crate::check_command::catalog::hunt_expression;
+    let (root, _cache) = fixture(true);
+    let mut script = NixFixture::new(&root);
+    fs::write(
+        root.join(".bloomery/config.toml"),
+        "version = 4\n[checks.allowIFD]\nreport = 'Read schema'\n",
+    )
+    .unwrap();
+    let system = "x86_64-linux";
+    for name in ["normal", "report"] {
+        let mut args = eval_args(system, hunt_expression(&[name], 1, 1));
+        *args.last_mut().unwrap() = (name == "report").to_string();
+        script.expect(&args, "[]");
+    }
+    let mut args = eval_args(
+        system,
+        crate::check_command::catalog::confirmation_expression("report", "test", "run"),
+    );
+    args[3] = "--raw".into();
+    *args.last_mut().unwrap() = "true".into();
+    script.expect(&args, "invalid");
+    let backend = script.backend();
+    backend
+        .hunt(&root, system, &["normal", "report"], 1, 1)
+        .unwrap();
+    assert_eq!(
+        backend
+            .confirm(&root, "nix:x86_64-linux:report", "test", "run")
+            .err()
+            .unwrap(),
+        "invalid confirmation derivation"
+    );
+    script.verify().unwrap();
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-041"))]
+fn unmatched_ifd_names_warn_once_across_systems() {
+    let (root, _cache) = fixture(true);
+    let mut script = NixFixture::new(&root);
+    fs::write(
+        root.join(".bloomery/config.toml"),
+        "version = 4\n[checks.allowIFD]\nreport = 'Read schema'\nstale = 'Old name'\n",
+    )
+    .unwrap();
+    discover_calls(&mut script, "x86_64-linux", &["normal"]);
+    discover_calls(&mut script, "aarch64-linux", &["report"]);
+    let discovered = crate::check_command::catalog::discover_catalog(
+        &root,
+        &["x86_64-linux".into(), "aarch64-linux".into()],
+        &script.backend(),
+        CancellationToken::new(InterruptFlag::new()),
+    )
+    .unwrap();
+    assert_eq!(discovered.notices.len(), 1);
+    assert!(discovered.notices[0].message.contains("stale"));
+    script.verify().unwrap();
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-046"))]
+fn repeated_profiles_on_a_clean_commit_measure_the_same_thunks() {
+    use crate::check_command::catalog::EvalBaseline;
+    let (root, cache) = fixture(true);
+    fs::create_dir(&cache).unwrap();
+    fs::write(
+        root.join("flake.nix"),
+        r#"{ outputs = _: builtins.deepSeq (builtins.genList (i: { value = i + 1; }) 10000) {
+            checks.x86_64-linux.web = derivation {
+                name = "web"; system = "x86_64-linux"; builder = "/bin/false";
+            };
+        }; }"#,
+    )
+    .unwrap();
+    let git = std::env::var_os("BLOOMERY_TEST_GIT").unwrap();
+    for args in [
+        &["init", "-q"][..],
+        &["add", "."],
+        &[
+            "-c",
+            "user.name=fixture",
+            "-c",
+            "user.email=fixture@example.org",
+            "commit",
+            "-qm",
+            "fixture",
+        ],
+    ] {
+        let status = Command::new(&git)
+            .current_dir(&root)
+            .args(args)
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+    let backend = NixCli::with_executable(std::env::var_os("BLOOMERY_PROFILE_FIXTURE").unwrap());
+    let profile = || {
+        backend
+            .eval_cost(
+                &root,
+                "x86_64-linux",
+                &["web".into()],
+                EvalBaseline::Discovery,
+                &cache.join("eval-stats-repeat.json"),
+                &CancellationToken::new(InterruptFlag::new()),
+            )
+            .unwrap()
+            .thunks
+    };
+    let first = profile();
+    assert!(first > 0);
+    assert_eq!(first, profile());
+    fs::remove_file(root.with_extension("profiles")).unwrap();
     fs::remove_dir_all(root).unwrap();
     fs::remove_dir_all(cache).unwrap();
 }

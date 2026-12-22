@@ -184,8 +184,9 @@ whose script path does not exist, an enabled entry on a selected system
 whose build platform differs from its target platform, a malformed `systems`,
 `pgo`, or `bolt` table, a BOLT entry with both `functions` and `blocks`
 disabled, or missing profiling or
-BOLT tools for the selected toolchain all fail evaluation with a
-`bloomery:`-prefixed message before any derivation is realized. A disabled
+BOLT packages for the selected toolchain all fail evaluation with a
+`bloomery:`-prefixed message before any derivation is realized. Resolve tool paths without inspecting outputs.
+Each builder invokes the required executable directly. A disabled
 entry does not require a script, and a system absent from a non-empty `systems`
 table builds the release binary instead of failing.
 

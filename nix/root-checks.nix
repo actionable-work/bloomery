@@ -58,6 +58,10 @@ in
     treefmtNix = self.inputs.treefmt-nix;
   })
   // lib.optionalAttrs (system == "x86_64-linux") {
+    "planning:ifd" = import ./checks/ifd.nix {
+      inherit pkgs;
+      cli = self.apps.${system}."bloomery:dev".program;
+    };
     "benchmarks:quick" =
       (import ./checks/quick-benchmark.nix {
         inherit system;

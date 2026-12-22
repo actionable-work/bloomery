@@ -1,8 +1,8 @@
 # Check catalog records read by `bloomery check`.
 #
 # Each record is a derivation that is never built. Its JSON lives in one
-# environment attribute, so `nix derivation show .#<record>` reads it and Nix's
-# flake evaluation cache answers that read for an unchanged locked workspace.
+# environment attribute, so `nix derivation show .#<record>` reads it.
+# Strict and permissive clients use distinct installable names for caching.
 {lib}: let
   legacyAttribute = "bloomery:check";
   formatCheckAttribute = "core:treefmt-check";
@@ -111,7 +111,8 @@ in {
         legacy = checks ? ${legacyAttribute};
         plan =
           builtins.mapAttrs (name: value: let
-            entry = evaluatedDerivation value;
+            result = evaluatedDerivation value;
+            entry = builtins.addErrorContext "Bloomery check ${builtins.toJSON name}" (builtins.deepSeq result result);
           in
             builtins.traceVerbose ("bloomery-plan " + builtins.toJSON {inherit name entry;}) entry)
           (builtins.removeAttrs checks [legacyAttribute formatCheckAttribute]);

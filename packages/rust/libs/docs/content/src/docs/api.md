@@ -118,6 +118,8 @@ packages = ["rust-analyzer"]    # extra shell packages
 shellHook = ""                  # bash setup hook
 
 [checks]
+# Optional workspace-wide permission, including check discovery.
+# allowWorkspaceIFD = "Import patched nixpkgs to enumerate checks"
 enable = true                   # generate Nix checks
 profile = "dev"                 # check graph: "dev", "cargo", or "release"
 
@@ -138,6 +140,10 @@ checkMs = 180000
 regressionPercent = 50
 regressionMs = 2000
 maxExceptionsPerCrate = 5
+
+# Optional. Only the exact named check may build while planning.
+[checks.allowIFD]
+"docs:schema" = "Reads a generated schema to choose validation inputs."
 
 [checks.evalCost]
 enable = true

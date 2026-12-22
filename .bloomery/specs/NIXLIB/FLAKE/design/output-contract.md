@@ -68,8 +68,10 @@ production Rust targets for CLI code health. Root packages use `Cargo.toml` as t
 `bloomeryCatalog.<system>` and `bloomeryPlan.<system>` carry evaluated catalog
 facts for `bloomery check`. Each is a derivation that is never built: its JSON
 record lives in one environment attribute, so `nix derivation show` of the
-flake attribute reads it and Nix's flake evaluation cache answers that read for
-an unchanged locked workspace. They are computed from the final
+flake attribute reads it. The companion `bloomeryStrictPlan.<system>` record
+excludes attributes listed in `checks.allowIFD`. Record only those attributes
+in `bloomeryExemptPlan.<system>`. Expose the same catalog under
+`bloomeryStrictCatalog.<system>` for independent strict caching. Compute records from the final
 `checks.<system>`, including `extraOutputs` checks, elevated sub-flake checks,
 and generated Billet checks, and exist for every evaluated system.
 

@@ -232,6 +232,7 @@ dependencies = [
  "bloomery-check",
  "bloomery-check-support",
  "bloomery-daemon-client",
+ "bloomery-model",
  "bloomery-nix",
  "bloomery-nix-progress",
  "serde_json",

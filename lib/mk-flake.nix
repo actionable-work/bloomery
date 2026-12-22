@@ -263,26 +263,40 @@ in
     # Catalog records read by `bloomery check`, computed from the final checks
     # so composed, elevated, and Billet checks are all cataloged.
     checkCatalog = import ./check-catalog.nix {inherit lib;};
+    bloomeryCatalog = eachSystem (system:
+      checkCatalog.catalog {
+        inherit system;
+        checks = composedOutputs.checks.${system};
+        projectChecks = builtins.attrNames (builtins.removeAttrs
+          ((extra.checks.${system} or {}) // (lib.optionalAttrs (billets != null) (billetChecks system)))
+          ["bloomery:check"]);
+        formatter = composedOutputs.formatter.${system} or null;
+        healthSources = composedOutputs.healthSources.${system} or null;
+        # Force shared tools independently of every check, including
+        # overrides and elevated sub-flake aggregates.
+        baseline = let
+          workspace = perSystemWorkspace.${system};
+          inherit (workspace) formatter;
+        in
+          [workspace.config.toolchain.rustc.drvPath]
+          ++ lib.optional (formatter != null) formatter.drvPath;
+      });
+    exceptions = builtins.attrNames ((flakeConfig.readRawConfig root).checks.allowIFD or {});
   in
     composedOutputs
     // {
-      bloomeryCatalog = eachSystem (system:
-        checkCatalog.catalog {
+      inherit bloomeryCatalog;
+      bloomeryStrictCatalog = bloomeryCatalog;
+      bloomeryExemptPlan = eachSystem (system:
+        checkCatalog.plan {
           inherit system;
-          checks = composedOutputs.checks.${system};
-          projectChecks = builtins.attrNames (builtins.removeAttrs
-            ((extra.checks.${system} or {}) // (lib.optionalAttrs (billets != null) (billetChecks system)))
-            ["bloomery:check"]);
-          formatter = composedOutputs.formatter.${system} or null;
-          healthSources = composedOutputs.healthSources.${system} or null;
-          # Force shared tools independently of every check, including
-          # overrides and elevated sub-flake aggregates.
-          baseline = let
-            workspace = perSystemWorkspace.${system};
-            inherit (workspace) formatter;
-          in
-            [workspace.config.toolchain.rustc.drvPath]
-            ++ lib.optional (formatter != null) formatter.drvPath;
+          checks = lib.filterAttrs (name: _: builtins.elem name exceptions) composedOutputs.checks.${system};
+        });
+      # Preserve the complete record for older CLIs.
+      bloomeryStrictPlan = eachSystem (system:
+        checkCatalog.plan {
+          inherit system;
+          checks = builtins.removeAttrs composedOutputs.checks.${system} exceptions;
         });
       bloomeryPlan = eachSystem (system:
         checkCatalog.plan {

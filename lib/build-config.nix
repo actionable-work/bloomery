@@ -54,7 +54,7 @@
     ];
     flags = ["rustc" "test" "clippy" "doc" "doctest"];
     devShell = ["enable" "packages" "shellHook"];
-    checks = ["failureDetailsLimit" "failureDetailsLines" "failureDetailsBytes" "soak" "enable" "profile" "crates" "packages" "lockFreshness" "workspaceDependencies" "noDefaultFeatures" "yanked" "vulnerabilities" "licenses" "bans" "codeHealth" "specifications" "clippySuppressions" "slowTests" "testDuration" "evalCost" "unusedDependencies"];
+    checks = ["allowWorkspaceIFD" "allowIFD" "failureDetailsLimit" "failureDetailsLines" "failureDetailsBytes" "soak" "enable" "profile" "crates" "packages" "lockFreshness" "workspaceDependencies" "noDefaultFeatures" "yanked" "vulnerabilities" "licenses" "bans" "codeHealth" "specifications" "clippySuppressions" "slowTests" "testDuration" "evalCost" "unusedDependencies"];
     features = ["cratesIoIndex"];
   };
 
@@ -568,8 +568,19 @@
     checkedSlowTests = checkSlowTests (rawChecks.slowTests or {});
     checkedClippySuppressions = lib.optionalAttrs (rawChecks ? clippySuppressions) {clippySuppressions = checkClippySuppressions rawChecks.clippySuppressions;};
     checkedUnusedDependencies = lib.optionalAttrs (rawChecks ? unusedDependencies) {unusedDependencies = checkUnusedDependencies rawChecks.unusedDependencies;};
-    checks = builtins.deepSeq [checkedCrates checkedPackages checkedLockFreshness checkedWorkspaceDependencies checkedNoDefaultFeatures checkedVulnerabilities checkedBans checkedLicenses checkedHealth checkedSpecifications checkedEval checkedDuration checkedSlowTests checkedClippySuppressions checkedUnusedDependencies] (
+    checkedIFD = let
+      entries = rawChecks.allowIFD or {};
+      nonblank = s: isString s && builtins.match "[[:space:]]*" s == null;
+    in
+      if rawChecks ? allowWorkspaceIFD && !(nonblank rawChecks.allowWorkspaceIFD)
+      then throw "bloomery: checks.allowWorkspaceIFD requires a nonblank reason"
+      else if isAttrs entries && builtins.all (name: nonblank name && nonblank entries.${name}) (attrNames entries)
+      then entries
+      else throw "bloomery: checks.allowIFD must map exact check attributes to nonblank reasons";
+    checks = builtins.deepSeq [checkedIFD checkedCrates checkedPackages checkedLockFreshness checkedWorkspaceDependencies checkedNoDefaultFeatures checkedVulnerabilities checkedBans checkedLicenses checkedHealth checkedSpecifications checkedEval checkedDuration checkedSlowTests checkedClippySuppressions checkedUnusedDependencies] (
       builtins.removeAttrs rawChecks [
+        "allowWorkspaceIFD"
+        "allowIFD"
         "failureDetailsLimit"
         "failureDetailsLines"
         "failureDetailsBytes"

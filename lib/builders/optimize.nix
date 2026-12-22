@@ -28,9 +28,7 @@
   ),
 }: rec {
   # Resolve the LLVM profiling and BOLT tools that match the selected rustc.
-  # A toolchain without `passthru.llvmPackages`, or a set that lacks the `llvm`
-  # or `bolt` members, fails evaluation instead of silently skipping
-  # optimization.
+  # Validate packages here. Only builders may inspect their outputs.
   resolveTools = {
     rustc ? pkgs.rustc,
   }: let
@@ -50,9 +48,9 @@
     boltBinary = "${bolt}/bin/llvm-bolt";
     fdataMerger = "${bolt}/bin/merge-fdata";
   in
-    if llvm == null || !(builtins.pathExists profdata)
+    if llvm == null
     then throw "bloomery: the selected rustc toolchain does not provide the LLVM profiling tools (llvm-profdata) required for optimization"
-    else if bolt == null || !(builtins.pathExists boltBinary) || !(builtins.pathExists fdataMerger)
+    else if bolt == null
     then throw "bloomery: the selected rustc toolchain does not provide the BOLT tools (llvm-bolt, merge-fdata) required for optimization"
     else {
       inherit llvm bolt;

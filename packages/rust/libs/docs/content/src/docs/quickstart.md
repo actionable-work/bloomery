@@ -77,6 +77,8 @@ All build settings are read from `.bloomery/config.toml`:
 | `[devShell]` | `enable`, extra `packages`, and `shellHook` |
 | `[checks]` | Global `enable`, check `profile` and extra seeded Rust passes via `soak` |
 | `[checks.slowTests]` | Literal wait threshold and Playwright source roots |
+| `[checks.allowIFD]` | Reasons for individual checks to build during planning |
+| `checks.allowWorkspaceIFD` | Reason to permit evaluation builds for the entire workspace |
 | `[checks.testDuration]`, `[checks.evalCost]` | Execution and evaluation budgets |
 | `[features]` | `cratesIoIndex` |
 
@@ -264,3 +266,37 @@ For CI, try `soak = 2` under `[checks]` in `.bloomery/config.toml`, or 5 for
 a longer run. Each newly built Rust test binary runs normally and then repeats
 in full with seeds starting at 1. A failure stops that binary and reports the
 seed. Cached builds skip the work. The default is 0 extra passes.
+
+## Builds during check planning
+
+By default, `bloomery check` rejects import from derivation even for existing
+workspaces. Reading a generated file with `builtins.readFile` or `import`
+can force Nix to compile dependencies before planning finishes. Use the
+reported check name and derivation to move the read into the check builder.
+
+If the generated data must determine the derivation, document the reason
+under `[checks.allowIFD]`, for example
+`"docs:schema" = "Select validators from the generated schema"`.
+Use the exact attribute without the system prefix. The exception applies on
+every system and permits builds during evaluation of that check. Other
+checks are planned separately with evaluation builds disabled.
+
+If computing the check names already reads a derivation, for example to
+import patched nixpkgs, individual names are unavailable. Set
+`allowWorkspaceIFD = "Import patched nixpkgs to enumerate checks"` under
+`[checks]` in `.bloomery/config.toml`. This permits evaluation builds for
+**every** check, including discovery, profiling, flake hunting and confirmation.
+Use a nonblank reason. Both options require a Bloomery library that accepts
+the new keys. Upgrade the flake input together with the CLI.
+Bloomery reports the first violation Nix encounters. Another may appear
+after you fix it. A flake that sets `nixConfig.allow-import-from-derivation`
+to true must remove it or document a workspace exception, even if you
+permanently trusted the setting. Bloomery reports the disabled guard on
+each run with a workspace exception.
+
+Strict reads use separate Nix cache entries for `bloomeryStrictCatalog`
+and `bloomeryStrictPlan`. Keep import from derivation disabled when
+evaluating those attributes directly. Deliberately warming either strict
+attribute with permission can hide a violation on the same commit.
+Use `bloomeryCatalog` and `bloomeryPlan` for permissive reads. Bloomery
+reads older shared records without caching under the strict policy.
