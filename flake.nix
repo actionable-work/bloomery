@@ -44,6 +44,10 @@
     # iteration is never shadowed by a prebuilt binary.
     mkSelfFlake = import ./lib/mk-flake.nix {
       inherit bloomeryLib;
+      bloomeryCli = {pkgs, ...}:
+        pkgs.writeShellScriptBin "bloomery" ''
+          exec nix run .#bloomery:dev -- "$@"
+        '';
       defaultInputs = {bloomery = bloomeryApi;};
     };
 

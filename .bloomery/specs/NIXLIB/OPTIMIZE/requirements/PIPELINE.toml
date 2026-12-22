@@ -306,9 +306,9 @@ design = "design/optimization.md#validation"
 
 [requirements.ears]
 type = "unwanted_behavior"
-trigger = "an enabled optimize entry's profiling or BOLT tools do not resolve for the selected toolchain"
+trigger = "an enabled optimize entry's profiling or BOLT packages do not resolve for the selected toolchain"
 system = "the workspace builder"
-action = "fail evaluation with a bloomery-prefixed error before any derivation is realized"
+action = "fail evaluation with a bloomery-prefixed error without reading package outputs"
 
 [[requirements]]
 id = "NIXLIB-OPTIMIZE-PIPELINE-028"

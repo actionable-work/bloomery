@@ -124,11 +124,17 @@ pub fn batch_build_args(
     args
 }
 
-const STORE_PREFIX: &str = "/nix/store/";
+fn store_prefix() -> &'static str {
+    static PREFIX: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    PREFIX.get_or_init(|| {
+        let path = std::env::var("NIX_STORE_DIR").unwrap_or_else(|_| "/nix/store".into());
+        format!("{}/", path.trim_end_matches('/'))
+    })
+}
 
 /// Whether `value` is an absolute path inside the Nix store.
 pub fn is_store_path(value: &str) -> bool {
-    value.starts_with(STORE_PREFIX)
+    value.starts_with(store_prefix())
 }
 
 /// Prefix a store-relative name with the store directory when it lacks one.
@@ -136,13 +142,13 @@ pub fn full_store_path(value: &str) -> String {
     if is_store_path(value) {
         value.to_owned()
     } else {
-        format!("{STORE_PREFIX}{value}")
+        format!("{}{value}", store_prefix())
     }
 }
 
 /// Whether `path` is one absolute `.drv` store path with no unsafe characters.
 pub fn valid_derivation_path(path: &str) -> bool {
-    let Some(name) = path.strip_prefix(STORE_PREFIX) else {
+    let Some(name) = path.strip_prefix(store_prefix()) else {
         return false;
     };
     !name.is_empty()
@@ -214,7 +220,7 @@ pub fn installable_input(args: &mut Vec<OsString>) -> Result<Option<String>, Str
     if args.iter().map(|a| a.len() + 1).sum::<usize>() <= INLINE_BYTES {
         return Ok(None);
     }
-    let store_path = |a: &OsString| a.as_encoded_bytes().starts_with(b"/nix/store/");
+    let store_path = |a: &OsString| a.as_encoded_bytes().starts_with(store_prefix().as_bytes());
     let start = args
         .iter()
         .position(store_path)

@@ -23,6 +23,7 @@ pub struct Catalog {
 /// output and direct dependency metadata.
 #[derive(Default)]
 pub struct PlannedCatalog {
+    pub notices: Vec<Notice>,
     pub plans: BTreeMap<String, CheckPlan>,
     pub outputs_by_derivation: BTreeMap<String, Vec<String>>,
     pub dependencies: BTreeMap<String, Vec<String>>,
@@ -378,6 +379,11 @@ pub fn plan_selected(
             .outputs_by_derivation
             .extend(system_plan.outputs_by_derivation);
         planned.dependencies.extend(system_plan.dependencies);
+        if system_plan.uncached {
+            planned
+                .notices
+                .push(catalog::uncached_notice(system, "plan"));
+        }
         for plan in system_plan.plans {
             planned
                 .plans

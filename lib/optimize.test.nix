@@ -672,6 +672,20 @@ in {
     };
   };
 
+  testResolveToolsWithoutReadingOutputs = let
+    optimizer = import ./builders/optimize.nix {inherit pkgs lib;};
+    package = pkgs.runCommand "unbuilt-tools" {} "exit 1";
+    resolved = optimizer.resolveTools {
+      rustc.passthru.llvmPackages = {
+        llvm = package;
+        bolt = package;
+      };
+    };
+  in {
+    expr = [resolved.profdata resolved.llvmBolt resolved.mergeFdata];
+    expected = map (name: "${package}/bin/${name}") ["llvm-profdata" "llvm-bolt" "merge-fdata"];
+  };
+
   testUnresolvableOptimizationToolsFail = {
     expr = fails missingTools.packages."opt-app".drvPath;
     expected = true;

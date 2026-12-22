@@ -72,6 +72,8 @@ Run `bloomery check` to verify the migrated decisions. See the
 
 ## Testing
 
+- When a consumer finds a performance or scale defect, include a regression gate that fails without the fix in the same change.
+
 - `bloomery check` is the main test entry point. When it is green, the workspace
   is ready to merge.
 - Iterate with the dev outputs: `nix run .#bloomery:dev -- check`. Select checks

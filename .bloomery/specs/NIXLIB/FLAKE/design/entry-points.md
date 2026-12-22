@@ -64,10 +64,9 @@ The constructor exposes no argument that enables or disables CLI injection.
 
 ## Self-hosting
 
-The repository's root `flake.nix` evaluates its own workspace through an
-internal constructor binding created without CLI injection, so its development
-shell never pins a prebuilt CLI during local iteration. Only the exported
-`mkFlake` carries the CLI injection.
+The repository's root `flake.nix` provides a development shell where
+`bloomery` forwards arguments to `nix run .#bloomery:dev --`. Only the exported
+`mkFlake` injects a prebuilt CLI.
 
 ## extraFormatters
 

@@ -57,6 +57,9 @@
     systems;
 in {
   "check-catalog:records" =
+    assert readRecord flake.bloomeryStrictCatalog.${system} "catalog" == catalog;
+    assert readRecord flake.bloomeryStrictPlan.${system} "plan" == plan;
+    assert (readRecord flake.bloomeryExemptPlan.${system} "plan").plan == {};
     # Catalog facts mirror the final outputs.
     assert catalog.checks == builtins.attrNames (builtins.removeAttrs checks ["bloomery:check"]);
     assert catalog.projectChecks == ["billet:service:validate" "broken" "custom"];

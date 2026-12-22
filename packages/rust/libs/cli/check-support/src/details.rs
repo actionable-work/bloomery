@@ -144,6 +144,23 @@ mod tests {
         assert_eq!(normalized, "a bcd");
         assert!(!normalized.chars().any(char::is_control));
     }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-047"))]
+    fn build_errors_name_the_first_failed_derivation() {
+        let log = b"error: Cannot build 'source.drv'.\nReason: builder failed\nerror: Cannot build 'app.drv'.\nReason: 1 dependency failed";
+        assert_eq!(
+            super::bounded_process_error(log),
+            "Cannot build 'source.drv'."
+        );
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-048"))]
+    fn evaluation_errors_name_the_last_cause() {
+        let log = b"error: evaluating checks\nerror: missing attribute 'web'";
+        assert_eq!(super::bounded_process_error(log), "missing attribute 'web'");
+    }
 }
 
 /// Select the fatal Nix diagnostic, ignoring notices and limiting retained text.
@@ -155,7 +172,7 @@ pub fn bounded_process_error(bytes: &[u8]) -> String {
         .map(str::trim)
         .filter(|line| !line.is_empty())
         .collect::<Vec<_>>();
-    let fatal = lines.iter().enumerate().find_map(|(index, line)| {
+    let fatal = lines.iter().enumerate().rev().find_map(|(index, line)| {
         let remainder = line.strip_prefix("error:")?.trim();
         if remainder.is_empty() {
             lines
@@ -167,7 +184,11 @@ pub fn bounded_process_error(bytes: &[u8]) -> String {
             Some(remainder)
         }
     });
-    let cause = fatal.unwrap_or_else(|| {
+    let builder = lines.iter().find_map(|line| {
+        let error = line.strip_prefix("error:")?.trim();
+        error.starts_with("Cannot build ").then_some(error)
+    });
+    let cause = builder.or(fatal).unwrap_or_else(|| {
         lines
             .iter()
             .copied()

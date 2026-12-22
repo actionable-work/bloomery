@@ -8,6 +8,9 @@ and a catalog-expression check are selected by the default suite. Their
 failures fail the run through existing Nix outcome handling. No additional
 command, opt-in test flag, host hook, or runner check category is required.
 
+The check-command test binary runs up to four ordinary tests concurrently
+to bound simultaneous fixture processes. Seeded passes select their own thread count.
+
 Every scenario executes its assertions unconditionally. Tests do not probe for
 Nix, a daemon, network access, or a writable store to decide whether to run.
 Unavailable fixture executables or fixture data fail the test. Ignored tests,

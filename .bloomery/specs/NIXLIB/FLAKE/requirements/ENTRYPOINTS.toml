@@ -189,7 +189,7 @@ action = "accept no argument that enables or disables Bloomery CLI injection"
 
 [[requirements]]
 id = "NIXLIB-FLAKE-ENTRYPOINTS-017"
-title = "Root flake evaluates without CLI injection"
+title = "Root shell runs the checkout CLI"
 manual = false
 design = "design/entry-points.md#self-hosting"
 
@@ -197,7 +197,7 @@ design = "design/entry-points.md#self-hosting"
 type = "event"
 trigger = "the Bloomery repository evaluates its own workspace"
 system = "the root flake.nix"
-action = "use an internal constructor binding created without Bloomery CLI injection"
+action = "forward development shell bloomery commands to the checkout's bloomery:dev app"
 
 [[requirements]]
 id = "NIXLIB-FLAKE-ENTRYPOINTS-018"

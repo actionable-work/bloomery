@@ -11,6 +11,15 @@ other check. For a service contract, start with a Billet definition in the
 `billets` callback. Its validationCheck already supplies a check. Test the
 definition directly when deployment wiring is irrelevant.
 
+## Keep builds out of evaluation
+
+When planning reports import from derivation, move the read of the named
+output into the check builder. For an unavoidable read, put the exact check
+attribute and a nonblank reason in `checks.allowIFD`. The exception applies
+to that attribute on every system. Bloomery plans other checks separately.
+If discovery itself requires a build, document a nonblank reason in
+`checks.allowWorkspaceIFD`. This permits builds for the whole workspace.
+
 ## Replace a full system per case
 
 Never instantiate eval-config or nixosSystem per test case. For example,

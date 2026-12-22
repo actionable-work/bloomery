@@ -11,7 +11,8 @@ selected: checks: let
   plan =
     builtins.mapAttrs (name: value: let
       attempt = builtins.tryEval value.drvPath;
-      entry =
+      entry = builtins.addErrorContext "Bloomery check ${builtins.toJSON name}" (builtins.deepSeq result result);
+      result =
         if attempt.success
         then
           (

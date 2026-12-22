@@ -67,19 +67,19 @@ the entire selection without placing it in arguments or environment variables.
 `bloomery check` reads each selected system's check catalog once per run,
 before formatting or planning, to validate selectors. When the flake exposes
 [`bloomeryCatalog.<system>`](../../../NIXLIB/FLAKE/design/output-contract.md#check-catalog),
-read it with `nix derivation show` of that flake attribute. Nix answers this
-installable from its flake evaluation cache, so an unchanged locked workspace
-is read without evaluation. When Nix reports that the flake does not provide
+read it with `nix derivation show` of that flake attribute. Use the distinct cached
+`bloomeryStrictCatalog` attribute when the workspace guard is enabled. When Nix reports that the flake does not provide
 the attribute, use generic evaluation: `nix eval` of `checks.<system>`
 attribute names, `nix fmt` for formatting, and `healthSources.<system>` for
 code health. Any other catalog failure is operational. The host system's
 catalog also supplies the formatter and health sources.
 
-Planning evaluates derivation paths once per system, after write-mode
+Planning evaluates derivation paths per system and permission group, after write-mode
 formatting or from the workspace as found in no-write mode. When a system's
 selection contains every catalog check except the native formatter check and
 the flake exposes `bloomeryPlan.<system>`, read that output with
-`nix derivation show`. Otherwise one `nix eval` per system forces derivation
+`nix derivation show`. With the guard enabled, read `bloomeryStrictPlan.<system>`
+and `bloomeryExemptPlan.<system>` for the respective nonempty groups. Otherwise one `nix eval` per group forces derivation
 paths only for selected attributes. Either way, a recorded catalog supplies the
 native formatter check's derivation path. Each mode uses that plan as the sole input to
 realization; derivation-path evaluation is not repeated per attribute.

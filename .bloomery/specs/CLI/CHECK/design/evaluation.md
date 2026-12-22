@@ -73,3 +73,29 @@ advice to isolate modules, share evaluations, defer assertions to builders,
 opt out of default selection and finally accept reviewed excesses.
 
 On `--init-eval-costs`, prune allowances absent from discovered system catalogs. Preserve deselected checks and systems outside discovery.
+
+## Import from derivation
+
+Disable import from derivation during check planning. Report the check
+attribute, blocked derivation and innermost Nix source position when available. Evaluate checks with a nonblank
+reason in checks.allowIFD in a separate permissive projection. Match
+attribute names literally across systems.
+
+Apply the same policy during profiling, hunting and confirmation. Count the
+shared baseline once for mixed projections. Keep the strict record for a
+complete selection and use annotated projections for older records without
+check contexts. Force cutoff inputs inside the owning check context.
+Preserve flake settings. Reject a flake that enables import from derivation
+before reading outputs, even when permanently trusted. Cache complete
+catalogs and plans under policy-specific names. Isolate strict reads from
+entries warmed by permissive Nix commands even for the same attribute. Read shared legacy records
+uncached under strict policy. Retry a collected record once without caching.
+Bypass the evaluation cache for every cost measurement. Report the first
+failed build derivation and the last evaluation error. Announce uncached
+reads when a flake omits policy-specific outputs. Explain first-violation
+reporting. Recommend upgrading only when the shared fallback record fails. Report the blocked
+derivation and configuration remedy during discovery. A nonblank reason in
+checks.allowWorkspaceIFD permits builds across the workspace because check
+names are unavailable until discovery completes.
+Announce the disabled workspace guard on every run.
+Warn once for each exception absent from every discovered system.

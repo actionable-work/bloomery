@@ -1323,7 +1323,7 @@ fn execute_selected(
     } = planned;
     let report = prepared.policies.eval_mode.background();
     let mut reduction = reduce_initial_report(initial_report, report);
-    let mut budget_notices = Vec::new();
+    let mut budget_notices = planned.notices.clone();
     if let Some(cutoff) = prepared.cutoff.get() {
         budget_notices.extend(cutoff.warnings.iter().cloned());
         cutoff.apply(&mut nix_checks, &mut outcomes);
