@@ -106,16 +106,17 @@ fn each_batch_holds_a_fresh_build_lease_and_passes_its_granted_jobs() {
     {
         let call = script.expect(&build_args(chunk, false, false, Some("1")), "");
         let drv = chunk[0];
-        let output = format!(
+        let mut output = format!(
             r#"@nix {{"action":"start","id":1,"type":105,"fields":["{drv}"]}}
 @nix {{"action":"result","id":1,"type":101,"fields":["wave {index}"]}}
 @nix {{"action":"stop","id":1}}
 "#
         );
-        std::fs::write(call.join("stderr"), output).unwrap();
         if index == 0 {
+            output.push_str(&format!("error: Cannot build '{drv}'.\n"));
             std::fs::write(call.join("status"), "1").unwrap();
         }
+        std::fs::write(call.join("stderr"), output).unwrap();
     }
     let mut recursive = vec!["derivation".into(), "show".into(), "--recursive".into()];
     recursive.extend(names.clone());
@@ -151,6 +152,8 @@ fn each_batch_holds_a_fresh_build_lease_and_passes_its_granted_jobs() {
         &progress,
     );
     assert!(result.operational_error.is_none(), "{result:?}");
+    assert!(result.failures.contains_key(drvs[0]));
+    assert_eq!(result.successful_batches.len(), 6);
     let retained = std::fs::read_to_string(root.join("batch.log")).unwrap();
     for (index, drv) in [drvs[0], drvs[9], drvs[12]].into_iter().enumerate() {
         let BuilderOutput::Captured(text) = builder_output(retained.as_bytes(), drv) else {

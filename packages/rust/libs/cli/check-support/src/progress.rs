@@ -485,6 +485,11 @@ impl<W: Write> ProgressReporter<W> {
         }
     }
 
+    pub fn notice(&mut self, message: &'static str) {
+        self.stage(message);
+        self.line.notice(message);
+    }
+
     pub fn watch(
         &mut self,
         tracker: &crate::scheduler::WorkerTracker,

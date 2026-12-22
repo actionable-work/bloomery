@@ -235,12 +235,32 @@ pub use bloomery_nix::FailureBlock;
 /// Result of one batched realization invocation.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BatchRealization {
+    pub successful_batches: BTreeMap<String, String>,
+    pub notices: Vec<Notice>,
     /// Admission ended internally, without a user interrupt.
     pub stopped: bool,
     pub failures: BTreeMap<String, FailureBlock>,
     pub dependencies: BTreeMap<String, Vec<String>>,
     pub canceled: bool,
     pub operational_error: Option<String>,
+}
+
+impl BatchRealization {
+    pub fn merge(&mut self, batch: Self) {
+        self.successful_batches.extend(batch.successful_batches);
+        self.notices.extend(batch.notices);
+        self.failures.extend(batch.failures);
+        self.dependencies.extend(batch.dependencies);
+        self.canceled |= batch.canceled;
+        self.stopped |= batch.stopped;
+        self.operational_error = self.operational_error.take().or(batch.operational_error);
+    }
+
+    pub fn should_stop(&self, fail_fast: bool) -> bool {
+        self.canceled
+            || self.stopped
+            || (fail_fast && (self.operational_error.is_some() || !self.failures.is_empty()))
+    }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -1044,7 +1064,7 @@ impl NixBackend for NixCli {
             collector.set_output_metadata(metadata);
             collector.defer_unmapped_substitutions();
         }
-        let result = self.run_waves(
+        let mut result = self.run_waves(
             root,
             &derivations,
             options,
@@ -1052,53 +1072,18 @@ impl NixBackend for NixCli {
             cancellation,
             collector.is_active().then_some(&collector),
         );
-        let needs_graph = matches!(result, NixTaskResult::Failed { .. })
-            || (matches!(result, NixTaskResult::Succeeded(_)) && collector.needs_output_metadata());
-        let dependencies =
+        let failed = !result.failures.is_empty() || result.operational_error.is_some();
+        let needs_graph = failed || collector.needs_output_metadata();
+        result.dependencies =
             self.reconcile_dependency_metadata(root, &derivations, &collector, needs_graph);
-        match result {
-            NixTaskResult::Succeeded(_) => {
-                collector.finish_success();
-                BatchRealization::default()
-            }
-            NixTaskResult::Failed { .. } => {
-                collector.finish_failure();
-                let retained = fs::read(log_path).unwrap_or_default();
-                let text = String::from_utf8_lossy(&retained);
-                // A failed rebuild can leave every original output valid.
-                let operational_error = options.rebuild.then(|| {
-                    "Duration initialization rebuild failed. See nix-batch.log".to_owned()
-                });
-                BatchRealization {
-                    failures: segment_failure_blocks(&text)
-                        .into_iter()
-                        .map(|block| (block.derivation.clone(), block))
-                        .collect(),
-                    dependencies,
-                    canceled: false,
-                    stopped: false,
-                    operational_error,
-                }
-            }
-            NixTaskResult::Canceled => {
-                collector.finish_canceled();
-                BatchRealization {
-                    failures: BTreeMap::new(),
-                    canceled: true,
-                    operational_error: None,
-                    ..BatchRealization::default()
-                }
-            }
-            NixTaskResult::OperationalError(message) => {
-                collector.finish_failure();
-                BatchRealization {
-                    failures: BTreeMap::new(),
-                    canceled: false,
-                    operational_error: Some(message),
-                    ..BatchRealization::default()
-                }
-            }
+        if result.canceled {
+            collector.finish_canceled();
+        } else if failed {
+            collector.finish_failure();
+        } else {
+            collector.finish_success();
         }
+        result
     }
 }
 

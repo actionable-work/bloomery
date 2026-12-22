@@ -2074,6 +2074,8 @@ fn collected_output_does_not_pass_on_stale_poll_evidence() {
     let poll = validity(&mut script, &[(OUTPUT, true)]).join("finished");
     fs::write(batch.join("wait-for"), poll.to_str().unwrap()).unwrap();
     validity(&mut script, &[(OUTPUT, false)]);
+    build(&mut script, &[SHARED], false);
+    validity(&mut script, &[(OUTPUT, false)]);
     let (status, _, _) = invoke_with_terminal(
         selected(),
         &root,
@@ -2104,6 +2106,16 @@ fn collected_output_does_not_pass_on_stale_poll_evidence() {
 #[test]
 #[cfg_attr(any(), bloomery("CLI-CHECK-NIX-040"))]
 fn first_build_releases_a_blocked_plan() {
+    streamed_siblings(false);
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-NIX-053"))]
+fn disconnected_batch_leaves_independent_work_running() {
+    streamed_siblings(true);
+}
+
+fn streamed_siblings(disconnected: bool) {
     let (root, cache) = fixture(true);
     let mut script = NixFixture::new(&root);
     discover_calls(&mut script, "x86_64-linux", &["first", "last"]);
@@ -2121,12 +2133,20 @@ fn first_build_releases_a_blocked_plan() {
         format!("trace: bloomery-selected {line}\n"),
     )
     .unwrap();
+    validity(&mut script, &[(SHARED, true)]);
     let batch = build(&mut script, &[SHARED], false);
-    fs::write(
-        plan.join("wait-for"),
-        batch.join("started").to_str().unwrap(),
-    )
-    .unwrap();
+    let release = if disconnected {
+        fs::write(batch.join("status"), "17").unwrap();
+        fs::write(batch.join("stderr"), "error: connection lost").unwrap();
+        let graph = script.expect(
+            &strings(&["derivation", "show", "--recursive", SHARED]),
+            &metadata(&[(SHARED, OUTPUT, &[])]).to_string(),
+        );
+        graph.join("finished")
+    } else {
+        batch.join("started")
+    };
+    fs::write(plan.join("wait-for"), release.to_str().unwrap()).unwrap();
     script.expect(
         &strings(&["derivation", "show", SHARED, last]),
         &metadata(&[(SHARED, OUTPUT, &[]), (last, output, &[])]).to_string(),
@@ -2135,7 +2155,17 @@ fn first_build_releases_a_blocked_plan() {
     validity(&mut script, &[(OUTPUT, true), (output, true)]);
     let (status, _, _) = invoke(selected(), &root, &cache, &script.backend(), true);
     script.verify().unwrap();
-    assert_eq!(status, ExitCode::SUCCESS);
+    if disconnected {
+        assert_eq!(status, ExitCode::from(2));
+        assert!(
+            latest(&root, &cache)
+                .notices
+                .iter()
+                .any(|n| n.message.contains("connection lost"))
+        );
+    } else {
+        assert_eq!(status, ExitCode::SUCCESS);
+    }
     fs::remove_dir_all(root).unwrap();
     fs::remove_dir_all(cache).unwrap();
 }
@@ -3024,4 +3054,157 @@ fn planning_runs_unchanged_when_no_daemon_socket_is_configured() {
     admission.close();
     shutdown.request();
     server.join().expect("serve thread").expect("serve");
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-NIX-053"))]
+fn unattributed_exit_is_retained_even_with_valid_outputs() {
+    for (valid, code) in [(false, "17"), (true, "17"), (true, "0"), (false, "0")] {
+        let (root, cache) = fixture(true);
+        let mut script = NixFixture::new(&root);
+        discover_calls(&mut script, "x86_64-linux", &["web"]);
+        formatter(&mut script);
+        let data = metadata(&[(SHARED, OUTPUT, &[])]);
+        plan_calls(&mut script, &[("web", SHARED)], data.clone());
+        let batch = build(&mut script, &[SHARED], false);
+        fs::write(batch.join("status"), code).unwrap();
+        fs::write(
+            batch.join("stderr"),
+            r#"@nix {"action":"msg","level":0,"msg":"connection lost"}"#,
+        )
+        .unwrap();
+        if code != "0" {
+            script.expect(
+                &strings(&["derivation", "show", "--recursive", SHARED]),
+                &data.to_string(),
+            );
+        }
+        validity(&mut script, &[(OUTPUT, valid)]);
+        if code == "0" && !valid {
+            build(&mut script, &[SHARED], false);
+            validity(&mut script, &[(OUTPUT, true)]);
+        }
+        let (status, _, _) = invoke(selected(), &root, &cache, &script.backend(), true);
+        script.verify().unwrap();
+        let record = latest(&root, &cache);
+        if code == "0" {
+            assert_eq!(status, ExitCode::SUCCESS, "{:?}", record.failures);
+            assert!(!record.notices.iter().any(|n| n.code == "NixBatchFailed"));
+        } else {
+            assert_eq!(status, ExitCode::from(2), "{:?}", record.failures);
+            assert!(
+                record
+                    .notices
+                    .iter()
+                    .any(|n| n.message.contains("exit code 17")
+                        && n.message.contains("connection lost")
+                        && n.message.contains("nix-batch.log"))
+            );
+        }
+        fs::remove_dir_all(root).unwrap();
+        fs::remove_dir_all(cache).unwrap();
+    }
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-NIX-054"))]
+fn clean_exit_retries_only_missing_roots_once() {
+    let (root, cache) = fixture(true);
+    let mut script = NixFixture::new(&root);
+    let pass = "/nix/store/pass.drv";
+    let out = "/nix/store/pass-out";
+    discover_calls(&mut script, "x86_64-linux", &["pass", "web"]);
+    formatter(&mut script);
+    plan_calls(
+        &mut script,
+        &[("pass", pass), ("web", SHARED)],
+        metadata(&[(pass, out, &[]), (SHARED, OUTPUT, &[])]),
+    );
+    build(&mut script, &[pass, SHARED], false);
+    validity(&mut script, &[(out, true), (OUTPUT, false)]);
+    build(&mut script, &[SHARED], false);
+    validity(&mut script, &[(OUTPUT, true)]);
+    let (status, _, stderr) = invoke(selected(), &root, &cache, &script.backend(), false);
+    let text = String::from_utf8_lossy(&stderr);
+    assert!(
+        text.split("progress: finalization")
+            .next()
+            .unwrap()
+            .contains("progress: Retrying missing Nix outputs once"),
+        "{text}"
+    );
+    assert_eq!(
+        status,
+        ExitCode::SUCCESS,
+        "{:?}",
+        latest(&root, &cache).failures
+    );
+    script.verify().unwrap();
+    assert!(
+        latest(&root, &cache)
+            .notices
+            .iter()
+            .any(|n| n.message.contains(SHARED)
+                && n.message.contains("exit code 0")
+                && n.message.contains("nix-batch.log"))
+    );
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(cache).unwrap();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-NIX-055"))]
+fn traced_derivation_waits_for_registration() {
+    registration_during_planning(false);
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-NIX-055"))]
+fn plan_completion_cancels_a_blocked_registration_probe() {
+    registration_during_planning(true);
+}
+
+fn registration_during_planning(block_probe: bool) {
+    let (root, cache) = fixture(true);
+    let mut script = NixFixture::new(&root);
+    discover_calls(&mut script, "x86_64-linux", &["web"]);
+    formatter(&mut script);
+    let entry = json!({"success":true,"drvPath":SHARED});
+    let plan = script.expect(
+        &plan_args("x86_64-linux", &["web"]),
+        &json!({"plan":{"web":entry}}).to_string(),
+    );
+    let line = json!({"name":"web","entry":entry});
+    fs::write(
+        plan.join("stderr"),
+        format!("trace: bloomery-selected {line}\n"),
+    )
+    .unwrap();
+    let release = if block_probe {
+        let probe = validity(&mut script, &[(SHARED, false)]);
+        fs::write(probe.join("block"), "").unwrap();
+        probe.join("blocked")
+    } else {
+        validity(&mut script, &[(SHARED, false)]);
+        let failed = validity(&mut script, &[(SHARED, false)]);
+        fs::write(failed.join("status"), "1").unwrap();
+        fs::write(failed.join("stdout"), "").unwrap();
+        validity(&mut script, &[(SHARED, true)]);
+        let batch = build(&mut script, &[SHARED], false);
+        batch.join("started")
+    };
+    fs::write(plan.join("wait-for"), release.to_str().unwrap()).unwrap();
+    script.expect(
+        &strings(&["derivation", "show", SHARED]),
+        &metadata(&[(SHARED, OUTPUT, &[])]).to_string(),
+    );
+    if block_probe {
+        build(&mut script, &[SHARED], false);
+    }
+    validity(&mut script, &[(OUTPUT, true)]);
+    let (status, _, _) = invoke(selected(), &root, &cache, &script.backend(), true);
+    script.verify().unwrap();
+    assert_eq!(status, ExitCode::SUCCESS);
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(cache).unwrap();
 }

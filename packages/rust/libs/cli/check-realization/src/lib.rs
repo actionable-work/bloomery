@@ -9,7 +9,7 @@ use bloomery_check_selection::selection::{
 use bloomery_check_storage::store;
 use bloomery_check_support::{
     interrupt::CancellationToken,
-    progress::{DerivationEvent, ProgressEvent, ProgressSink},
+    progress::{DerivationEvent, ProgressEvent, ProgressReporter, ProgressSink},
 };
 use serde_json::Value;
 use std::{
@@ -40,15 +40,69 @@ type ProfilePlan = (CancellationToken, BTreeSet<String>);
 
 enum Event {
     Flush,
+    Probed(BTreeSet<String>),
     Path(String, CheckPlan),
     Planned(Result<PlannedCatalog, String>),
     Finished(usize, BatchRealization),
 }
 
-// Never delay the first launch on either slot. When Nix returns quickly
-// on a warm store, give subsequent paths a chance to share a client.
-fn coalesce(planning: bool, launches: usize, slots: usize, elapsed: Duration) -> Duration {
-    if planning && launches >= slots {
+struct Registration {
+    cancel: CancellationToken,
+    active: bool,
+    attempts: usize,
+    last: Instant,
+    backoff: Duration,
+}
+
+impl Registration {
+    fn new(cancel: CancellationToken) -> Self {
+        Self {
+            cancel,
+            active: false,
+            attempts: 0,
+            last: Instant::now(),
+            backoff: Duration::ZERO,
+        }
+    }
+
+    fn complete(&mut self, empty: bool) {
+        self.active = false;
+        self.backoff = if empty {
+            (self.backoff * 2).clamp(Duration::from_millis(250), Duration::from_secs(1))
+        } else {
+            Duration::ZERO
+        };
+    }
+
+    fn schedule(
+        &mut self,
+        queue: &priority::Queue,
+        slots: usize,
+        launch: impl FnOnce(Vec<String>, CancellationToken),
+    ) -> Duration {
+        if self.active || queue.is_empty() || self.cancel.is_canceled() {
+            return Duration::ZERO;
+        }
+        let elapsed = self.last.elapsed();
+        let delay =
+            coalesce(true, self.attempts, slots, elapsed).max(self.backoff.saturating_sub(elapsed));
+        if delay.is_zero() {
+            let paths = queue.unregistered();
+            if !paths.is_empty() {
+                self.attempts += 1;
+                self.last = Instant::now();
+                self.active = true;
+                launch(paths, self.cancel.clone());
+            }
+        }
+        delay
+    }
+}
+
+// Probe the first paths immediately, then group arrivals even when no
+// derivation in a previous probe was registered yet.
+fn coalesce(planning: bool, probes: usize, slots: usize, elapsed: Duration) -> Duration {
+    if planning && probes >= slots {
         Duration::from_millis(250).saturating_sub(elapsed)
     } else {
         Duration::ZERO
@@ -72,6 +126,7 @@ fn worker<T>(name: &str, task: impl FnOnce() -> T) -> Result<T, String> {
 
 fn append_log(destination: &Path, part: &Path) -> std::io::Result<()> {
     let mut file = fs::OpenOptions::new().append(true).open(destination)?;
+    std::io::Write::write_all(&mut file, b"\n")?;
     std::io::copy(&mut fs::File::open(part)?, &mut file)?;
     fs::remove_file(part)
 }
@@ -147,14 +202,6 @@ fn complete_plan(
     }
 }
 
-fn merge(result: &mut BatchRealization, batch: BatchRealization, fail_fast: bool) -> bool {
-    result.failures.extend(batch.failures);
-    result.dependencies.extend(batch.dependencies);
-    let stopped = batch.canceled;
-    result.operational_error = result.operational_error.take().or(batch.operational_error);
-    stopped || result.operational_error.is_some() || (fail_fast && !result.failures.is_empty())
-}
-
 impl Realization<'_> {
     fn batch_options(&self, plans: &[CheckPlan], planned: &PlannedCatalog) -> BatchOptions {
         let roots = plans.iter().filter_map(|plan| plan.derivation.as_ref());
@@ -214,7 +261,7 @@ impl Realization<'_> {
             let mut logs = Vec::new();
             let mut progress = sink.clone();
             let mut planning = true;
-            let mut last_launch = Instant::now();
+            let mut probe = Registration::new(builds.child());
             let mut delay = Duration::ZERO;
             loop {
                 let event = if delay.is_zero() {
@@ -224,6 +271,10 @@ impl Realization<'_> {
                 };
                 match event {
                     Event::Flush => {}
+                    Event::Probed(paths) => {
+                        probe.complete(paths.is_empty());
+                        queue.register(paths);
+                    }
                     Event::Path(id, plan) => {
                         if run.cutoff.is_some() && plan.cutoff.is_some() {
                             continue;
@@ -235,6 +286,8 @@ impl Realization<'_> {
                     }
                     Event::Planned(plan) => {
                         planning = false;
+                        probe.cancel.cancel();
+                        queue.finish_planning();
                         match plan {
                             Err(error) => {
                                 if !cancellation.is_canceled() {
@@ -261,33 +314,36 @@ impl Realization<'_> {
                     }
                     Event::Finished(slot, batch) => {
                         busy[slot] = false;
-                        if merge(&mut result, batch, fail_fast) {
+                        result.merge(batch);
+                        if result.should_stop(fail_fast) {
                             builds.cancel();
                         }
                     }
                 }
-                delay = if queue.is_empty() || !busy.contains(&false) || builds.is_canceled() {
-                    Duration::ZERO
+                delay = if planning && busy.contains(&false) {
+                    probe.schedule(&queue, busy.len(), |paths, cancel| {
+                        let tx = send.clone();
+                        scope.spawn(move || {
+                            let valid = worker("registration", || {
+                                run.backend.poll_outputs(run.store.root(), &paths, &cancel)
+                            })
+                            .and_then(|result| result)
+                            .unwrap_or_default();
+                            let _ = tx.send(Event::Probed(valid));
+                        });
+                    })
                 } else {
-                    coalesce(planning, logs.len(), busy.len(), last_launch.elapsed())
+                    Duration::ZERO
                 };
-                if !delay.is_zero() {
-                    continue;
-                }
                 for (slot, active) in busy.iter_mut().enumerate() {
                     if *active || builds.is_canceled() {
                         continue;
                     }
-                    let lane = match (parallel, slot, planning) {
-                        (false, _, _) => priority::Lane::Serial,
-                        (_, 0, _) => priority::Lane::Primary,
-                        (_, _, true) => priority::Lane::Short,
-                        (_, _, false) => priority::Lane::ShortPreferred,
-                    };
+                    let lane = priority::Lane::for_slot(parallel, slot, planning);
                     let planned = run.preflight.unwrap_or(refreshed);
                     let plans = queue.take(&planned.dependencies, lane);
                     if plans.is_empty() {
-                        break;
+                        continue;
                     }
                     let options = run.batch_options(&plans, planned);
                     let name = if logs.is_empty() {
@@ -306,7 +362,6 @@ impl Realization<'_> {
                     if logs.is_empty() {
                         sink.emit(ProgressEvent::BuildStarted);
                     }
-                    last_launch = Instant::now();
                     logs.push(path.clone());
                     *active = true;
                     let tx = send.clone();
@@ -378,4 +433,115 @@ fn metadata(
         sink.emit(ProgressEvent::DerivationMetricsIncomplete);
     }
     sink.clone().with_metadata(checks, output_metadata)
+}
+
+/// Reconcile the final store query only for roots covered by clean exits.
+/// A partial or failed query is never evidence of missing work.
+pub struct Verification<'a> {
+    pub backend: &'a dyn NixBackend,
+    pub store: &'a store::RunStore,
+    pub allocation: &'a store::RunAllocation,
+    pub sink: &'a ProgressSink,
+    pub cancel: CancellationToken,
+    pub options: BatchOptions,
+}
+
+fn with_progress(
+    progress: &mut ProgressReporter<impl std::io::Write>,
+    events: &mpsc::Receiver<ProgressEvent>,
+    work: impl FnOnce() -> Result<(), String> + Send,
+) -> Result<(), String> {
+    thread::scope(|scope| {
+        let (done, finished) = mpsc::channel();
+        scope.spawn(move || {
+            let _ = done.send(worker("retry", work).and_then(|result| result));
+        });
+        loop {
+            let result = finished.recv_timeout(Duration::from_millis(5));
+            progress.drain(events);
+            match result {
+                Ok(result) => return result,
+                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    return Err("retry worker disconnected".into());
+                }
+            }
+        }
+    })
+}
+
+impl Verification<'_> {
+    pub fn verify(
+        &self,
+        checks: &[String],
+        plans: &BTreeMap<String, CheckPlan>,
+        batch: &mut BatchRealization,
+        progress: &mut ProgressReporter<impl std::io::Write>,
+        events: &mpsc::Receiver<ProgressEvent>,
+    ) -> BTreeSet<String> {
+        let mut valid = bloomery_check_selection::selection::validate_selected_outputs(
+            self.store.root(),
+            checks,
+            plans,
+            self.backend,
+            BTreeSet::new(),
+            &mut batch.operational_error,
+        );
+        if self.options.rebuild || batch.should_stop(true) || self.cancel.is_canceled() {
+            return valid;
+        }
+        let mut missing = BTreeMap::new();
+        for plan in checks.iter().filter_map(|id| plans.get(id)) {
+            if let Some(drv) = &plan.derivation
+                && let Some(name) = batch.successful_batches.get(drv)
+                && plan.outputs.iter().any(|out| !valid.contains(out))
+                && missing.insert(drv, plan.clone()).is_none()
+            {
+                batch.notices.push(bloomery_check_support::model::Notice {
+                    code: "NixRealizationRetry".into(),
+                    message: format!(
+                        "{name} returned exit code 0 without all outputs of {drv}. Retrying once."
+                    ),
+                });
+            }
+        }
+        if !missing.is_empty() {
+            let roots = missing.into_values().collect::<Vec<_>>();
+            progress.notice("Retrying missing Nix outputs once after exit code 0");
+            let result = with_progress(progress, events, || self.retry(&roots, batch, &mut valid));
+            if let Err(error) = result {
+                batch.operational_error.get_or_insert(error);
+            }
+        }
+        valid
+    }
+
+    fn retry(
+        &self,
+        plans: &[CheckPlan],
+        batch: &mut BatchRealization,
+        valid: &mut BTreeSet<String>,
+    ) -> Result<(), String> {
+        let path = self.allocation.prepare_log("nix-retry.log")?;
+        let retry = self.backend.realize_batch(
+            self.store.root(),
+            plans,
+            self.options,
+            &path,
+            self.cancel.clone(),
+            self.sink,
+        );
+        batch.merge(retry);
+        append_log(&self.allocation.directory.join("logs/nix-batch.log"), &path)
+            .map_err(|e| format!("unable to retain retry log: {e}"))?;
+        let outputs = plans
+            .iter()
+            .flat_map(|p| p.outputs.iter().cloned())
+            .collect::<Vec<_>>();
+        for output in &outputs {
+            valid.remove(output);
+        }
+        valid.extend(self.backend.validate_outputs(self.store.root(), &outputs)?);
+        Ok(())
+    }
 }

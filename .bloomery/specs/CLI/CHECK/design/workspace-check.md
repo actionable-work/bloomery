@@ -120,7 +120,10 @@ an empty queue and retain log references only for launched batches.
 On cancellation or drop, send TERM to the group before escalating to KILL.
 On Linux request termination when the parent dies.
 
-After formatting, admit selected paths as planning produces them. Keep
+After formatting, query store validity for each batch of streamed derivation paths.
+Use one asynchronous probe across both lanes. Admit registered paths in priority
+order without waiting for unavailable roots. Retry missing paths and inconclusive
+queries with backoff. Cancel the probe and release pending work on plan completion. Keep
 no-write preflight intact. Deduplicate aliases across pending and active
 batches. Rank ready work by the longest known dependency chain using
 retained build timings, reviewed test durations and evaluation cost as
@@ -131,7 +134,7 @@ arrivals for up to 250 ms and flush on planning completion. Cancel owned process
 Realize batches with `nix build --no-link`, passing each evaluated derivation as an output installable
 (`<drv>^*`) so no flake attribute is re-evaluated. Nix owns the dependency graph
 and deduplicates shared derivations through its store locks. Bloomery submits
-each derivation once and retains an outcome for each selected check.
+each derivation once in the initial pass and retains an outcome for each selected check.
 Only duration initialization rebuilds selected cached derivations without
 fresh timings. Fail a rebuild even if cached outputs remain valid.
 For [duration confirmation](duration.md#confirmation) run the existing runner in single-binary mode after the batch.
@@ -149,7 +152,16 @@ fail-fast left it unstarted. Aliases share the derivation outcome while retainin
 individual check records and log references; a shared derivation may be
 referenced by several outcomes without duplicating its retained logs.
 
-Retain the batch invocation output once. It contains one error block per failed
+Keep the status and error evidence of each invocation separate before combining logs.
+Treat exit zero as success even with error diagnostics. On unattributed nonzero
+exits, finish independent batches unless fail-fast is enabled and exit operationally
+even when outputs are valid.
+Retain the batch identity, exit status and available errors in a run notice.
+Only after an uninterrupted, clean ordinary build and a complete validity query,
+announce the retry, keep progress live, retry missing roots once, record their original batch and status in notices,
+and verify their outputs again. Preserve the original and retry logs.
+
+Retain the batch invocation output once. Use error blocks for each failed
 top-level derivation, each naming its derivation path and, when a builder ran,
 its `nix log` command. Segment those blocks by derivation path to seed per-check
 failure details; pass/fail never depends on the localized block text. A check

@@ -6,7 +6,7 @@ mod path_info;
 mod store;
 mod system;
 
-pub use failures::{FailureBlock, failure_blocks, log_hint_path, log_messages};
+pub use failures::{FailureBlock, build_errors, failure_blocks, log_hint_path, log_messages};
 pub use path_info::{PathEntry, PathInfo, parse_path_info, parse_valid_outputs};
 pub use store::{
     INLINE_BYTES, batch_build_args, configured_cores, cores_per_job, eval_base_args,
