@@ -101,3 +101,37 @@ fn log_path_from_line(line: &str) -> Option<String> {
         .trim_end_matches(['\'', '"', '`', '.', ',', ';', ')', ']']);
     valid_derivation_path(candidate).then(|| candidate.to_owned())
 }
+
+/// Bounded diagnostic excerpt. Builder output and transfer events are not
+/// process errors. The complete original stream stays in the retained log.
+pub fn build_errors(log: impl std::io::BufRead) -> std::io::Result<String> {
+    let mut errors = String::new();
+    for bytes in log.split(b'\n') {
+        let bytes = bytes?;
+        let line = String::from_utf8_lossy(&bytes);
+        if let Some(message) = build_error(line.trim_start()) {
+            errors.push_str(&message);
+            errors.push('\n');
+            if errors.len() >= 8192 {
+                break;
+            }
+        }
+    }
+    Ok(errors)
+}
+
+fn build_error(line: &str) -> Option<String> {
+    let Some(json) = line.strip_prefix("@nix ") else {
+        return (line.contains("error:") || line.contains("Cannot build '"))
+            .then(|| line.to_owned());
+    };
+    let row = serde_json::from_str::<Value>(json).ok()?;
+    let message = if row["action"] == "msg" && row["level"] == 0 {
+        row["msg"].as_str().or_else(|| row["raw_msg"].as_str())
+    } else if row["type"] == 110 && row["payload"]["success"] == false {
+        row["payload"]["errorMsg"].as_str()
+    } else {
+        return None;
+    };
+    Some(message.filter(|s| !s.is_empty()).unwrap_or(line).to_owned())
+}

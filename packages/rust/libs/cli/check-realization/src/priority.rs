@@ -1,5 +1,5 @@
 use super::{BTreeMap, CheckPlan, Realization, Value, store};
-use std::fs;
+use std::{collections::BTreeSet, fs};
 
 // Milliseconds and evaluator work have different units. Use thunks and
 // allocation only to break ties, never as a conversion to elapsed time.
@@ -23,8 +23,20 @@ pub(super) enum Lane {
     ShortPreferred,
 }
 
+impl Lane {
+    pub(super) fn for_slot(parallel: bool, slot: usize, planning: bool) -> Self {
+        match (parallel, slot, planning) {
+            (false, _, _) => Self::Serial,
+            (_, 0, _) => Self::Primary,
+            (_, _, true) => Self::Short,
+            (_, _, false) => Self::ShortPreferred,
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Queue {
+    registered: Option<BTreeSet<String>>,
     fallback: Cost,
     estimates: BTreeMap<String, Cost>,
     pending: BTreeMap<String, (Cost, CheckPlan)>,
@@ -37,7 +49,10 @@ impl Queue {
     }
 
     pub(super) fn load(run: &Realization) -> Self {
-        let mut queue = Self::default();
+        let mut queue = Self {
+            registered: Some(BTreeSet::new()),
+            ..Self::default()
+        };
         let read = |name: &str| {
             let path =
                 store::validate_destination(run.store.root(), name, &Value::Null, &Value::Null)
@@ -137,6 +152,28 @@ impl Queue {
             .or_insert((cost, plan));
     }
 
+    // One query covers both lanes. Missing paths keep their original cost.
+    pub(super) fn unregistered(&self) -> Vec<String> {
+        let Some(valid) = &self.registered else {
+            return Vec::new();
+        };
+        self.pending
+            .keys()
+            .filter(|drv| !valid.contains(*drv))
+            .cloned()
+            .collect()
+    }
+
+    pub(super) fn register(&mut self, paths: BTreeSet<String>) {
+        if let Some(valid) = &mut self.registered {
+            valid.extend(paths);
+        }
+    }
+
+    pub(super) fn finish_planning(&mut self) {
+        self.registered = None;
+    }
+
     // Memoize the longest selected input chain, counting a shared input
     // only once on each path. Guard against malformed cyclic metadata.
     fn rank(
@@ -174,10 +211,18 @@ impl Queue {
         graph: &BTreeMap<String, Vec<String>>,
         lane: Lane,
     ) -> Vec<CheckPlan> {
+        if self.registered.as_ref().is_some_and(BTreeSet::is_empty) {
+            return Vec::new();
+        }
         let mut memo = BTreeMap::new();
         let mut order: Vec<_> = self
             .pending
             .keys()
+            .filter(|drv| {
+                self.registered
+                    .as_ref()
+                    .is_none_or(|valid| valid.contains(*drv))
+            })
             .map(|drv| (self.rank(drv, graph, &mut memo), drv.clone()))
             .collect();
         const SHORT_BATCH: usize = 8;
@@ -212,6 +257,9 @@ impl Queue {
             .take(limit)
             .map(|(_, drv)| {
                 let (cost, plan) = self.pending.remove(&drv).unwrap();
+                if let Some(valid) = &mut self.registered {
+                    valid.remove(&drv);
+                }
                 self.admitted.insert(drv, cost);
                 plan
             })
@@ -222,6 +270,20 @@ impl Queue {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-NIX-055"))]
+    fn deferred_long_work_does_not_hide_registered_short_work() {
+        let mut queue = sample();
+        queue.pending.get_mut("solo").unwrap().0 = Cost(2000, 0, 0);
+        queue.registered = Some(BTreeSet::from(["quick".into()]));
+        let graph = BTreeMap::new();
+        assert_eq!(queue.take(&graph, Lane::Primary)[0].attribute, "quick");
+        queue.register(BTreeSet::from(["solo".into(), "base".into()]));
+        assert_eq!(queue.take(&graph, Lane::Primary)[0].attribute, "solo");
+        assert_eq!(queue.take(&graph, Lane::Short)[0].attribute, "base");
+        assert_eq!(queue.unregistered(), ["tip"]);
+    }
 
     fn sample() -> Queue {
         let mut queue = Queue::default();

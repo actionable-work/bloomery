@@ -194,6 +194,17 @@ impl<W: Write> TransientLine<W> {
         self.displayed = true;
     }
 
+    pub fn notice(&mut self, text: &str) {
+        self.clear();
+        if self.enabled
+            && writeln!(self.writer, "{text}")
+                .and_then(|()| self.writer.flush())
+                .is_err()
+        {
+            self.enabled = false;
+        }
+    }
+
     /// Erase the transient line before final reporting. Cleanup is not a metric
     /// event and never re-emits the last snapshot.
     pub fn clear(&mut self) {

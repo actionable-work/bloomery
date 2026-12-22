@@ -444,3 +444,24 @@ title = "Bound store path arguments"
 manual = false
 design = "design/workspace-check.md#batched-realization"
 ears = { type = "ubiquitous", system = "bloomery check", action = "bound Nix arguments independently of the number of store paths while preserving every requested installable" }
+
+[[requirements]]
+id = "CLI-CHECK-NIX-053"
+title = "Preserve unattributed Nix failures"
+manual = false
+design = "design/workspace-check.md#batched-realization"
+ears = { type = "unwanted_behavior", trigger = "a Nix build exits unsuccessfully without an attributable derivation failure", system = "bloomery check", action = "retain the batch identity, status and available errors and exit operationally after independent batches finish unless fail-fast stops admission" }
+
+[[requirements]]
+id = "CLI-CHECK-NIX-054"
+title = "Recover missing outputs after clean exits"
+manual = false
+design = "design/workspace-check.md#batched-realization"
+ears = { type = "unwanted_behavior", trigger = "ordinary realization exits zero even with error diagnostics and final validation identifies missing outputs", system = "bloomery check", action = "announce and record the retry and realize only the affected derivations once more with live progress before verifying their outputs" }
+
+[[requirements]]
+id = "CLI-CHECK-NIX-055"
+title = "Defer unregistered derivations"
+manual = false
+design = "design/workspace-check.md#batched-realization"
+ears = { type = "event", trigger = "planning traces a derivation before its store registration can be confirmed", system = "bloomery check", action = "keep the root queued in priority order and retry missing or inconclusive registration queries with backoff in one worker until registration or plan completion" }

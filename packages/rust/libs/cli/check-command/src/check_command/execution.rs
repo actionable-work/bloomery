@@ -27,9 +27,7 @@ use bloomery_check_health::health_report::{self, HealthOutcome};
 use bloomery_check_selection::generated::{
     Inventory, prune_evaluation_decisions, read_evaluation_decisions,
 };
-use bloomery_check_selection::selection::{
-    host_catalog, prepare_selection, publish_valid_checks, validate_selected_outputs,
-};
+use bloomery_check_selection::selection::{host_catalog, prepare_selection, publish_valid_checks};
 use bloomery_cli_types::EvalCosts;
 use bloomery_model::{Diagnostic, sort_diagnostics as sort_model_diagnostics};
 use serde_json::Value;
@@ -1340,17 +1338,30 @@ fn execute_selected(
         )?
     };
     let mut failures = Vec::new();
-    let mut operational_error = reduction.batch.operational_error.clone();
     let mut health_report = None;
-    reduction.batch_canceled |= reduction.batch.canceled;
-    let valid = validate_selected_outputs(
-        root,
+    reduction.batch.canceled |= reduction.batch_canceled;
+    let valid = bloomery_check_realization::Verification {
+        backend,
+        store: &prepared.store,
+        allocation,
+        sink: &sink,
+        cancel: CancellationToken::new(context.interrupt.clone()),
+        options: super::catalog::BatchOptions {
+            fail_fast,
+            rebuild: init_durations,
+            unbuilt: None,
+        },
+    }
+    .verify(
         &nix_checks,
         plans,
-        backend,
-        BTreeSet::new(),
-        &mut operational_error,
+        &mut reduction.batch,
+        progress,
+        &event_receiver,
     );
+    reduction.batch_canceled |= reduction.batch.canceled;
+    budget_notices.append(&mut reduction.batch.notices);
+    let mut operational_error = reduction.batch.operational_error.clone();
     publish_valid_checks(plans.values(), &valid, &sink);
     apply_initial_states(
         root,
@@ -2010,9 +2021,14 @@ fn apply_nix_plan(
     } else if inputs.batch.failures.is_empty() && inputs.batch.operational_error.is_none() {
         let error = super::catalog::PlanError {
             code: "MissingCheckOutput".into(),
-            message: format!(
-                "Outputs of {derivation} are missing after realization. Run the check again."
-            ),
+            message: match inputs.batch.successful_batches.get(derivation) {
+                Some(name) => format!(
+                    "Outputs of {derivation} are missing after {name} returned exit code 0. See logs/nix-batch.log."
+                ),
+                None => format!(
+                    "Outputs of {derivation} are missing. No successful Nix invocation was recorded for this derivation."
+                ),
+            },
         };
         failures.push(nix_plan_failure(id, &error, failures.len()));
         Outcome::Failed
