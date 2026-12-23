@@ -89,7 +89,7 @@
     in
       assert !(builtins.tryEval unlocked.crates."different-name-0.1.0".drvPath).success; [
         fixture.crates."fetched-consumer-0.1.0"
-        fixture.checks."fetched-consumer:check"
+        fixture.checks."fetched-consumer:clippy"
       ]) ["registry" "git"];
     variants = builtins.attrValues unified.checks;
     # Index resolution intentionally has no Bloomery lock; generated-lock

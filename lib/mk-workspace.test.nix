@@ -53,6 +53,16 @@
     root = ../tests/basic-workspace;
     checks.crateCheck = false;
   };
+  # Extra clippy flags keep the separate type-check derivations.
+  typeCheckWorkspace = mkWorkspace {
+    root = ../tests/basic-workspace;
+    flags.clippy = ["-Aclippy::all"];
+  };
+  typeCheckWorkspaceWithoutCrateCheck = mkWorkspace {
+    root = ../tests/basic-workspace;
+    flags.clippy = ["-Aclippy::all"];
+    checks.crateCheck = false;
+  };
   workspaceWithChecksDisabled = mkWorkspace {
     root = ../tests/basic-workspace;
     checks.enable = false;
@@ -279,8 +289,8 @@ in {
 
   testCrateCheckIsGatedIndependently = {
     expr = {
-      hasCheck = builtins.hasAttr "bin-calc:check" metadataWorkspace.checks;
-      omitsCheckWhenDisabled = !(builtins.hasAttr "bin-calc:check" workspaceWithoutCrateCheck.checks);
+      hasCheck = builtins.hasAttr "bin-calc:check" typeCheckWorkspace.checks;
+      omitsCheckWhenDisabled = !(builtins.hasAttr "bin-calc:check" typeCheckWorkspaceWithoutCrateCheck.checks);
       keepsUnitCheckWhenDisabled = builtins.hasAttr "bin-calc:test" workspaceWithoutCrateCheck.checks;
       keepsClippyWhenDisabled = builtins.hasAttr "bin-calc:clippy" workspaceWithoutCrateCheck.checks;
     };
@@ -960,6 +970,141 @@ in {
       # `macros` and `carrier` carry macros, `plain` and `uses-plain` do not.
       plain = ["indirect" "uses-carrier" "uses-macros"];
       replacedSource = ["indirect" "plain" "uses-carrier" "uses-macros" "uses-plain"];
+    };
+  };
+
+  # NIXLIB-FLAKE-OUTPUTS-046 / NIXLIB-FLAKE-OUTPUTS-047: a crate's type
+  # check is its own derivation only where clippy does not compile the same unit.
+  testTypeCheckDerivationsExistOnlyWhereClippyDoesNotCoverThem = let
+    checkNames = workspace:
+      builtins.filter (lib.hasSuffix ":check") (builtins.attrNames workspace.checks);
+    clippyNames = workspace:
+      builtins.filter (lib.hasSuffix ":clippy") (builtins.attrNames workspace.checks);
+    root = ../tests/library-names-workspace;
+    covered = mkWorkspace {inherit root;};
+    uncovered = mkWorkspace {
+      inherit root;
+      flags.clippy = ["-Aclippy::all"];
+    };
+    forced = mkWorkspace {
+      inherit root;
+      checks.alwaysCrateCheck = true;
+    };
+    forcedCrate = mkWorkspace {
+      inherit root;
+      overrides.other-package.alwaysCrateCheck = true;
+    };
+  in {
+    expr = {
+      coveredChecks = builtins.length (checkNames covered);
+      coveredClippy = builtins.length (clippyNames covered);
+      uncoveredChecks = builtins.length (checkNames uncovered);
+      uncoveredClippy = builtins.length (clippyNames uncovered);
+      forcedChecks = builtins.length (checkNames forced);
+      forcedCrate = checkNames forcedCrate;
+    };
+    expected = {
+      coveredChecks = 0;
+      coveredClippy = 7;
+      uncoveredChecks = 7;
+      uncoveredClippy = 7;
+      forcedChecks = 7;
+      forcedCrate = ["other-package:check"];
+    };
+  };
+
+  # NIXLIB-FLAKE-OUTPUTS-047: the clippy cfg is seen by clippy-driver only, so
+  # a crate keeps its type check when it, or a workspace crate it depends on
+  # (a macro there can expand to code behind `not(clippy)`), mentions the cfg
+  # or has a replaced source.
+  testTypeCheckStaysForCratesThatSeeTheClippyCfg = let
+    fixtureLock = builtins.toFile "clippy-cfg-Cargo.lock" ''
+      version = 4
+
+      [[package]]
+      name = "carrier"
+      version = "0.1.0"
+
+      [[package]]
+      name = "indirect"
+      version = "0.1.0"
+      dependencies = ["uses-macros"]
+
+      [[package]]
+      name = "macros"
+      version = "0.1.0"
+
+      [[package]]
+      name = "plain"
+      version = "0.1.0"
+
+      [[package]]
+      name = "uses-carrier"
+      version = "0.1.0"
+      dependencies = ["carrier"]
+
+      [[package]]
+      name = "uses-macros"
+      version = "0.1.0"
+      dependencies = ["macros"]
+
+      [[package]]
+      name = "uses-plain"
+      version = "0.1.0"
+      dependencies = ["plain"]
+    '';
+    checkNames = args:
+      builtins.sort builtins.lessThan (map (lib.removeSuffix ":check") (
+        builtins.filter (lib.hasSuffix ":check") (builtins.attrNames
+          (mkWorkspace ({
+              root = ../tests/doctest-macros-workspace;
+              source.cargoLock = fixtureLock;
+              source.bloomeryLock = null;
+              features.cratesIoIndex = ../tests/crates-index;
+              devShell.enable = false;
+            }
+            // args)).checks)
+      ));
+  in {
+    expr = {
+      covered = checkNames {};
+      replacedSource = checkNames {overrides.plain.src = ../tests/doctest-macros-workspace/crates/plain;};
+      forcedCrate = checkNames {overrides.indirect.alwaysCrateCheck = true;};
+    };
+    expected = {
+      # `carrier` mentions the cfg in a macro it exports; `uses-carrier` does not.
+      covered = ["carrier" "uses-carrier"];
+      replacedSource = ["carrier" "plain" "uses-carrier" "uses-plain"];
+      forcedCrate = ["carrier" "indirect" "uses-carrier"];
+    };
+  };
+
+  testClippyCfgScanRecognisesEveryWayToWriteTheCfg = let
+    uses = (import ./workspace/doctests.nix {inherit lib;}).usesClippyCfg;
+    mentions = [
+      "#[cfg(not(clippy))]\nfn f() {}\n"
+      "#[cfg(clippy)]\nfn f() {}\n"
+      "#[cfg_attr(clippy, allow(dead_code))]\nfn f() {}\n"
+      "#[cfg(all(test, clippy))]\nfn f() {}\n"
+      "cfg_select! {\n    clippy => {}\n    _ => { fn f() {} }\n}\n"
+      "cfg_select! { clippy=> {} _ => {} }\n"
+      "cfg_select! {\n    clippy\n        =>\n    {}\n    _ => {}\n}\n"
+      "if cfg!(clippy ) {}\n"
+    ];
+    others = [
+      "#![allow(clippy::all)]\n"
+      "#[allow(clippy::needless_return)]\nfn f() {}\n"
+      "// run cargo clippy before pushing\n"
+      "fn f() {}\n"
+    ];
+  in {
+    expr = {
+      mentions = map uses mentions;
+      others = map uses others;
+    };
+    expected = {
+      mentions = map (_: true) mentions;
+      others = map (_: false) others;
     };
   };
 }

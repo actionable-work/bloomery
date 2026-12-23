@@ -139,7 +139,7 @@ def profiles():
     sync()
     before = evaluate()
     append(manifest, "\n[profile.dev]\nopt-level = 1\n")
-    before = changed(before, {"other:check", "other:clippy", "other:test", "other:doctest"})
+    before = changed(before, {"other:clippy", "other:test", "other:doctest"})
     append(manifest, "\n[profile.release]\nopt-level = 2\n")
     changed(before, {"other:lib", "other:bin", "pkg/other", "pkg/other:lib", "pkg/default"})
 

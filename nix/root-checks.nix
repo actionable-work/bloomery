@@ -58,6 +58,12 @@ in
     treefmtNix = self.inputs.treefmt-nix;
   })
   // lib.optionalAttrs (system == "x86_64-linux") {
+    "planning:scan-work" = import ./checks/scan-work.nix {
+      inherit pkgs;
+      source = self.outPath;
+    };
+  }
+  // lib.optionalAttrs (system == "x86_64-linux") {
     "planning:ifd" = import ./checks/ifd.nix {
       inherit pkgs;
       cli = self.apps.${system}."bloomery:dev".program;

@@ -70,9 +70,18 @@
   in
     builtins.any judge (builtins.attrNames entries);
 
+  # Whether Rust text uses the `clippy` cfg: the word is followed, after
+  # optional whitespace, by `)`, `,` or `=` (`not(clippy)`, `any(clippy, ..)`,
+  # `clippy => ..`). Lint paths such as `clippy::all` do not count.
+  usesClippyCfg = text: let
+    follows = segment:
+      builtins.match "[ ]*[),=].*" (builtins.replaceStrings ["\n" "\r" "\t"] [" " " " " "] (builtins.substring 0 64 segment)) != null;
+  in
+    builtins.any follows (builtins.tail (lib.splitString "clippy" text));
+
   scannable = crateDir: builtins.isPath crateDir || builtins.isString crateDir;
 in {
-  inherit mayHoldDoctest;
+  inherit mayHoldDoctest usesClippyCfg;
 
   # `crateDir` is an evaluation-time source path and `libPath` is relative to
   # it. True when the crate may have documentation tests.
@@ -98,5 +107,12 @@ in {
   mentionsAny = needles: crateDir:
     if scannable crateDir && builtins.pathExists crateDir
     then anyRustSource (containsAny needles) crateDir
+    else true;
+
+  # True when a Rust file of the crate uses the `clippy` cfg; true as well when
+  # the crate cannot be scanned.
+  mentionsClippyCfg = crateDir:
+    if scannable crateDir && builtins.pathExists crateDir
+    then anyRustSource usesClippyCfg crateDir
     else true;
 }

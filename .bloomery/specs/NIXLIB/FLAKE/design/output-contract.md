@@ -39,7 +39,18 @@ When checks are enabled, `checks` contains `<crate>:check`, `<crate>:test`,
 Every check except package checks compiles workspace crates once with the dev
 profile, and `<crate>:check`, clippy, and documentation stage only their
 metadata; package checks use full release crates. `<crate>:check` is generated
-only when `checks.crates.enable` is enabled; it is off by default. Package checks
+only when `checks.crates.enable` is enabled; it is off by default. Even then a
+crate has no separate `<crate>:check` while clippy compiles the identical unit:
+the same source, features, dependencies and flags, with no extra clippy flags,
+so a compile error is reported by `<crate>:clippy`, which names the crate.
+Clippy sets `cfg(clippy)` and rustc does not, so a crate keeps its
+`<crate>:check` when it, or a workspace crate it depends on (a macro there can
+expand to code behind `not(clippy)`), mentions that cfg, has a replaced source
+or has a source the scan cannot read. Known gap: macros from crates outside the
+workspace that expand to such code are not seen; `checks.alwaysCrateCheck` and
+the `alwaysCrateCheck` crate override always keep the check.
+The scans for macros and the clippy cfg judge each workspace crate once, however
+many crates depend on it. Package checks
 `<bin>:bin` and `<crate>:lib` are included only when
 `checks.packages.enable` is enabled; it is also off by default. Enabling
 package checks reuses the release crate and binary derivations.
