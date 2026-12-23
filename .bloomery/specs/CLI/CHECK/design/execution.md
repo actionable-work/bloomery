@@ -230,6 +230,13 @@ in the run manifest only. A measured build contributes started_ms and
 duration_ms to every check sharing its derivation, including failed builds.
 Store reuse and substitutions have no duration.
 
+Retain `wait_ms` in the run manifest: cumulative milliseconds the run waited,
+by kind. `lease:<kind>` is time waiting for a daemon lease (`planner`,
+`catalog`, `profiling`, `cutoff` or `build`) and `lookup` is time spent in store
+validity and cutoff lookups. Concurrent waits add up, so a total can exceed the
+run's duration. `check timings` shows each non-empty kind in human and JSON
+output.
+
 `check timings` reads the latest completed run or the specified --run.
 Show total wall time and up to --limit built checks (default 20, positive)
 by decreasing duration then ascending check ID. JSON contains run, total_ms

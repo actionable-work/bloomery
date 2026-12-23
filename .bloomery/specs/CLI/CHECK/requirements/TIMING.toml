@@ -56,3 +56,10 @@ title = "Rank binaries and suites"
 manual = false
 design = "design/execution.md#test-timings"
 ears = { type = "ubiquitous", system = "Bloomery", action = "list the slowest test binaries and Playwright suites with a limit in human and JSON timings output" }
+
+[[requirements]]
+id = "CLI-CHECK-TIMING-009"
+title = "Record waits by kind"
+manual = false
+design = "design/execution.md#build-timings"
+ears = { type = "ubiquitous", system = "Bloomery", action = "retain cumulative milliseconds waited per daemon lease kind and for store lookups in the run manifest and show them in check timings" }

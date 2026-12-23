@@ -227,6 +227,9 @@ features = ["CLI/CHECK"] # Feature identifiers owned by this crate.
 [checks.specifications.crates."packages/rust/libs/cli/check-retrieval/Cargo.toml"]
 features = ["CLI/CHECK"] # Feature identifiers owned by this crate.
 
+[checks.specifications.crates."packages/rust/libs/cli/check-scheduler/Cargo.toml"]
+features = ["CLI/CHECK"] # Feature identifiers owned by this crate.
+
 [checks.specifications.crates."packages/rust/libs/cli/check-selection/Cargo.toml"]
 features = ["CLI/CHECK"] # Feature identifiers owned by this crate.
 

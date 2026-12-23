@@ -754,3 +754,22 @@ fn confirmation_requests_one_slot_and_batches_count_distinct_derivations() {
     assert_eq!(leases.hold(&paths[..3]).0.slots(), Some(2));
     assert_eq!(leases.hold(&paths).0.slots(), Some(3));
 }
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-TIMING-009"))]
+fn every_acquisition_is_recorded_under_its_lease_kind() {
+    let leases = crate::Leases::default();
+    assert!(leases.wait_ms().is_empty());
+    let _planner = leases.eval(crate::protocol::EvalKind::Planner, NEVER);
+    let _catalog = leases.eval(crate::protocol::EvalKind::Catalog, NEVER);
+    let _again = leases.eval(crate::protocol::EvalKind::Catalog, NEVER);
+    let _build = leases.build(Some(3), NEVER);
+    leases.note_wait("lookup", std::time::Duration::from_millis(7));
+    leases.note_wait("lookup", std::time::Duration::from_millis(5));
+    let waits = leases.wait_ms();
+    assert_eq!(
+        waits.keys().map(String::as_str).collect::<Vec<_>>(),
+        ["lease:build", "lease:catalog", "lease:planner", "lookup"]
+    );
+    assert_eq!(waits["lookup"], 12);
+}

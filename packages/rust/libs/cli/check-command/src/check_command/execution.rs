@@ -478,6 +478,7 @@ fn assemble_run_record(
                 root: prepared.store.root().to_string_lossy().into_owned(),
                 started_at: prepared.started_at,
                 total_ms: prepared.allocation.start.elapsed().as_millis() as u64,
+                wait_ms: context.backend.wait_ms(),
                 completed_at,
                 source_revision: source.revision,
                 source_dirty: source.dirty,
@@ -595,6 +596,7 @@ fn assemble_completed_record(
     let record = RunRecord {
         id: prepared.allocation.id.clone(),
         root: prepared.store.root().to_string_lossy().into_owned(),
+        wait_ms: context.backend.wait_ms(),
         started_at: prepared.started_at,
         total_ms: prepared.allocation.start.elapsed().as_millis() as u64,
         completed_at,

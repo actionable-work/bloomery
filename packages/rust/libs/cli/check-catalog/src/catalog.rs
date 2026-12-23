@@ -233,6 +233,11 @@ fn discovery_output(
 pub type PlanListener = std::sync::Arc<dyn Fn(String, CheckPlan) + Send + Sync>;
 
 pub trait NixBackend: Send + Sync {
+    /// Cumulative milliseconds the run waited, by kind: daemon leases
+    /// (`lease:<kind>`) and store or cutoff lookups (`lookup`).
+    fn wait_ms(&self) -> BTreeMap<String, u64> {
+        BTreeMap::new()
+    }
     fn evaluation_policy(&self, _root: &Path) -> Option<&bloomery_model::config::EvaluationPolicy> {
         None
     }
@@ -606,6 +611,10 @@ fn profile_output(command: &mut Command, cancel: &CancellationToken) -> Result<V
 }
 
 impl NixBackend for NixCli {
+    fn wait_ms(&self) -> BTreeMap<String, u64> {
+        self.leases.wait_ms()
+    }
+
     fn evaluation_policy(&self, root: &Path) -> Option<&bloomery_model::config::EvaluationPolicy> {
         Some(self.ifd.for_root(root))
     }
@@ -653,7 +662,8 @@ impl NixBackend for NixCli {
         tasks: &[(&String, &CheckPlan)],
         cancel: &CancellationToken,
     ) -> Vec<Result<String, String>> {
-        match self.compute_cutoffs(root, links, tasks, cancel) {
+        let start = std::time::Instant::now();
+        let keys = match self.compute_cutoffs(root, links, tasks, cancel) {
             Ok(keys) => keys,
             Err(error) if tasks.len() <= 1 || cancel.is_canceled() => vec![Err(error); tasks.len()],
             Err(_) => tasks
@@ -670,7 +680,9 @@ impl NixBackend for NixCli {
                         .ok_or("missing cutoff result")?
                 })
                 .collect(),
-        }
+        };
+        self.leases.note_wait("lookup", start.elapsed());
+        keys
     }
 
     fn streaming(
@@ -949,9 +961,12 @@ impl NixBackend for NixCli {
         outputs: &[String],
         cancel: &CancellationToken,
     ) -> Result<BTreeSet<String>, String> {
-        bloomery_nix::valid_paths(&self.store_executable, root, outputs, || {
+        let start = std::time::Instant::now();
+        let valid = bloomery_nix::valid_paths(&self.store_executable, root, outputs, || {
             cancel.is_canceled()
-        })
+        });
+        self.leases.note_wait("lookup", start.elapsed());
+        valid
     }
 
     fn streamed_outputs(

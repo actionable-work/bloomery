@@ -75,7 +75,7 @@ impl Waves {
             while !self.done() {
                 if !stopped()
                     && let Some(request) = self.request()
-                    && let Some(permit) = self.leases.admission.acquire(request, &stopped)
+                    && let Some(permit) = self.leases.acquire(request, &stopped)
                 {
                     if stopped() {
                         continue;

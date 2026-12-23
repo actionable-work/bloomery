@@ -275,7 +275,14 @@ impl Realization<'_> {
         if !builds.is_canceled() {
             let outputs = queue.remaining_outputs();
             queue.register(outputs.keys().cloned().collect());
+            let unconfirmed = outputs.keys().cloned().collect::<Vec<_>>();
             let hits = self.cached(outputs, builds);
+            // A completed lookup confirms every miss as waiting for a build.
+            if let Ok(hits) = &hits {
+                for drv in unconfirmed.into_iter().filter(|drv| !hits.contains(drv)) {
+                    sink.work(DerivationEvent::NeedsBuild { drv });
+                }
+            }
             admit(queue, result, hits, builds, sink);
         }
     }

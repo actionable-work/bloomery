@@ -138,6 +138,9 @@ pub fn timings(
                 })
                 .collect::<Vec<_>>();
             let mut page = json!({"run": record.id, "total_ms": record.total_ms, "timings": rows});
+            if !record.wait_ms.is_empty() {
+                page["wait_ms"] = json!(record.wait_ms);
+            }
             if let Some(costs) = &evaluation {
                 page["evaluation"] = costs.clone();
             }
@@ -148,6 +151,9 @@ pub fn timings(
         return envelope_bytes("timings", Status::Succeeded, &value);
     }
     let mut text = format!("Run {}  total {} ms\n", record.id, record.total_ms);
+    for (kind, ms) in &record.wait_ms {
+        text.push_str(&format!("Waited for {kind}  {ms} ms\n"));
+    }
     if let Some(costs) = evaluation {
         for (group, key, label) in [
             ("plans", "system", "Plan evaluation"),
@@ -1384,6 +1390,7 @@ mod tests {
             root: "/tmp/workspace".to_owned(),
             started_at: 10,
             total_ms: 10,
+            wait_ms: Default::default(),
             completed_at: 20,
             source_revision: None,
             source_dirty: None,

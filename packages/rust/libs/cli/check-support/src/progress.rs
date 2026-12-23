@@ -30,17 +30,45 @@ pub enum ProgressEvent {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[allow(dead_code)]
 pub enum DerivationEvent {
-    Discovered { drv: String },
-    BuildStarted { drv: String },
-    BuildSucceeded { drv: String },
-    BuildFailed { drv: String },
-    BuildCanceled { drv: String },
-    SubstituteStarted { drv: String, outstanding: usize },
-    SubstituteProgress { drv: String, outstanding: usize },
-    SubstituteSucceeded { drv: String },
-    SubstituteFallback { drv: String },
-    StoreReused { drv: String },
-    OutputsValid { drv: String },
+    Discovered {
+        drv: String,
+    },
+    BuildStarted {
+        drv: String,
+    },
+    BuildSucceeded {
+        drv: String,
+    },
+    BuildFailed {
+        drv: String,
+    },
+    BuildCanceled {
+        drv: String,
+    },
+    SubstituteStarted {
+        drv: String,
+        outstanding: usize,
+    },
+    SubstituteProgress {
+        drv: String,
+        outstanding: usize,
+    },
+    SubstituteSucceeded {
+        drv: String,
+    },
+    SubstituteFallback {
+        drv: String,
+    },
+    StoreReused {
+        drv: String,
+    },
+    OutputsValid {
+        drv: String,
+    },
+    /// Outputs are confirmed absent, so the derivation waits for a build.
+    NeedsBuild {
+        drv: String,
+    },
 }
 
 #[derive(Default)]
@@ -193,7 +221,10 @@ impl ProgressSink {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DerivationWork {
+    /// Known from the plan; store validity is not confirmed yet.
     Pending,
+    /// Confirmed absent from the store and waiting for a build slot.
+    Unbuilt,
     /// Outputs became valid during realization, before activity was observed.
     Validated,
     Build {
@@ -210,6 +241,7 @@ pub struct ProgressSnapshot {
     pub checks_complete: usize,
     pub checks_total: usize,
     pub built: Option<usize>,
+    pub to_confirm: Option<usize>,
     pub to_build: Option<usize>,
     pub cached: Option<usize>,
     pub to_fetch: Option<usize>,
@@ -333,6 +365,14 @@ impl ProgressReducer {
                         .insert(drv, DerivationWork::Build { succeeded: false });
                 }
             }
+            DerivationEvent::NeedsBuild { drv } => {
+                if matches!(
+                    self.derivations.get(&drv),
+                    None | Some(DerivationWork::Pending)
+                ) {
+                    self.derivations.insert(drv, DerivationWork::Unbuilt);
+                }
+            }
             DerivationEvent::StoreReused { drv } => {
                 self.derivations.insert(drv, DerivationWork::Cached);
             }
@@ -364,15 +404,17 @@ impl ProgressReducer {
     }
 
     pub fn snapshot(&self) -> ProgressSnapshot {
-        let (built, to_build, cached, to_fetch, total) = if self.work_known {
+        let (built, to_confirm, to_build, cached, to_fetch, total) = if self.work_known {
             let mut built = 0;
+            let mut to_confirm = 0;
             let mut to_build = 0;
             let mut cached = 0;
             let mut to_fetch = 0;
             for work in self.derivations.values() {
                 match work {
                     DerivationWork::Build { succeeded: true } => built += 1,
-                    DerivationWork::Pending | DerivationWork::Build { succeeded: false } => {
+                    DerivationWork::Pending => to_confirm += 1,
+                    DerivationWork::Unbuilt | DerivationWork::Build { succeeded: false } => {
                         to_build += 1
                     }
                     DerivationWork::Substitute { outstanding: 0 } => cached += 1,
@@ -383,21 +425,23 @@ impl ProgressReducer {
                     }
                 }
             }
-            let total = built + to_build + cached + to_fetch;
+            let total = built + to_confirm + to_build + cached + to_fetch;
             (
                 Some(built),
+                Some(to_confirm),
                 Some(to_build),
                 Some(cached),
                 Some(to_fetch),
                 Some(total),
             )
         } else {
-            (None, None, None, None, None)
+            (None, None, None, None, None, None)
         };
         ProgressSnapshot {
             checks_complete: self.finalized.len().min(self.checks_total),
             checks_total: self.checks_total,
             built,
+            to_confirm,
             to_build,
             cached,
             to_fetch,
@@ -548,21 +592,24 @@ fn format_progress_snapshot(snapshot: &ProgressSnapshot, width: usize) -> String
     let complete = snapshot.checks_complete;
     let total = snapshot.checks_total;
     let built = metric(snapshot.built);
+    let to_confirm = metric(snapshot.to_confirm);
     let to_build = metric(snapshot.to_build);
     let cached = metric(snapshot.cached);
     let to_fetch = metric(snapshot.to_fetch);
     let known = metric(snapshot.total);
     let candidates = [
         format!(
-            "checks {complete}/{total} complete \u{b7} built {built} \u{b7} to build {to_build} \u{b7} cached {cached} \u{b7} to fetch {to_fetch} \u{b7} known total {known}"
+            "checks {complete}/{total} complete \u{b7} built {built} \u{b7} to confirm {to_confirm} \u{b7} to build {to_build} \u{b7} cached {cached} \u{b7} to fetch {to_fetch} \u{b7} known total {known}"
         ),
         format!(
-            "checks {complete}/{total} \u{b7} built {built} \u{b7} build {to_build} \u{b7} cached {cached} \u{b7} fetch {to_fetch} \u{b7} total {known}"
+            "checks {complete}/{total} \u{b7} built {built} \u{b7} confirm {to_confirm} \u{b7} build {to_build} \u{b7} cached {cached} \u{b7} fetch {to_fetch} \u{b7} total {known}"
         ),
         format!(
-            "checks {complete}/{total} \u{b7} b{built} \u{b7} tb{to_build} \u{b7} c{cached} \u{b7} tf{to_fetch} \u{b7} T{known}"
+            "checks {complete}/{total} \u{b7} b{built} \u{b7} tc{to_confirm} \u{b7} tb{to_build} \u{b7} c{cached} \u{b7} tf{to_fetch} \u{b7} T{known}"
         ),
-        format!("{complete}/{total} b{built} tb{to_build} c{cached} tf{to_fetch} T{known}"),
+        format!(
+            "{complete}/{total} b{built} tc{to_confirm} tb{to_build} c{cached} tf{to_fetch} T{known}"
+        ),
         format!("checks {complete}/{total}"),
         format!("{complete}/{total}"),
         format!("{complete}"),
@@ -581,9 +628,10 @@ fn format_work_metrics(snapshot: &ProgressSnapshot, width: usize) -> String {
     let cached = metric(snapshot.cached);
     let known = metric(snapshot.total);
     let pending = snapshot
-        .to_build
+        .to_confirm
+        .zip(snapshot.to_build)
         .zip(snapshot.to_fetch)
-        .map(|(build, fetch)| build + fetch);
+        .map(|((confirm, build), fetch)| confirm + build + fetch);
     let pending = pending
         .filter(|count| *count > 0)
         .map(|count| format!(" · pending {count}"))
@@ -741,6 +789,7 @@ mod tests {
                 checks_complete: 0,
                 checks_total: 2,
                 built: Some(0),
+                to_confirm: Some(0),
                 to_build: Some(1),
                 cached: Some(0),
                 to_fetch: Some(0),
@@ -1007,7 +1056,7 @@ mod tests {
         assert_eq!(snapshot.total, None);
         assert_eq!(
             format_progress_snapshot(&snapshot, 200),
-            "checks 0/1 complete \u{b7} built ? \u{b7} to build ? \u{b7} cached ? \u{b7} to fetch ? \u{b7} known total ?"
+            "checks 0/1 complete \u{b7} built ? \u{b7} to confirm ? \u{b7} to build ? \u{b7} cached ? \u{b7} to fetch ? \u{b7} known total ?"
         );
 
         // An all-store-hit request publishes metadata with no derivation work.
@@ -1017,7 +1066,7 @@ mod tests {
         assert_eq!(snapshot.total, Some(0));
         assert_eq!(
             format_progress_snapshot(&snapshot, 200),
-            "checks 0/1 complete \u{b7} built 0 \u{b7} to build 0 \u{b7} cached 0 \u{b7} to fetch 0 \u{b7} known total 0"
+            "checks 0/1 complete \u{b7} built 0 \u{b7} to confirm 0 \u{b7} to build 0 \u{b7} cached 0 \u{b7} to fetch 0 \u{b7} known total 0"
         );
     }
 
@@ -1132,6 +1181,7 @@ mod tests {
             checks_complete: 3,
             checks_total: 12,
             built: Some(8),
+            to_confirm: Some(3),
             to_build: Some(4),
             cached: Some(16),
             to_fetch: Some(2),
@@ -1140,7 +1190,7 @@ mod tests {
         let full = format_progress_snapshot(&snapshot, 200);
         assert_eq!(
             full,
-            "checks 3/12 complete \u{b7} built 8 \u{b7} to build 4 \u{b7} cached 16 \u{b7} to fetch 2 \u{b7} known total 30"
+            "checks 3/12 complete \u{b7} built 8 \u{b7} to confirm 3 \u{b7} to build 4 \u{b7} cached 16 \u{b7} to fetch 2 \u{b7} known total 30"
         );
         for width in [79, 60, 40, 20, 6, 3, 1] {
             let rendered = format_progress_snapshot(&snapshot, width);
@@ -1179,5 +1229,58 @@ mod tests {
             drv: "/nix/store/b.drv".to_owned(),
         });
         assert!(receiver.try_recv().is_err());
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-PROGRESS-044"))]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-PROGRESS-045"))]
+    fn thousands_of_valid_derivations_are_never_counted_as_to_build() {
+        // A large run in which nearly everything is already in the store.
+        let mut reducer = reducer(3_500);
+        let drv = |i: usize| format!("/nix/store/{i:05}.drv");
+        for i in 0..3_500 {
+            derivation(&mut reducer, DerivationEvent::Discovered { drv: drv(i) });
+        }
+        let known = reducer.snapshot();
+        assert_eq!((known.to_confirm, known.to_build), (Some(3_500), Some(0)));
+        for i in 4..3_500 {
+            derivation(&mut reducer, DerivationEvent::StoreReused { drv: drv(i) });
+        }
+        let waiting = reducer.snapshot();
+        assert_eq!((waiting.to_confirm, waiting.to_build), (Some(4), Some(0)));
+        for i in 0..4 {
+            derivation(&mut reducer, DerivationEvent::NeedsBuild { drv: drv(i) });
+        }
+        let confirmed = reducer.snapshot();
+        assert_eq!(
+            (confirmed.to_confirm, confirmed.to_build, confirmed.cached),
+            (Some(0), Some(4), Some(3_496))
+        );
+        for i in 0..4 {
+            derivation(&mut reducer, DerivationEvent::BuildStarted { drv: drv(i) });
+            derivation(
+                &mut reducer,
+                DerivationEvent::BuildSucceeded { drv: drv(i) },
+            );
+        }
+        let done = reducer.snapshot();
+        assert_eq!(
+            (done.built, done.to_confirm, done.to_build, done.total),
+            (Some(4), Some(0), Some(0), Some(3_500))
+        );
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-PROGRESS-044"))]
+    fn a_confirmed_miss_never_downgrades_finished_work() {
+        let mut reducer = reducer(1);
+        let drv = "/nix/store/a.drv".to_owned();
+        derivation(
+            &mut reducer,
+            DerivationEvent::StoreReused { drv: drv.clone() },
+        );
+        derivation(&mut reducer, DerivationEvent::NeedsBuild { drv });
+        let snapshot = reducer.snapshot();
+        assert_eq!((snapshot.cached, snapshot.to_build), (Some(1), Some(0)));
     }
 }

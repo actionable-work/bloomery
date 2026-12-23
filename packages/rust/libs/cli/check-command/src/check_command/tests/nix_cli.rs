@@ -3431,6 +3431,7 @@ fn repeated_profiles_on_a_clean_commit_measure_the_same_thunks() {
 #[test]
 #[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-022"))]
 #[cfg_attr(any(), bloomery("CLI-CHECK-NIX-056"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-TIMING-009"))]
 fn thousands_of_warm_checks_never_launch_a_build() {
     let (root, cache) = fixture(true);
     let mut script = NixFixture::new(&root);
@@ -3482,6 +3483,10 @@ fn thousands_of_warm_checks_never_launch_a_build() {
     assert_eq!(calls.iter().filter(|k| *k == "build").count(), 0);
     assert_eq!(calls.iter().filter(|k| *k == "nix-store").count(), 4);
     assert_eq!(calls.len(), 8);
+    assert!(
+        latest(&root, &cache).wait_ms.contains_key("lookup"),
+        "the run records the time spent in store lookups"
+    );
     fs::remove_dir_all(root).unwrap();
     fs::remove_dir_all(cache).unwrap();
 }

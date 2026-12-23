@@ -781,6 +781,7 @@ fn record_to_value(record: &RunRecord) -> Value {
         "root": record.root,
         "started_at": record.started_at,
         "total_ms": record.total_ms,
+        "wait_ms": record.wait_ms,
         "completed_at": record.completed_at,
         "source": {
             "revision": record.source_revision,
@@ -927,6 +928,10 @@ fn record_from_value(value: &Value) -> Result<RunRecord, String> {
         id: required_string(value, "id")?,
         root: required_string(value, "root")?,
         started_at: number(value, "started_at")?,
+        wait_ms: match value.get("wait_ms") {
+            None | Some(Value::Null) => Default::default(),
+            Some(waits) => serde_json::from_value(waits.clone()).map_err(|e| e.to_string())?,
+        },
         total_ms: if value.get("total_ms").is_some() {
             number(value, "total_ms")?
         } else {
@@ -1284,6 +1289,7 @@ mod tests {
             root: store.root().to_string_lossy().into_owned(),
             started_at: timestamp_millis(),
             total_ms: 100,
+            wait_ms: Default::default(),
             completed_at: timestamp_millis(),
             source_revision: None,
             source_dirty: None,
