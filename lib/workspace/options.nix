@@ -139,6 +139,11 @@
         default = [];
         description = "Additional crate-relative files or directories for build script compilation.";
       };
+      alwaysDoctest = lib.mkOption {
+        type = types.bool;
+        default = false;
+        description = "Always generate this library crate's <crate>:doctest check, even when a scan of its sources finds no documentation example.";
+      };
       assetDirs = lib.mkOption {
         type = types.listOf types.str;
         default = [];
@@ -473,6 +478,11 @@
           type = types.bool;
           default = false;
           description = "Include package binary/library build checks in the checks output.";
+        };
+        alwaysDoctests = lib.mkOption {
+          type = types.bool;
+          default = false;
+          description = "Always generate the <crate>:doctest check of a library crate. By default it is omitted when a scan of the crate's sources finds no documentation example; the scan does not see examples that a macro from a crate outside the workspace generates.";
         };
         crateCheck = lib.mkOption {
           type = types.bool;

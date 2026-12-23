@@ -422,3 +422,31 @@ title = "Omit implicit Rust formatting"
 manual = false
 design = "design/output-contract.md#optional-rust-workspace"
 ears = { type = "ubiquitous", system = "mkFlake", action = "omit rustfmt by default without a Cargo manifest" }
+
+[[requirements]]
+id = "NIXLIB-FLAKE-OUTPUTS-042"
+title = "Omit empty doctest checks"
+manual = false
+design = "design/output-contract.md#checks"
+ears = { type = "unwanted_behavior", trigger = "a library crate has no documentation example and no construct that could add one", system = "mkFlake", action = "generate no doctest check for it" }
+
+[[requirements]]
+id = "NIXLIB-FLAKE-OUTPUTS-043"
+title = "Keep uncertain doctest checks"
+manual = false
+design = "design/output-contract.md#checks"
+ears = { type = "unwanted_behavior", trigger = "the doctest scan cannot rule out documentation tests in a library crate", system = "mkFlake", action = "generate its doctest check" }
+
+[[requirements]]
+id = "NIXLIB-FLAKE-OUTPUTS-044"
+title = "Keep doctest checks of macro users"
+manual = false
+design = "design/output-contract.md#checks"
+ears = { type = "state", state = "a library crate depends, directly or through other workspace crates, on a workspace procedural macro or on a workspace crate that exports macros", system = "mkFlake", action = "generate its doctest check without scanning its sources" }
+
+[[requirements]]
+id = "NIXLIB-FLAKE-OUTPUTS-045"
+title = "Allow always keeping doctest checks"
+manual = false
+design = "design/output-contract.md#checks"
+ears = { type = "state", state = "checks.alwaysDoctests or the alwaysDoctest override of a crate is set", system = "mkFlake", action = "generate the doctest check of every library crate, or of that crate, whatever the scan finds" }

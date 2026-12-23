@@ -165,7 +165,7 @@ stays in the build log. Successful runs install only `test-summary.txt`.
 
 `<crate>:clippy` runs `clippy-driver` with
 warnings denied by default. `<crate>:doc` builds rustdoc output.
-`<crate>:doctest` runs rustdoc tests for library crates.
+`<crate>:doctest` runs rustdoc tests for library crates that may have documentation tests; a library without any gets no doctest derivation (see the output contract for what the scan judges, its one known gap and the settings that always keep the check).
 `<crate>:unused-dependencies` compiles every target with rustc's
 `unused_crate_dependencies` lint; see
 [Unused dependency checks](unused-dependency-checks.md). All checks except

@@ -337,6 +337,49 @@ in
     builderDocTest = builders.doctestCrateWith {inherit rustc stdenv mold lld defaultLinker;};
     builderUnusedDependencies = builders.unusedDependenciesCheckWith {inherit rustc stdenv mold lld defaultLinker;};
     cargoTargets = import ./workspace/cargo-targets.nix {inherit lib;};
+    doctestScan = import ./workspace/doctests.nix {inherit lib;};
+    # A library crate gets a doctest check only when its sources may hold
+    # documentation tests; a scan that is unsure keeps the check. A replaced
+    # source (`override.src`) is not the tree that is scanned, so it is never
+    # judged. Macros of other workspace crates can generate examples, so a
+    # crate that depends, directly or not, on a workspace procedural macro or
+    # on a crate exporting macros keeps the check. Macros of crates outside
+    # the workspace are the one known gap; `checks.alwaysDoctests` and the
+    # `alwaysDoctest` override keep the check for the workspace or one crate.
+    workspaceIds = lib.listToAttrs (map (pkg: lib.nameValuePair pkg.id pkg) parsed.workspacePackages);
+    # Judged once per crate: many crates share the same dependencies.
+    carriesMacros = lib.mapAttrs (_: pkg: let
+      crateDir = discoveredWorkspaceMembers.${pkg.name} or null;
+    in
+      ((memberMetadata.${pkg.name} or {}).procMacro or true)
+      || crateDir == null
+      || lib.isDerivation crateDir
+      || ((getOverride pkg.name).src or null) != null
+      || doctestScan.mentionsAny ["macro_export"] crateDir) workspaceIds;
+    workspaceEdgeTargets = id: builtins.filter (dep: workspaceIds ? ${dep}) (map (edge: edge.package) (edgesFor id id));
+    # The workspace crates `id` depends on, directly or not, besides itself.
+    workspaceClosures = lib.mapAttrs (id: _:
+      builtins.filter (key: key != id) (map (node: node.key) (builtins.genericClosure {
+        startSet = [{key = id;}];
+        operator = node: map (dep: {key = dep;}) (workspaceEdgeTargets node.key);
+      })))
+    workspaceIds;
+    workspaceClosure = id: workspaceClosures.${id};
+    dependsOnMacros = id: builtins.any (dep: carriesMacros.${dep}) (workspaceClosure id);
+    memberMayHaveDoctests = wpkg: let
+      name = wpkg.name;
+      crateDir = discoveredWorkspaceMembers.${name};
+      override = getOverride name;
+    in
+      cfg.checks.alwaysDoctests
+      || (override.alwaysDoctest or false)
+      || lib.isDerivation crateDir
+      || (override.src or null) != null
+      || doctestScan.mayHaveDoctests {
+        inherit crateDir;
+        libPath = memberMetadata.${name}.libPath;
+      }
+      || dependsOnMacros wpkg.id;
     builderLockCheck = import ./workspace/lock-check.nix {inherit pkgs lib;};
     builderManifestCheck = import ./workspace/manifest-check.nix {inherit pkgs lib;};
     dependencyPolicy = import ./workspace/dependency-policy.nix {inherit lib;};
@@ -1383,7 +1426,7 @@ in
             depDrvs = bindingInputs dependencyBindings;
             cOverride = getOverride wpkg.name;
           in
-            if hasLib
+            if hasLib && memberMayHaveDoctests wpkg
             then {
               name = mkCheckName wpkg.name "doctest";
               value = builderDocTest {

@@ -821,4 +821,145 @@ in {
       guidance = true;
     };
   };
+
+  # NIXLIB-FLAKE-OUTPUTS-042 to NIXLIB-FLAKE-OUTPUTS-045: a library without documentation examples has no
+  # doctest derivation, and anything the scan cannot judge keeps one.
+  testDoctestScanJudgesThousandsOfSourcesConservatively = let
+    scan = (import ./workspace/doctests.nix {inherit lib;}).mayHoldDoctest;
+    plain = i: "pub fn f${toString i}() -> u32 {\n    // ordinary comment\n    ${toString i}\n}\n";
+    unsure = [
+      "//! Example:\n//!\n//! ```\n//! f();\n//! ```\n"
+      "/// Text\n///\n///     indented code\npub fn f() {}\n"
+      "/// Tab\n///\t\tcode\npub fn f() {}\n"
+      "/// Space then tab\n/// \tcode\npub fn f() {}\n"
+      "/// Quote\n///\n/// >     code\npub fn f() {}\n"
+      "/// List\n///\n/// -     code\npub fn f() {}\n"
+      "//! Inner\n//!\n//! -     code\n"
+      "/// ${builtins.concatStringsSep "" (builtins.genList (_: "word ") 60)}\npub fn f() {}\n"
+      "/** block docs */\npub fn f() {}\n"
+      "#![doc = include_str!(\"../README.md\")]\n"
+      "#[cfg_attr(docsrs, doc(cfg(unix)))]\npub fn f() {}\n"
+      "include!(\"generated.rs\");\n"
+      "#[path = \"../other.rs\"]\nmod other;\n"
+      "#[cfg_attr(unix, path = \"../other.rs\")]\nmod other;\n"
+      "#[cfg_attr(unix, path=\"../other.rs\")]\nmod other;\n"
+      "macro_rules! m { () => { #[doc = \"x\"] pub fn f() {} } }\n"
+    ];
+    range = lib.range 0 999;
+  in {
+    expr = {
+      plainWithoutDoctest = builtins.length (builtins.filter (i: !(scan (plain i))) range);
+      unsureWithDoctest = builtins.length (builtins.filter scan (lib.concatMap (_: unsure) range));
+      unsureKinds = builtins.length unsure;
+      eachUnsureKept = builtins.all scan unsure;
+    };
+    expected = {
+      plainWithoutDoctest = 1000;
+      unsureWithDoctest = 16000;
+      unsureKinds = 16;
+      eachUnsureKept = true;
+    };
+  };
+  testDoctestChecksExistOnlyForLibrariesWithExamples = let
+    doctestNames = root: doctestNamesWith {inherit root;};
+    doctestNamesWith = args:
+      builtins.sort builtins.lessThan (map (lib.removeSuffix ":doctest") (
+        builtins.filter (lib.hasSuffix ":doctest") (builtins.attrNames (mkWorkspace args).checks)
+      ));
+    libraryNames = root:
+      map (lib.removeSuffix ":clippy") (
+        builtins.filter (lib.hasSuffix ":clippy") (builtins.attrNames (mkWorkspace {inherit root;}).checks)
+      );
+  in {
+    expr = {
+      basic = doctestNames ../tests/basic-workspace;
+      names = doctestNames ../tests/library-names-workspace;
+      namesLibraries = builtins.length (libraryNames ../tests/library-names-workspace);
+      # A replaced source is not the scanned tree, so the check stays.
+      replacedSource = doctestNamesWith {
+        root = ../tests/basic-workspace;
+        overrides.lib-msg.src = ../tests/basic-workspace/crates/lib-msg;
+      };
+      alwaysForWorkspace = builtins.length (doctestNamesWith {
+        root = ../tests/library-names-workspace;
+        checks.alwaysDoctests = true;
+      });
+      alwaysForCrate = doctestNamesWith {
+        root = ../tests/basic-workspace;
+        overrides.lib-msg.alwaysDoctest = true;
+      };
+    };
+    expected = {
+      basic = ["lib-calc" "lib-core"];
+      names = ["consumer-package" "renamed-consumer"];
+      namesLibraries = 7;
+      replacedSource = ["lib-calc" "lib-core" "lib-msg"];
+      alwaysForWorkspace = 7;
+      alwaysForCrate = ["lib-calc" "lib-core" "lib-msg"];
+    };
+  };
+
+  # NIXLIB-FLAKE-OUTPUTS-044: a library keeps its doctest check when a
+  # workspace crate it depends on, directly or not, is a procedural macro,
+  # exports macros or has a replaced source, even though it has no example.
+  testDoctestChecksStayForCratesThatDependOnWorkspaceMacros = let
+    fixtureLock = builtins.toFile "doctest-macros-Cargo.lock" ''
+      version = 4
+
+      [[package]]
+      name = "carrier"
+      version = "0.1.0"
+
+      [[package]]
+      name = "indirect"
+      version = "0.1.0"
+      dependencies = ["uses-macros"]
+
+      [[package]]
+      name = "macros"
+      version = "0.1.0"
+
+      [[package]]
+      name = "plain"
+      version = "0.1.0"
+
+      [[package]]
+      name = "uses-carrier"
+      version = "0.1.0"
+      dependencies = ["carrier"]
+
+      [[package]]
+      name = "uses-macros"
+      version = "0.1.0"
+      dependencies = ["macros"]
+
+      [[package]]
+      name = "uses-plain"
+      version = "0.1.0"
+      dependencies = ["plain"]
+    '';
+    doctestNames = overrides:
+      builtins.sort builtins.lessThan (map (lib.removeSuffix ":doctest") (
+        builtins.filter (lib.hasSuffix ":doctest") (builtins.attrNames (mkMacroWorkspace {inherit overrides;}).checks)
+      ));
+    mkMacroWorkspace = args:
+      mkWorkspace ({
+          root = ../tests/doctest-macros-workspace;
+          source.cargoLock = fixtureLock;
+          source.bloomeryLock = null;
+          features.cratesIoIndex = ../tests/crates-index;
+          devShell.enable = false;
+        }
+        // args);
+  in {
+    expr = {
+      plain = doctestNames {};
+      replacedSource = doctestNames {plain.src = ../tests/doctest-macros-workspace/crates/plain;};
+    };
+    expected = {
+      # `macros` and `carrier` carry macros, `plain` and `uses-plain` do not.
+      plain = ["indirect" "uses-carrier" "uses-macros"];
+      replacedSource = ["indirect" "plain" "uses-carrier" "uses-macros" "uses-plain"];
+    };
+  };
 }

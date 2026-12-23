@@ -16,7 +16,6 @@
           "util-0.1.0-check",
           "util-0.1.0-clippy",
           "util-0.1.0-doc",
-          "util-0.1.0-doctest",
           "util-0.1.0-test"
         ]
       },
@@ -33,7 +32,6 @@
           "extra_<nonce>-0.1.0-check",
           "extra_<nonce>-0.1.0-clippy",
           "extra_<nonce>-0.1.0-doc",
-          "extra_<nonce>-0.1.0-doctest",
           "extra_<nonce>-0.1.0-test",
           "rust-crate-extra_<nonce>-0.1.0",
           "treefmt-check"
@@ -54,7 +52,6 @@
           "util-0.1.0-check",
           "util-0.1.0-clippy",
           "util-0.1.0-doc",
-          "util-0.1.0-doctest",
           "util-0.1.0-test"
         ]
       },
@@ -93,7 +90,6 @@
           "util-0.1.0-check",
           "util-0.1.0-clippy",
           "util-0.1.0-doc",
-          "util-0.1.0-doctest",
           "util-0.1.0-test"
         ]
       },
@@ -187,7 +183,6 @@
           "util-0.1.0-check",
           "util-0.1.0-clippy",
           "util-0.1.0-doc",
-          "util-0.1.0-doctest",
           "util-0.1.0-test"
         ]
       },
@@ -204,7 +199,6 @@
           "extra_<nonce>-0.1.0-check",
           "extra_<nonce>-0.1.0-clippy",
           "extra_<nonce>-0.1.0-doc",
-          "extra_<nonce>-0.1.0-doctest",
           "extra_<nonce>-0.1.0-test",
           "rust-crate-extra_<nonce>-0.1.0",
           "treefmt-check"
@@ -225,7 +219,6 @@
           "util-0.1.0-check",
           "util-0.1.0-clippy",
           "util-0.1.0-doc",
-          "util-0.1.0-doctest",
           "util-0.1.0-test"
         ]
       },
@@ -264,7 +257,6 @@
           "util-0.1.0-check",
           "util-0.1.0-clippy",
           "util-0.1.0-doc",
-          "util-0.1.0-doctest",
           "util-0.1.0-test"
         ]
       },
@@ -735,7 +727,6 @@
           "util-0.1.0-check",
           "util-0.1.0-clippy",
           "util-0.1.0-doc",
-          "util-0.1.0-doctest",
           "util-0.1.0-test"
         ]
       },
@@ -752,7 +743,6 @@
           "extra_<nonce>-0.1.0-check",
           "extra_<nonce>-0.1.0-clippy",
           "extra_<nonce>-0.1.0-doc",
-          "extra_<nonce>-0.1.0-doctest",
           "extra_<nonce>-0.1.0-test",
           "rust-crate-extra_<nonce>-0.1.0",
           "treefmt-check"
@@ -794,7 +784,6 @@
           "util-0.1.0-check",
           "util-0.1.0-clippy",
           "util-0.1.0-doc",
-          "util-0.1.0-doctest",
           "util-0.1.0-test"
         ]
       },
@@ -874,7 +863,6 @@
           "util-0.1.0-check",
           "util-0.1.0-clippy",
           "util-0.1.0-doc",
-          "util-0.1.0-doctest",
           "util-0.1.0-test"
         ]
       },
@@ -1280,7 +1268,6 @@
           "extra_<nonce>-0.1.0-check",
           "extra_<nonce>-0.1.0-clippy",
           "extra_<nonce>-0.1.0-doc",
-          "extra_<nonce>-0.1.0-doctest",
           "extra_<nonce>-0.1.0-test",
           "rust-crate-extra_<nonce>-0.1.0",
           "treefmt-check"
@@ -1327,7 +1314,6 @@
           "util-0.1.0-check",
           "util-0.1.0-clippy",
           "util-0.1.0-doc",
-          "util-0.1.0-doctest",
           "util-0.1.0-test"
         ]
       },
@@ -1412,7 +1398,6 @@
           "util-0.1.0-check",
           "util-0.1.0-clippy",
           "util-0.1.0-doc",
-          "util-0.1.0-doctest",
           "util-0.1.0-test"
         ]
       },
