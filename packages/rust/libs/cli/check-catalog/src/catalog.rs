@@ -10,8 +10,7 @@ use bloomery_daemon_client::protocol::EvalKind;
 pub use bloomery_nix::log_messages;
 use bloomery_nix::{
     batch_build_args, eval_base_args, format_args, formatter_build_args, group_output_paths,
-    metadata_args, nix_start_error, parse_valid_outputs, status_text, valid_derivation_path,
-    validity_args,
+    metadata_args, nix_start_error, status_text, valid_derivation_path, validity_args,
 };
 use bloomery_nix_progress::NixProgressCollector;
 pub use bloomery_nix_progress::{BuilderOutput, builder_output};
@@ -175,6 +174,7 @@ pub use bloomery_nix::FailureBlock;
 /// Result of one batched realization invocation.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BatchRealization {
+    pub reused: BTreeSet<String>,
     pub successful_batches: BTreeMap<String, String>,
     pub notices: Vec<Notice>,
     /// Admission ended internally, without a user interrupt.
@@ -187,6 +187,7 @@ pub struct BatchRealization {
 
 impl BatchRealization {
     pub fn merge(&mut self, batch: Self) {
+        self.reused.extend(batch.reused);
         self.successful_batches.extend(batch.successful_batches);
         self.notices.extend(batch.notices);
         self.failures.extend(batch.failures);
@@ -232,6 +233,11 @@ fn discovery_output(
 pub type PlanListener = std::sync::Arc<dyn Fn(String, CheckPlan) + Send + Sync>;
 
 pub trait NixBackend: Send + Sync {
+    /// Cumulative milliseconds the run waited, by kind: daemon leases
+    /// (`lease:<kind>`) and store or cutoff lookups (`lookup`).
+    fn wait_ms(&self) -> BTreeMap<String, u64> {
+        BTreeMap::new()
+    }
     fn evaluation_policy(&self, _root: &Path) -> Option<&bloomery_model::config::EvaluationPolicy> {
         None
     }
@@ -245,15 +251,14 @@ pub trait NixBackend: Send + Sync {
         Err("recursive output discovery unavailable".into())
     }
 
-    fn cutoff_key(
+    fn cutoff_keys(
         &self,
         _root: &Path,
-        _link: &Path,
-        _id: &str,
-        _plan: &CheckPlan,
+        _links: &Path,
+        tasks: &[(&String, &CheckPlan)],
         _cancel: &CancellationToken,
-    ) -> Result<String, String> {
-        Err("cutoff unavailable".into())
+    ) -> Vec<Result<String, String>> {
+        vec![Err("cutoff unavailable".into()); tasks.len()]
     }
 
     /// A run-local planning client. Backends without incremental results can
@@ -338,8 +343,16 @@ pub trait NixBackend: Send + Sync {
         cancellation: CancellationToken,
         progress: &ProgressSink,
     ) -> BatchRealization;
-    /// Resolve which of the supplied output store paths are valid after
-    /// realization in one structured query.
+    /// Resolve declared outputs for registered hints before the full plan arrives.
+    fn streamed_outputs(
+        &self,
+        _root: &Path,
+        _paths: &[String],
+        _cancel: &CancellationToken,
+    ) -> Result<BTreeMap<String, Vec<String>>, String> {
+        Ok(BTreeMap::new())
+    }
+
     fn poll_outputs(
         &self,
         root: &Path,
@@ -560,8 +573,8 @@ impl NixCli {
     }
 }
 
-pub use bloomery_nix::evaluation::confirmation_expression;
-pub use bloomery_nix::evaluation::hunt_expression;
+pub use bloomery_nix_evaluation::confirmation_expression;
+pub use bloomery_nix_evaluation::hunt_expression;
 #[test]
 #[cfg_attr(any(), bloomery("CLI-CHECK-DURATION-059"))]
 fn confirmation_inputs_are_unique() {
@@ -598,6 +611,10 @@ fn profile_output(command: &mut Command, cancel: &CancellationToken) -> Result<V
 }
 
 impl NixBackend for NixCli {
+    fn wait_ms(&self) -> BTreeMap<String, u64> {
+        self.leases.wait_ms()
+    }
+
     fn evaluation_policy(&self, root: &Path) -> Option<&bloomery_model::config::EvaluationPolicy> {
         Some(self.ifd.for_root(root))
     }
@@ -638,15 +655,34 @@ impl NixBackend for NixCli {
         })
     }
 
-    fn cutoff_key(
+    fn cutoff_keys(
         &self,
         root: &Path,
-        link: &Path,
-        id: &str,
-        plan: &CheckPlan,
+        links: &Path,
+        tasks: &[(&String, &CheckPlan)],
         cancel: &CancellationToken,
-    ) -> Result<String, String> {
-        self.compute_cutoff(root, link, id, plan, cancel)
+    ) -> Vec<Result<String, String>> {
+        let start = std::time::Instant::now();
+        let keys = match self.compute_cutoffs(root, links, tasks, cancel) {
+            Ok(keys) => keys,
+            Err(error) if tasks.len() <= 1 || cancel.is_canceled() => vec![Err(error); tasks.len()],
+            Err(_) => tasks
+                .iter()
+                .enumerate()
+                .map(|(index, task)| {
+                    if cancel.is_canceled() {
+                        return Err("cutoff canceled".into());
+                    }
+                    let dir = links.join(format!("retry-{index}"));
+                    std::fs::create_dir(&dir).map_err(|e| e.to_string())?;
+                    self.compute_cutoffs(root, &dir, &[*task], cancel)?
+                        .pop()
+                        .ok_or("missing cutoff result")?
+                })
+                .collect(),
+        };
+        self.leases.note_wait("lookup", start.elapsed());
+        keys
     }
 
     fn streaming(
@@ -738,7 +774,7 @@ impl NixBackend for NixCli {
         let canceled = || cancel.is_canceled();
         let _lease = (self.leases.eval(EvalKind::Profiling, &canceled))
             .ok_or("evaluation profiling canceled")?;
-        bloomery_nix::evaluation::measure(
+        bloomery_nix_evaluation::measure(
             names,
             &self.ifd.for_root(root).checks,
             |names, allowed| {
@@ -824,7 +860,7 @@ impl NixBackend for NixCli {
             .eval(EvalKind::Catalog, &|| cancellation.is_canceled())
             .ok_or("catalog canceled")?;
         if !self.ifd.for_root(root).workspace {
-            bloomery_nix::evaluation::check_flake_config(&self.executable, root, catalog_failure)?;
+            bloomery_nix_evaluation::check_flake_config(&self.executable, root, catalog_failure)?;
         }
         if let Some((record, old)) = self.read_record(root, system, &CATALOG_RECORD)? {
             return parse_recorded_catalog(&record, old);
@@ -925,18 +961,33 @@ impl NixBackend for NixCli {
         outputs: &[String],
         cancel: &CancellationToken,
     ) -> Result<BTreeSet<String>, String> {
-        if outputs.is_empty() {
-            return Ok(BTreeSet::new());
-        }
+        let start = std::time::Instant::now();
+        let valid = bloomery_nix::valid_paths(&self.store_executable, root, outputs, || {
+            cancel.is_canceled()
+        });
+        self.leases.note_wait("lookup", start.elapsed());
+        valid
+    }
+
+    fn streamed_outputs(
+        &self,
+        root: &Path,
+        paths: &[String],
+        cancel: &CancellationToken,
+    ) -> Result<BTreeMap<String, Vec<String>>, String> {
+        let mut args = metadata_args();
+        args.extend(paths.iter().map(OsString::from));
+        let input = bloomery_nix::installable_input(&mut args)?;
         let result = bloomery_nix::cancellable_input_output(
-            Command::new(&self.executable)
-                .args(validity_args())
-                .current_dir(root),
-            Some(outputs.join("\n") + "\n"),
+            Command::new(&self.executable).args(args).current_dir(root),
+            input,
             || cancel.is_canceled(),
         )
-        .map_err(|error| nix_start_error("output validity", error))?;
-        parse_valid_outputs(outputs, &result.stdout)
+        .map_err(|e| nix_start_error("streamed metadata", e))?;
+        if !result.status.success() {
+            return Err(catalog_failure("streamed metadata", &result));
+        }
+        Ok(bloomery_nix::parse_plan_metadata(&result.stdout)?.outputs)
     }
 
     fn realize_batch(
@@ -1164,7 +1215,7 @@ impl NixCli {
     }
 }
 
-use bloomery_nix::evaluation::{CATALOG_RECORD, CatalogRecord, PLAN_RECORD};
+use bloomery_nix_evaluation::{CATALOG_RECORD, CatalogRecord, PLAN_RECORD};
 
 fn catalog_failure(operation: &str, output: &Output) -> String {
     record_failure(operation, output, false)
@@ -1185,7 +1236,7 @@ fn record_failure(operation: &str, output: &Output, old: bool) -> String {
     }
 }
 
-use bloomery_nix::evaluation::{
+use bloomery_nix_evaluation::{
     diagnostic, guard, missing_flake_attribute, parse_record, record_output, string_list,
 };
 
@@ -1393,16 +1444,16 @@ pub const NIX_DISCOVER_EXPRESSION: &str = include_str!("nix/discover.nix");
 pub const NIX_PLAN_EXPRESSION: &str = include_str!("nix/plan.nix");
 
 fn discover_args(system: &str) -> Vec<OsString> {
-    bloomery_nix::evaluation::discover_args(system, NIX_DISCOVER_EXPRESSION)
+    bloomery_nix_evaluation::discover_args(system, NIX_DISCOVER_EXPRESSION)
 }
-use bloomery_nix::evaluation::health_sources_args;
+use bloomery_nix_evaluation::health_sources_args;
 
 fn plan_args(system: &str, attributes: &[String]) -> Vec<OsString> {
     projection_args(system, attributes, EvalBaseline::Discovery)
 }
 
 fn projection_args(system: &str, attributes: &[String], baseline: EvalBaseline) -> Vec<OsString> {
-    bloomery_nix::evaluation::projection_args(
+    bloomery_nix_evaluation::projection_args(
         system,
         plan_expression(attributes),
         baseline == EvalBaseline::Workspace,
@@ -1410,7 +1461,7 @@ fn projection_args(system: &str, attributes: &[String], baseline: EvalBaseline) 
 }
 
 pub fn plan_expression(attributes: &[String]) -> String {
-    bloomery_nix::evaluation::plan_expression(attributes, NIX_PLAN_EXPRESSION)
+    bloomery_nix_evaluation::plan_expression(attributes, NIX_PLAN_EXPRESSION)
 }
 
 #[cfg(test)]
@@ -1425,8 +1476,8 @@ mod tests {
         PlannedSystem, RecordedCatalog, RecordedFormatter, SystemCatalog, TREEFMT_CHECK_ATTRIBUTE,
         batch_build_args, bounded_process_error, discover_catalog, drain_progress_stderr,
         format_args, group_output_paths, missing_flake_attribute, nix_log_store_path,
-        nix_string_literal, parse_nix_id, parse_record, parse_recorded_catalog,
-        parse_valid_outputs, plan_args, plan_expression, validity_args,
+        nix_string_literal, parse_nix_id, parse_record, parse_recorded_catalog, plan_args,
+        plan_expression, validity_args,
     };
     use bloomery_check_support::interrupt::{CancellationToken, InterruptFlag};
     use bloomery_check_support::model::valid_system_name;
@@ -1719,7 +1770,7 @@ mod tests {
           "/nix/store/missing-out": null
         }"#;
         assert_eq!(
-            parse_valid_outputs(&outputs, response).expect("valid path-info JSON"),
+            bloomery_nix::parse_valid_outputs(&outputs, response).expect("valid path-info JSON"),
             std::collections::BTreeSet::from(["/nix/store/valid-out".to_owned()])
         );
     }

@@ -135,6 +135,7 @@ impl Drop for Permit {
 pub struct Leases {
     admission: Admission,
     jobs: u32,
+    waits: Arc<Mutex<std::collections::BTreeMap<String, Duration>>>,
 }
 
 impl Default for Leases {
@@ -147,14 +148,57 @@ impl Leases {
     /// Allow up to `jobs` slots per invocation, else the machine's parallelism.
     pub fn new(admission: Admission, jobs: Option<u32>) -> Self {
         let jobs = jobs.unwrap_or_else(local_jobs).max(1);
-        Self { admission, jobs }
+        Self {
+            admission,
+            jobs,
+            waits: Arc::default(),
+        }
     }
 
     /// Hold an eval lease of `kind` until the returned permit drops; `None`
     /// once `canceled` reports true first.
     pub fn eval(&self, kind: EvalKind, canceled: &dyn Fn() -> bool) -> Option<Permit> {
-        self.admission
-            .acquire(LeaseRequest::Eval { eval: kind }, canceled)
+        self.acquire(LeaseRequest::Eval { eval: kind }, canceled)
+    }
+
+    /// Admit one request, adding the time it waited to the wait record.
+    pub(crate) fn acquire(
+        &self,
+        request: LeaseRequest,
+        canceled: &dyn Fn() -> bool,
+    ) -> Option<Permit> {
+        let kind = match request {
+            LeaseRequest::Eval { eval } => match eval {
+                EvalKind::Planner => "planner",
+                EvalKind::Catalog => "catalog",
+                EvalKind::Profiling => "profiling",
+                EvalKind::Cutoff => "cutoff",
+            },
+            LeaseRequest::Build { .. } => "build",
+        };
+        let start = Instant::now();
+        let permit = self.admission.acquire(request, canceled);
+        self.note_wait(&format!("lease:{kind}"), start.elapsed());
+        permit
+    }
+
+    /// Add `elapsed` to the time the run spent waiting for `kind`. Waits of
+    /// concurrent workers add up, so a total can exceed the run's duration.
+    pub fn note_wait(&self, kind: &str, elapsed: Duration) {
+        *lock(&self.waits).entry(kind.to_owned()).or_default() += elapsed;
+    }
+
+    /// Cumulative milliseconds waited so far, by kind.
+    pub fn wait_ms(&self) -> std::collections::BTreeMap<String, u64> {
+        lock(&self.waits)
+            .iter()
+            .map(|(kind, wait)| {
+                (
+                    kind.clone(),
+                    u64::try_from(wait.as_millis()).unwrap_or(u64::MAX),
+                )
+            })
+            .collect()
     }
 
     fn build_request(&self, unbuilt: Option<usize>) -> LeaseRequest {
@@ -183,7 +227,7 @@ impl Leases {
         canceled: &dyn Fn() -> bool,
     ) -> Option<(Permit, Option<u32>)> {
         let request = self.build_request(unbuilt);
-        let permit = self.admission.acquire(request, canceled)?;
+        let permit = self.acquire(request, canceled)?;
         let jobs = permit.admitted().then(|| permit.slots()).flatten();
         Some((permit, jobs))
     }

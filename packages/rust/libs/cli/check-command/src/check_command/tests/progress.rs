@@ -563,7 +563,7 @@ fn completed_check_outputs_advance_progress_before_the_batch_returns() {
             .iter()
             .filter(|q| q.iter().any(|p| p.ends_with("/first-out")))
             .count(),
-        2
+        3
     );
     let _ = std::fs::remove_dir_all(root);
     let _ = std::fs::remove_dir_all(cache);

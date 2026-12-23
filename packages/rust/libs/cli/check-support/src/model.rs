@@ -198,6 +198,8 @@ pub struct RunRecord {
     pub root: String,
     pub started_at: u64,
     pub total_ms: u64,
+    /// Cumulative milliseconds the run waited, by kind (`lease:<kind>`, `lookup`).
+    pub wait_ms: BTreeMap<String, u64>,
     pub completed_at: u64,
     pub source_revision: Option<String>,
     pub source_dirty: Option<bool>,

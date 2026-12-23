@@ -17,10 +17,12 @@ JSON mode and retrieval or catalog commands emit no progress.
 Start with evaluation. Until selection fixes the total, show only the stage
 and elapsed time. Use the live reducer's completed and total checks for
 the fraction and whole percentage. Include failed checks and known remaining
-build work (`?` when unknown). For example,
+derivation counts (`?` when unknown): how many were built, how many still
+await confirmation of their store outputs and how many are confirmed missing and
+wait for a build. For example,
 
 ```text
-progress: build · 812/2466 checks (33%) · 3 failed · 41 to build · 6m12s elapsed
+progress: build · 812/2466 checks (33%) · 3 failed · 700 built · 0 to confirm · 41 to build · 6m12s elapsed
 ```
 
 Write one unstyled, newline-terminated line on entry to each stage, including
@@ -64,7 +66,8 @@ local store is cached work even though Nix performs no download for it.
 | Label | Meaning |
 | --- | --- |
 | `built` | Known derivations successfully built during this run, locally or remotely |
-| `to build` | Known derivations assigned to building without successful build completion, including active, failed, and canceled work |
+| `to confirm` | Known derivations whose store outputs are not yet confirmed present or missing |
+| `to build` | Known derivations confirmed missing from the store and assigned to building without successful build completion, including active, failed, and canceled work |
 | `cached` | Known derivations whose required outputs are already valid in the local store or whose required missing outputs were successfully substituted during this run |
 | `to fetch` | Known derivations assigned to substitution with required missing outputs still outstanding |
 | `total` | Distinct known derivations in the selected realization, including derivations already satisfied by the local store |
@@ -72,7 +75,7 @@ local store is cached work even though Nix performs no download for it.
 A derivation with several required outputs contributes once. A partial download
 is not a cached derivation. When substitution falls back to building, reclassify
 that derivation rather than counting it in both categories. For fully known
-metrics, `total = built + to build + cached + to fetch`. Derivations satisfied
+metrics, `total = built + to confirm + to build + cached + to fetch`. Derivations satisfied
 by existing store outputs count once as cached, so a fast run that reuses prior
 Nix builds reports that reuse in its final metrics.
 Failures and cancellation do not increment successful build or cache counts and

@@ -107,12 +107,13 @@ fn format_counts(update: &PlainUpdate) -> String {
     } else {
         ((100 * done + total / 2) / total).min(99)
     };
-    let pending = snapshot
-        .to_build
-        .map_or_else(|| "?".to_owned(), |n| n.to_string());
+    let count = |n: Option<usize>| n.map_or_else(|| "?".to_owned(), |n| n.to_string());
     format!(
-        " · {done}/{total} checks ({percent}%) · {} failed · {pending} to build",
-        update.failed
+        " · {done}/{total} checks ({percent}%) · {} failed · {} built · {} to confirm · {} to build",
+        update.failed,
+        count(snapshot.built),
+        count(snapshot.to_confirm),
+        count(snapshot.to_build)
     )
 }
 
@@ -161,7 +162,7 @@ mod tests {
         assert!(lines[3].ends_with("1m12s elapsed"));
         assert_eq!(
             lines[4],
-            "progress: build · 1/3 checks (33%) · 1 failed · 1 to build · 6m12s elapsed"
+            "progress: build · 1/3 checks (33%) · 1 failed · 0 built · 0 to confirm · 1 to build · 6m12s elapsed"
         );
     }
 }

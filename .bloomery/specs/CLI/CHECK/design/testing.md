@@ -74,7 +74,7 @@ and failed plan entries.
 | Missing executable | Adapter startup failure yields an operational error and cannot produce a successful run | `CLI-CHECK-NIX-012` |
 
 Batch tests assert `--keep-going`, `--no-link`, lockfile protection, safe
-argument boundaries, output-validity stdin and log retrieval. Fail-fast tests
+argument boundaries, output-validity arguments and log retrieval. Fail-fast tests
 assert cancellation and unstarted outcomes. Catalog tests include an attribute
 that fails evaluation alongside valid siblings and the excluded legacy
 recursive output. Write-mode call order discovers check IDs before formatting
@@ -102,8 +102,8 @@ Run the real check orchestration against a recording subprocess fixture in
 the default Rust suite. Record invocation starts in one ordered stream.
 Count each eval (including profiling), build, path-info, derivation, flake, log, nix-store, fmt and --version once per process.
 Separately count all eval starts strictly before the first build starts.
-Allow only discovery and necessary planning in that prefix. Require one
-batch and no pre-build validity probe. Fail a missing batch explicitly.
+Allow only discovery and necessary planning in that prefix. For cold outputs require one
+batch. For thousands of cached outputs require zero builds and bounded store queries before admission and at final validation.
 
 Fix one system, multiple selected project checks, selection, job limit and
 scripted responses. Compare cold enforced review with warm reuse and review

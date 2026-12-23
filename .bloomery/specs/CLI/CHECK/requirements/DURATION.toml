@@ -378,3 +378,10 @@ title = "Group recorded Rust cases by crate"
 manual = false
 design = "design/duration.md"
 ears = { type = "event", trigger = "a recorded Rust case has no source exception", system = "Bloomery", action = "charge its crate independently of the check attribute suffix" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-067"
+title = "Preserve scheduled duration scan results"
+manual = false
+design = "design/duration.md"
+ears = { type = "event", trigger = "the full run prepares duration sources during static checks", system = "Bloomery", action = "use that inventory or its scan error for budget review within the same run" }

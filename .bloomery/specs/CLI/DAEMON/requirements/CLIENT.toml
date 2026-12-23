@@ -215,4 +215,4 @@ id = "CLI-DAEMON-CLIENT-023"
 title = "Renew narrow grants"
 manual = false
 design = "design/client.md#partial-grants"
-ears = { type = "event", trigger = "a check batch receives fewer slots than jobs", system = "the client", action = "take nine roots per slot initially and three on renewal plus any singleton tail and request jobs ahead for remaining roots even with unknown closure size, limiting the batch to two simultaneous invocations and retaining builder output by derivation across their separate logs" }
+ears = { type = "event", trigger = "a check batch receives fewer slots than requested", system = "the client", action = "take nine roots per slot initially and three on renewal plus any singleton tail unless a renewal at least as large as the remaining active grant fills the combined job budget and takes the remainder and request jobs ahead for remaining roots even with unknown closure size, limiting the batch to two simultaneous invocations and retaining builder output by derivation across their separate logs" }

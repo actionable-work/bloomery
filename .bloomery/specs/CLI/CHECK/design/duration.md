@@ -41,3 +41,7 @@ without source exemptions. On partial runs count recorded keys without
 discovering extra catalogs. Include source reasons when health analysis or
 a slow Rust case requires the source inventory.
 Exclude aggregates. Exemptions suppress only individual findings.
+
+On full selections, prepare the duration source inventory in the slow-test
+job after formatting. Share its result, including scan errors, only within
+that run. Perform the scan during budget review if no job prepared it.

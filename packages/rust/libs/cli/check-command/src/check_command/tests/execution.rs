@@ -411,7 +411,7 @@ fn independent_nix_derivations_realize_concurrently_within_the_job_limit() {
     assert_eq!(status, std::process::ExitCode::SUCCESS);
     assert_eq!(backend.realizations.load(Ordering::SeqCst), 3);
     assert_eq!(backend.build_commands.load(Ordering::SeqCst), 1);
-    assert_eq!(backend.validity_queries.load(Ordering::SeqCst), 1);
+    assert_eq!(backend.validity_queries.load(Ordering::SeqCst), 2);
     let _ = fs::remove_dir_all(root);
     let _ = fs::remove_dir_all(cache);
 }
@@ -1461,7 +1461,6 @@ fn fresh_and_cached_evaluations_enforce_the_same_margin() {
 #[test]
 #[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-024"))]
 #[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-017"))]
-#[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-022"))]
 #[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-023"))]
 fn one_plan_starts_one_build_alongside_bounded_profiles() {
     let (root, cache) = fixture(true);
@@ -2010,6 +2009,11 @@ fn report_retires_active_profiles_and_skips_queued_work() {
             mode == Report,
             "{output}"
         );
+        assert_eq!(
+            output.contains("Remaining samples skipped"),
+            mode == Report,
+            "{output}"
+        );
         assert_eq!(backend.canceled_profiles.load(Ordering::SeqCst), active);
         let shared = RunStore::open(&root, Some(&cache))
             .unwrap()
@@ -2379,6 +2383,7 @@ fn cutoff_reuses_selected_pass_until_bypassed() {
     assert!(String::from_utf8_lossy(&[out, err].concat()).contains("1 cached by output"));
     assert_eq!(backend.build_commands.load(Ordering::SeqCst), 1);
     args.no_cutoff = true;
+    backend.valid_outputs.lock().unwrap().clear();
     assert_eq!(run(args, true).0, std::process::ExitCode::SUCCESS);
     assert_eq!(backend.build_commands.load(Ordering::SeqCst), 2);
     fs::remove_dir_all(root).unwrap();
@@ -2402,6 +2407,7 @@ fn cutoff_failure_and_key_errors_never_skip_work() {
         std::process::ExitCode::SUCCESS
     );
     backend.cutoff = Some(Err("missing NAR".into()));
+    backend.valid_outputs.lock().unwrap().clear();
     let (status, out, _) = invoke(request(), &root, &cache, &backend, true);
     assert_eq!(status, std::process::ExitCode::SUCCESS);
     let json: Value = serde_json::from_slice(&out).unwrap();
@@ -2457,6 +2463,7 @@ fn corrupt_and_oversized_cutoff_files_warn_once_then_heal() {
     let path = cutoff_namespace(&root, &cache).join("cutoff-v1");
     for bytes in [vec![255], b"bad key".to_vec(), vec![b'a'; 65 * 4096 + 1]] {
         fs::write(&path, bytes).unwrap();
+        backend.valid_outputs.lock().unwrap().clear();
         for expected in [0, 1] {
             let (status, out, _) = invoke(request(), &root, &cache, &backend, true);
             assert_eq!(status, std::process::ExitCode::SUCCESS);
@@ -2522,11 +2529,11 @@ fn cutoff_hit_refreshes_oldest_entry_before_eviction() {
 #[test]
 #[cfg_attr(any(), bloomery("CLI-CHECK-CUTOFF-017"))]
 #[cfg_attr(any(), bloomery("CLI-CHECK-CUTOFF-018"))]
-fn parallel_cutoff_lookups_hold_distinct_roots_through_batch() {
+fn batched_cutoff_lookups_hold_distinct_roots_through_batch() {
     let (root, cache) = fixture(true);
     let backend = FakeNix {
         names: vec!["one".into(), "two".into(), "three".into()],
-        cutoff_overlap: true,
+        check_cutoff_roots: true,
         unique_derivations: true,
         ..cutoff_backend()
     };
@@ -2536,7 +2543,6 @@ fn parallel_cutoff_lookups_hold_distinct_roots_through_batch() {
         invoke(args, &root, &cache, &backend, true).0,
         std::process::ExitCode::SUCCESS
     );
-    assert_eq!(backend.maximum_active.load(Ordering::SeqCst), 2);
     let (_, dir) = RunStore::open(&root, Some(&cache))
         .unwrap()
         .latest()
@@ -2921,6 +2927,47 @@ fn unavailable_log_explains_error_and_interrupt_stops_expansion() {
         .write(&run, &directory, &context, &mut stdout)
         .unwrap();
     assert!(stdout.is_empty());
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(cache).unwrap();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DURATION-067"))]
+fn scheduled_duration_scan_failure_survives_until_review() {
+    let (root, _) = fixture(true);
+    let manifest = root.join("Cargo.toml");
+    fs::write(&manifest, "invalid manifest").unwrap();
+    let raw = toml::from_str("checks.testDuration.enable = true").unwrap();
+    let policy = bloomery_model::slow_tests::DurationPolicy::from_raw(Some(&raw)).unwrap();
+    let inventory = bloomery_check_health::DurationInventory::default();
+    let failure = inventory.load(&root, &policy).err().unwrap();
+    fs::remove_file(manifest).unwrap();
+    assert_eq!(inventory.load(&root, &policy).err(), Some(failure));
+    assert!(
+        bloomery_check_health::DurationInventory::default()
+            .load(&root, &policy)
+            .is_ok()
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-CUTOFF-025"))]
+fn ordinary_build_runs_during_cutoff_lookup() {
+    let (root, cache) = fixture(true);
+    let (tx, rx) = std::sync::mpsc::channel();
+    let backend = FakeNix {
+        names: vec!["ordinary".into(), "runtime".into()],
+        unique_derivations: true,
+        cutoff_waits_for_build: Some(rx.into()),
+        notify_build: Some(tx),
+        ..cutoff_backend()
+    };
+    assert_eq!(
+        invoke(request(), &root, &cache, &backend, true).0,
+        std::process::ExitCode::SUCCESS
+    );
+    assert_eq!(backend.build_commands.load(Ordering::SeqCst), 2);
     fs::remove_dir_all(root).unwrap();
     fs::remove_dir_all(cache).unwrap();
 }

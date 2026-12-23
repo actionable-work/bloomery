@@ -436,3 +436,17 @@ title = "Reuse output evidence"
 manual = false
 design = "design/progress.md"
 ears = { type = "ubiquitous", system = "bloomery check", action = "poll unresolved outputs offline with exponential backoff from 250 milliseconds to two seconds and abandon polling when realization returns" }
+
+[[requirements]]
+id = "CLI-CHECK-PROGRESS-044"
+title = "Confirm before build"
+manual = false
+design = "design/progress.md#derivation-metrics"
+ears = { type = "ubiquitous", system = "bloomery check", action = "count a derivation as to build only after its missing outputs are confirmed and as to confirm while its store outputs are unconfirmed" }
+
+[[requirements]]
+id = "CLI-CHECK-PROGRESS-045"
+title = "Plain progress counts built work"
+manual = false
+design = "design/progress.md#plain-progress"
+ears = { type = "ubiquitous", system = "bloomery check", action = "show built, to confirm and to build derivation counts in every plain progress line, including the last" }

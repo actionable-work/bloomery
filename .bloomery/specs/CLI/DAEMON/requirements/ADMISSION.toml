@@ -131,7 +131,7 @@ id = "CLI-DAEMON-ADMISSION-020"
 title = "Concurrent throughput"
 manual = false
 design = "design/admission.md#throughput"
-ears = { type = "ubiquitous", system = "the daemon", action = "finish each simulated workload within 110% of native makespan" }
+ears = { type = "ubiquitous", system = "the daemon", action = "finish each simulated workload including large uniform and mixed batches with a departing peer within 110% of native makespan" }
 
 [[requirements]]
 id = "CLI-DAEMON-ADMISSION-021"

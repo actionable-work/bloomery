@@ -129,10 +129,10 @@ ears = { type = "ubiquitous", system = "bloomery check", action = "admit indepen
 
 [[requirements]]
 id = "CLI-CHECK-EVAL-022"
-title = "Avoid pre-build validity probes"
+title = "Skip valid roots before build admission"
 manual = false
 design = "design/evaluation.md"
-ears = { type = "ubiquitous", system = "bloomery check", action = "launch the batch without a preliminary output validity query" }
+ears = { type = "ubiquitous", system = "bloomery check", action = "query known selected outputs in bulk before ordinary build admission" }
 
 [[requirements]]
 id = "CLI-CHECK-EVAL-023"
@@ -188,7 +188,7 @@ id = "CLI-CHECK-EVAL-030"
 title = "Retire unfinished profiles"
 manual = false
 design = "design/execution.md"
-ears = { type = "event", trigger = "foreground checks finish with multiple jobs in default local or explicit report mode", system = "bloomery check", action = "stop outstanding profiling, reap its children, remove statistics files and announce incomplete review without caching partial samples" }
+ears = { type = "event", trigger = "foreground checks finish with multiple jobs in default local or explicit report mode", system = "bloomery check", action = "stop outstanding profiling, reap its children, remove statistics files and announce that remaining profiling was skipped without caching partial samples" }
 
 [[requirements]]
 id = "CLI-CHECK-EVAL-031"

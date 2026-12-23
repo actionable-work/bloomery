@@ -202,6 +202,23 @@ pub(crate) fn build_args(
 }
 
 fn validity(script: &mut NixFixture, paths: &[(&str, bool)]) -> PathBuf {
+    let mut args = strings(&["--check-validity", "--print-invalid"]);
+    let mut missing = String::new();
+    for (path, valid) in paths
+        .iter()
+        .copied()
+        .collect::<std::collections::BTreeMap<_, _>>()
+    {
+        args.push(path.to_owned());
+        if !valid {
+            missing.push_str(path);
+            missing.push('\n');
+        }
+    }
+    script.expect(&args, &missing)
+}
+
+fn push_info(script: &mut NixFixture, paths: &[(&str, bool)]) -> PathBuf {
     let result = paths
         .iter()
         .map(|(path, valid)| {
@@ -253,6 +270,7 @@ fn retained_tests_follow_shared_active_builds_and_warn_once() {
         &[("a", SHARED), ("b", SHARED)],
         metadata(&[(SHARED, OUTPUT, &[])]),
     );
+    validity(&mut script, &[(OUTPUT, false)]);
     let batch = build(&mut script, &[SHARED], false);
     let mut log = format!(
         "@nix {}\n",
@@ -385,6 +403,7 @@ fn production_adapter_preserves_names_and_builds_shared_derivations_once() {
         &names.map(|name| (name, SHARED)),
         metadata(&[(SHARED, OUTPUT, &[])]),
     );
+    validity(&mut script, &[(OUTPUT, false)]);
     let batch = build(&mut script, &[SHARED], false);
     fs::write(
         batch.join("stderr"),
@@ -565,6 +584,7 @@ fn production_no_write_realizes_the_native_treefmt_check_without_formatting() {
         &[("core:treefmt-check", SHARED)],
         metadata(&[(SHARED, OUTPUT, &[])]),
     );
+    validity(&mut script, &[(OUTPUT, false)]);
     build(&mut script, &[SHARED], false);
     validity(&mut script, &[(OUTPUT, true)]);
     let backend = script.backend();
@@ -642,6 +662,14 @@ fn production_batch_retains_sibling_success_causal_failure_and_log() {
         &mut script,
         &[("pass", pass), ("fail", fail), ("dependent", dependent)],
         data.clone(),
+    );
+    validity(
+        &mut script,
+        &[
+            ("/nix/store/dependent-out", false),
+            ("/nix/store/fail-out", false),
+            ("/nix/store/pass-out", false),
+        ],
     );
     let batch = build(&mut script, &[dependent, fail, pass], false);
     fs::write(batch.join("status"), "1").unwrap();
@@ -731,6 +759,7 @@ fn production_formatter_edits_logs_and_gate_are_observed() {
                 );
                 // Select Nix alone in fail-fast mode so a static failure cannot
                 // race with admission of the independent batch.
+                validity(&mut script, &[(OUTPUT, false)]);
                 build(&mut script, &[SHARED], fail_fast);
                 validity(&mut script, &[(OUTPUT, true)]);
             }
@@ -1024,6 +1053,14 @@ fn complete_no_write_selections_retry_collected_plan_once() {
         &strings(&["derivation", "show", FORMAT_CHECK, SHARED, two]),
         &data.to_string(),
     );
+    validity(
+        &mut script,
+        &[
+            (FORMAT_OUTPUT, false),
+            (OUTPUT, false),
+            ("/nix/store/two-out", false),
+        ],
+    );
     build(&mut script, &[FORMAT_CHECK, SHARED, two], false);
     validity(
         &mut script,
@@ -1072,6 +1109,7 @@ fn partial_recorded_selections_evaluate_only_selected_attributes() {
         &strings(&["derivation", "show", FORMAT_CHECK, SHARED]),
         &metadata(&[(FORMAT_CHECK, FORMAT_OUTPUT, &[]), (SHARED, OUTPUT, &[])]).to_string(),
     );
+    validity(&mut script, &[(FORMAT_OUTPUT, false), (OUTPUT, false)]);
     build(&mut script, &[FORMAT_CHECK, SHARED], false);
     validity(&mut script, &[(FORMAT_OUTPUT, true), (OUTPUT, true)]);
     let mut args = request();
@@ -1184,6 +1222,7 @@ fn duration_failure_survives_details_retrieval() {
         &[("web", SHARED)],
         metadata(&[(SHARED, OUTPUT, &[])]),
     );
+    validity(&mut script, &[(OUTPUT, false)]);
     let batch = build(&mut script, &[SHARED], false);
     let test = r#"@bloomery-test {"kind":"playwright","file":"a.ts","title":"checkout","tags":[],"duration_ms":45001,"status":"passed"}"#;
     let log = [
@@ -1270,6 +1309,7 @@ fn duration_case(
         &mut rows.to_vec(),
         report,
         bloomery_check_health::DurationRun {
+            inventory: &Default::default(),
             complete: true,
             catalog: Some(&["nix:host:demo:test".into()]),
             adopt: false,
@@ -1410,6 +1450,7 @@ fn first_read_only_measurement_fails() {
         &mut rows.to_vec(),
         None,
         bloomery_check_health::DurationRun {
+            inventory: &Default::default(),
             complete: true,
             catalog: Some(&[]),
             adopt: false,
@@ -1509,7 +1550,10 @@ fn expensive_project_evaluation_survives_cached_build_and_retrieval() {
     )
     .unwrap();
     let mut script = NixFixture::new(&root);
-    let backend = NixCli::with_executable(std::env::var_os("BLOOMERY_PROFILE_FIXTURE").unwrap());
+    let backend = NixCli::with_executables(
+        std::env::var_os("BLOOMERY_PROFILE_FIXTURE").unwrap(),
+        NixFixture::executable(),
+    );
     for (n, force, status) in [
         (0, false, ExitCode::SUCCESS),
         (50000, false, ExitCode::FAILURE),
@@ -1532,6 +1576,7 @@ fn expensive_project_evaluation_survives_cached_build_and_retrieval() {
             &[("web", SHARED)],
             metadata(&[(SHARED, OUTPUT, &[])]),
         );
+        validity(&mut script, &[(OUTPUT, false)]);
         build(&mut script, &[SHARED], false);
         validity(&mut script, &[(OUTPUT, true)]);
         let mut args = selected();
@@ -1628,6 +1673,7 @@ fn failed_test_then_success_produces_advisory_local_evidence() {
         formatter(&mut script);
         let data = metadata(&[(SHARED, OUTPUT, &[])]);
         plan_calls(&mut script, &[("example", SHARED)], data.clone());
+        validity(&mut script, &[(OUTPUT, false)]);
         let batch = build(&mut script, &[SHARED], false);
         let status = if failed { "failed" } else { "ok" };
         let line = format!(
@@ -1806,6 +1852,7 @@ fn replay_run(
         rows,
         None,
         bloomery_check_health::DurationRun {
+            inventory: &Default::default(),
             complete: true,
             adopt,
             catalog: Some(&["nix:s:demo".into()]),
@@ -2101,6 +2148,7 @@ fn collected_output_does_not_pass_on_stale_poll_evidence() {
         &[("web", SHARED)],
         metadata(&[(SHARED, OUTPUT, &[])]),
     );
+    validity(&mut script, &[(OUTPUT, false)]);
     let batch = build(&mut script, &[SHARED], false);
     let poll = validity(&mut script, &[(OUTPUT, true)]).join("finished");
     fs::write(batch.join("wait-for"), poll.to_str().unwrap()).unwrap();
@@ -2165,6 +2213,11 @@ fn streamed_siblings(disconnected: bool) {
     )
     .unwrap();
     validity(&mut script, &[(SHARED, true)]);
+    script.expect(
+        &strings(&["derivation", "show", SHARED]),
+        &metadata(&[(SHARED, OUTPUT, &[])]).to_string(),
+    );
+    validity(&mut script, &[(OUTPUT, false)]);
     let batch = build(&mut script, &[SHARED], false);
     let release = if disconnected {
         fs::write(batch.join("status"), "17").unwrap();
@@ -2182,6 +2235,7 @@ fn streamed_siblings(disconnected: bool) {
         &strings(&["derivation", "show", SHARED, last]),
         &metadata(&[(SHARED, OUTPUT, &[]), (last, output, &[])]).to_string(),
     );
+    validity(&mut script, &[(output, false)]);
     build(&mut script, &[last], false);
     validity(&mut script, &[(OUTPUT, true), (output, true)]);
     let (status, _, _) = invoke(selected(), &root, &cache, &script.backend(), true);
@@ -2206,11 +2260,7 @@ fn streamed_siblings(disconnected: bool) {
 fn in_flight_output_query_can_be_abandoned() {
     let (root, _) = fixture(true);
     let mut script = NixFixture::new(&root);
-    let call = script.expect(
-        &strings(&["path-info", "--json", "--stdin", "--offline"]),
-        "{}",
-    );
-    fs::write(call.join("stdin"), format!("{OUTPUT}\n")).unwrap();
+    let call = validity(&mut script, &[(OUTPUT, true)]);
     fs::write(call.join("block"), "").unwrap();
     let backend = script.backend();
     let token = CancellationToken::new(InterruptFlag::new());
@@ -2268,6 +2318,7 @@ fn subprocess_invocation_budgets() {
         discover_calls(&mut script, system, &["a", "b", "unused"]);
         formatter(&mut script);
         plan_calls(&mut script, &[("a", fail), ("b", SHARED)], data.clone());
+        validity(&mut script, &[(output, false), (OUTPUT, false)]);
         let batch = build(&mut script, &[fail, SHARED], false);
         if mixed {
             fs::write(batch.join("status"), "1").unwrap();
@@ -2342,7 +2393,7 @@ fn subprocess_invocation_budgets() {
     let counts = |eval: u64, derivation: u64, version: u64| {
         json!({
             "build":1,"eval":eval,"eval-before-build":2,"derivation":derivation,
-            "path-info":1,"version":version,"fmt":1,"log":0,"flake":0,"nix-store":0
+            "path-info":0,"version":version,"fmt":1,"log":0,"flake":0,"nix-store":2
         })
     };
     assert_eq!(
@@ -2379,13 +2430,15 @@ fn cutoff_adapter_realizes_inputs_and_reads_their_nar_hashes() {
             &strings(&["derivation", "show", "--recursive", &check]),
             &graph.to_string(),
         );
+        validity(&mut script, &[(&format!("/nix/store/{edit}"), false)]);
         script.expect(
             &strings(&[
                 "build",
                 "--out-link",
-                link.to_str().unwrap(),
+                link.join("built").to_str().unwrap(),
                 "--no-write-lock-file",
                 "--no-update-lock-file",
+                "--keep-going",
                 &format!("{package}^*"),
             ]),
             "",
@@ -2404,13 +2457,14 @@ fn cutoff_adapter_realizes_inputs_and_reads_their_nar_hashes() {
         };
         script
             .backend()
-            .cutoff_key(
+            .cutoff_keys(
                 &root,
                 &link,
-                "nix:x86_64-linux:runtime",
-                &plan,
+                &[(&"nix:x86_64-linux:runtime".into(), &plan)],
                 &CancellationToken::new(InterruptFlag::new()),
             )
+            .pop()
+            .unwrap()
             .unwrap()
     };
     let initial = compute("00000000000000000000000000000000-server", "sha256-a");
@@ -2441,7 +2495,7 @@ fn absent_executable_emits_one_informational_notice() {
         &strings(&["derivation", "show", "--recursive", SHARED]),
         &metadata(&[(SHARED, OUTPUT, &[])]).to_string(),
     );
-    validity(&mut script, &[(OUTPUT, true)]);
+    push_info(&mut script, &[(OUTPUT, true)]);
     let notices: Vec<_> = bloomery_check_selection::push::after_check(
         &root,
         &script.backend(),
@@ -2534,6 +2588,7 @@ fn cache_client_receives_built_graph_outputs_without_changing_check_status() {
             &[("web", SHARED)],
             metadata(&[(SHARED, OUTPUT, &[dependency])]),
         );
+        validity(&mut script, &[(OUTPUT, false)]);
         let batch = build(&mut script, &[SHARED], false);
         let recursive = strings(&["derivation", "show", "--recursive", SHARED]);
         if !passed {
@@ -2695,6 +2750,7 @@ fn evaluations_hold_eval_leases_of_their_kind_until_they_retire() {
         &[("a", SHARED)],
         metadata(&[(SHARED, OUTPUT, &[])]),
     );
+    validity(&mut script, &[(OUTPUT, false)]);
     script.expect(&strings(&["config", "show", "cores"]), "0");
     // A shared derivation asks for just one slot.
     let batch = script.expect(&build_args(&[SHARED], false, false, Some("1")), "");
@@ -3045,6 +3101,7 @@ fn planning_runs_unchanged_when_no_daemon_socket_is_configured() {
         metadata(&[(SHARED, OUTPUT, &[])]),
     );
     // Without a grant the batch carries no --max-jobs, as it always has.
+    validity(&mut script, &[(OUTPUT, false)]);
     let batch = script.expect(&build_args(&[SHARED], false, false, None), "");
     fs::write(
         batch.join("stderr"),
@@ -3098,6 +3155,7 @@ fn unattributed_exit_is_retained_even_with_valid_outputs() {
         formatter(&mut script);
         let data = metadata(&[(SHARED, OUTPUT, &[])]);
         plan_calls(&mut script, &[("web", SHARED)], data.clone());
+        validity(&mut script, &[(OUTPUT, false)]);
         let batch = build(&mut script, &[SHARED], false);
         fs::write(batch.join("status"), code).unwrap();
         fs::write(
@@ -3152,6 +3210,7 @@ fn clean_exit_retries_only_missing_roots_once() {
         &[("pass", pass), ("web", SHARED)],
         metadata(&[(pass, out, &[]), (SHARED, OUTPUT, &[])]),
     );
+    validity(&mut script, &[(out, false), (OUTPUT, false)]);
     build(&mut script, &[pass, SHARED], false);
     validity(&mut script, &[(out, true), (OUTPUT, false)]);
     build(&mut script, &[SHARED], false);
@@ -3222,6 +3281,11 @@ fn registration_during_planning(block_probe: bool) {
         fs::write(failed.join("status"), "1").unwrap();
         fs::write(failed.join("stdout"), "").unwrap();
         validity(&mut script, &[(SHARED, true)]);
+        script.expect(
+            &strings(&["derivation", "show", SHARED]),
+            &metadata(&[(SHARED, OUTPUT, &[])]).to_string(),
+        );
+        validity(&mut script, &[(OUTPUT, false)]);
         let batch = build(&mut script, &[SHARED], false);
         batch.join("started")
     };
@@ -3231,6 +3295,7 @@ fn registration_during_planning(block_probe: bool) {
         &metadata(&[(SHARED, OUTPUT, &[])]).to_string(),
     );
     if block_probe {
+        validity(&mut script, &[(OUTPUT, false)]);
         build(&mut script, &[SHARED], false);
     }
     validity(&mut script, &[(OUTPUT, true)]);
@@ -3359,6 +3424,488 @@ fn repeated_profiles_on_a_clean_commit_measure_the_same_thunks() {
     assert!(first > 0);
     assert_eq!(first, profile());
     fs::remove_file(root.with_extension("profiles")).unwrap();
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(cache).unwrap();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-022"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-NIX-056"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-TIMING-009"))]
+fn thousands_of_warm_checks_never_launch_a_build() {
+    let (root, cache) = fixture(true);
+    let mut script = NixFixture::new(&root);
+    let system = "x86_64-linux";
+    let names = (0..2048)
+        .map(|i| format!("check-{i:04}"))
+        .collect::<Vec<_>>();
+    let mut plan = json!({});
+    let mut shown = json!({"derivations":{}});
+    let mut stdin = String::new();
+    let mut outputs = Vec::new();
+    for name in &names {
+        let path = format!("/nix/store/{name}");
+        let drv = format!("{path}.drv");
+        plan[name] = json!({"success":true,"drvPath":drv});
+        shown["derivations"][&drv] = json!({"outputs":{"out":{"path":path}},"inputDrvs":{}});
+        stdin.push_str(&format!("{drv}\n"));
+        outputs.push(path);
+    }
+    record(
+        &mut script,
+        "bloomeryStrictCatalog",
+        "catalog",
+        system,
+        &json!({"checks":names,"legacy":false,"formatCheck":null,"formatter":null,"healthSources":null}),
+    );
+    formatter(&mut script);
+    script.expect(
+        &record_args("bloomeryStrictPlan", system),
+        &json!({"derivations": {"/nix/store/plan.drv": {"env": {"plan": json!({"legacy":false,"plan":plan}).to_string()}}}}).to_string(),
+    );
+    let call = script.expect(
+        &strings(&["derivation", "show", "--stdin"]),
+        &shown.to_string(),
+    );
+    fs::write(call.join("stdin"), stdin).unwrap();
+    for _ in 0..2 {
+        for batch in outputs.chunks(1024) {
+            validity(
+                &mut script,
+                &batch.iter().map(|p| (p.as_str(), true)).collect::<Vec<_>>(),
+            );
+        }
+    }
+    let (status, _, _) = invoke(selected(), &root, &cache, &script.backend(), true);
+    script.verify().unwrap();
+    assert_eq!(status, ExitCode::SUCCESS);
+    let calls = script.trace();
+    assert_eq!(calls.iter().filter(|k| *k == "build").count(), 0);
+    assert_eq!(calls.iter().filter(|k| *k == "nix-store").count(), 4);
+    assert_eq!(calls.len(), 8);
+    assert!(
+        latest(&root, &cache).wait_ms.contains_key("lookup"),
+        "the run records the time spent in store lookups"
+    );
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(cache).unwrap();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-NIX-027"))]
+fn garbage_collected_hit_cannot_pass() {
+    for restored in [true, false] {
+        let (root, cache) = fixture(true);
+        let mut script = NixFixture::new(&root);
+        discover_calls(&mut script, "x86_64-linux", &["web"]);
+        formatter(&mut script);
+        plan_calls(
+            &mut script,
+            &[("web", SHARED)],
+            metadata(&[(SHARED, OUTPUT, &[])]),
+        );
+        validity(&mut script, &[(OUTPUT, true)]);
+        validity(&mut script, &[(OUTPUT, false)]);
+        build(&mut script, &[SHARED], false);
+        validity(&mut script, &[(OUTPUT, restored)]);
+        let (status, _, _) = invoke(selected(), &root, &cache, &script.backend(), true);
+        script.verify().unwrap();
+        assert_eq!(
+            status,
+            if restored {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            }
+        );
+        assert_eq!(
+            latest(&root, &cache)
+                .notices
+                .iter()
+                .filter(|n| n.code == "NixRealizationRetry")
+                .count(),
+            1
+        );
+        fs::remove_dir_all(root).unwrap();
+        fs::remove_dir_all(cache).unwrap();
+    }
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-NIX-056"))]
+fn cached_hit_and_partial_miss_share_final_validation() {
+    let (root, cache) = fixture(true);
+    let mut script = NixFixture::new(&root);
+    let system = "x86_64-linux";
+    let cold = "/nix/store/cold.drv";
+    let out = "/nix/store/cold";
+    let dev = "/nix/store/cold-dev";
+    discover_calls(&mut script, system, &["a", "b"]);
+    formatter(&mut script);
+    let mut data = metadata(&[(SHARED, OUTPUT, &[]), (cold, out, &[])]);
+    data["derivations"][cold]["outputs"]["dev"] = json!({"path":dev});
+    plan_calls(&mut script, &[("a", SHARED), ("b", cold)], data);
+    validity(&mut script, &[(out, true), (dev, false), (OUTPUT, true)]);
+    build(&mut script, &[cold], false);
+    validity(&mut script, &[(out, true), (dev, true), (OUTPUT, true)]);
+    let (status, _, _) = invoke(selected(), &root, &cache, &script.backend(), true);
+    script.verify().unwrap();
+    assert_eq!(status, ExitCode::SUCCESS);
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(cache).unwrap();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-CLIENT-023"))]
+fn one_slot_large_batches() {
+    let path = std::env::temp_dir().join(format!("bcw-{}.sock", std::process::id()));
+    let (_, shutdown, server) = serve_admission_daemon(
+        &path,
+        DaemonConfig {
+            max_build_jobs: 1,
+            ..Default::default()
+        },
+    );
+    let admission = coordinated_admission(&path, "waves");
+    let leases = Leases::new(admission.clone(), Some(8));
+    let mut counts = Vec::new();
+    for n in [2048, 4096] {
+        for unbuilt in [0, n] {
+            let calls = leases.run_waves(n, Some(unbuilt)).execute(
+                || false,
+                |range, jobs| {
+                    assert_eq!(jobs, Some(1));
+                    range.len()
+                },
+                |_| false,
+            );
+            assert_eq!(calls.iter().map(|(_, len)| len).sum::<usize>(), n);
+            counts.push(calls.len());
+        }
+    }
+    admission.close();
+    shutdown.request();
+    server.join().unwrap().unwrap();
+    assert_eq!(counts, [1, 681, 1, 1363]);
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-CUTOFF-018"))]
+fn warm_cutoffs_share_processes_and_one_eval_lease() {
+    for n in [32, 128] {
+        check_cutoff_batch(n, 0, false, false);
+    }
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-CUTOFF-018"))]
+fn mixed_cutoffs_build_only_missing_inputs_in_one_lease() {
+    check_cutoff_batch(4, 2, false, false);
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-CUTOFF-026"))]
+fn cutoff_adds_a_build_when_a_peer_leaves() {
+    check_cutoff_batch(6, 4, true, false);
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-CUTOFF-027"))]
+fn failed_shared_hash_query_preserves_sibling_keys() {
+    check_cutoff_batch(3, 0, false, true);
+}
+
+fn check_cutoff_batch(n: usize, missing: usize, partial: bool, fail: bool) {
+    let (root, cache) = fixture(true);
+    fs::create_dir(&cache).unwrap();
+    let mut script = NixFixture::new(&root);
+    let socket = std::env::temp_dir().join(format!("bck-{}-{n}.sock", std::process::id()));
+    let (log, shutdown, server) = serve_admission_daemon(
+        &socket,
+        DaemonConfig {
+            max_build_jobs: 4,
+            ..Default::default()
+        },
+    );
+    let admission = coordinated_admission(&socket, "cutoffs");
+    let backend = script
+        .backend()
+        .with_leases(Leases::new(admission.clone(), Some(8)));
+    let mut graph = json!({"derivations":{}});
+    let mut hashes = json!({});
+    let mut paths = Vec::new();
+    let mut show = strings(&["derivation", "show", "--recursive"]);
+    let mut tasks = Vec::new();
+    for i in 0..n {
+        let name = format!("{i:032}-pkg");
+        let check = format!("{i:032}-check");
+        let drv = format!("/nix/store/{check}.drv");
+        let path = format!("/nix/store/{name}");
+        graph["derivations"][format!("{name}.drv")] = json!({"outputs":{"out":{"path":name}}});
+        graph["derivations"][format!("{check}.drv")] = json!({"inputs":{"drvs":{format!("{name}.drv"):{"outputs":["out"]}}},"outputs":{"out":{"path":check}}});
+        hashes[&path] = json!({"narHash":"sha256-a"});
+        show.push(drv.clone());
+        paths.push(path.clone());
+        tasks.push((
+            format!("nix:x86_64-linux:{i}"),
+            CheckPlan {
+                attribute: check,
+                derivation: Some(drv),
+                cutoff: Some(vec![format!("{path}.drv")]),
+                eval_error: None,
+                outputs: vec![],
+            },
+        ));
+    }
+    script.expect(&show, &graph.to_string());
+    validity(
+        &mut script,
+        &paths
+            .iter()
+            .enumerate()
+            .map(|(i, p)| (p.as_str(), i >= missing))
+            .collect::<Vec<_>>(),
+    );
+    let mut pin = strings(&[
+        "--realise",
+        "--add-root",
+        cache.join("cached-0").to_str().unwrap(),
+        "--option",
+        "substitute",
+        "false",
+    ]);
+    pin.extend_from_slice(&paths[missing..]);
+    script.expect(&pin, "");
+    let mut expected = vec!["derivation", "nix-store", "--realise"];
+    let mut leases = vec![Some(LeaseKind::Eval)];
+    let mut peer = None;
+    if missing > 0 {
+        script.expect(&strings(&["config", "show", "cores"]), "0");
+        let mut expect_build = |link: &str, slots| {
+            let mut args = strings(&[
+                "build",
+                "--out-link",
+                cache.join(link).to_str().unwrap(),
+                "--no-write-lock-file",
+                "--no-update-lock-file",
+            ]);
+            args.extend(
+                crate::check_command::catalog::parallelism_args(slots, 0)
+                    .map(|arg| arg.to_string_lossy().into_owned()),
+            );
+            args.push("--keep-going".into());
+            args.extend(paths[..missing].iter().map(|path| format!("{path}.drv^*")));
+            script.expect(&args, "")
+        };
+        expected.extend(["config", "build"]);
+        leases.push(Some(LeaseKind::Build));
+        if partial {
+            let blocker = coordinated_admission(&socket, "peer");
+            let held = blocker
+                .acquire(LeaseRequest::Build { slots: 3 }, &|| false)
+                .unwrap();
+            let first = expect_build("built", 1);
+            let second = expect_build("extra", 3);
+            fs::write(
+                first.join("wait-for"),
+                second.join("started").to_str().unwrap(),
+            )
+            .unwrap();
+            let events = log.clone();
+            peer = Some(std::thread::spawn(move || {
+                let deadline = Instant::now() + Duration::from_secs(5);
+                while !first.join("started").exists()
+                    || !events.events().iter().any(|e| {
+                        e.decision == Decision::Queued && e.identity.as_deref() == Some("cutoffs")
+                    })
+                {
+                    assert!(Instant::now() < deadline);
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                drop(held);
+                blocker.close();
+            }));
+            expected.push("build");
+            leases.push(Some(LeaseKind::Build));
+        } else {
+            expect_build("built", missing as u32);
+        }
+    }
+    expected.push("path-info");
+    let mut info = strings(&["path-info", "--json", "--offline"]);
+    info.extend_from_slice(&paths);
+    let shared = script.expect(&info, &hashes.to_string());
+    if fail {
+        fs::write(shared.join("status"), "1").unwrap();
+        for (i, path) in paths.iter().enumerate() {
+            script.expect(
+                &strings(&["derivation", "show", "--recursive", &show[i + 3]]),
+                &graph.to_string(),
+            );
+            validity(&mut script, &[(path, true)]);
+            let mut root_args = pin[..6].to_vec();
+            root_args[2] = cache
+                .join(format!("retry-{i}/cached-0"))
+                .to_str()
+                .unwrap()
+                .into();
+            root_args.push(path.clone());
+            script.expect(&root_args, "");
+            let call = script.expect(
+                &strings(&["path-info", "--json", "--offline", path]),
+                &hashes.to_string(),
+            );
+            if i == 1 {
+                fs::write(call.join("status"), "1").unwrap();
+            }
+            leases.push(Some(LeaseKind::Eval));
+            expected.extend(["derivation", "nix-store", "--realise", "path-info"]);
+        }
+    }
+    let keys = backend.cutoff_keys(
+        &root,
+        &cache,
+        &tasks.iter().map(|(id, p)| (id, p)).collect::<Vec<_>>(),
+        &CancellationToken::new(InterruptFlag::new()),
+    );
+    if let Some(peer) = peer {
+        peer.join().unwrap();
+    }
+    admission.close();
+    shutdown.request();
+    server.join().unwrap().unwrap();
+    let grants = log
+        .events()
+        .into_iter()
+        .filter(|e| e.decision == Decision::Admitted && e.identity.as_deref() == Some("cutoffs"))
+        .map(|e| e.lease_kind)
+        .collect::<Vec<_>>();
+    assert_eq!(grants, leases);
+    script.verify().unwrap();
+    assert_eq!(script.trace(), expected);
+    assert_eq!(keys.len(), n);
+    for (i, key) in keys.into_iter().enumerate() {
+        if fail && i == 1 {
+            assert!(key.is_err());
+            continue;
+        }
+        let boundary = format!("{i:032}-pkg.drv");
+        let outputs = [("out".into(), "sha256-a".into())].into();
+        let expected = bloomery_check::cutoff::key(
+            "x86_64-linux",
+            &tasks[i].0,
+            &format!("{i:032}-check.drv"),
+            &graph["derivations"],
+            &[(boundary, outputs)].into(),
+        );
+        assert_eq!(key.unwrap(), expected.unwrap());
+    }
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(cache).unwrap();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-NIX-055"))]
+fn registered_roots_survive_failed_admission_queries() {
+    for failure in ["show", "output"] {
+        streamed_admission(failure);
+    }
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-NIX-056"))]
+fn streamed_hit_skips_build_and_is_verified() {
+    let (root, cache) = fixture(true);
+    let mut script = NixFixture::new(&root);
+    let last = "/nix/store/last.drv";
+    let output = "/nix/store/last";
+    discover_calls(&mut script, "x86_64-linux", &["first", "last"]);
+    formatter(&mut script);
+    let first = json!({"success":true,"drvPath":SHARED});
+    let second = json!({"success":true,"drvPath":last});
+    let plan = script.expect(
+        &plan_args("x86_64-linux", &["first", "last"]),
+        &json!({"plan":{"first":first,"last":second}}).to_string(),
+    );
+    let mut traces = String::new();
+    for (name, entry, drv, out, hit) in [
+        ("first", first, SHARED, OUTPUT, true),
+        ("last", second, last, output, false),
+    ] {
+        let line = json!({"name":name,"entry":entry});
+        traces.push_str(&format!("trace: bloomery-selected {line}\n"));
+        validity(&mut script, &[(drv, true)]);
+        script.expect(
+            &strings(&["derivation", "show", drv]),
+            &metadata(&[(drv, out, &[])]).to_string(),
+        );
+        validity(&mut script, &[(out, hit)]);
+    }
+    // The second probe cannot begin until the scheduler has consumed the
+    // first hit. Release the plan only after the miss starts building.
+    let batch = build(&mut script, &[last], false);
+    fs::write(plan.join("stderr"), traces).unwrap();
+    fs::write(
+        plan.join("wait-for"),
+        batch.join("started").to_str().unwrap(),
+    )
+    .unwrap();
+    script.expect(
+        &strings(&["derivation", "show", SHARED, last]),
+        &metadata(&[(SHARED, OUTPUT, &[]), (last, output, &[])]).to_string(),
+    );
+    validity(&mut script, &[(OUTPUT, true), (output, true)]);
+    let (status, _, _) = invoke(selected(), &root, &cache, &script.backend(), true);
+    script.verify().unwrap();
+    assert_eq!(status, ExitCode::SUCCESS);
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(cache).unwrap();
+}
+
+fn streamed_admission(case: &str) {
+    let (root, cache) = fixture(true);
+    let mut script = NixFixture::new(&root);
+    discover_calls(&mut script, "x86_64-linux", &["web"]);
+    formatter(&mut script);
+    let entry = json!({"success":true,"drvPath":SHARED});
+    let plan = script.expect(
+        &plan_args("x86_64-linux", &["web"]),
+        &json!({"plan":{"web":entry}}).to_string(),
+    );
+    let line = json!({"name":"web","entry":entry});
+    fs::write(
+        plan.join("stderr"),
+        format!("trace: bloomery-selected {line}\n"),
+    )
+    .unwrap();
+
+    validity(&mut script, &[(SHARED, true)]);
+    let show = script.expect(
+        &strings(&["derivation", "show", SHARED]),
+        &metadata(&[(SHARED, OUTPUT, &[])]).to_string(),
+    );
+    let call = if case == "show" {
+        show
+    } else {
+        validity(&mut script, &[(OUTPUT, true)])
+    };
+    fs::write(call.join("status"), "1").unwrap();
+    let release = build(&mut script, &[SHARED], false).join("started");
+    fs::write(plan.join("wait-for"), release.to_str().unwrap()).unwrap();
+    script.expect(
+        &strings(&["derivation", "show", SHARED]),
+        &metadata(&[(SHARED, OUTPUT, &[])]).to_string(),
+    );
+    validity(&mut script, &[(OUTPUT, true)]);
+    let (status, _, _) = invoke(selected(), &root, &cache, &script.backend(), true);
+    script.verify().unwrap();
+    assert_eq!(status, ExitCode::SUCCESS);
+    assert!(
+        latest(&root, &cache)
+            .notices
+            .iter()
+            .any(|n| n.code == "NixAdmissionUnavailable")
+    );
     fs::remove_dir_all(root).unwrap();
     fs::remove_dir_all(cache).unwrap();
 }

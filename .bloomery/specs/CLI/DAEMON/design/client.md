@@ -141,8 +141,12 @@ protocol change.
 
 ## Partial grants
 
-When a grant falls below jobs, take nine roots per slot initially and three
-per slot on renewal. Fold a single trailing root into the previous chunk. Request the
+Compare grants to requested slots, including the one-slot minimum for a
+fully cached closure. Use the whole batch on a full grant. For a partial
+grant take nine roots per slot initially and three per slot on renewal.
+When a renewal matches or exceeds the slots still in flight and the
+combined grants fill the job budget, give it the remaining roots.
+Discard completed grants before sizing. Fold a singleton tail into the chunk. Request the
 next grant while the first chunk runs, with at most two invocations and
 one outstanding acquisition per batch. Request jobs for the remainder
 because shared dependencies make its unbuilt count unknown. Merge separate

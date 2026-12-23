@@ -111,7 +111,7 @@ Apply [output cutoff](execution.md#output-cutoff) before admitting eligible chec
 Use the median known estimate for unmeasured checks. Fill the primary
 batch with up to 512 ready chains, longest first. Reserve short work when
 long and short chains compete. During planning the short slot takes only
-chains of one second or less. After planning it admits up to eight shortest
+chains of one second or less, up to 512 per batch. After planning it admits up to eight shortest
 chains first, then fills the batch in descending priority order.
 Report worker panics as operational errors.
 Reserve canceled outcomes for user interrupts. Internal stops leave unfinished
@@ -123,7 +123,9 @@ On Linux request termination when the parent dies.
 After formatting, query store validity for each batch of streamed derivation paths.
 Use one asynchronous probe across both lanes. Admit registered paths in priority
 order without waiting for unavailable roots. Retry missing paths and inconclusive
-queries with backoff. Cancel the probe and release pending work on plan completion. Keep
+registration queries with backoff. Preserve registration on metadata or
+output query failure and report the first admission query failure per run
+as `NixAdmissionUnavailable`. Ignore canceled probes. Cancel the probe and release pending work on plan completion. Keep
 no-write preflight intact. Deduplicate aliases across pending and active
 batches. Rank ready work by the longest known dependency chain using
 retained build timings, reviewed test durations and evaluation cost as
@@ -134,7 +136,7 @@ arrivals for up to 250 ms and flush on planning completion. Cancel owned process
 Realize batches with `nix build --no-link`, passing each evaluated derivation as an output installable
 (`<drv>^*`) so no flake attribute is re-evaluated. Nix owns the dependency graph
 and deduplicates shared derivations through its store locks. Bloomery submits
-each derivation once in the initial pass and retains an outcome for each selected check.
+each missing derivation once in the initial pass and retains an outcome for each selected check.
 Only duration initialization rebuilds selected cached derivations without
 fresh timings. Fail a rebuild even if cached outputs remain valid.
 For [duration confirmation](duration.md#confirmation) run the existing runner in single-binary mode after the batch.
@@ -202,3 +204,37 @@ Aggregate realization is owned by the runner: batched derivation-path builds
 replace a generated symlink or aggregate check output. The catalog therefore
 exposes only real checks, and external flakes without an aggregate output are
 realized the same way.
+
+### Local output reuse
+
+Resolve registered hints in bulk from derivation metadata. Check the completed
+plan for remaining roots, including no-write preflight and cutoff misses.
+Deduplicate paths and use `nix-store --check-validity --print-invalid` with
+at most 1024 paths and a 96 KiB path argument budget per process. Skip scheduling and build leases only for
+nonempty, complete output sets confirmed valid. Keep unknown outputs and
+inconclusive queries on the realization path. Preserve push discovery for
+hits. Duration initialization bypasses this shortcut. Final verification
+queries all outputs again. Retry a collected hit once with a notice on
+an otherwise clean run. Require fresh validity after the retry.
+
+### Immutable derivation metadata
+
+A persistent metadata cache needs a trusted store identity, schema and
+full derivation path as its key. Limit entries to direct input paths and
+complete input-addressed output maps. Omit dynamic and unresolved outputs.
+Publish atomically, bound disk use and recover from corrupt entries with
+a bulk metadata query. Establish provenance before trusting cached paths
+for a pass decision. Always query live registration and output validity.
+
+### Conditions for whole-run reuse
+
+A replay key would need the clean source tree and all imported bytes, locks,
+flake revision metadata, host and target systems, normalized options and
+selection, CLI and Nix executable identities, evaluator settings, environment,
+external tools and the budget comparison base. A tree hash alone cannot
+establish equivalence. Flakes can observe revision metadata and impure
+inputs. Formatters and static checks can read ignored files and external
+state. Exceptions expire and reviewed budgets can change independently.
+Require fresh evaluation and policy checks whenever any input is unaccounted
+for. A replay design must still run live checks, revalidate every output,
+honor forced runs and identify the previous passing run in its notice.

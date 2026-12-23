@@ -1,5 +1,5 @@
 //! Evaluation policy and decoding for Nix flake records.
-use crate::{EvalCost, eval_base_args, nix_string_literal};
+use bloomery_nix::{EvalCost, eval_base_args, nix_string_literal};
 use serde_json::Value;
 use std::ffi::OsString;
 
@@ -60,7 +60,7 @@ pub fn check_flake_config(
         false,
     )
     .output()
-    .map_err(|e| crate::nix_start_error("flake configuration", e))?;
+    .map_err(|e| bloomery_nix::nix_start_error("flake configuration", e))?;
     if !output.status.success() {
         return Err(failure("flake configuration", &output));
     }
@@ -97,14 +97,14 @@ pub fn record_output(
     fallback: Option<&str>,
     run: impl Fn(&[OsString]) -> Result<std::process::Output, String>,
 ) -> Result<(std::process::Output, bool), String> {
-    let mut args = crate::record_args(target, system);
+    let mut args = bloomery_nix::record_args(target, system);
     let output = run(&args)?;
     if output.status.success() {
         return Ok((output, false));
     }
     let old_record = fallback.filter(|_| missing_flake_attribute(&output.stderr));
     if let Some(old) = old_record {
-        args = crate::record_args(old, system);
+        args = bloomery_nix::record_args(old, system);
     } else if !String::from_utf8_lossy(&output.stderr)
         .contains("don't know how to recreate store derivation")
     {

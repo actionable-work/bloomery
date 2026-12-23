@@ -457,11 +457,25 @@ id = "CLI-CHECK-NIX-054"
 title = "Recover missing outputs after clean exits"
 manual = false
 design = "design/workspace-check.md#batched-realization"
-ears = { type = "unwanted_behavior", trigger = "ordinary realization exits zero even with error diagnostics and final validation identifies missing outputs", system = "bloomery check", action = "announce and record the retry and realize only the affected derivations once more with live progress before verifying their outputs" }
+ears = { type = "unwanted_behavior", trigger = "ordinary realization exits zero even with error diagnostics or skips a locally valid root and final validation identifies missing outputs", system = "bloomery check", action = "announce and record the retry and realize only the affected derivations once more with live progress before verifying their outputs" }
 
 [[requirements]]
 id = "CLI-CHECK-NIX-055"
 title = "Defer unregistered derivations"
 manual = false
 design = "design/workspace-check.md#batched-realization"
-ears = { type = "event", trigger = "planning traces a derivation before its store registration can be confirmed", system = "bloomery check", action = "keep the root queued in priority order and retry missing or inconclusive registration queries with backoff in one worker until registration or plan completion" }
+ears = { type = "event", trigger = "planning traces a derivation before its store registration can be confirmed", system = "bloomery check", action = "keep the root queued in priority order and retry missing or inconclusive registration queries with backoff in one worker until registration or plan completion and preserve confirmed registration and issue one notice per run for admission failures excluding canceled probes" }
+
+[[requirements]]
+id = "CLI-CHECK-NIX-056"
+title = "Cached checks use no build slots"
+manual = false
+design = "design/workspace-check.md#batched-realization"
+ears = { type = "event", trigger = "all declared outputs of an ordinary selected derivation are valid locally", system = "bloomery check", action = "skip build admission and Nix build invocations for that derivation while preserving final validation" }
+
+[[requirements]]
+id = "CLI-CHECK-NIX-057"
+title = "Batch cheap backlogs"
+manual = false
+design = "design/workspace-check.md#batched-realization"
+ears = { type = "event", trigger = "the short lane has a backlog during planning", system = "bloomery check", action = "take up to 512 eligible short chains in one batch" }
