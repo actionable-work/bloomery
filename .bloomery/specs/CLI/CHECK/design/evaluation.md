@@ -47,7 +47,7 @@ differences include evaluator overhead. Measure the selected plan separately.
 Rank costs by allocation in check timings. Concurrent scheduling makes diagnostic CPU time noisier.
 
 Follow the [execution scheduler](execution.md). Start
-batches without a preliminary validity query. Run review alongside the
+batches for misses after bulk validity checks. Run review alongside the
 batch for valid plans. Start the uncached plan total first. Use isolated Nix evaluations
 for the total, shared baseline and misses. Fill free job slots as workers finish. In local default and report modes count foreground workers
 against a three-slot ceiling so at most two projections compete with the batch. Give each process a separate statistics

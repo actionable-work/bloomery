@@ -187,6 +187,8 @@ per-invocation job limits. Drive the broker with simulated arrivals and
 releases. Measure makespan, elapsed time from each arrival, utilization,
 median and p95 lease delay and maximum planner delay. Cover serial chains,
 wide batches, overlapping evaluation and builds, burst arrivals and solo work.
+On 32 cores include 512-root uniform and longest-first mixed batches
+with a peer releasing 31 slots after ten seconds.
 
 Charge each invocation 150 ms of startup. Allow 24 eval units so overlapping
 planner startups have capacity. Use fixed thread counts for dedicated

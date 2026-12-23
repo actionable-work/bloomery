@@ -255,3 +255,58 @@ fn large_build_streams_all_installables_in_order() {
     assert_eq!(args.last().unwrap(), "--stdin");
     assert!(args.iter().map(|a| a.len() + 1).sum::<usize>() < INLINE_BYTES);
 }
+
+/// A successful check reports only invalid paths. Never infer validity from
+/// a failed process or a response that does not match the requested paths.
+pub fn valid_paths(
+    program: &std::ffi::OsStr,
+    root: &Path,
+    paths: &[String],
+    canceled: impl Fn() -> bool,
+) -> Result<BTreeSet<String>, String> {
+    let mut valid = BTreeSet::new();
+    let unique = paths
+        .iter()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect::<Vec<_>>();
+    // Count pointers and trailing NULs as well as path bytes. Leave space
+    // for the environment even on platforms with small argument limits.
+    let longest = unique.iter().map(|path| path.len()).max().unwrap_or(0);
+    let stride = longest + size_of::<usize>() + 1;
+    let limit = (96 * 1024 / stride).clamp(1, 1024);
+    for batch in unique.chunks(limit) {
+        if canceled() {
+            return Err("store query canceled".into());
+        }
+        let result = crate::cancellable_output(
+            std::process::Command::new(program)
+                .current_dir(root)
+                .args(["--check-validity", "--print-invalid"])
+                .args(batch),
+            &canceled,
+        )
+        .map_err(|e| crate::nix_start_error("output validity", e))?;
+        if !result.status.success() {
+            return Err(format!(
+                "store validity query failed ({}): {}",
+                result.status,
+                String::from_utf8_lossy(&result.stderr).trim()
+            ));
+        }
+        valid.extend(batch.iter().copied().cloned());
+        for path in std::str::from_utf8(&result.stdout)
+            .map_err(|e| e.to_string())?
+            .lines()
+        {
+            if batch
+                .binary_search_by(|item| item.as_str().cmp(path))
+                .is_err()
+                || !valid.remove(path)
+            {
+                return Err(format!("unexpected invalid store path {path}"));
+            }
+        }
+    }
+    Ok(valid)
+}

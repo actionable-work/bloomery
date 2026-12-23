@@ -15,11 +15,35 @@ use std::path::Path;
 
 pub type Confirm<'a> = dyn FnMut(&str, &str) -> Result<Vec<Value>, String> + 'a;
 
+/// One source scan per formatted run, including any scan failure.
+#[derive(Default)]
+pub struct DurationInventory(std::sync::OnceLock<Result<DurationSources, String>>);
+
+impl DurationInventory {
+    pub fn load(&self, root: &Path, policy: &DurationPolicy) -> Result<&DurationSources, String> {
+        self.0
+            .get_or_init(|| duration_sources(root, &policy.exceptions, &policy.roots))
+            .as_ref()
+            .map_err(Clone::clone)
+    }
+}
+
 pub struct DurationRun<'a> {
+    pub inventory: &'a DurationInventory,
     pub complete: bool,
     pub catalog: Option<&'a [String]>,
     pub adopt: bool,
     pub confirm: &'a mut Confirm<'a>,
+}
+
+fn has_slow_test(rows: &[Value], policy: &DurationPolicy) -> bool {
+    rows.iter().any(|row| {
+        row["binary"].is_string()
+            && row["test"].is_string()
+            && row["duration_ms"]
+                .as_f64()
+                .is_some_and(|ms| ms > policy.rust_test as f64)
+    })
 }
 
 pub fn duration_findings(
@@ -33,22 +57,14 @@ pub fn duration_findings(
 ) -> Result<Vec<FailureDraft>, String> {
     let destination = validate_destination(root, &policy.baseline, &Value::Null, &Value::Null)?;
     let previous = bloomery_check_storage::store::read_duration_baseline(&destination)?;
-    let sources = if run.catalog.is_some()
-        || report.is_some()
-        || rows.iter().any(|row| {
-            row["binary"].is_string()
-                && row["test"].is_string()
-                && row["duration_ms"]
-                    .as_f64()
-                    .is_some_and(|ms| ms > policy.rust_test as f64)
-        }) {
-        duration_sources(root, &policy.exceptions, &policy.roots)?
+    let sources = if run.catalog.is_some() || report.is_some() || has_slow_test(rows, policy) {
+        run.inventory.load(root, policy)?
     } else {
-        DurationSources::default()
+        &DurationSources::default()
     };
     let mut budget = Budgets {
         policy,
-        sources: &sources,
+        sources,
         accepted: previous.accepted.clone(),
     };
     let mut failures = Vec::new();
@@ -69,10 +85,8 @@ pub fn duration_findings(
         for row in rows.iter().filter(|r| r["check"] == *id) {
             let kind = row["kind"].as_str().unwrap_or_default();
             let name = row["binary"].as_str().unwrap_or_default();
-            groups
-                .entry((drv.clone(), kind.into(), name.into()))
-                .or_default()
-                .push(row);
+            let key = (drv.clone(), kind.into(), name.into());
+            groups.entry(key).or_default().push(row);
         }
     }
     let mut remaining = policy.max_replays;
@@ -84,14 +98,7 @@ pub fn duration_findings(
         prune_durations(&mut budget, rows, &run, outcomes, &mut failures);
     }
     rows.extend(confirmations);
-    check_cap(
-        report,
-        &sources,
-        policy,
-        &budget.accepted,
-        run.catalog,
-        &mut failures,
-    )?;
+    check_cap(report, &budget, run.catalog, &mut failures)?;
     if run.adopt && previous.accepted != budget.accepted && failures.is_empty() {
         bloomery_check_storage::decisions::write(
             &destination,
@@ -351,19 +358,16 @@ fn source_buckets(sources: &DurationSources) -> Buckets {
 }
 
 fn duration_owner<'a>(attr: &'a str, subject: &str, policy: &'a DurationPolicy) -> &'a str {
-    if !subject.starts_with("playwright ") {
+    let Some(rest) = subject.strip_prefix("playwright ") else {
         return attr.split_once(':').map_or(attr, |(package, _)| package);
-    }
-    if let Some(file) = subject.strip_prefix("playwright ").and_then(|s| {
-        serde_json::Deserializer::from_str(s)
-            .into_iter::<String>()
-            .next()?
-            .ok()
-    }) && let Some(root) = policy
-        .roots
-        .iter()
-        .filter(|r| Path::new(&file).starts_with(r))
-        .max_by_key(|r| r.components().count())
+    };
+    let mut fields = serde_json::Deserializer::from_str(rest).into_iter::<String>();
+    if let Some(Ok(file)) = fields.next()
+        && let Some(root) = policy
+            .roots
+            .iter()
+            .filter(|r| Path::new(&file).starts_with(r))
+            .max_by_key(|r| r.components().count())
     {
         return root.to_str().unwrap_or(attr);
     }
@@ -372,24 +376,20 @@ fn duration_owner<'a>(attr: &'a str, subject: &str, policy: &'a DurationPolicy) 
 
 fn check_cap(
     report: Option<&mut Value>,
-    sources: &DurationSources,
-    policy: &DurationPolicy,
-    accepted: &BTreeMap<String, u64>,
+    budget: &Budgets<'_>,
     catalog: Option<&[String]>,
     failures: &mut Vec<FailureDraft>,
 ) -> Result<(), String> {
-    let mut buckets = source_buckets(sources);
-    for key in accepted.keys() {
+    let mut buckets = source_buckets(budget.sources);
+    for key in budget.accepted.keys() {
         let (id, subject) = key.split_once(' ').ok_or("invalid duration key")?;
-        if subject == "derivation"
-            || (!subject.starts_with("playwright ") && !subject.contains("\" test "))
-        {
+        if !subject.starts_with("playwright ") && !subject.contains("\" test ") {
             continue;
         }
         let attr = id.splitn(3, ':').nth(2).ok_or("missing duration owner")?;
-        let name = duration_owner(attr, subject, policy);
+        let name = duration_owner(attr, subject, budget.policy);
         if let Some(ids) = catalog
-            && !sources.reasons.contains_key(name)
+            && !budget.sources.reasons.contains_key(name)
             && !ids.iter().any(|id| id.splitn(3, ':').nth(2) == Some(attr))
         {
             failures.push(finding(
@@ -402,7 +402,7 @@ fn check_cap(
         }
         buckets.entry(name.into()).or_default().push(key.clone());
     }
-    report_buckets(report, buckets, policy.cap, failures);
+    report_buckets(report, buckets, budget.policy.cap, failures);
     Ok(())
 }
 
@@ -492,7 +492,7 @@ pub mod evaluation {
             notices.push(Notice {
                 code: "EvalCostIncomplete".into(),
                 message: format!(
-                    "{}evaluation profiling incomplete ({error})",
+                    "{}evaluation profiling incomplete ({error}). Remaining samples skipped.",
                     if warnings_only { "warning: " } else { "note: " }
                 ),
             });
@@ -801,9 +801,11 @@ fn rejects_unowned_recorded_cases() {
     let mut failures = Vec::new();
     check_cap(
         None,
-        &DurationSources::default(),
-        &policy,
-        &entries,
+        &Budgets {
+            sources: &DurationSources::default(),
+            policy: &policy,
+            accepted: entries,
+        },
         Some(&[]),
         &mut failures,
     )

@@ -10,6 +10,7 @@ use std::sync::{
 pub struct Waves {
     remaining: Range<usize>,
     active: usize,
+    held: u32,
     unbuilt: Option<usize>,
     leases: Leases,
 }
@@ -24,7 +25,13 @@ impl Waves {
     pub fn grant(&mut self, slots: Option<u32>) -> Range<usize> {
         let start = self.remaining.start;
         let mut take = self.remaining.len();
-        if let Some(k) = slots.filter(|k| *k < self.leases.jobs) {
+        if let Some(k) = slots
+            && let LeaseRequest::Build { slots: requested } =
+                self.leases.build_request(self.unbuilt)
+            // A growing grant that fills the batch's job budget can take
+            // the rest. Never pin the remainder to a smaller renewal.
+            && (k < self.held || k.saturating_add(self.held) < requested)
+        {
             // Amortize Nix startup on the first grant. Revisit the share
             // more often as peers finish, without leaving a singleton tail.
             let factor = if start == 0 { 9 } else { 3 };
@@ -35,11 +42,13 @@ impl Waves {
         }
         self.remaining.start += take;
         self.active += 1;
+        self.held += slots.unwrap_or_default();
         self.unbuilt = None;
         start..start + take
     }
 
-    pub fn finish(&mut self) {
+    pub fn finish(&mut self, slots: Option<u32>) {
+        self.held -= slots.unwrap_or_default();
         self.active -= 1;
     }
 
@@ -60,7 +69,7 @@ impl Waves {
     ) -> Vec<(usize, T)> {
         let stop = AtomicBool::new(false);
         let stopped = || stop.load(Ordering::Acquire) || canceled();
-        let (send, receive) = mpsc::channel();
+        let (send, receive) = mpsc::channel::<(usize, Option<u32>, std::thread::Result<T>)>();
         let mut results = Vec::new();
         std::thread::scope(|scope| {
             while !self.done() {
@@ -72,6 +81,15 @@ impl Waves {
                         continue;
                     }
                     let jobs = permit.admitted().then(|| permit.slots()).flatten();
+                    // A pending grant may have been made possible by our
+                    // own release. Only count slots still in flight.
+                    while let Ok((start, completed, result)) = receive.try_recv() {
+                        results.push((
+                            start,
+                            result.unwrap_or_else(|error| std::panic::resume_unwind(error)),
+                        ));
+                        self.finish(completed);
+                    }
                     let range = self.grant(jobs);
                     let (run, stop_on, send, stop) = (&run, &stop_on, &send, &stop);
                     scope.spawn(move || {
@@ -86,16 +104,16 @@ impl Waves {
                         if result.is_err() {
                             stop.store(true, Ordering::Release);
                         }
-                        let _ = send.send((start, result));
+                        let _ = send.send((start, jobs, result));
                         drop(permit);
                     });
                 } else if self.active > 0 {
-                    let (start, result) = receive.recv().expect("wave result");
+                    let (start, jobs, result) = receive.recv().expect("wave result");
                     results.push((
                         start,
                         result.unwrap_or_else(|error| std::panic::resume_unwind(error)),
                     ));
-                    self.finish();
+                    self.finish(jobs);
                 } else {
                     break;
                 }
@@ -112,8 +130,45 @@ impl Leases {
         Waves {
             remaining: 0..roots,
             active: 0,
+            held: 0,
             unbuilt,
             leases: self.clone(),
         }
+    }
+
+    /// A single missing root can hide a wide dependency graph. Let Nix
+    /// coordinate the same roots under a second grant via store locks.
+    pub fn build_shared(
+        &self,
+        unbuilt: Option<usize>,
+        canceled: impl Fn() -> bool,
+        build: impl Fn(&str, Option<u32>) -> Result<(), String> + Sync,
+    ) -> Result<(), String> {
+        let (permit, jobs) = self.build(unbuilt, &canceled).ok_or("build canceled")?;
+        let LeaseRequest::Build { slots } = self.build_request(unbuilt) else {
+            unreachable!()
+        };
+        let Some(first) = jobs.filter(|k| *k < slots) else {
+            return build("built", jobs);
+        };
+        let finished = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            let primary = scope.spawn(|| {
+                let result = build("built", jobs);
+                finished.store(true, Ordering::Release);
+                drop(permit);
+                result
+            });
+            let done = || canceled() || finished.load(Ordering::Acquire) || primary.is_finished();
+            let extra = self.build(Some((slots - first) as usize), &done);
+            let helper = match extra {
+                Some((_permit, Some(k))) if !done() => Some(build("extra", Some(k))),
+                _ => None,
+            };
+            let result = primary
+                .join()
+                .unwrap_or_else(|e| std::panic::resume_unwind(e));
+            result.or_else(|error| helper.unwrap_or(Err(error)))
+        })
     }
 }

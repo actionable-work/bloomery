@@ -63,7 +63,7 @@ impl NixFixture {
             .map(|call| {
                 let args = fs::read_to_string(call.join("actual-args")).unwrap();
                 match args.split('\0').next().unwrap() {
-                    "--query" => "nix-store".into(),
+                    "--query" | "--check-validity" => "nix-store".into(),
                     "--version" => "version".into(),
                     kind => kind.to_owned(),
                 }

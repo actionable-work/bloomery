@@ -185,18 +185,18 @@ design = "design/execution.md#output-cutoff"
 [requirements.ears]
 type = "ubiquitous"
 system = "the check runner"
-action = "keep temporary run GC roots for realized packages through batch realization"
+action = "keep temporary run GC roots for realized packages through batch realization and remove them before final verification"
 
 [[requirements]]
 id = "CLI-CHECK-CUTOFF-018"
-title = "Parallelize lookups"
+title = "Batch cutoff lookups"
 manual = false
 design = "design/execution.md#output-cutoff"
 
 [requirements.ears]
 type = "ubiquitous"
 system = "the check runner"
-action = "perform independent lookups concurrently within the jobs limit"
+action = "share a recursive query and evaluation lease, bulk validity and hash queries and acquire build leases only for missing inputs across cutoff checks"
 
 [[requirements]]
 id = "CLI-CHECK-CUTOFF-019"
@@ -229,7 +229,7 @@ design = "design/execution.md#output-cutoff"
 [requirements.ears]
 type = "ubiquitous"
 system = "the check runner"
-action = "emit completion progress on hits before batch realization"
+action = "emit completion progress on hits before building cutoff misses"
 
 [[requirements]]
 id = "CLI-CHECK-CUTOFF-022"
@@ -259,3 +259,24 @@ title = "Normalize output references under any store prefix"
 manual = false
 design = "design/execution.md#output-cutoff"
 ears = { type = "ubiquitous", system = "the check runner", action = "normalize known cutoff and intermediate output basenames wherever they appear while preserving surrounding text" }
+
+[[requirements]]
+id = "CLI-CHECK-CUTOFF-025"
+title = "Overlap ordinary checks"
+manual = false
+design = "design/execution.md#output-cutoff"
+ears = { type = "event", trigger = "cutoff resolution is pending", system = "the check runner", action = "admit ready checks without cutoff inputs alongside the lookup" }
+
+[[requirements]]
+id = "CLI-CHECK-CUTOFF-026"
+title = "Expand partial cutoff builds"
+manual = false
+design = "design/execution.md#output-cutoff"
+ears = { type = "event", trigger = "a partial cutoff build grant leaves slots requested and another grant arrives during the build", system = "the check runner", action = "start a second build of the same missing inputs with distinct roots" }
+
+[[requirements]]
+id = "CLI-CHECK-CUTOFF-027"
+title = "Isolate shared lookup failures"
+manual = false
+design = "design/execution.md#output-cutoff"
+ears = { type = "event", trigger = "a shared cutoff query or build fails", system = "the check runner", action = "retry each check independently unless canceled" }

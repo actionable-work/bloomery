@@ -170,6 +170,25 @@ impl Queue {
         }
     }
 
+    pub(super) fn remaining_outputs(&self) -> BTreeMap<String, Vec<String>> {
+        self.unregistered()
+            .into_iter()
+            .map(|drv| {
+                let paths = self.pending[&drv].1.outputs.clone();
+                (drv, paths)
+            })
+            .collect()
+    }
+
+    pub(super) fn reuse(&mut self, hits: BTreeSet<String>, sink: &super::ProgressSink) {
+        for drv in hits {
+            if self.pending.remove(&drv).is_some() {
+                self.admitted.insert(drv.clone(), Cost::default());
+                sink.work(super::DerivationEvent::StoreReused { drv });
+            }
+        }
+    }
+
     pub(super) fn finish_planning(&mut self) {
         self.registered = None;
     }
@@ -241,7 +260,11 @@ impl Queue {
             }
             Lane::Short => {
                 order.reverse();
-                short
+                order
+                    .iter()
+                    .take(MAX_BATCH)
+                    .take_while(|(cost, _)| cost.0 <= 1000)
+                    .count()
             }
             Lane::ShortPreferred => {
                 // No more arrivals. Let Nix start the remaining long chains
@@ -366,4 +389,24 @@ mod tests {
         assert_eq!(batch[3].attribute, "solo");
         assert!(queue.is_empty());
     }
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-NIX-057"))]
+fn short_lane_fills_a_batch_from_a_cheap_backlog() {
+    let mut queue = Queue::default();
+    for i in 0..1024 {
+        let id = i.to_string();
+        queue.push(
+            &id,
+            CheckPlan {
+                cutoff: None,
+                attribute: id.clone(),
+                derivation: Some(id.clone()),
+                eval_error: None,
+                outputs: Vec::new(),
+            },
+        );
+    }
+    assert_eq!(queue.take(&BTreeMap::new(), Lane::Short).len(), 512);
 }

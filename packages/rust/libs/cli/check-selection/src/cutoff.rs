@@ -62,7 +62,6 @@ impl Cutoff {
         planned: &PlannedCatalog,
         selected: &BTreeSet<String>,
         roots: &std::path::Path,
-        jobs: usize,
         cancel: &CancellationToken,
     ) -> Self {
         let mut result = Self::default();
@@ -93,27 +92,11 @@ impl Cutoff {
                 .push(warning(format!("cannot root cutoff inputs ({error})")));
             return result;
         }
-        let (tx, rx) = std::sync::mpsc::channel();
-        let workers = jobs.max(1).min(tasks.len());
-        std::thread::scope(|scope| {
-            for offset in 0..workers {
-                let tx = tx.clone();
-                let tasks = &tasks;
-                scope.spawn(move || {
-                    for index in (offset..tasks.len()).step_by(workers) {
-                        if cancel.is_canceled() {
-                            break;
-                        }
-                        let (id, plan) = tasks[index];
-                        let link = roots.join(format!("input-{index}"));
-                        let key = backend.cutoff_key(store.root(), &link, id, plan, cancel);
-                        let _ = tx.send((id, key));
-                    }
-                });
-            }
-        });
-        drop(tx);
-        for (id, key) in rx.into_iter().collect::<BTreeMap<_, _>>() {
+        if cancel.is_canceled() {
+            return result;
+        }
+        let resolved = backend.cutoff_keys(store.root(), roots, &tasks, cancel);
+        for ((id, _), key) in tasks.into_iter().zip(resolved) {
             match key {
                 Ok(key) => {
                     if keys.contains(&key) {

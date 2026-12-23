@@ -111,6 +111,7 @@ struct Invocation {
 }
 
 struct Machine {
+    cores: u32,
     client: Leases,
     broker: Option<Broker>,
     epoch: Instant,
@@ -142,7 +143,7 @@ impl Machine {
         // have a quarter serial work and three quarters parallel work.
         // Preserve their seeded native duration at their full thread count.
         if let Some(k) = grant {
-            let limit = cores_per_job(CORES as usize, k, 0) as u32;
+            let limit = cores_per_job(self.cores as usize, k, 0) as u32;
             for node in batch.ready.iter_mut().filter(|n| n.scalable) {
                 let threads = node.threads.min(limit);
                 let relative_time = |n| 0.25 + 0.75 / f64::from(n);
@@ -162,7 +163,7 @@ impl Machine {
     fn send(&mut self, index: usize, message: ClientMessage) {
         let Some(broker) = &mut self.broker else {
             if matches!(message, ClientMessage::Acquire { .. }) {
-                self.grant(index, 0, CORES);
+                self.grant(index, 0, self.cores);
             }
             return;
         };
@@ -248,10 +249,10 @@ impl Machine {
             }
         }
         // All runnable threads get an equal fraction of a core.
-        let rate = f64::from(CORES) / f64::from(demand.max(CORES));
+        let rate = f64::from(self.cores) / f64::from(demand.max(self.cores));
         let dt = (next - self.now).min(service / rate);
         assert!(dt.is_finite(), "deadlock at {}", self.now);
-        self.busy += dt * f64::from(demand.min(CORES));
+        self.busy += dt * f64::from(demand.min(self.cores));
         self.now += dt;
         let mut releases = vec![];
         for (index, check) in self.checks.iter_mut().enumerate() {
@@ -272,7 +273,7 @@ impl Machine {
                     return true;
                 }
                 releases.push((index, inv.id));
-                waves.finish();
+                waves.finish(self.broker.as_ref().map(|_| inv.slots as u32));
                 false
             });
             if waves.done() {
@@ -293,18 +294,19 @@ fn percentile(values: &[f64], p: usize) -> f64 {
     sorted[(p * sorted.len()).div_ceil(100) - 1]
 }
 
-fn simulate(checks: Vec<Check>, daemon: bool) -> (f64, f64, f64, String) {
+fn simulate(checks: Vec<Check>, daemon: bool, cores: u32) -> (f64, f64, f64, String) {
     // Instant is only an opaque origin for the protocol. Never read elapsed time.
     let epoch = Instant::now();
     let config = DaemonConfig {
-        max_build_jobs: CORES,
+        max_build_jobs: cores,
         // Leave room for overlapping planner startups under the eval cap.
         max_eval_units: 24,
         max_total: 32,
         ..Default::default()
     };
     let mut model = Machine {
-        client: Leases::new(Admission::disabled(), Some(CORES)),
+        cores,
+        client: Leases::new(Admission::disabled(), Some(cores)),
         broker: daemon.then(|| Broker::with_version_at(&config, PROTOCOL, epoch)),
         epoch,
         now: 0.,
@@ -323,7 +325,7 @@ fn simulate(checks: Vec<Check>, daemon: bool) -> (f64, f64, f64, String) {
     let report = format!(
         "span {:.2} checks {times:.2?} p95 {p95:.2} util {:.2}% wait {:.2}/{:.2} planner {:.2}",
         model.now,
-        100. * model.busy / model.now / f64::from(CORES),
+        100. * model.busy / model.now / f64::from(cores),
         percentile(&model.waits, 50),
         percentile(&model.waits, 95),
         model.planner
@@ -362,7 +364,21 @@ fn workloads() -> Vec<(&'static str, Vec<Check>)> {
         }
         checks
     };
+    // Put expensive roots first, as the primary lane does.
+    let departing = |mut batch: Batch| {
+        let mut peer = Batch::new(31, 1, 10_000, 1);
+        peer.cutoff = true;
+        batch.cutoff = true;
+        vec![
+            Check::new(0, 20, vec![peer]),
+            Check::new(1, 20, vec![batch]),
+        ]
+    };
+    let mut mixed = Batch::new(64, 1, 20_000, 1);
+    mixed.ready.extend(Batch::new(448, 1, 10_000, 1).ready);
     vec![
+        ("departing-uniform", departing(Batch::new(512, 1, 5000, 1))),
+        ("departing-mixed", departing(mixed)),
         ("chain", chain),
         ("wide-8", eight),
         ("wide-5", five.clone()),
@@ -395,8 +411,13 @@ fn concurrent_throughput() {
     let mut report = String::from("Simulated ms, queue waits p50/p95, maximum planner wait");
     let mut passed = true;
     for (name, checks) in workloads() {
-        let (native, p95, _, a) = simulate(checks.clone(), false);
-        let (daemon, tail, planner, b) = simulate(checks, true);
+        let cores = if name.starts_with("departing") {
+            32
+        } else {
+            CORES
+        };
+        let (native, p95, _, a) = simulate(checks.clone(), false, cores);
+        let (daemon, tail, planner, b) = simulate(checks, true, cores);
         report.push_str(&format!("\n{name} native {a}\n{name} daemon {b}"));
         passed &= daemon <= native * 1.10 && planner == 0.;
         if matches!(name, "mixed" | "burst") {

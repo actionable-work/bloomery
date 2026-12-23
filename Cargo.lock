@@ -234,6 +234,7 @@ dependencies = [
  "bloomery-daemon-client",
  "bloomery-model",
  "bloomery-nix",
+ "bloomery-nix-evaluation",
  "bloomery-nix-progress",
  "serde_json",
 ]
@@ -539,6 +540,14 @@ dependencies = [
 name = "bloomery-nix"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
+]
+
+[[package]]
+name = "bloomery-nix-evaluation"
+version = "0.1.0"
+dependencies = [
+ "bloomery-nix",
  "serde_json",
 ]
 

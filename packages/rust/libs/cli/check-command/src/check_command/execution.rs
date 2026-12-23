@@ -113,6 +113,7 @@ fn execute(
 use bloomery_check_selection::cutoff::Cutoff;
 
 struct PreparedCheckRun {
+    duration_inventory: bloomery_check_health::DurationInventory,
     push_roots: std::sync::OnceLock<Vec<String>>,
     cutoff: std::sync::OnceLock<Cutoff>,
     bypass_cutoff: bool,
@@ -254,6 +255,7 @@ fn prepare_check_run(
         store::RunStore::open(context.root, context.cache_base).map_err(CheckError::operational)?;
     let allocation = store.allocate().map_err(CheckError::operational)?;
     Ok(PreparedCheckRun {
+        duration_inventory: Default::default(),
         push_roots: Default::default(),
         cutoff: Default::default(),
         bypass_cutoff: args.no_cutoff || args.init_durations,
@@ -901,10 +903,7 @@ enum InitialTaskResult {
         health: Result<HealthOutcome, Vec<Diagnostic>>,
     },
     Evaluation(Result<ReviewResult, String>),
-    NixBatch {
-        log: Option<String>,
-        result: BatchRealization,
-    },
+    NixBatch(BatchRealization),
 }
 
 enum InitialState {
@@ -1032,7 +1031,15 @@ fn static_tasks<'a>(
     if let Some((policy, paths)) = policies.slow {
         let root = root.to_path_buf();
         tasks.push(policy_task(SLOW_TESTS_ID, move || {
-            bloomery_check::slow_tests::check(&root, &policy, &paths)
+            bloomery_check::slow_tests::check(&root, &policy, &paths)?;
+            // Full runs need the source inventory even with no fresh timings.
+            // Keep the scan in this job and report its result at budget review.
+            if !prepared.selection.partial
+                && let Some(duration) = &policies.duration
+            {
+                let _ = prepared.duration_inventory.load(&root, duration);
+            }
+            Ok(())
         }));
     }
     if let Some(policy) = policies.clippy {
@@ -1162,15 +1169,7 @@ fn plan_and_build(
     };
     let result = run.execute(sink, refreshed, ready, cancellation);
     InitialTask {
-        result: InitialTaskResult::NixBatch {
-            log: prepared
-                .allocation
-                .directory
-                .join("logs/nix-batch.log")
-                .is_file()
-                .then(|| "logs/nix-batch.log".into()),
-            result,
-        },
+        result: InitialTaskResult::NixBatch(result),
     }
 }
 
@@ -1376,7 +1375,11 @@ fn execute_selected(
         plans,
         dependencies: &dependencies,
         batch: &reduction.batch,
-        batch_log: &reduction.batch_log,
+        batch_log: &allocation
+            .directory
+            .join("logs/nix-batch.log")
+            .is_file()
+            .then(|| "logs/nix-batch.log".into()),
         batch_canceled: reduction.batch_canceled,
         valid: &valid,
     };
@@ -1400,6 +1403,7 @@ fn execute_selected(
             &mut rows,
             health_report.as_mut(),
             bloomery_check_health::DurationRun {
+                inventory: &prepared.duration_inventory,
                 complete: !incomplete && !reduction.batch_canceled,
                 catalog: (!prepared.selection.partial).then_some(&prepared.catalog.ids),
                 adopt: init_durations && failures.is_empty(),
@@ -1517,7 +1521,7 @@ fn completed_outcome(task: &InitialTask) -> Option<Outcome> {
         InitialTaskResult::Policy(Err(_)) => Some(Outcome::Failed),
         InitialTaskResult::PolicyCanceled => Some(Outcome::Canceled),
         InitialTaskResult::SharedAnalysis { .. } => None,
-        InitialTaskResult::Evaluation(_) | InitialTaskResult::NixBatch { .. } => None,
+        InitialTaskResult::Evaluation(_) | InitialTaskResult::NixBatch(_) => None,
     }
 }
 
@@ -1744,7 +1748,7 @@ fn initial_task_stops_admission(task: &InitialTask, fail_fast: bool, report: boo
         // cancel the batch even without --fail-fast. Budget findings remain
         // ordinary outcomes applied after the build.
         InitialTaskResult::Evaluation(result) => !report && result.is_err(),
-        InitialTaskResult::NixBatch { result, .. } => {
+        InitialTaskResult::NixBatch(result) => {
             result.operational_error.is_some() || (fail_fast && !result.failures.is_empty())
         }
         InitialTaskResult::Structure(Ok(_))
@@ -1790,7 +1794,6 @@ fn health_state(result: Result<HealthOutcome, Vec<Diagnostic>>) -> InitialState 
 struct InitialReduction {
     evaluation: Result<ReviewResult, String>,
     states: BTreeMap<String, InitialState>,
-    batch_log: Option<String>,
     batch: BatchRealization,
     batch_canceled: bool,
 }
@@ -1799,7 +1802,6 @@ fn reduce_initial_report(report: ScheduleReport<InitialTask>, reporting: bool) -
     let mut reduction = InitialReduction {
         evaluation: Ok(ReviewResult::default()),
         states: BTreeMap::new(),
-        batch_log: None,
         batch: BatchRealization::default(),
         batch_canceled: false,
     };
@@ -1832,8 +1834,7 @@ fn reduce_initial_report(report: ScheduleReport<InitialTask>, reporting: bool) -
 fn reduce_batch_result(state: ScheduledState<InitialTask>, reduction: &mut InitialReduction) {
     match state {
         ScheduledState::Completed(task) => {
-            if let InitialTaskResult::NixBatch { log, result } = task.result {
-                reduction.batch_log = log;
+            if let InitialTaskResult::NixBatch(result) = task.result {
                 reduction.batch = result;
             }
         }
@@ -1888,7 +1889,7 @@ fn reduce_task_state(state: ScheduledState<InitialTask>) -> Option<InitialState>
             InitialTaskResult::PolicyCanceled => Some(InitialState::PolicyCanceled),
             InitialTaskResult::SharedAnalysis { .. }
             | InitialTaskResult::Evaluation(_)
-            | InitialTaskResult::NixBatch { .. } => None,
+            | InitialTaskResult::NixBatch(_) => None,
         },
         ScheduledState::Canceled => Some(InitialState::Canceled),
         ScheduledState::NotRun => Some(InitialState::NotRun),

@@ -1,0 +1,9 @@
+[dependencies]
+bloomery-nix = { workspace = true }
+serde_json = { workspace = true }
+
+[package]
+edition = "2024"
+license.workspace = true
+name = "bloomery-nix-evaluation"
+version = "0.1.0"

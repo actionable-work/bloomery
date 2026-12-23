@@ -165,7 +165,7 @@ Use the same background schedule for default local and explicit report runs.
 With multiple slots in either mode, admit profiling behind foreground tasks only in free slots.
 Once all foreground tasks and follow-ups finish, skip queued review and cancel
 active profiling. Kill and reap its children, remove temporary statistics and
-announce incomplete profiling in the summary. With multiple slots never wait for measurements.
+announce incomplete profiling and identify skipped samples in the summary. With multiple slots never wait for measurements.
 The only background wait is bounded to one projection.
 With one slot, run enforced review after the batch. In single-slot background
 mode, after successful foreground work, use the released slot for one
@@ -303,8 +303,15 @@ the prefix and trailing text in the key.
 Preserve all other inputs and output names. Scope keys by format, system and
 check ID. Include every named output, even for nested declarations. Reject
 graphs containing an impure or unsandboxed node, including below a boundary.
-Run independent lookups concurrently within `--jobs`. Root realized inputs
-in temporary run storage until batch realization ends.
+Share one recursive query and evaluation lease across selected checks.
+Validate each check's reachable graph and use only its declared boundaries.
+Admit ordinary checks alongside cutoff resolution, including preflight plans.
+Query local validity in bulk and root valid outputs directly. Acquire build
+leases only for missing inputs. On a partial grant request the remaining
+slots while building and start a second build of the same inputs if granted
+before completion. Use distinct roots and read hashes together. Retry a failed
+shared command per check with separate roots. Remove temporary roots after
+batch realization, before final verification.
 
 Store only the 4096 most recently used passing keys in
 `<XDG cache>/bloomery/check/<workspace key>/cutoff-v1`. Leave workspace

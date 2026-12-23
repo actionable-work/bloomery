@@ -40,10 +40,38 @@ type ProfilePlan = (CancellationToken, BTreeSet<String>);
 
 enum Event {
     Flush,
-    Probed(BTreeSet<String>),
+    Probed(Probe),
     Path(String, CheckPlan),
+    Ordinary(Vec<(String, CheckPlan)>),
     Planned(Result<PlannedCatalog, String>),
     Finished(usize, BatchRealization),
+}
+
+struct Probe {
+    registered: BTreeSet<String>,
+    hits: AdmissionHits,
+}
+
+type AdmissionHits = Result<BTreeSet<String>, String>;
+
+fn admit(
+    queue: &mut priority::Queue,
+    batch: &mut BatchRealization,
+    hits: AdmissionHits,
+    cancel: &CancellationToken,
+    sink: &ProgressSink,
+) {
+    match hits {
+        Ok(hits) => {
+            batch.reused.extend(hits.iter().cloned());
+            queue.reuse(hits, sink);
+        }
+        Err(_) if cancel.is_canceled() || batch.notices.iter().any(|n| n.code == "NixAdmissionUnavailable") => {}
+        Err(error) => batch.notices.push(bloomery_check_support::model::Notice {
+            code: "NixAdmissionUnavailable".into(),
+            message: format!("Cannot confirm cached outputs during admission ({error}). Continuing with Nix realization."),
+        }),
+    }
 }
 
 struct Registration {
@@ -125,7 +153,10 @@ fn worker<T>(name: &str, task: impl FnOnce() -> T) -> Result<T, String> {
 }
 
 fn append_log(destination: &Path, part: &Path) -> std::io::Result<()> {
-    let mut file = fs::OpenOptions::new().append(true).open(destination)?;
+    let mut file = bloomery_check_support::private_file::private_open_options()
+        .create(true)
+        .append(true)
+        .open(destination)?;
     std::io::Write::write_all(&mut file, b"\n")?;
     std::io::copy(&mut fs::File::open(part)?, &mut file)?;
     fs::remove_file(part)
@@ -159,12 +190,25 @@ fn prepare_plan(
     cancel: CancellationToken,
     builds: &CancellationToken,
 ) -> Result<PlannedCatalog, String> {
-    let refreshed = plan_selection(run, paths, cancel)?;
+    let refreshed = plan_selection(run, paths.clone(), cancel)?;
     let planned = run.preflight.unwrap_or(&refreshed);
     if run.options.fail_fast && planned.plans.values().any(|p| p.eval_error.is_some()) {
         builds.cancel();
     }
     if let Some(cell) = run.cutoff {
+        if planned.plans.values().any(|plan| plan.cutoff.is_some()) {
+            // Preflight and non-streaming backends can have an entire lane
+            // ready even though no path hints arrived during evaluation.
+            let ordinary = planned
+                .plans
+                .iter()
+                .filter(|(_, plan)| plan.cutoff.is_none())
+                .map(|(id, plan)| (id.clone(), plan.clone()))
+                .collect::<Vec<_>>();
+            if !ordinary.is_empty() {
+                let _ = paths.send(Event::Ordinary(ordinary));
+            }
+        }
         cell.get_or_init(|| {
             Cutoff::lookup(
                 run.backend,
@@ -172,7 +216,6 @@ fn prepare_plan(
                 planned,
                 run.selected,
                 &run.allocation.directory.join("cutoff-roots"),
-                run.jobs,
                 builds,
             )
         });
@@ -203,6 +246,64 @@ fn complete_plan(
 }
 
 impl Realization<'_> {
+    fn cached(
+        &self,
+        outputs: BTreeMap<String, Vec<String>>,
+        cancel: &CancellationToken,
+    ) -> Result<BTreeSet<String>, String> {
+        if self.options.rebuild || outputs.is_empty() {
+            return Ok(BTreeSet::new());
+        }
+        let paths = outputs.values().flatten().cloned().collect::<Vec<_>>();
+        let valid = self
+            .backend
+            .poll_outputs(self.store.root(), &paths, cancel)?;
+        Ok(outputs
+            .into_iter()
+            .filter(|(_, paths)| !paths.is_empty() && paths.iter().all(|path| valid.contains(path)))
+            .map(|(drv, _)| drv)
+            .collect())
+    }
+
+    fn admit_pending(
+        &self,
+        queue: &mut priority::Queue,
+        result: &mut BatchRealization,
+        builds: &CancellationToken,
+        sink: &ProgressSink,
+    ) {
+        if !builds.is_canceled() {
+            let outputs = queue.remaining_outputs();
+            queue.register(outputs.keys().cloned().collect());
+            let hits = self.cached(outputs, builds);
+            admit(queue, result, hits, builds, sink);
+        }
+    }
+
+    fn hint(&self, queue: &mut priority::Queue, id: &str, plan: CheckPlan, sink: &ProgressSink) {
+        if self.cutoff.is_some() && plan.cutoff.is_some() {
+            return;
+        }
+        if let Some(drv) = &plan.derivation {
+            sink.work(DerivationEvent::Discovered { drv: drv.clone() });
+        }
+        queue.push(id, plan);
+    }
+
+    fn probe(&self, paths: &[String], cancel: &CancellationToken) -> Result<Probe, String> {
+        let root = self.store.root();
+        let registered = self.backend.poll_outputs(root, paths, cancel)?;
+        let hits = if registered.is_empty() || self.options.rebuild {
+            Ok(BTreeSet::new())
+        } else {
+            let roots = registered.iter().cloned().collect::<Vec<_>>();
+            self.backend
+                .streamed_outputs(root, &roots, cancel)
+                .and_then(|outputs| self.cached(outputs, cancel))
+        };
+        Ok(Probe { registered, hits })
+    }
+
     fn batch_options(&self, plans: &[CheckPlan], planned: &PlannedCatalog) -> BatchOptions {
         let roots = plans.iter().filter_map(|plan| plan.derivation.as_ref());
         let unbuilt = bloomery_check_catalog::catalog::unbuilt_closure(
@@ -271,23 +372,26 @@ impl Realization<'_> {
                 };
                 match event {
                     Event::Flush => {}
-                    Event::Probed(paths) => {
-                        probe.complete(paths.is_empty());
-                        queue.register(paths);
-                    }
-                    Event::Path(id, plan) => {
-                        if run.cutoff.is_some() && plan.cutoff.is_some() {
+                    Event::Probed(Probe { registered, hits }) => {
+                        if probe.cancel.is_canceled() {
                             continue;
                         }
-                        if let Some(drv) = &plan.derivation {
-                            sink.work(DerivationEvent::Discovered { drv: drv.clone() });
+                        probe.complete(registered.is_empty());
+                        admit(&mut queue, &mut result, hits, &probe.cancel, sink);
+                        queue.register(registered);
+                    }
+                    Event::Path(id, plan) => run.hint(&mut queue, &id, plan, sink),
+                    Event::Ordinary(plans) => {
+                        probe.cancel.cancel();
+                        for (id, plan) in plans {
+                            queue.push(&id, plan);
                         }
-                        queue.push(&id, plan);
+                        run.admit_pending(&mut queue, &mut result, &builds, sink);
                     }
                     Event::Planned(plan) => {
                         planning = false;
                         probe.cancel.cancel();
-                        queue.finish_planning();
+
                         match plan {
                             Err(error) => {
                                 if !cancellation.is_canceled() {
@@ -307,6 +411,8 @@ impl Realization<'_> {
                                     &profiling,
                                     fail_fast,
                                 );
+                                run.admit_pending(&mut queue, &mut result, &builds, sink);
+                                queue.finish_planning();
                                 progress = metadata(sink, planned, checks);
                             }
                         }
@@ -324,12 +430,13 @@ impl Realization<'_> {
                     probe.schedule(&queue, busy.len(), |paths, cancel| {
                         let tx = send.clone();
                         scope.spawn(move || {
-                            let valid = worker("registration", || {
-                                run.backend.poll_outputs(run.store.root(), &paths, &cancel)
-                            })
-                            .and_then(|result| result)
-                            .unwrap_or_default();
-                            let _ = tx.send(Event::Probed(valid));
+                            let probe = worker("registration", || run.probe(&paths, &cancel))
+                                .and_then(|result| result)
+                                .unwrap_or_else(|error| Probe {
+                                    registered: BTreeSet::new(),
+                                    hits: Err(error),
+                                });
+                            let _ = tx.send(Event::Probed(probe));
                         });
                     })
                 } else {
@@ -398,16 +505,20 @@ impl Realization<'_> {
             if builds.is_canceled() || (run.background && !result.failures.is_empty()) {
                 profiling.cancel();
             }
-            for part in logs.iter().skip(1) {
-                if let Err(error) = append_log(&logs[0], part) {
-                    result
-                        .operational_error
-                        .get_or_insert_with(|| format!("unable to retain batch log: {error}"));
-                }
-            }
+            merge_logs(&logs, &mut result);
         });
         let _ = fs::remove_dir_all(run.allocation.directory.join("cutoff-roots"));
         result
+    }
+}
+
+fn merge_logs(logs: &[std::path::PathBuf], result: &mut BatchRealization) {
+    for part in logs.iter().skip(1) {
+        if let Err(error) = append_log(&logs[0], part) {
+            result
+                .operational_error
+                .get_or_insert_with(|| format!("unable to retain batch log: {error}"));
+        }
     }
 }
 
@@ -435,7 +546,7 @@ fn metadata(
     sink.clone().with_metadata(checks, output_metadata)
 }
 
-/// Reconcile the final store query only for roots covered by clean exits.
+/// Reconcile the final store query for reused roots and clean exits.
 /// A partial or failed query is never evidence of missing work.
 pub struct Verification<'a> {
     pub backend: &'a dyn NixBackend,
@@ -493,21 +604,25 @@ impl Verification<'_> {
         let mut missing = BTreeMap::new();
         for plan in checks.iter().filter_map(|id| plans.get(id)) {
             if let Some(drv) = &plan.derivation
-                && let Some(name) = batch.successful_batches.get(drv)
+                && (batch.successful_batches.contains_key(drv) || batch.reused.contains(drv))
                 && plan.outputs.iter().any(|out| !valid.contains(out))
                 && missing.insert(drv, plan.clone()).is_none()
             {
+                let reason = match batch.successful_batches.get(drv) {
+                    Some(name) => {
+                        format!("{name} returned exit code 0 without all outputs of {drv}")
+                    }
+                    None => format!("Cached outputs of {drv} disappeared after admission"),
+                };
                 batch.notices.push(bloomery_check_support::model::Notice {
                     code: "NixRealizationRetry".into(),
-                    message: format!(
-                        "{name} returned exit code 0 without all outputs of {drv}. Retrying once."
-                    ),
+                    message: format!("{reason}. Retrying once."),
                 });
             }
         }
         if !missing.is_empty() {
             let roots = missing.into_values().collect::<Vec<_>>();
-            progress.notice("Retrying missing Nix outputs once after exit code 0");
+            progress.notice("Retrying missing Nix outputs once");
             let result = with_progress(progress, events, || self.retry(&roots, batch, &mut valid));
             if let Err(error) = result {
                 batch.operational_error.get_or_insert(error);
@@ -544,4 +659,28 @@ impl Verification<'_> {
         valid.extend(self.backend.validate_outputs(self.store.root(), &outputs)?);
         Ok(())
     }
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-NIX-055"))]
+fn admission_warns_once_and_ignores_canceled_probes() {
+    let cancel = CancellationToken::new(bloomery_check_support::interrupt::InterruptFlag::new());
+    let mut batch = BatchRealization::default();
+    let mut queue = priority::Queue::default();
+    let sink = ProgressSink::new(mpsc::channel().0, false);
+    let canceled = cancel.child();
+    canceled.cancel();
+    admit(
+        &mut queue,
+        &mut batch,
+        Err("canceled".into()),
+        &canceled,
+        &sink,
+    );
+    assert!(batch.notices.is_empty());
+    for message in ["first", "second"] {
+        admit(&mut queue, &mut batch, Err(message.into()), &cancel, &sink);
+    }
+    assert_eq!(batch.notices.len(), 1);
+    assert!(batch.notices[0].message.contains("first"));
 }
