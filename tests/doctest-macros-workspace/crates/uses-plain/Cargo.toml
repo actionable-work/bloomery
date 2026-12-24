@@ -1,0 +1,7 @@
+[dependencies]
+plain = { path = "../plain" }
+
+[package]
+edition = "2021"
+name = "uses-plain"
+version = "0.1.0"

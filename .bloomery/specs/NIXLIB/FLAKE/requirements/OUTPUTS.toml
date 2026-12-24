@@ -422,3 +422,59 @@ title = "Omit implicit Rust formatting"
 manual = false
 design = "design/output-contract.md#optional-rust-workspace"
 ears = { type = "ubiquitous", system = "mkFlake", action = "omit rustfmt by default without a Cargo manifest" }
+
+[[requirements]]
+id = "NIXLIB-FLAKE-OUTPUTS-042"
+title = "Omit empty doctest checks"
+manual = false
+design = "design/output-contract.md#checks"
+ears = { type = "unwanted_behavior", trigger = "a library crate has no documentation example and no construct that could add one", system = "mkFlake", action = "generate no doctest check for it" }
+
+[[requirements]]
+id = "NIXLIB-FLAKE-OUTPUTS-043"
+title = "Keep uncertain doctest checks"
+manual = false
+design = "design/output-contract.md#checks"
+ears = { type = "unwanted_behavior", trigger = "the doctest scan cannot rule out documentation tests in a library crate", system = "mkFlake", action = "generate its doctest check" }
+
+[[requirements]]
+id = "NIXLIB-FLAKE-OUTPUTS-044"
+title = "Keep doctest checks of macro users"
+manual = false
+design = "design/output-contract.md#checks"
+ears = { type = "state", state = "a library crate depends, directly or through other workspace crates, on a workspace procedural macro or on a workspace crate that exports macros", system = "mkFlake", action = "generate its doctest check without scanning its sources" }
+
+[[requirements]]
+id = "NIXLIB-FLAKE-OUTPUTS-045"
+title = "Allow always keeping doctest checks"
+manual = false
+design = "design/output-contract.md#checks"
+ears = { type = "state", state = "checks.alwaysDoctests or the alwaysDoctest override of a crate is set", system = "mkFlake", action = "generate the doctest check of every library crate, or of that crate, whatever the scan finds" }
+
+[[requirements]]
+id = "NIXLIB-FLAKE-OUTPUTS-046"
+title = "Omit type checks that clippy covers"
+manual = false
+design = "design/output-contract.md#checks"
+ears = { type = "state", state = "no extra clippy flags are configured, no source override is set and neither the crate nor a workspace crate it depends on mentions the clippy cfg", system = "mkFlake", action = "generate no <crate>:check derivation for the crate, because its clippy check compiles the same source, features, dependencies and flags" }
+
+[[requirements]]
+id = "NIXLIB-FLAKE-OUTPUTS-047"
+title = "Keep type checks that clippy does not cover"
+manual = false
+design = "design/output-contract.md#checks"
+ears = { type = "state", state = "checks.crates is enabled and extra clippy flags are configured, a source is overridden, or the crate or a workspace crate it depends on mentions the clippy cfg or cannot be scanned, or checks.alwaysCrateCheck or the crate's alwaysCrateCheck override is set", system = "mkFlake", action = "generate the <crate>:check derivation for the crate" }
+
+[[requirements]]
+id = "NIXLIB-FLAKE-OUTPUTS-048"
+title = "Report compile errors from clippy"
+manual = false
+design = "design/output-contract.md#checks"
+ears = { type = "event", trigger = "a crate whose type check is covered by clippy has a compile error", system = "the <crate>:clippy check", action = "fail with the compiler error and name the crate" }
+
+[[requirements]]
+id = "NIXLIB-FLAKE-OUTPUTS-049"
+title = "Scan each workspace crate once"
+manual = false
+design = "design/output-contract.md#checks"
+ears = { type = "ubiquitous", system = "mkFlake", action = "judge the sources of each workspace crate once for macros and the clippy cfg, however many crates depend on it" }

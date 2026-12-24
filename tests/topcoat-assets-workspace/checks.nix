@@ -52,7 +52,6 @@ in {
       check "site_ui crate sets TAILWIND_CLI" "${(crate "site_ui").TAILWIND_CLI or ""}" "${pkgs.tailwindcss_4}/bin/tailwindcss"
       check "site_ui crate has the Tailwind CLI" ${flag (builtins.elem pkgs.tailwindcss_4 (crate "site_ui").nativeBuildInputs)} 1
       check "site_ui clippy sets TAILWIND_CLI" "${workspace.checks."site_ui:clippy".TAILWIND_CLI or ""}" "${pkgs.tailwindcss_4}/bin/tailwindcss"
-      check "site_ui check sets TAILWIND_CLI" "${workspace.checks."site_ui:check".TAILWIND_CLI or ""}" "${pkgs.tailwindcss_4}/bin/tailwindcss"
       check "site_ui doc sets TAILWIND_CLI" "${workspace.checks."site_ui:doc".TAILWIND_CLI or ""}" "${pkgs.tailwindcss_4}/bin/tailwindcss"
       check "site_ui test sets TAILWIND_CLI" "${workspace.checks."site_ui:test".TAILWIND_CLI or ""}" "${pkgs.tailwindcss_4}/bin/tailwindcss"
       check "site_brand crate needs Tailwind" ${flag (crate "site_brand").bloomeryNeedsTailwind} 0

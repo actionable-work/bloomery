@@ -337,6 +337,52 @@ in
     builderDocTest = builders.doctestCrateWith {inherit rustc stdenv mold lld defaultLinker;};
     builderUnusedDependencies = builders.unusedDependenciesCheckWith {inherit rustc stdenv mold lld defaultLinker;};
     cargoTargets = import ./workspace/cargo-targets.nix {inherit lib;};
+    doctestScan = import ./workspace/doctests.nix {inherit lib;};
+    # A library crate gets a doctest check only when its sources may hold
+    # documentation tests; a scan that is unsure keeps the check. A replaced
+    # source (`override.src`) is not the tree that is scanned, so it is never
+    # judged. Macros of other workspace crates can generate examples, so a
+    # crate that depends, directly or not, on a workspace procedural macro or
+    # on a crate exporting macros keeps the check. Macros of crates outside
+    # the workspace are the one known gap; `checks.alwaysDoctests` and the
+    # `alwaysDoctest` override keep the check for the workspace or one crate.
+    workspaceIds = lib.listToAttrs (map (pkg: lib.nameValuePair pkg.id pkg) parsed.workspacePackages);
+    # Judged once per crate: many crates share the same dependencies.
+    carriesMacros =
+      lib.mapAttrs (_: pkg: let
+        crateDir = discoveredWorkspaceMembers.${pkg.name} or null;
+      in
+        ((memberMetadata.${pkg.name} or {}).procMacro or true)
+        || crateDir == null
+        || lib.isDerivation crateDir
+        || ((getOverride pkg.name).src or null) != null
+        || doctestScan.mentionsAny ["macro_export"] crateDir)
+      workspaceIds;
+    workspaceEdgeTargets = id: builtins.filter (dep: workspaceIds ? ${dep}) (map (edge: edge.package) (edgesFor id id));
+    # The workspace crates `id` depends on, directly or not, besides itself.
+    workspaceClosures =
+      lib.mapAttrs (id: _:
+        builtins.filter (key: key != id) (map (node: node.key) (builtins.genericClosure {
+          startSet = [{key = id;}];
+          operator = node: map (dep: {key = dep;}) (workspaceEdgeTargets node.key);
+        })))
+      workspaceIds;
+    workspaceClosure = id: workspaceClosures.${id};
+    dependsOnMacros = id: builtins.any (dep: carriesMacros.${dep}) (workspaceClosure id);
+    memberMayHaveDoctests = wpkg: let
+      name = wpkg.name;
+      crateDir = discoveredWorkspaceMembers.${name};
+      override = getOverride name;
+    in
+      cfg.checks.alwaysDoctests
+      || (override.alwaysDoctest or false)
+      || lib.isDerivation crateDir
+      || (override.src or null) != null
+      || doctestScan.mayHaveDoctests {
+        inherit crateDir;
+        libPath = memberMetadata.${name}.libPath;
+      }
+      || dependsOnMacros wpkg.id;
     builderLockCheck = import ./workspace/lock-check.nix {inherit pkgs lib;};
     builderManifestCheck = import ./workspace/manifest-check.nix {inherit pkgs lib;};
     dependencyPolicy = import ./workspace/dependency-policy.nix {inherit lib;};
@@ -1242,7 +1288,35 @@ in
       selectedWorkspacePackages
     );
 
-    # Type-check entries for all workspace crates
+    # Clippy compiles the identical unit as `<crate>:check`: the same crate
+    # source, features, dependencies and flags (`override.rustcFlags` and the
+    # test-profile flags reach both), and it denies warnings on top. Extra clippy
+    # flags may allow lints or change the compiled unit, so any of them keeps the
+    # separate type check.
+    # `clippy-driver` also sets `cfg(clippy)`, which rustc does not: code behind
+    # `not(clippy)` is type-checked only by `<crate>:check`. A macro of one
+    # workspace crate can expand to such code in another, so a crate keeps its
+    # check when it or a workspace crate in its dependency closure mentions the
+    # cfg, has a replaced source or cannot be scanned. Macros of crates outside
+    # the workspace are the known gap; `checks.alwaysCrateCheck` and the
+    # `alwaysCrateCheck` override keep the check regardless.
+    # Judged once per crate, like carriesMacros.
+    clippySeesOtherCode =
+      lib.mapAttrs (_: pkg: let
+        crateDir = discoveredWorkspaceMembers.${pkg.name} or null;
+      in
+        crateDir
+        == null
+        || lib.isDerivation crateDir
+        || ((getOverride pkg.name).src or null) != null
+        || doctestScan.mentionsClippyCfg crateDir)
+      workspaceIds;
+    clippyCoversCheck = wpkg:
+      !(cfg.checks.alwaysCrateCheck || ((getOverride wpkg.name).alwaysCrateCheck or false))
+      && extraClippyFlags == []
+      && !(builtins.any (id: clippySeesOtherCode.${id}) ([wpkg.id] ++ workspaceClosure wpkg.id));
+
+    # Type-check entries for the workspace crates that clippy does not cover
     workspaceChecks = lib.listToAttrs (
       map (
         wpkg: let
@@ -1268,7 +1342,7 @@ in
           };
         }
       )
-      selectedWorkspacePackages
+      (builtins.filter (wpkg: !(clippyCoversCheck wpkg)) selectedWorkspacePackages)
     );
 
     # Compiler-backed unused dependency checks for all workspace crates
@@ -1383,7 +1457,7 @@ in
             depDrvs = bindingInputs dependencyBindings;
             cOverride = getOverride wpkg.name;
           in
-            if hasLib
+            if hasLib && memberMayHaveDoctests wpkg
             then {
               name = mkCheckName wpkg.name "doctest";
               value = builderDocTest {

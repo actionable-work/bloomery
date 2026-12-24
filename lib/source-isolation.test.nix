@@ -125,7 +125,7 @@
   in
     builtins.filter (key: before.${key} or null != after.${key} or null)
     (builtins.attrNames (before // after));
-  memberChecks = name: map (suffix: "${name}:${suffix}") ["check" "clippy" "doc" "doctest" "lib" "test" "unused-dependencies"];
+  memberChecks = name: map (suffix: "${name}:${suffix}") ["clippy" "doc" "doctest" "lib" "test" "unused-dependencies"];
 
   mockFlakeParts = {
     options.perSystem = lib.mkOption {

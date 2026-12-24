@@ -240,6 +240,8 @@ bloomery.mkFlake {
     profileDev = {};             # per-crate dev profile overrides
     assets = [];                 # extra asset files/dirs to copy into $out/bin/assets
     assetDirs = [];              # custom asset directory names to collect
+    alwaysDoctest = false;       # keep name:doctest although a scan finds no example
+    alwaysCrateCheck = false;    # keep name:check although clippy compiles the same unit
   };
 }
 ```
@@ -252,7 +254,7 @@ The evaluated workspace attribute set returned by `mkFlake` for each system expo
 
 - `packages`: Release derivations for binaries (`<name>`) and, when enabled, libraries (`<crate>:lib`), plus `default` when a binary exists.
 - `apps`: Runnable release/dev binaries, documentation apps (`<crate>:doc`), and `default` when a binary exists.
-- `checks`: Comprehensive Nix check suite (`name:test`, `name:clippy`, `name:doc`, `name:doctest`, and `workspace:lock`), with optional package build checks and, when `checks.unusedDependencies.compiler` is set, `name:unused-dependencies`, which compiles every target with rustc's `unused_crate_dependencies` lint and fails on dependencies no target in their section uses. Path references in the library's documentation tests count for dev-dependencies, and a target skipped by its `required-features` or a custom fileset leaves the sections it could satisfy unchecked. It does not generate a recursive `bloomery:check`; run the Bloomery CLI directly for static validation and check orchestration.
+- `checks`: Comprehensive Nix check suite (`name:test`, `name:clippy`, `name:doc`, `name:doctest`, and `workspace:lock`), with optional package build checks and, when `checks.unusedDependencies.compiler` is set, `name:unused-dependencies`, which compiles every target with rustc's `unused_crate_dependencies` lint and fails on dependencies no target in their section uses. Path references in the library's documentation tests count for dev-dependencies, and a target skipped by its `required-features` or a custom fileset leaves the sections it could satisfy unchecked. It does not generate a recursive `bloomery:check`; run the Bloomery CLI directly for static validation and check orchestration. `name:doctest` is omitted for a library whose sources a scan finds without documentation examples (examples that a macro from a crate outside the workspace generates are not seen); `checks.alwaysDoctests` in `mkWorkspace` or the `alwaysDoctest` crate override always keeps it. With `checks.crates` enabled, `name:check` is omitted where clippy compiles the identical unit (macros from crates outside the workspace that expand to `cfg(not(clippy))` code are not seen); `checks.alwaysCrateCheck` or the `alwaysCrateCheck` crate override always keeps it.
 - `formatter`: Default `treefmt` wrapper built from the resolved formatter graph, also exposed as the standard flake `formatter.<system>` output.
 - `formatterConfig`: Evaluated treefmt configuration, including each formatter's resolved priority.
 - `formatterOrder`: Enabled formatter names in their resolved order.

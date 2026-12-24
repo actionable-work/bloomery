@@ -22,6 +22,7 @@
   "core:build-tools-laziness" = import ../../lib/builders/build-tools.test.nix {inherit pkgs;};
   "core:check-command-catalog" = import ./check-command-catalog.test.nix {inherit pkgs lib system;};
   "core:library-name-reader" = import ./library-name-reader.nix {inherit pkgs lib;};
+  "core:clippy-reports-compile-errors" = import ./clippy-reports-compile-errors.nix {inherit pkgs lib;};
   # A generated database exercises the full check without evaluation-time reads.
   "core:vulnerability-policy" =
     (bloomery.mkWorkspace {

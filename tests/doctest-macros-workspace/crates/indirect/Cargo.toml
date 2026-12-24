@@ -1,0 +1,7 @@
+[dependencies]
+uses-macros = { path = "../uses-macros" }
+
+[package]
+edition = "2021"
+name = "indirect"
+version = "0.1.0"

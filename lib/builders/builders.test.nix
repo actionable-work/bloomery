@@ -98,10 +98,8 @@
       configure = procMacroWorkspace.checks."bloomery-test-macros:doc".configurePhase;
       invoke = procMacroWorkspace.checks."bloomery-test-macros:doc".buildPhase;
     };
-    doctest = {
-      configure = procMacroWorkspace.checks."bloomery-test-macros:doctest".configurePhase;
-      invoke = procMacroWorkspace.checks."bloomery-test-macros:doctest".checkPhase;
-    };
+    # The crate has no documentation examples, so it has no doctest check;
+    # `phasesFor true` covers the doctest builder for procedural macros.
   };
   crateDrv = (builderExports.buildCrateWith {defaultLinker = null;}) {
     pkg = {

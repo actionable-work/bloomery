@@ -1,0 +1,7 @@
+[dependencies]
+carrier = { path = "../carrier" }
+
+[package]
+edition = "2021"
+name = "uses-carrier"
+version = "0.1.0"

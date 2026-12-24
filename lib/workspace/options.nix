@@ -139,6 +139,16 @@
         default = [];
         description = "Additional crate-relative files or directories for build script compilation.";
       };
+      alwaysCrateCheck = lib.mkOption {
+        type = types.bool;
+        default = false;
+        description = "With checks.crateCheck, always generate this crate's <crate>:check entry, even where clippy already compiles the identical unit.";
+      };
+      alwaysDoctest = lib.mkOption {
+        type = types.bool;
+        default = false;
+        description = "Always generate this library crate's <crate>:doctest check, even when a scan of its sources finds no documentation example.";
+      };
       assetDirs = lib.mkOption {
         type = types.listOf types.str;
         default = [];
@@ -474,10 +484,20 @@
           default = false;
           description = "Include package binary/library build checks in the checks output.";
         };
+        alwaysDoctests = lib.mkOption {
+          type = types.bool;
+          default = false;
+          description = "Always generate the <crate>:doctest check of a library crate. By default it is omitted when a scan of the crate's sources finds no documentation example; the scan does not see examples that a macro from a crate outside the workspace generates.";
+        };
+        alwaysCrateCheck = lib.mkOption {
+          type = types.bool;
+          default = false;
+          description = "With checks.crateCheck, always generate the <crate>:check entry of every workspace crate, even where clippy already compiles the identical unit.";
+        };
         crateCheck = lib.mkOption {
           type = types.bool;
           default = false;
-          description = "Generate the <crate>:check type-check entries for every workspace crate.";
+          description = "Generate the <crate>:check type-check entries. Crates whose type check clippy already performs identically (no extra clippy flags, no replaced source, no mention of the clippy cfg in the crate or a workspace crate it depends on) get none, so selecting <crate>:check can match nothing; use <crate>:clippy.";
         };
         throwOnOutOfDate = lib.mkOption {
           type = types.bool;

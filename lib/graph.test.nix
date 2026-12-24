@@ -32,6 +32,11 @@
   metadataWorkspace = mkWorkspace {
     root = ../tests/basic-workspace;
   };
+  # Extra clippy flags keep the separate type-check derivations.
+  typeCheckWorkspace = mkWorkspace {
+    root = ../tests/basic-workspace;
+    flags.clippy = ["-Aclippy::all"];
+  };
   lockedPackage = import ./test-package.nix;
   itoa = lockedPackage metadataWorkspace.lock "itoa";
   indexItoa = lockedPackage indexWorkspace.lock "itoa";
@@ -279,18 +284,18 @@ in {
 
   testTypeCheckingChecksShareCheckCrates = let
     checkCore = metadataWorkspace.globalCheckCrates."lib-core-0.1.0".drvPath;
-    usesCheckCore = check: builtins.any (dep: dep.drvPath == checkCore) metadataWorkspace.checks.${check}.dependencies;
+    usesCheckCore = check: builtins.any (dep: dep.drvPath == checkCore) typeCheckWorkspace.checks.${check}.dependencies;
     testDeps = metadataWorkspace.checks."lib-calc:test".crateDrv.dependencies;
   in {
     expr = {
-      hasCheck = builtins.hasAttr "lib-calc:check" metadataWorkspace.checks;
+      hasCheck = builtins.hasAttr "lib-calc:check" typeCheckWorkspace.checks;
       checkUsesCheckCore = usesCheckCore "lib-calc:check";
       clippyUsesCheckCore = usesCheckCore "lib-calc:clippy";
       docUsesCheckCore = usesCheckCore "lib-calc:doc";
       sharedWithTest = builtins.any (dep: dep.drvPath == checkCore) testDeps;
       noMetadataVariants =
         !(builtins.any (dep: lib.hasSuffix "-metadata" dep.name)
-          (metadataWorkspace.checks."lib-calc:check".dependencies
+          (typeCheckWorkspace.checks."lib-calc:check".dependencies
             ++ metadataWorkspace.checks."lib-calc:clippy".dependencies
             ++ metadataWorkspace.checks."lib-calc:doc".dependencies));
     };
@@ -394,9 +399,9 @@ in {
 
   testTypeCheckedCratesUseTestProfile = {
     expr = {
-      check = buildPhaseHas "-Copt-level=0" metadataWorkspace.checks."lib-calc:check";
+      check = buildPhaseHas "-Copt-level=0" typeCheckWorkspace.checks."lib-calc:check";
       clippy = buildPhaseHas "-Copt-level=0" metadataWorkspace.checks."lib-calc:clippy";
-      checkLineTables = buildPhaseHas "-Cdebuginfo=line-tables-only" metadataWorkspace.checks."lib-calc:check";
+      checkLineTables = buildPhaseHas "-Cdebuginfo=line-tables-only" typeCheckWorkspace.checks."lib-calc:check";
     };
     expected = {
       check = true;
