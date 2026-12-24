@@ -1,6 +1,6 @@
 use crate::model::{BuildTiming, Outcome};
 use bloomery_cli_output::TransientLine;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
@@ -23,6 +23,13 @@ pub enum ProgressEvent {
     /// counts. This latches for the rest of the run.
     DerivationMetricsIncomplete,
     Work(DerivationEvent),
+    /// Builds a Nix client has running, and builds it holds back because no
+    /// build user is free. Each client reports its own absolute levels.
+    Activity {
+        source: u64,
+        running: usize,
+        waiting: usize,
+    },
 }
 
 /// A normalized observation about one derivation's realization work. Not every
@@ -99,6 +106,8 @@ pub struct ProgressSink {
     enabled: bool,
     checks: Arc<BTreeMap<String, Vec<String>>>,
     outputs: Arc<BTreeMap<String, String>>,
+    /// Derivations whose outputs were reused before the check mapping existed.
+    reused: Arc<Mutex<BTreeSet<String>>>,
 }
 
 impl ProgressSink {
@@ -111,6 +120,7 @@ impl ProgressSink {
             enabled,
             checks: Arc::new(BTreeMap::new()),
             outputs: Arc::new(BTreeMap::new()),
+            reused: Arc::default(),
         }
     }
 
@@ -183,6 +193,15 @@ impl ProgressSink {
     ) -> Self {
         self.checks = Arc::new(checks);
         self.outputs = Arc::new(outputs);
+        // Reuse seen before the mapping existed completes its checks now.
+        let early = self
+            .reused
+            .lock()
+            .map(|mut reused| std::mem::take(&mut *reused))
+            .unwrap_or_default();
+        for drv in early {
+            self.finalize_checks(&drv);
+        }
         self
     }
 
@@ -205,12 +224,26 @@ impl ProgressSink {
     }
 
     pub fn work(&self, event: DerivationEvent) {
-        let completed = match &event {
-            DerivationEvent::OutputsValid { drv } => self.checks.get(drv).cloned(),
+        let completes = match &event {
+            DerivationEvent::OutputsValid { drv } | DerivationEvent::StoreReused { drv } => {
+                Some(drv.clone())
+            }
             _ => None,
         };
+        if let DerivationEvent::StoreReused { drv } = &event
+            && !self.checks.contains_key(drv)
+            && let Ok(mut reused) = self.reused.lock()
+        {
+            reused.insert(drv.clone());
+        }
         self.emit(ProgressEvent::Work(event));
-        for id in completed.into_iter().flatten() {
+        if let Some(drv) = completes {
+            self.finalize_checks(&drv);
+        }
+    }
+
+    fn finalize_checks(&self, drv: &str) {
+        for id in self.checks.get(drv).cloned().into_iter().flatten() {
             self.emit(ProgressEvent::CheckFinalized {
                 id,
                 outcome: Outcome::Passed,
@@ -246,6 +279,9 @@ pub struct ProgressSnapshot {
     pub cached: Option<usize>,
     pub to_fetch: Option<usize>,
     pub total: Option<usize>,
+    /// Builds running now, and builds waiting for a free build user.
+    pub running: usize,
+    pub waiting: usize,
 }
 
 /// Pure run-scoped reducer. It owns exactly-once check completion and
@@ -256,6 +292,7 @@ pub struct ProgressReducer {
     derivations: BTreeMap<String, DerivationWork>,
     work_known: bool,
     work_incomplete: bool,
+    activity: BTreeMap<u64, (usize, usize)>,
 }
 
 impl ProgressReducer {
@@ -270,6 +307,7 @@ impl ProgressReducer {
             derivations: BTreeMap::new(),
             work_known: !has_nix_checks,
             work_incomplete: false,
+            activity: BTreeMap::new(),
         }
     }
 
@@ -297,6 +335,17 @@ impl ProgressReducer {
                     self.work_known = true;
                 }
                 self.apply_work(event);
+            }
+            ProgressEvent::Activity {
+                source,
+                running,
+                waiting,
+            } => {
+                if running == 0 && waiting == 0 {
+                    self.activity.remove(&source);
+                } else {
+                    self.activity.insert(source, (running, waiting));
+                }
             }
         }
     }
@@ -446,6 +495,8 @@ impl ProgressReducer {
             cached,
             to_fetch,
             total,
+            running: self.activity.values().map(|level| level.0).sum(),
+            waiting: self.activity.values().map(|level| level.1).sum(),
         }
     }
 
@@ -597,18 +648,30 @@ fn format_progress_snapshot(snapshot: &ProgressSnapshot, width: usize) -> String
     let cached = metric(snapshot.cached);
     let to_fetch = metric(snapshot.to_fetch);
     let known = metric(snapshot.total);
+    // Machine load, shown only while builds run or wait for a build user.
+    let (running, waiting) = (snapshot.running, snapshot.waiting);
+    let load = if running + waiting > 0 {
+        format!(" \u{b7} running {running} \u{b7} waiting for user {waiting}")
+    } else {
+        String::new()
+    };
+    let short_load = if running + waiting > 0 {
+        format!(" r{running} w{waiting}")
+    } else {
+        String::new()
+    };
     let candidates = [
         format!(
-            "checks {complete}/{total} complete \u{b7} built {built} \u{b7} to confirm {to_confirm} \u{b7} to build {to_build} \u{b7} cached {cached} \u{b7} to fetch {to_fetch} \u{b7} known total {known}"
+            "checks {complete}/{total} complete \u{b7} built {built} \u{b7} to confirm {to_confirm} \u{b7} to build {to_build}{load} \u{b7} cached {cached} \u{b7} to fetch {to_fetch} \u{b7} known total {known}"
         ),
         format!(
-            "checks {complete}/{total} \u{b7} built {built} \u{b7} confirm {to_confirm} \u{b7} build {to_build} \u{b7} cached {cached} \u{b7} fetch {to_fetch} \u{b7} total {known}"
+            "checks {complete}/{total} \u{b7} built {built} \u{b7} confirm {to_confirm} \u{b7} build {to_build}{load} \u{b7} cached {cached} \u{b7} fetch {to_fetch} \u{b7} total {known}"
         ),
         format!(
-            "checks {complete}/{total} \u{b7} b{built} \u{b7} tc{to_confirm} \u{b7} tb{to_build} \u{b7} c{cached} \u{b7} tf{to_fetch} \u{b7} T{known}"
+            "checks {complete}/{total} \u{b7} b{built} \u{b7} tc{to_confirm} \u{b7} tb{to_build}{short_load} \u{b7} c{cached} \u{b7} tf{to_fetch} \u{b7} T{known}"
         ),
         format!(
-            "{complete}/{total} b{built} tc{to_confirm} tb{to_build} c{cached} tf{to_fetch} T{known}"
+            "{complete}/{total} b{built} tc{to_confirm} tb{to_build}{short_load} c{cached} tf{to_fetch} T{known}"
         ),
         format!("checks {complete}/{total}"),
         format!("{complete}/{total}"),
@@ -657,6 +720,7 @@ mod tests {
         ProgressSnapshot as Snapshot, format_progress_snapshot,
     };
     use crate::model::Outcome;
+    use std::collections::BTreeMap;
     use std::sync::mpsc;
 
     fn reducer(checks: usize) -> ProgressReducer {
@@ -794,6 +858,8 @@ mod tests {
                 cached: Some(0),
                 to_fetch: Some(0),
                 total: Some(1),
+                running: 0,
+                waiting: 0,
             }
         );
     }
@@ -1186,6 +1252,8 @@ mod tests {
             cached: Some(16),
             to_fetch: Some(2),
             total: Some(30),
+            running: 0,
+            waiting: 0,
         };
         let full = format_progress_snapshot(&snapshot, 200);
         assert_eq!(
@@ -1282,5 +1350,59 @@ mod tests {
         derivation(&mut reducer, DerivationEvent::NeedsBuild { drv });
         let snapshot = reducer.snapshot();
         assert_eq!((snapshot.cached, snapshot.to_build), (Some(1), Some(0)));
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-PROGRESS-046"))]
+    fn reused_derivations_complete_their_checks_before_any_build_ends() {
+        let (sender, receiver) = mpsc::channel();
+        let sink = ProgressSink::new(sender, true);
+        let drv = |i: usize| format!("/nix/store/{i:05}.drv");
+        let reused = 300;
+        // The first hundred reuse reports arrive before the check mapping exists.
+        for i in 0..100 {
+            sink.work(DerivationEvent::StoreReused { drv: drv(i) });
+        }
+        let checks = (0..=reused)
+            .map(|i| (drv(i), vec![format!("check-{i}")]))
+            .collect();
+        let mapped = sink.clone().with_metadata(checks, BTreeMap::new());
+        for i in 100..reused {
+            mapped.work(DerivationEvent::StoreReused { drv: drv(i) });
+        }
+        // One build is blocked and never ends.
+        mapped.work(DerivationEvent::BuildStarted { drv: drv(reused) });
+        let mut reducer = reducer(reused + 1);
+        for event in receiver.try_iter() {
+            reducer.apply(event);
+        }
+        let snapshot = reducer.snapshot();
+        assert_eq!(snapshot.checks_complete, reused);
+        assert_eq!(snapshot.cached, Some(reused));
+        assert_eq!(snapshot.built, Some(0));
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-PROGRESS-048"))]
+    fn load_levels_add_up_across_clients_and_show_only_when_nonzero() {
+        let mut reducer = reducer(10);
+        let level = |source, running, waiting| ProgressEvent::Activity {
+            source,
+            running,
+            waiting,
+        };
+        reducer.apply(level(1, 4, 9));
+        reducer.apply(level(2, 3, 0));
+        let snapshot = reducer.snapshot();
+        assert_eq!((snapshot.running, snapshot.waiting), (7, 9));
+        let line = format_progress_snapshot(&snapshot, 400);
+        assert!(
+            line.contains("running 7 \u{b7} waiting for user 9"),
+            "{line}"
+        );
+        reducer.apply(level(1, 0, 0));
+        reducer.apply(level(2, 0, 0));
+        let line = format_progress_snapshot(&reducer.snapshot(), 400);
+        assert!(!line.contains("running"), "{line}");
     }
 }

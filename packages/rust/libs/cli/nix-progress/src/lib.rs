@@ -2,7 +2,7 @@
 
 use bloomery_check_support::progress::{DerivationEvent, ProgressEvent, ProgressSink, TestTiming};
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 const BUILD_ACTIVITY: u64 = 105;
@@ -11,6 +11,13 @@ const COPY_PATH_ACTIVITY: u64 = 100;
 const BUILD_LOG_LINE: u64 = 101;
 const MAX_TEST_BYTES: usize = 64 * 1024;
 const BUILD_RESULT: u64 = 110;
+/// Nix 3.25 reports the same result as the `nix.build.result` payload of a
+/// tracing record of this type, which also carries other events.
+const TRACE_RESULT: u64 = 10114;
+const BUILD_RESULT_KEY: &str = "nix.build.result";
+/// A build held back because no build user is free.
+const BUILD_WAITING_ACTIVITY: u64 = 111;
+static NEXT_SOURCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 const MAX_RECORD_BYTES: usize = 1 << 20;
 
 /// Structured activity kinds that carry no derivation realization work. A
@@ -124,6 +131,10 @@ struct CollectorState {
     /// results can be attributed without re-parsing prose.
     activity_work: BTreeMap<u64, String>,
     saw_activity: bool,
+    /// Identifies this client in activity levels; clients add up.
+    source: u64,
+    waiting: BTreeSet<u64>,
+    reported: (usize, usize),
     incomplete: bool,
     incomplete_reported: bool,
     defer_substitutions: bool,
@@ -141,6 +152,9 @@ impl NixProgressCollector {
                 assigned: BTreeMap::new(),
                 activity_work: BTreeMap::new(),
                 saw_activity: false,
+                source: NEXT_SOURCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+                waiting: BTreeSet::new(),
+                reported: (0, 0),
                 incomplete: false,
                 incomplete_reported: false,
                 defer_substitutions: false,
@@ -201,6 +215,9 @@ impl NixProgressCollector {
                 // Stop records alone do not establish success, and message or
                 // phase records carry no work information.
                 "stop" => {
+                    if let Some(id) = record.id {
+                        state.waiting.remove(&id);
+                    }
                     if let Some(id) = record.id
                         && let Some(drv) = state.activity_work.get(&id)
                         && matches!(state.starts.get(drv), Some((Some(build_id), _)) if *build_id == id)
@@ -213,6 +230,7 @@ impl NixProgressCollector {
                 _ => mark_incomplete(&mut state),
             }
         }
+        report_activity(&mut state);
     }
 
     pub fn finish_success(&self) {
@@ -299,6 +317,11 @@ fn observe_start(state: &mut CollectorState, record: NixRecord) {
                 drv,
                 outstanding: 1,
             });
+        }
+        Some(BUILD_WAITING_ACTIVITY) => {
+            if let Some(id) = record.id {
+                state.waiting.insert(id);
+            }
         }
         Some(kind) if IGNORED_ACTIVITY_TYPES.contains(&kind) => {}
         _ => mark_incomplete(state),
@@ -395,10 +418,20 @@ fn observe_result(state: &mut CollectorState, record: NixRecord) {
         observe_log_line(state, &record);
         return;
     }
-    if record.kind != Some(BUILD_RESULT) {
-        return;
-    }
-    let Some(payload) = record.payload else {
+    let payload = match record.kind {
+        Some(BUILD_RESULT) => record.payload,
+        // Other events of this type (such as HTTP answers) are not build results.
+        Some(TRACE_RESULT) => match record
+            .payload
+            .as_ref()
+            .and_then(|p| p.get(BUILD_RESULT_KEY))
+        {
+            Some(result) => Some(result.clone()),
+            None => return,
+        },
+        _ => return,
+    };
+    let Some(payload) = payload else {
         mark_incomplete(state);
         return;
     };
@@ -441,10 +474,13 @@ fn observe_result(state: &mut CollectorState, record: NixRecord) {
 /// successful build, substitution, or store reuse it describes.
 fn result_derivation(state: &CollectorState, payload: &Value, id: Option<u64>) -> Option<String> {
     if let Some(drv) = payload_drv_path(payload) {
-        return Some(drv);
+        return Some(qualified(state, &drv));
     }
     if let Some(path) = payload.get("path").and_then(Value::as_str)
-        && let Some(drv) = state.output_to_drv.get(path)
+        && let Some(drv) = state
+            .output_to_drv
+            .get(path)
+            .or_else(|| state.output_to_drv.get(&qualified(state, path)))
     {
         return Some(drv.clone());
     }
@@ -467,6 +503,35 @@ fn payload_drv_path(payload: &Value) -> Option<String> {
     }
 }
 
+/// Nix 3.25 names store paths in results without the store directory; the
+/// directory is taken from any path seen so far.
+fn qualified(state: &CollectorState, path: &str) -> String {
+    if path.starts_with('/') || state.starts.contains_key(path) || state.assigned.contains_key(path)
+    {
+        return path.to_owned();
+    }
+    let known = state
+        .starts
+        .keys()
+        .chain(state.assigned.keys())
+        .chain(state.output_to_drv.values())
+        .find_map(|known| known.rsplit_once('/').map(|(dir, _)| dir));
+    format!("{}/{path}", known.unwrap_or("/nix/store"))
+}
+
+/// Publish this client's running and waiting build counts when they change.
+fn report_activity(state: &mut CollectorState) {
+    let level = (state.starts.len(), state.waiting.len());
+    if level != state.reported {
+        state.reported = level;
+        state.sink.emit(ProgressEvent::Activity {
+            source: state.source,
+            running: level.0,
+            waiting: level.1,
+        });
+    }
+}
+
 fn mark_incomplete(state: &mut CollectorState) {
     state.incomplete = true;
     if !state.incomplete_reported {
@@ -485,6 +550,9 @@ fn finish(state: &mut CollectorState, outcome: Finish) {
     if !state.sink.collects_activity() {
         return;
     }
+    state.starts.clear();
+    state.waiting.clear();
+    report_activity(state);
     if state.incomplete || state.parser.has_pending() || !state.deferred_substitutions.is_empty() {
         if !state.incomplete_reported {
             state.incomplete_reported = true;
@@ -603,7 +671,7 @@ mod tests {
         )]));
         assert!(!collector.needs_output_metadata());
         collector.finish_success();
-        let events = events.try_iter().collect::<Vec<_>>();
+        let events = collected(&events);
         assert!(
             events.contains(&ProgressEvent::Work(DerivationEvent::SubstituteSucceeded {
                 drv: "/nix/store/dependency.drv".to_owned()
@@ -661,7 +729,10 @@ mod tests {
     fn collected(receiver: &Receiver<ProgressEvent>) -> Vec<ProgressEvent> {
         let mut events = Vec::new();
         while let Ok(event) = receiver.try_recv() {
-            events.push(event);
+            // Load levels are checked by their own test.
+            if !matches!(event, ProgressEvent::Activity { .. }) {
+                events.push(event);
+            }
         }
         events
     }
@@ -955,5 +1026,65 @@ mod tests {
     fn assigned_work_is_equatable() {
         assert_eq!(AssignedWork::Build, AssignedWork::Build);
         assert_ne!(AssignedWork::Build, AssignedWork::Substitute);
+    }
+
+    fn nix_start(id: u64, kind: u64, fields: &str, text: &str) -> String {
+        format!(
+            "@nix {{\"action\":\"start\",\"fields\":[{fields}],\"id\":{id},\"level\":1,\"parent\":0,\"text\":\"{text}\",\"type\":{kind}}}\n"
+        )
+    }
+
+    /// Nix 3.25 form: a type 10114 record, the result under `nix.build.result`
+    /// and a store path without the store directory.
+    fn trace_result(drv: &str, status: &str, success: bool) -> String {
+        format!(
+            "@nix {{\"action\":\"result\",\"id\":0,\"payload\":{{\"nix.build.result\":{{\"builtOutputs\":{{}},\"path\":{{\"drvPath\":\"{drv}\",\"outputs\":[\"*\"]}},\"startTime\":0,\"status\":\"{status}\",\"stopTime\":0,\"success\":{success},\"timesBuilt\":0}}}},\"sid\":\"s\",\"type\":10114}}\n"
+        )
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-PROGRESS-047"))]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-PROGRESS-048"))]
+    fn nix_3_25_results_count_while_the_batch_is_open() {
+        use bloomery_check_support::progress::ProgressReducer;
+        let (sink, receiver) = sink();
+        let collector = NixProgressCollector::new(sink);
+        let mut log = String::new();
+        for i in 0..50 {
+            let drv = format!("\"/nix/store/h{i}-unit{i}.drv\"");
+            log += &nix_start(100 + i, 105, &drv, "building");
+        }
+        // Seven more builds wait for a build user.
+        for i in 0..7 {
+            log += &nix_start(900 + i, 111, "", "waiting for a free build user ID");
+        }
+        // Thirty builds succeed; five other derivations are found valid.
+        for i in 0..30 {
+            log += &trace_result(&format!("h{i}-unit{i}.drv"), "Built", true);
+        }
+        for i in 60..65 {
+            log += &trace_result(&format!("h{i}-unit{i}.drv"), "AlreadyValid", true);
+        }
+        // Other records of the same type are not build results.
+        log += "@nix {\"action\":\"result\",\"id\":5,\"payload\":{\"error.message\":\"HTTP error 404\",\"error.type\":\"404\"},\"type\":10114}\n";
+        log += &trace_result("h70-unit70.drv", "NoSubstituters", false);
+        // The batch stays open: no finish call.
+        collector.consume(log.as_bytes());
+        let mut reducer = ProgressReducer::new(70, true);
+        let events = receiver.try_iter().collect::<Vec<_>>();
+        assert!(!events.contains(&ProgressEvent::DerivationMetricsIncomplete));
+        for event in events {
+            reducer.apply(event);
+        }
+        let snapshot = reducer.snapshot();
+        assert_eq!(snapshot.built, Some(30));
+        assert_eq!(snapshot.cached, Some(5));
+        assert_eq!((snapshot.running, snapshot.waiting), (20, 7));
+        // A stopped waiting activity leaves the count.
+        collector.consume(b"@nix {\"action\":\"stop\",\"id\":900}\n");
+        for event in receiver.try_iter() {
+            reducer.apply(event);
+        }
+        assert_eq!(reducer.snapshot().waiting, 6);
     }
 }

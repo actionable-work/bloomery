@@ -108,12 +108,21 @@ fn format_counts(update: &PlainUpdate) -> String {
         ((100 * done + total / 2) / total).min(99)
     };
     let count = |n: Option<usize>| n.map_or_else(|| "?".to_owned(), |n| n.to_string());
+    let load = |label: &str, n: usize| {
+        if n > 0 {
+            format!(" · {n} {label}")
+        } else {
+            String::new()
+        }
+    };
     format!(
-        " · {done}/{total} checks ({percent}%) · {} failed · {} built · {} to confirm · {} to build",
+        " · {done}/{total} checks ({percent}%) · {} failed · {} built · {} to confirm · {} to build{}{}",
         update.failed,
         count(snapshot.built),
         count(snapshot.to_confirm),
-        count(snapshot.to_build)
+        count(snapshot.to_build),
+        load("running", snapshot.running),
+        load("waiting for user", snapshot.waiting)
     )
 }
 

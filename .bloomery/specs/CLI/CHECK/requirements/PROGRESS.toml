@@ -450,3 +450,24 @@ title = "Plain progress counts built work"
 manual = false
 design = "design/progress.md#plain-progress"
 ears = { type = "ubiquitous", system = "bloomery check", action = "show built, to confirm and to build derivation counts in every plain progress line, including the last" }
+
+[[requirements]]
+id = "CLI-CHECK-PROGRESS-046"
+title = "Reused outputs complete their checks"
+manual = false
+design = "design/progress.md#derivation-metrics"
+ears = { type = "event", trigger = "Nix reports that a derivation's outputs are already valid", system = "bloomery check", action = "complete every check mapped to that derivation at once, including reuse reported before the mapping existed" }
+
+[[requirements]]
+id = "CLI-CHECK-PROGRESS-047"
+title = "Read both Nix build result forms"
+manual = false
+design = "design/progress.md#derivation-metrics"
+ears = { type = "event", trigger = "Nix reports a build result as a result record of type 110 or as the nix.build.result payload of a type 10114 record", system = "bloomery check", action = "count it as one built, substituted or reused derivation while the batch is still running" }
+
+[[requirements]]
+id = "CLI-CHECK-PROGRESS-048"
+title = "Show running and waiting builds"
+manual = false
+design = "design/progress.md#plain-progress"
+ears = { type = "state", state = "builds are running or waiting for a free build user", system = "bloomery check", action = "show the running count and the waiting-for-user count in the progress line, separately from to confirm and to build" }
