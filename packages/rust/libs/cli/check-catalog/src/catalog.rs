@@ -2,9 +2,10 @@ mod logged;
 mod waves;
 use bloomery_check_support::client::PushBudget;
 use bloomery_check_support::interrupt::{CancellationToken, InterruptFlag};
-use bloomery_check_support::model::{Notice, valid_system_name};
-use bloomery_check_support::private_file::{private_open_options, restrict_to_owner};
+use bloomery_check_support::model::{LEGACY_CHECK_ATTRIBUTE, Notice, valid_system_name};
+use bloomery_check_support::private_file::private_open_options;
 use bloomery_check_support::progress::ProgressSink;
+use bloomery_check_support::task_log::open_private_log;
 use bloomery_daemon_client::Leases;
 use bloomery_daemon_client::protocol::EvalKind;
 pub use bloomery_nix::log_messages;
@@ -12,26 +13,23 @@ use bloomery_nix::{
     batch_build_args, eval_base_args, format_args, formatter_build_args, group_output_paths,
     metadata_args, nix_start_error, status_text, valid_derivation_path, validity_args,
 };
+use bloomery_nix_evaluation::snapshot::Source;
 use bloomery_nix_progress::NixProgressCollector;
 pub use bloomery_nix_progress::{BuilderOutput, builder_output};
 #[cfg(test)]
 use logged::drain_progress_stderr;
-use logged::open_private_log;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::Path;
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Output};
 use std::thread;
-use std::time::Duration;
 
 mod cutoff;
 mod ifd;
 mod input;
-
-const LEGACY_CHECK_ATTRIBUTE: &str = "bloomery:check";
 
 /// Flake check attribute of the native treefmt formatting check.
 pub const TREEFMT_CHECK_ATTRIBUTE: &str = "core:treefmt-check";
@@ -41,30 +39,7 @@ pub fn nix_check_id(system: &str, attribute: &str) -> String {
     format!("nix:{system}:{attribute}")
 }
 
-pub fn uncached_notice(system: &str, record: &str) -> Notice {
-    Notice {
-        code: "UncachedBloomeryRecord".into(),
-        message: format!(
-            "Reading the {system} {record} without the Nix evaluation cache can slow planning. Re-export bloomeryStrictCatalog, bloomeryStrictPlan and bloomeryExemptPlan from the Bloomery flake outputs."
-        ),
-    }
-}
-
-/// Notice that a system's legacy recursive check output was excluded.
-pub fn legacy_check_notice(system: &str) -> Notice {
-    Notice {
-        code: "LegacyRecursiveCheckExcluded".to_owned(),
-        message: format!(
-            "excluded legacy recursive check output for {system}: {LEGACY_CHECK_ATTRIBUTE}"
-        ),
-    }
-}
-
-/// Order notices by message and drop exact repeats.
-pub fn normalize_notices(notices: &mut Vec<Notice>) {
-    notices.sort_by(|left, right| left.message.cmp(&right.message));
-    notices.dedup_by(|left, right| left.code == right.code && left.message == right.message);
-}
+pub use bloomery_check_support::model::{legacy_check_notice, normalize_notices, uncached_notice};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NixTaskResult<T> {
@@ -238,6 +213,14 @@ pub trait NixBackend: Send + Sync {
     fn wait_ms(&self) -> BTreeMap<String, u64> {
         BTreeMap::new()
     }
+    /// Why the workspace no longer matches what evaluation read.
+    fn source_edited(&self, _ignored: &[&str]) -> Option<String> {
+        None
+    }
+    /// Why the workspace was evaluated in place instead of from a snapshot.
+    fn source_notice(&self) -> Option<String> {
+        None
+    }
     fn evaluation_policy(&self, _root: &Path) -> Option<&bloomery_model::config::EvaluationPolicy> {
         None
     }
@@ -386,6 +369,7 @@ pub struct NixCli {
     cores: std::sync::Arc<std::sync::OnceLock<usize>>,
     store_executable: OsString,
     leases: Leases,
+    source: Source,
 }
 
 impl Default for NixCli {
@@ -397,6 +381,7 @@ impl Default for NixCli {
             leases: Leases::default(),
             ifd: Default::default(),
             cores: Default::default(),
+            source: Default::default(),
         }
     }
 }
@@ -440,7 +425,29 @@ impl NixCli {
             leases: Leases::default(),
             ifd: Default::default(),
             cores: Default::default(),
+            source: Default::default(),
         }
+    }
+
+    /// Evaluate flake attributes from a snapshot of the workspace, so that
+    /// Nix caches records for any directory.
+    pub fn with_source_snapshots(mut self) -> Self {
+        self.source = Source::in_user_cache();
+        self
+    }
+
+    /// Apply the import-from-derivation policy and record cache to a flake read.
+    fn guard_read<'a>(
+        &self,
+        command: &'a mut Command,
+        root: &Path,
+        allowed: bool,
+    ) -> &'a mut Command {
+        guard_in(
+            command,
+            allowed || self.ifd.for_root(root).workspace,
+            self.source.records(&self.executable, root).as_ref(),
+        )
     }
 
     /// Admit every batched build through `leases`.
@@ -455,12 +462,13 @@ impl NixCli {
         args: &[OsString],
         operation: &str,
     ) -> Result<Output, String> {
-        let mut command = input::command(&self.executable, args)?;
-        if args
+        let flake = args
             .iter()
-            .any(|arg| arg.to_string_lossy().starts_with(".#"))
-        {
-            guard(&mut command, self.ifd.for_root(root).workspace);
+            .any(|arg| arg.to_string_lossy().starts_with(".#"));
+        let args = self.source.installables(&self.executable, root, args);
+        let mut command = input::command(&self.executable, &args)?;
+        if flake {
+            self.guard_read(&mut command, root, false);
         }
         command
             .current_dir(root)
@@ -500,6 +508,10 @@ impl NixCli {
             target,
             (!workspace).then_some(record.output),
             |args| self.run_catalog_output(root, args, record.operation),
+            |stderr| {
+                self.source
+                    .forget(&self.executable, root, workspace, stderr)
+            },
         )?;
         if !output.status.success() {
             if missing_flake_attribute(&output.stderr) {
@@ -507,6 +519,8 @@ impl NixCli {
             }
             return Err(record_failure(record.operation, &output, old));
         }
+        self.source
+            .keep(&self.executable, record.output, &output.stdout);
         Ok(Some((parse_record(&output.stdout, record.field)?, old)))
     }
 
@@ -613,6 +627,14 @@ fn profile_output(command: &mut Command, cancel: &CancellationToken) -> Result<V
 impl NixBackend for NixCli {
     fn wait_ms(&self) -> BTreeMap<String, u64> {
         self.leases.wait_ms()
+    }
+
+    fn source_edited(&self, ignored: &[&str]) -> Option<String> {
+        self.source.edited(ignored)
+    }
+
+    fn source_notice(&self) -> Option<String> {
+        self.source.notice()
     }
 
     fn evaluation_policy(&self, root: &Path) -> Option<&bloomery_model::config::EvaluationPolicy> {
@@ -729,29 +751,7 @@ impl NixBackend for NixCli {
         if !output.status.success() {
             return Err(format!("confirmation failed for {id} {selector}"));
         }
-        let mut rows = Vec::new();
-        for line in String::from_utf8_lossy(&output.stderr).lines() {
-            let Some(json) = line.strip_prefix("@nix ") else {
-                continue;
-            };
-            let Ok(event) = serde_json::from_str::<serde_json::Value>(json) else {
-                continue;
-            };
-            if event["type"] != 101 {
-                continue;
-            }
-            let Some((tag, payload)) = event["fields"][0].as_str().and_then(|s| s.split_once(' '))
-            else {
-                continue;
-            };
-            if matches!(tag, "@bloomery-test" | "@bloomery-test-binary") {
-                rows.push(
-                    bloomery_nix_progress::parse_test(payload, tag.ends_with("-binary"))
-                        .ok_or("malformed replay timing")?,
-                );
-            }
-        }
-        Ok(rows)
+        bloomery_nix_progress::replay_timings(&output.stderr)
     }
     fn nix_version(&self, root: &Path, cancel: &CancellationToken) -> Result<Vec<u8>, String> {
         profile_output(
@@ -781,10 +781,12 @@ impl NixBackend for NixCli {
                 let _cleanup = ProfileStats(stats);
                 let mut args = projection_args(system, names, baseline);
                 let _projection = input::projection(&mut args)?;
+                let args = self.source.installables(&self.executable, root, &args);
                 let output = profile_output(
-                    guard(
+                    self.guard_read(
                         Command::new(&self.executable).current_dir(root).args(args),
-                        allowed || self.ifd.for_root(root).workspace,
+                        root,
+                        allowed,
                     )
                     .arg("--no-eval-cache")
                     .env("NIX_SHOW_STATS", "1")
@@ -903,6 +905,8 @@ impl NixBackend for NixCli {
         log_path: &Path,
         cancellation: CancellationToken,
     ) -> NixTaskResult<()> {
+        // Planning reads what the formatter leaves.
+        self.source.invalidate();
         match formatter {
             Some(formatter) => self.run_recorded_formatter(root, formatter, log_path, cancellation),
             None => self.run_logged_command(LoggedCommand {
@@ -942,8 +946,27 @@ impl NixBackend for NixCli {
                 (self.leases.eval(EvalKind::Planner, &canceled)).ok_or("planning canceled")?;
             self.evaluate_plan(root, system, request.attributes, args, operation, allowed)
         };
-        let mut planned = ifd::plan(system, request, format_check.is_some(), policy, evaluate)?;
+        // The catalog shares the database a stale plan entry is dropped with.
+        let forgot = std::cell::Cell::new(false);
+        let forget = |allowed: bool, stderr: &[u8]| {
+            let allowed = allowed || policy.workspace;
+            let dropped = self.source.forget(&self.executable, root, allowed, stderr);
+            forgot.set(forgot.get() || dropped);
+            dropped
+        };
+        let mut planned = ifd::plan(
+            system,
+            request,
+            format_check.is_some(),
+            policy,
+            evaluate,
+            forget,
+        )?;
         planned.plans.extend(format_check);
+        if forgot.get() {
+            // Record it again now, so the next run is served from the cache.
+            self.read_record(root, system, &CATALOG_RECORD)?;
+        }
         self.with_metadata(root, planned)
     }
 
@@ -1076,10 +1099,23 @@ impl NixCli {
         allowed: bool,
     ) -> Result<Output, String> {
         let mut command = Command::new(&self.executable);
-        guard(
-            command.args(args).current_dir(root),
-            allowed || self.ifd.for_root(root).workspace,
-        );
+        let args = self.source.installables(&self.executable, root, args);
+        self.guard_read(command.args(args).current_dir(root), root, allowed);
+        let output = self.run_plan(&mut command, system, attributes, operation)?;
+        if operation == PLAN_RECORD.operation && output.status.success() {
+            let label = if allowed { "exempt-plan" } else { "plan" };
+            self.source.keep(&self.executable, label, &output.stdout);
+        }
+        Ok(output)
+    }
+
+    fn run_plan(
+        &self,
+        command: &mut Command,
+        system: &str,
+        attributes: &BTreeSet<String>,
+        operation: &str,
+    ) -> Result<Output, String> {
         let Some((listener, cancel)) = &self.stream else {
             return command.output().map_err(|e| nix_start_error(operation, e));
         };
@@ -1087,7 +1123,7 @@ impl NixCli {
         let selected = attributes.clone();
         let system = system.to_owned();
         bloomery_nix::plan_output(
-            &mut command,
+            command,
             operation == PLAN_RECORD.operation,
             || cancel.is_canceled(),
             move |name, entry| {
@@ -1237,7 +1273,7 @@ fn record_failure(operation: &str, output: &Output, old: bool) -> String {
 }
 
 use bloomery_nix_evaluation::{
-    diagnostic, guard, missing_flake_attribute, parse_record, record_output, string_list,
+    diagnostic, guard_in, missing_flake_attribute, parse_record, record_output, string_list,
 };
 
 fn parse_recorded_catalog(value: &Value, uncached: bool) -> Result<SystemCatalog, String> {
@@ -1296,52 +1332,64 @@ fn parse_recorded_catalog(value: &Value, uncached: bool) -> Result<SystemCatalog
     })
 }
 
+/// Decode the Rust health source projection.
 fn parse_health_sources(value: &Value) -> Result<Vec<bloomery_check::HealthSourceCrate>, String> {
     let object = value
         .as_object()
         .ok_or_else(|| "Nix Rust health source projection is not an object".to_owned())?;
-    let mut crates = Vec::with_capacity(object.len());
-    for (name, entry) in object {
-        let manifest_path = entry
-            .get("manifest_path")
-            .and_then(Value::as_str)
-            .ok_or_else(|| format!("health crate '{name}' has no manifest_path"))?;
-        let targets =
-            entry
-                .get("targets")
-                .and_then(Value::as_array)
-                .ok_or_else(|| format!("health crate '{name}' has no target list"))?
-                .iter()
-                .map(|target| {
-                    let kind = target.get("kind").and_then(Value::as_str).ok_or_else(|| {
-                        format!("health crate '{name}' has a target without kind")
-                    })?;
-                    let path = target.get("path").and_then(Value::as_str).ok_or_else(|| {
-                        format!("health crate '{name}' has a target without path")
-                    })?;
-                    if Path::new(path).is_absolute() || Path::new(manifest_path).is_absolute() {
-                        return Err(format!(
-                            "health crate '{name}' contains an absolute source path"
-                        ));
-                    }
-                    Ok(bloomery_check::HealthTarget {
-                        kind: kind.to_owned(),
-                        path: path.to_owned(),
-                    })
-                })
-                .collect::<Result<Vec<_>, String>>()?;
-        crates.push(bloomery_check::HealthSourceCrate {
-            name: entry
-                .get("name")
-                .and_then(Value::as_str)
-                .unwrap_or(name)
-                .to_owned(),
-            manifest_path: manifest_path.to_owned(),
-            targets,
-        });
-    }
+    let mut crates = object
+        .iter()
+        .map(|(name, entry)| health_source(name, entry))
+        .collect::<Result<Vec<_>, _>>()?;
     crates.sort_by(|left, right| left.manifest_path.cmp(&right.manifest_path));
     Ok(crates)
+}
+
+fn health_source(name: &str, entry: &Value) -> Result<bloomery_check::HealthSourceCrate, String> {
+    let manifest_path = entry
+        .get("manifest_path")
+        .and_then(Value::as_str)
+        .ok_or_else(|| format!("health crate '{name}' has no manifest_path"))?;
+    let targets = entry
+        .get("targets")
+        .and_then(Value::as_array)
+        .ok_or_else(|| format!("health crate '{name}' has no target list"))?
+        .iter()
+        .map(|target| health_target(name, manifest_path, target))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(bloomery_check::HealthSourceCrate {
+        name: entry
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or(name)
+            .to_owned(),
+        manifest_path: manifest_path.to_owned(),
+        targets,
+    })
+}
+
+fn health_target(
+    name: &str,
+    manifest_path: &str,
+    target: &Value,
+) -> Result<bloomery_check::HealthTarget, String> {
+    let field = |key: &str| {
+        target
+            .get(key)
+            .and_then(Value::as_str)
+            .ok_or_else(|| format!("health crate '{name}' has a target without {key}"))
+    };
+    let (kind, path) = (field("kind")?, field("path")?);
+    let absolute = |path: &str| Path::new(path).is_absolute();
+    if absolute(path) || absolute(manifest_path) {
+        return Err(format!(
+            "health crate '{name}' contains an absolute source path"
+        ));
+    }
+    Ok(bloomery_check::HealthTarget {
+        kind: kind.to_owned(),
+        path: path.to_owned(),
+    })
 }
 
 /// Rust health sources from a recorded catalog, otherwise from the flake's

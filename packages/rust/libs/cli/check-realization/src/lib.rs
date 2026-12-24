@@ -1,4 +1,5 @@
 //! Admit selected derivations while the formatter-approved plan is evaluated.
+pub mod edits;
 mod priority;
 
 use bloomery_check_catalog::catalog::{BatchOptions, BatchRealization, CheckPlan, NixBackend};

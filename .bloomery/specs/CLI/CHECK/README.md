@@ -59,6 +59,7 @@ without specification passes.
 - [Failure summaries and diagnostics](design/diagnostics.md)
 - [Retained runs and seekable details](design/details.md)
 - [Nix orchestration and integration removal](design/workspace-check.md)
+- [Source snapshots](design/snapshot.md)
 - [Hermetic Nix boundary tests](design/testing.md)
 - [Code health scores and baseline snapshots](design/code-health.md)
 - [Inline Clippy suppression policy](design/clippy-suppressions.md)

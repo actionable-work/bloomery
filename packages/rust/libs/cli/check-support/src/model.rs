@@ -415,6 +415,33 @@ pub fn evaluation_finding(
     Some(failure)
 }
 
+pub const LEGACY_CHECK_ATTRIBUTE: &str = "bloomery:check";
+
+pub fn uncached_notice(system: &str, record: &str) -> Notice {
+    Notice {
+        code: "UncachedBloomeryRecord".into(),
+        message: format!(
+            "Reading the {system} {record} without the Nix evaluation cache can slow planning. Re-export bloomeryStrictCatalog, bloomeryStrictPlan and bloomeryExemptPlan from the Bloomery flake outputs."
+        ),
+    }
+}
+
+/// Notice that a system's legacy recursive check output was excluded.
+pub fn legacy_check_notice(system: &str) -> Notice {
+    Notice {
+        code: "LegacyRecursiveCheckExcluded".to_owned(),
+        message: format!(
+            "excluded legacy recursive check output for {system}: {LEGACY_CHECK_ATTRIBUTE}"
+        ),
+    }
+}
+
+/// Order notices by message and drop exact repeats.
+pub fn normalize_notices(notices: &mut Vec<Notice>) {
+    notices.sort_by(|left, right| left.message.cmp(&right.message));
+    notices.dedup_by(|left, right| left.code == right.code && left.message == right.message);
+}
+
 pub const EVALUATION_SUMMARY: &str = ".bloomery/eval-cost-summary.toml";
 
 pub fn finding(check: &str, code: &str, subject: &str, message: String) -> FailureDraft {
