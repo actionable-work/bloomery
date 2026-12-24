@@ -65,7 +65,8 @@ Keep large projections in hash-pinned local files so pure evaluation measures
 the entire selection without placing it in arguments or environment variables.
 
 `bloomery check` reads each selected system's check catalog once per run,
-before formatting or planning, to validate selectors. When the flake exposes
+before formatting or planning, to validate selectors. Flake reads use a
+[source snapshot](snapshot.md) of the workspace. When the flake exposes
 [`bloomeryCatalog.<system>`](../../../NIXLIB/FLAKE/design/output-contract.md#check-catalog),
 read it with `nix derivation show` of that flake attribute. Use the distinct cached
 `bloomeryStrictCatalog` attribute when the workspace guard is enabled. When Nix reports that the flake does not provide

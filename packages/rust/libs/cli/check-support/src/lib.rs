@@ -4,6 +4,7 @@ pub use bloomery_check_scheduler::interrupt;
 pub mod model;
 pub mod private_file;
 pub mod progress;
+pub mod task_log;
 pub use bloomery_check_scheduler::scheduler;
 pub mod validation;
 

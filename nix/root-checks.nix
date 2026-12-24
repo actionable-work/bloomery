@@ -57,6 +57,18 @@ in
     cli = self.apps.${system}."bloomery:dev".program;
     treefmtNix = self.inputs.treefmt-nix;
   })
+  // lib.optionalAttrs (system == "x86_64-linux") (let
+    snapshot = file:
+      import file {
+        inherit pkgs;
+        cli = self.apps.${system}."bloomery:dev".program;
+      };
+  in {
+    "planning:snapshot-checkout" = snapshot ./checks/source-snapshot/checkout.nix;
+    "planning:snapshot-reuse" = snapshot ./checks/source-snapshot/reuse.nix;
+    "planning:snapshot-source" = snapshot ./checks/source-snapshot/source.nix;
+    "planning:snapshot-safety" = snapshot ./checks/source-snapshot/safety.nix;
+  })
   // lib.optionalAttrs (system == "x86_64-linux") {
     "planning:scan-work" = import ./checks/scan-work.nix {
       inherit pkgs;

@@ -110,6 +110,7 @@ fn execute(
     complete_check_run(context, prepared, execution)
 }
 
+use bloomery_check_realization::edits::Edits;
 use bloomery_check_selection::cutoff::Cutoff;
 
 struct PreparedCheckRun {
@@ -593,6 +594,9 @@ fn assemble_completed_record(
         );
     }
     link_blocked_traceability(&mut results.outcomes, &failures);
+    notices.extend(bloomery_check_realization::edits::snapshot_notice(
+        context.backend,
+    ));
     let record = RunRecord {
         id: prepared.allocation.id.clone(),
         root: prepared.store.root().to_string_lossy().into_owned(),
@@ -1363,6 +1367,8 @@ fn execute_selected(
     reduction.batch_canceled |= reduction.batch.canceled;
     budget_notices.append(&mut reduction.batch.notices);
     let mut operational_error = reduction.batch.operational_error.clone();
+    // Judge the edit before Bloomery writes any summary of its own.
+    let edits = Edits::since_planning(backend, selected, args.init_eval_costs);
     publish_valid_checks(plans.values(), &valid, &sink);
     apply_initial_states(
         root,
@@ -1439,12 +1445,8 @@ fn execute_selected(
             }
         }
     }
-    for finding in findings {
-        if outcomes.contains_key(&finding.check) {
-            set_outcome(&mut outcomes, &finding.check, Outcome::Failed);
-        }
-        failures.push(finding);
-    }
+    fail_findings(findings, &mut outcomes, &mut failures);
+    edits.discard(&mut outcomes, &mut operational_error);
     finalize_selected_outcomes(selected, &mut outcomes, &sink, &event_receiver, progress);
 
     let stored = allocation.retain_test_timings(&rows);
@@ -1457,6 +1459,19 @@ fn execute_selected(
         operational_error,
         health_report,
     })
+}
+
+fn fail_findings(
+    findings: Vec<FailureDraft>,
+    outcomes: &mut BTreeMap<String, CheckRecord>,
+    failures: &mut Vec<FailureDraft>,
+) {
+    for finding in findings {
+        if outcomes.contains_key(&finding.check) {
+            set_outcome(outcomes, &finding.check, Outcome::Failed);
+        }
+        failures.push(finding);
+    }
 }
 
 fn finalize_selected_outcomes<W: Write>(

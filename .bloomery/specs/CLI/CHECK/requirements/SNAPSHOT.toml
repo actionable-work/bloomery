@@ -1,0 +1,176 @@
+group = "SNAPSHOT"
+
+[[requirements]]
+id = "CLI-CHECK-SNAPSHOT-001"
+title = "Unchanged content is not evaluated again"
+manual = false
+design = "design/snapshot.md#source-snapshots"
+
+[requirements.ears]
+type = "event"
+trigger = "a check follows one of the same content in the same directory, another workspace or a dirty checkout"
+system = "bloomery check"
+action = "read its flake records without evaluating the flake"
+
+[[requirements]]
+id = "CLI-CHECK-SNAPSHOT-002"
+title = "A directory snapshot holds what Nix reads"
+manual = false
+design = "design/snapshot.md#content"
+
+[requirements.ears]
+type = "state"
+state = "the workspace has no Git directory in it or above it"
+system = "bloomery check"
+action = "evaluate the same source as in place, leaving out .git and .jj, without configuration, attributes or filters changing any byte"
+
+[[requirements]]
+id = "CLI-CHECK-SNAPSHOT-003"
+title = "A checkout snapshot holds tracked files"
+manual = false
+design = "design/snapshot.md#content"
+
+[requirements.ears]
+type = "state"
+state = "the workspace is in a Git checkout"
+system = "bloomery check"
+action = "evaluate the same source as Nix reads from the checkout in place"
+
+[[requirements]]
+id = "CLI-CHECK-SNAPSHOT-004"
+title = "Changed content is evaluated"
+manual = false
+design = "design/snapshot.md#source-snapshots"
+
+[requirements.ears]
+type = "event"
+trigger = "a byte, an executable bit or the set of files Nix reads changes"
+system = "bloomery check"
+action = "evaluate the flake again"
+
+[[requirements]]
+id = "CLI-CHECK-SNAPSHOT-005"
+title = "An unfaithful snapshot is not used"
+manual = false
+design = "design/snapshot.md#evaluating-in-place"
+
+[requirements.ears]
+type = "unwanted_behavior"
+trigger = "the snapshot cannot hold what Nix reads in place"
+system = "bloomery check"
+action = "evaluate the workspace in place and report one notice naming the reason"
+
+[[requirements]]
+id = "CLI-CHECK-SNAPSHOT-006"
+title = "Records follow the Nix version and settings"
+manual = false
+design = "design/snapshot.md#records"
+
+[requirements.ears]
+type = "event"
+trigger = "the Nix version or an evaluator setting changes"
+system = "bloomery check"
+action = "evaluate again rather than use an earlier record"
+
+[[requirements]]
+id = "CLI-CHECK-SNAPSHOT-007"
+title = "Permissive records never serve strict reads"
+manual = false
+design = "design/snapshot.md#records"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "bloomery check"
+action = "reject import from derivation in a strict read whatever permissive reads have cached for its installable"
+
+[[requirements]]
+id = "CLI-CHECK-SNAPSHOT-008"
+title = "An edit during a run leaves no pass"
+manual = false
+design = "design/snapshot.md#edits-during-a-run"
+
+[requirements.ears]
+type = "unwanted_behavior"
+trigger = "the source changes after the snapshot that evaluation read"
+system = "bloomery check"
+action = "mark no Nix check passed and report the changed paths as an operational error"
+
+[[requirements]]
+id = "CLI-CHECK-SNAPSHOT-009"
+title = "Concurrent runs are independent"
+manual = false
+design = "design/snapshot.md#storage"
+
+[requirements.ears]
+type = "state"
+state = "several checks run in one or several workspaces"
+system = "bloomery check"
+action = "give each run its own index so that none disturbs another"
+
+[[requirements]]
+id = "CLI-CHECK-SNAPSHOT-010"
+title = "Old repositories are removed"
+manual = false
+design = "design/snapshot.md#storage"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "bloomery check"
+action = "remove snapshot directories older than the previous week"
+
+[[requirements]]
+id = "CLI-CHECK-SNAPSHOT-011"
+title = "Old records are removed"
+manual = false
+design = "design/snapshot.md#storage"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "bloomery check"
+action = "remove evaluation cache files older than two weeks and the caches of settings unused for five weeks"
+
+[[requirements]]
+id = "CLI-CHECK-SNAPSHOT-012"
+title = "An unrecreatable record is replaced"
+manual = false
+design = "design/snapshot.md#records"
+
+[requirements.ears]
+type = "unwanted_behavior"
+trigger = "Nix cannot recreate the derivation of a cached catalog or plan"
+system = "bloomery check"
+action = "complete the run and serve the following run from the cache"
+
+[[requirements]]
+id = "CLI-CHECK-SNAPSHOT-013"
+title = "The latest records survive collection"
+manual = false
+design = "design/snapshot.md#records"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "bloomery check"
+action = "keep the latest catalog and plan of a workspace as garbage collection roots"
+
+[[requirements]]
+id = "CLI-CHECK-SNAPSHOT-014"
+title = "Only real revisions are reported"
+manual = false
+design = "design/snapshot.md#revisions"
+
+[requirements.ears]
+type = "ubiquitous"
+system = "bloomery check"
+action = "report self.rev only for a clean checkout, as its own commit, and otherwise lock the content without a revision"
+
+[[requirements]]
+id = "CLI-CHECK-SNAPSHOT-015"
+title = "A damaged repository is rebuilt"
+manual = false
+design = "design/snapshot.md#storage"
+
+[requirements.ears]
+type = "unwanted_behavior"
+trigger = "an object in the private repository is damaged"
+system = "bloomery check"
+action = "rebuild the repository once and evaluate from it"

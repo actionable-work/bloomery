@@ -283,5 +283,7 @@ fn admitted_backend(admission: &RunAdmission, args: &CheckArgs) -> NixCli {
     let jobs = args
         .jobs
         .map(|jobs| u32::try_from(jobs).unwrap_or(u32::MAX));
-    NixCli::default().with_leases(Leases::new(admission.handle().clone(), jobs))
+    NixCli::default()
+        .with_leases(Leases::new(admission.handle().clone(), jobs))
+        .with_source_snapshots()
 }

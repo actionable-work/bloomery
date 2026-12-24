@@ -1,25 +1,114 @@
 //! Evaluation policy and decoding for Nix flake records.
+pub mod snapshot;
+
 use bloomery_nix::{EvalCost, eval_base_args, nix_string_literal};
 use serde_json::Value;
 use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+/// Bloomery's directory in the user cache.
+pub fn user_cache() -> Option<PathBuf> {
+    std::env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .or_else(|| std::env::home_dir().map(|home| home.join(".cache")))
+        .map(|cache| cache.join("bloomery"))
+}
+
+/// Evaluation caches named after what else decides their entries: Nix keys
+/// them by the locked source alone, not its version or settings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecordCache {
+    base: PathBuf,
+    key: String,
+}
+
+impl RecordCache {
+    pub fn new(base: &Path, key: String) -> Self {
+        Self {
+            base: base.to_owned(),
+            key,
+        }
+    }
+
+    pub fn key(&self) -> &str {
+        &self.key
+    }
+
+    /// The directories holding one cache per key.
+    pub fn directories(&self) -> [PathBuf; 2] {
+        [self.base.join("strict"), self.base.join("permissive")]
+    }
+
+    /// Drop the evaluation cache files of one policy that record the
+    /// derivation named in `stderr`, or all of them when none is found. Nix
+    /// never replaces an entry whose derivation it can no longer recreate.
+    pub fn forget(&self, allowed: bool, stderr: &[u8]) -> bool {
+        let caches: Vec<_> = entries(&self.directory(allowed).join("nix"))
+            .filter(|path| {
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                name.starts_with("eval-cache")
+            })
+            .flat_map(|version| entries(&version))
+            .collect();
+        let name = collected_derivation(stderr).unwrap_or_default();
+        let records = |path: &&PathBuf| {
+            !name.is_empty()
+                && std::fs::read(path)
+                    .is_ok_and(|bytes| bytes.windows(name.len()).any(|w| w == name))
+        };
+        let mut stale: Vec<_> = caches.iter().filter(records).map(|c| database(c)).collect();
+        if stale.is_empty() {
+            stale = caches.iter().map(|c| database(c)).collect();
+        }
+        let mut removed = false;
+        for cache in caches.iter().filter(|c| stale.contains(&database(c))) {
+            removed |= std::fs::remove_file(cache).is_ok();
+        }
+        removed
+    }
+
+    fn directory(&self, allowed: bool) -> PathBuf {
+        let policy = if allowed { "permissive" } else { "strict" };
+        self.base.join(policy).join(&self.key)
+    }
+}
 
 /// Cache complete records by policy-specific attribute name.
-pub fn guard(command: &mut std::process::Command, allowed: bool) -> &mut std::process::Command {
-    // A permissive Nix command can warm even a strict attribute by name.
-    if !allowed
-        && command
-            .get_args()
-            .next()
-            .is_some_and(|arg| arg == "derivation")
-    {
-        let cache = std::env::var_os("XDG_CACHE_HOME")
-            .map(std::path::PathBuf::from)
-            .filter(|path| path.is_absolute())
-            .or_else(|| std::env::home_dir().map(|home| home.join(".cache")));
-        if let Some(cache) = cache {
-            command.env("XDG_CACHE_HOME", cache.join("bloomery/strict"));
-        } else {
-            command.arg("--no-eval-cache");
+pub fn guard(command: &mut Command, allowed: bool) -> &mut Command {
+    guard_in(command, allowed, None)
+}
+
+/// [`guard`], keeping records under `records` when the run has them.
+pub fn guard_in<'a>(
+    command: &'a mut Command,
+    allowed: bool,
+    records: Option<&RecordCache>,
+) -> &'a mut Command {
+    let record_read = command
+        .get_args()
+        .next()
+        .is_some_and(|arg| arg == "derivation");
+    if record_read {
+        // A permissive Nix command can warm even a strict attribute by name.
+        let directory = match records {
+            Some(records) => Some(records.directory(allowed)),
+            None => user_cache()
+                .filter(|_| !allowed)
+                .map(|cache| cache.join("strict")),
+        };
+        match directory {
+            // `NIX_CACHE_HOME` would otherwise take precedence.
+            Some(directory) => {
+                command
+                    .env_remove("NIX_CACHE_HOME")
+                    .env("XDG_CACHE_HOME", directory);
+            }
+            None if !allowed => {
+                command.arg("--no-eval-cache");
+            }
+            None => {}
         }
     }
     command.args([
@@ -89,13 +178,16 @@ pub const PLAN_RECORD: CatalogRecord = CatalogRecord {
     operation: "check plan read",
 };
 
-/// Retry a collected record once. Older flakes share one installable across
-/// policies, so never consult its cache for a strict read.
+/// Recover a record whose derivation is gone: drop the stale cache through
+/// `forget` and record it afresh, or else read it uncached. Older flakes share
+/// one installable across policies, so never consult its cache for a strict
+/// read.
 pub fn record_output(
     system: &str,
     target: &str,
     fallback: Option<&str>,
     run: impl Fn(&[OsString]) -> Result<std::process::Output, String>,
+    forget: impl Fn(&[u8]) -> bool,
 ) -> Result<(std::process::Output, bool), String> {
     let mut args = bloomery_nix::record_args(target, system);
     let output = run(&args)?;
@@ -105,13 +197,44 @@ pub fn record_output(
     let old_record = fallback.filter(|_| missing_flake_attribute(&output.stderr));
     if let Some(old) = old_record {
         args = bloomery_nix::record_args(old, system);
-    } else if !String::from_utf8_lossy(&output.stderr)
-        .contains("don't know how to recreate store derivation")
-    {
+    } else if !collected(&output.stderr) {
         return Ok((output, false));
+    } else if forget(&output.stderr) {
+        let retried = run(&args)?;
+        if !collected(&retried.stderr) {
+            return Ok((retried, false));
+        }
     }
     args.push("--no-eval-cache".into());
     Ok((run(&args)?, old_record.is_some()))
+}
+
+fn collected(stderr: &[u8]) -> bool {
+    String::from_utf8_lossy(stderr).contains("don't know how to recreate store derivation")
+}
+
+/// The file name of the derivation Nix could not recreate.
+fn collected_derivation(stderr: &[u8]) -> Option<Vec<u8>> {
+    let text = String::from_utf8_lossy(stderr);
+    let (_, rest) = text.split_once("recreate store derivation '")?;
+    let (path, _) = rest.split_once('\'')?;
+    Some(path.rsplit('/').next()?.as_bytes().to_vec())
+}
+
+fn entries(directory: &Path) -> impl Iterator<Item = PathBuf> + use<> {
+    std::fs::read_dir(directory)
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+}
+
+/// A SQLite database and its `-wal` and `-shm` files share one name.
+fn database(path: &Path) -> String {
+    let path = path.to_string_lossy();
+    let base = path
+        .strip_suffix("-wal")
+        .or_else(|| path.strip_suffix("-shm"));
+    base.unwrap_or(&path).to_owned()
 }
 
 pub fn diagnostic(stderr: &[u8], old_record: bool) -> Option<String> {

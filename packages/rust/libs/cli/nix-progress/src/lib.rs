@@ -334,6 +334,32 @@ fn finish_build(state: &mut CollectorState, drv: String) {
     }
 }
 
+/// Test timings a replayed build reported through its internal JSON log.
+pub fn replay_timings(stderr: &[u8]) -> Result<Vec<TestTiming>, String> {
+    let mut rows = Vec::new();
+    for line in String::from_utf8_lossy(stderr).lines() {
+        let Some(json) = line.strip_prefix("@nix ") else {
+            continue;
+        };
+        let Ok(event) = serde_json::from_str::<Value>(json) else {
+            continue;
+        };
+        if event["type"] != 101 {
+            continue;
+        }
+        let Some((tag, payload)) = event["fields"][0].as_str().and_then(|s| s.split_once(' '))
+        else {
+            continue;
+        };
+        if matches!(tag, "@bloomery-test" | "@bloomery-test-binary") {
+            rows.push(
+                parse_test(payload, tag.ends_with("-binary")).ok_or("malformed replay timing")?,
+            );
+        }
+    }
+    Ok(rows)
+}
+
 pub fn parse_test(payload: &str, binary: bool) -> Option<TestTiming> {
     let value: Value = serde_json::from_str(payload).ok()?;
     let field = |key: &str| {

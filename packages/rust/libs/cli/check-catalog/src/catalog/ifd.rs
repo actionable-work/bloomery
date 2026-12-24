@@ -46,12 +46,15 @@ impl NixCli {
         operation: &str,
         allowed: bool,
     ) -> Result<Vec<u8>, String> {
-        let output = guard(
-            Command::new(&self.executable).current_dir(root).args(args),
-            allowed || self.ifd.for_root(root).workspace,
-        )
-        .output()
-        .map_err(|e| nix_start_error(operation, e))?;
+        let args = self.source.installables(&self.executable, root, args);
+        let output = self
+            .guard_read(
+                Command::new(&self.executable).current_dir(root).args(args),
+                root,
+                allowed,
+            )
+            .output()
+            .map_err(|e| nix_start_error(operation, e))?;
         if !output.status.success() {
             return Err(catalog_failure(operation, &output));
         }
@@ -65,6 +68,7 @@ pub(super) fn plan(
     has_formatter: bool,
     policy: &bloomery_model::config::EvaluationPolicy,
     evaluate: impl Fn(&[OsString], &str, bool) -> Result<Output, String>,
+    forget: impl Fn(bool, &[u8]) -> bool,
 ) -> Result<PlannedSystem, String> {
     let mut planned = PlannedSystem::default();
     let exempt = |name: &String| !policy.workspace && policy.checks.contains(name);
@@ -81,9 +85,13 @@ pub(super) fn plan(
         }
         if request.catalog.recorded.is_some() && request.complete() {
             let (target, fallback) = plan_outputs(policy, request, allowed);
-            let (output, fallback_used) = record_output(system, target, fallback, |args| {
-                evaluate(args, PLAN_RECORD.operation, allowed)
-            })?;
+            let (output, fallback_used) = record_output(
+                system,
+                target,
+                fallback,
+                |args| evaluate(args, PLAN_RECORD.operation, allowed),
+                |stderr| forget(allowed, stderr),
+            )?;
             planned.uncached |= fallback_used;
             if let Some((old, group)) = recorded(system, output, fallback_used, &names, &evaluate)?
             {
