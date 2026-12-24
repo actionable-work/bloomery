@@ -25,6 +25,12 @@ wait for a build. For example,
 progress: build · 812/2466 checks (33%) · 3 failed · 700 built · 0 to confirm · 41 to build · 6m12s elapsed
 ```
 
+While builds run or wait for a free build user, add `N running` and
+`N waiting for user` after the to-build count, for example
+`… · 41 to build · 5 running · 12 waiting for user · 6m12s elapsed`. A machine
+with many waiting builds and few running ones is full. Both counts are absent
+when zero.
+
 Write one unstyled, newline-terminated line on entry to each stage, including
 formatting and planning when applicable, build and finalization. Finish with
 one last snapshot before reporting. Between transitions repeat the snapshot
@@ -80,6 +86,11 @@ by existing store outputs count once as cached, so a fast run that reuses prior
 Nix builds reports that reuse in its final metrics.
 Failures and cancellation do not increment successful build or cache counts and
 do not erase known unfinished work.
+
+Nix 3.25 reports build results as records of type 10114 whose `nix.build.result`
+payload holds the usual result with a store-relative `drvPath`; both forms are
+read. A derivation whose outputs Nix reports as already valid completes its
+checks at once, including reuse reported before the check mapping exists.
 
 Totals describe known realization work. Label the total `known total`; it grows
 when Nix reports dependency work. Initialize it with distinct selected
