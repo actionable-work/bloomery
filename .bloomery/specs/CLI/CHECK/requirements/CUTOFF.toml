@@ -280,3 +280,17 @@ title = "Isolate shared lookup failures"
 manual = false
 design = "design/execution.md#output-cutoff"
 ears = { type = "event", trigger = "a shared cutoff query or build fails", system = "the check runner", action = "retry each check independently unless canceled" }
+
+[[requirements]]
+id = "CLI-CHECK-CUTOFF-028"
+title = "Prefer an available check output"
+manual = false
+design = "design/execution.md#output-cutoff"
+ears = { type = "event", trigger = "all of a check's own outputs are known and locally valid", system = "the check runner", action = "omit that check from recursive cutoff lookup and retain ordinary admission and final verification" }
+
+[[requirements]]
+id = "CLI-CHECK-CUTOFF-029"
+title = "Handle an output collected after lookup"
+manual = false
+design = "design/execution.md#output-cutoff"
+ears = { type = "unwanted_behavior", trigger = "a check's own output disappears after the cutoff probe", system = "the check runner", action = "rebuild it during ordinary admission or report a missing output at final verification" }

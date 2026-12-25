@@ -301,7 +301,14 @@ mutable history on publication.
 ## Output cutoff
 
 The check plan carries optional `passthru.bloomeryCutoff.inputs` derivations.
-For selected checks, realize those packages and read their output NAR hashes.
+Probe the selected checks' own outputs in bulk. When every named output of a
+check is known and locally valid, use ordinary admission and final verification
+for that check. An output collected before admission needs a build. A missing
+output at final verification fails the check. Count only actual cutoff hits as
+cached by output.
+
+For remaining checks, including those whose probe failed, realize the declared
+packages and read their output NAR hashes.
 Hash the recursive derivation graph bottom up, substituting content identities
 at declared outputs and normalized identities at intermediate outputs.
 Match these outputs and the node's own outputs by their graph-provided
