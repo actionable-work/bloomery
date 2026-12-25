@@ -1,4 +1,5 @@
 pub mod cutoff;
+pub mod reports;
 pub mod selection;
 pub mod generated {
     use bloomery_check_catalog::catalog::SystemCatalog;

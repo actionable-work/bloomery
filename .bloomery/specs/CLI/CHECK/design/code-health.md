@@ -114,6 +114,11 @@ policy are compared normally.
 
 ## Retained reports
 
+For a large report, encode contiguous groups of crate tables concurrently
+using up to eight available job slots during finalization. Assemble groups in
+manifest order and publish only the completed report. The bytes, including
+escaped strings and null markers, must match the serial encoding.
+
 Every completed measurement retains a report in the ordinary run store,
 including when baseline or policy gates fail. The report records schema and
 algorithm versions, effective policy, a deterministic input digest, crate
