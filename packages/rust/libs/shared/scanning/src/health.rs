@@ -229,13 +229,14 @@ fn walk_file(
     };
     inputs.output[crate_index].sources.push(relative.clone());
 
+    let tokens = FileTokens::new(&parsed.tokens);
     let mut file_walk = FileWalker {
         root: inputs.root,
         crate_index,
         source_path: &canonical,
         source_relative: &relative,
         module_dir: module_dir.to_path_buf(),
-        tokens: &parsed.tokens,
+        tokens: &tokens,
         visited,
         output: inputs.output,
         session: inputs.session,
@@ -246,7 +247,7 @@ fn walk_file(
     };
     file_walk.walk_items(&parsed.syntax.items);
     let excluded = file_walk.excluded_ranges.clone();
-    let sloc_lines = production_token_lines(&parsed.tokens, &excluded);
+    let sloc_lines = production_token_lines(&tokens.all, &excluded);
     file_walk.output[crate_index].sloc += sloc_lines.len();
 }
 
@@ -268,7 +269,7 @@ struct FileWalker<'a> {
     source_path: &'a Path,
     source_relative: &'a str,
     module_dir: PathBuf,
-    tokens: &'a TokenStream,
+    tokens: &'a FileTokens,
     visited: &'a mut BTreeSet<PathBuf>,
     output: &'a mut [HealthCrateMetrics],
     session: &'a AnalysisSession,
@@ -623,7 +624,7 @@ impl BodyMetrics {
 struct ClosureCollector<'a> {
     path: String,
     module_path: String,
-    tokens: &'a TokenStream,
+    tokens: &'a FileTokens,
     callables: Vec<HealthCallable>,
     ordinal: usize,
 }
@@ -758,50 +759,63 @@ fn is_test_only(attrs: &[syn::Attribute]) -> bool {
     })
 }
 
-fn production_token_lines(tokens: &TokenStream, excluded: &[SourceRange]) -> BTreeSet<usize> {
+struct FileTokens {
+    all: Vec<HealthToken>,
+    ordered: bool,
+}
+
+impl FileTokens {
+    fn new(stream: &TokenStream) -> Self {
+        let mut all = Vec::new();
+        flatten_tokens(stream, &mut |token| all.push(token));
+        let ordered = all.is_sorted_by_key(HealthToken::start);
+        Self { all, ordered }
+    }
+
+    fn candidates(&self, range: SourceRange) -> &[HealthToken] {
+        // Preserve traversal order even for synthetic spans.
+        if !self.ordered {
+            return &self.all;
+        }
+        let first = self
+            .all
+            .partition_point(|token| token.start() < range.start);
+        let end = self.all.partition_point(|token| token.start() <= range.end);
+        &self.all[first..end]
+    }
+}
+
+impl HealthToken {
+    fn start(&self) -> (usize, usize) {
+        (self.start_line, self.start_column)
+    }
+
+    fn within(&self, range: SourceRange) -> bool {
+        range.contains(self.start()) && range.contains((self.end_line, self.end_column))
+    }
+}
+
+fn production_token_lines(tokens: &[HealthToken], excluded: &[SourceRange]) -> BTreeSet<usize> {
     let mut lines = BTreeSet::new();
-    flatten_tokens(tokens, &mut |token| {
-        let start = (token.start_line, token.start_column);
-        let end = (token.end_line, token.end_column);
-        let is_excluded = excluded
-            .iter()
-            .any(|range| range.contains(start) && range.contains(end));
-        if is_excluded {
-            return;
+    for token in tokens {
+        if !excluded.iter().any(|range| token.within(*range)) {
+            lines.extend(token.start_line..=token.end_line);
         }
-        lines.insert(token.start_line);
-        if token.end_line != token.start_line {
-            for line in token.start_line.saturating_add(1)..=token.end_line {
-                lines.insert(line);
-            }
-        }
-    });
+    }
     lines
 }
 
 fn tokens_in_range(
-    tokens: &TokenStream,
+    tokens: &FileTokens,
     range: SourceRange,
     excluded: &[SourceRange],
 ) -> Vec<HealthToken> {
-    let mut selected = Vec::new();
-    flatten_tokens(tokens, &mut |token| {
-        let start = (token.start_line, token.start_column);
-        let end = (token.end_line, token.end_column);
-        if position_in_range(start, range)
-            && position_in_range(end, range)
-            && !excluded
-                .iter()
-                .any(|nested| position_in_range(start, *nested) && position_in_range(end, *nested))
-        {
-            selected.push(token);
-        }
-    });
-    selected
-}
-
-fn position_in_range(position: (usize, usize), range: SourceRange) -> bool {
-    position >= range.start && position <= range.end
+    tokens
+        .candidates(range)
+        .iter()
+        .filter(|token| token.within(range) && !excluded.iter().any(|nested| token.within(*nested)))
+        .cloned()
+        .collect()
 }
 
 fn flatten_tokens(tokens: &TokenStream, visitor: &mut impl FnMut(HealthToken)) {
@@ -1018,6 +1032,37 @@ mod tests {
     use crate::AnalysisSession;
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    #[cfg_attr(any(), bloomery("PARSER-SCANNING-HEALTH-024"))]
+    fn one_file_index_serves_neighboring_bodies_and_exclusions() {
+        use super::{FileTokens, SourceRange, production_token_lines, tokens_in_range};
+        let source = "fn a(){x()}fn b(){y()}\nfn c(){z()}";
+        let index = FileTokens::new(&source.parse().unwrap());
+        let first = SourceRange {
+            start: (1, 6),
+            end: (1, 11),
+        };
+        let second = SourceRange {
+            start: (1, 17),
+            end: (1, 22),
+        };
+        let inner = SourceRange {
+            start: (1, 7),
+            end: (1, 10),
+        };
+        assert!(index.candidates(first).len() < index.all.len());
+        let body = tokens_in_range(&index, first, &[inner]);
+        // The zero-width close of () shares the opening brace's position.
+        assert_eq!(
+            body.iter()
+                .map(|token| token.kind.as_str())
+                .collect::<Vec<_>>(),
+            ["close:paren", "open:brace", "close:brace"]
+        );
+        assert_eq!(tokens_in_range(&index, second, &[])[2].text, "y");
+        assert_eq!(production_token_lines(&index.all, &[]), [1, 2].into());
+    }
 
     fn temp_root() -> std::path::PathBuf {
         let stamp = SystemTime::now()

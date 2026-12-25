@@ -62,6 +62,10 @@ test binaries, external analyzers, or network requests.
 
 ## Metrics
 
+Flatten the source tokens once per file walk. Use the same ordered tokens for
+production lines and all callable bodies. Include both endpoints of a body
+range and preserve the original order of tokens with equal positions.
+
 A callable is a free function, method, default trait method with a body, or
 closure. Declarations without bodies are not callables. Nested callable bodies
 belong to their own metric unit: their control flow and body tokens are excluded

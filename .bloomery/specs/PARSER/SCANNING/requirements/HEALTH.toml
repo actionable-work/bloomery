@@ -160,3 +160,10 @@ title = "Metric locations use actual spans"
 manual = false
 design = "design/health-analysis.md#metrics"
 ears = { type = "ubiquitous", system = "Bloomery", action = "identify callables and contributing locations through lexical identities and token spans instead of searching source text for names" }
+
+[[requirements]]
+id = "PARSER-SCANNING-HEALTH-024"
+title = "Reuse file tokens for callable ranges"
+manual = false
+design = "design/health-analysis.md#metrics"
+ears = { type = "ubiquitous", system = "Bloomery", action = "flatten the token stream once per health file walk and reuse those tokens for production lines and every callable range" }
