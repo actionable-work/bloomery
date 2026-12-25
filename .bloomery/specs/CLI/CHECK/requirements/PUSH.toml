@@ -41,7 +41,7 @@ id = "CLI-CHECK-PUSH-006"
 title = "Preserve check results"
 manual = false
 design = "design/execution.md#binary-cache-uploads"
-ears = { type = "ubiquitous", system = "the check runner", action = "flush the summary and determine the exit code before discovery, then report client failure on stderr with exit status and a bounded stderr excerpt without changing the check result" }
+ears = { type = "ubiquitous", system = "the check runner", action = "flush the summary and determine the exit code before discovery, then record client failure in the private upload log with exit status and a bounded stderr excerpt without changing the check result" }
 
 [[requirements]]
 id = "CLI-CHECK-PUSH-007"
@@ -77,3 +77,17 @@ title = "Report one upload failure"
 manual = false
 design = "design/execution.md#binary-cache-uploads"
 ears = { type = "ubiquitous", system = "the check runner", action = "attempt every remaining batch after a failing batch and then report a single warning carrying the first failure reason without changing the check result" }
+
+[[requirements]]
+id = "CLI-CHECK-PUSH-012"
+title = "Background cache delivery"
+manual = false
+design = "design/execution.md#binary-cache-uploads"
+ears = { type = "event", trigger = "a completed check has an enabled upload and batch roots", system = "the check runner", action = "return after starting a separate worker without waiting for path discovery or delivery and without passing the terminal streams to the worker" }
+
+[[requirements]]
+id = "CLI-CHECK-PUSH-013"
+title = "Snapshot upload inputs"
+manual = false
+design = "design/execution.md#binary-cache-uploads"
+ears = { type = "ubiquitous", system = "the check runner", action = "hand the worker the resolved client arguments, delivery mode and complete roots through private input independent of later workspace edits" }

@@ -74,7 +74,7 @@ pub(super) fn run_checks(
             }
             if let Some(notice) = bloomery_check_selection::push::after_check(
                 context.root,
-                context.backend,
+                &run.directory,
                 &run.roots,
                 CancellationToken::new(context.interrupt.clone()),
             ) {

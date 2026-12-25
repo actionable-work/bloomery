@@ -100,7 +100,8 @@ keeping the delivery mode. Review project commands and cache destinations
 before running checks with upload credentials.
 
 After a passing or failing check, including `--no-write`, Bloomery prints
-the summary and sets the exit code before starting the upload. It sends
+the summary and starts a background worker. The command returns without
+waiting for path discovery or uploads. The worker sends
 each available check and recursive build dependency output once if Nix
 marks it locally built (`ultimate`) or it has no signatures. This includes
 unsigned remote builds. A signature from any key in Nix’s
@@ -109,10 +110,12 @@ cutoff contribute no roots. Static-only runs skip uploads silently.
 
 Discovery and all client invocations share a two-minute deadline. Timeout
 or interruption stops discovery or kills the client process group.
-Bloomery reports upload results on stderr, including a skip notice for
+Bloomery prints the path to the run’s private `logs/cache-push.log` on
+stderr. The worker records the result there, including a skip notice for
 a missing client or the exit status and up to 320 bytes of client stderr
 on failure. It discards client stdout. Upload failures leave the check
-result unchanged.
+result unchanged. Uploads are best effort. Stopping the host or tearing
+down a CI runner can interrupt a worker before delivery finishes.
 
 ## Upgrading to the unreleased version
 
