@@ -2971,3 +2971,29 @@ fn ordinary_build_runs_during_cutoff_lookup() {
     fs::remove_dir_all(root).unwrap();
     fs::remove_dir_all(cache).unwrap();
 }
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DURATION-068"))]
+fn scheduled_duration_scan_reuses_metadata_and_rust_syntax() {
+    let (root, _) = fixture(true);
+    let manifest = root.join("Cargo.toml");
+    fs::write(
+        &manifest,
+        "[package]\nname='demo'\nversion='0.1.0'\nedition='2024'\n",
+    )
+    .unwrap();
+    fs::create_dir_all(root.join("src")).unwrap();
+    let source = root.join("src/lib.rs");
+    fs::write(&source, "mod nested { #[test] fn first() {} }").unwrap();
+    let policy = bloomery_model::slow_tests::SlowTests::from_raw(None);
+    let scan = bloomery_check::slow_tests::check(&root, &policy, &[]).unwrap();
+    fs::write(&manifest, "broken manifest").unwrap();
+    fs::write(&source, "broken syntax {").unwrap();
+    let raw = toml::from_str("checks.testDuration.enable = true").unwrap();
+    let duration = bloomery_model::slow_tests::DurationPolicy::from_raw(Some(&raw)).unwrap();
+    let inventory = bloomery_check_health::DurationInventory::default();
+    inventory.prepare(&scan, &duration);
+    let index = inventory.load(&root, &duration).unwrap();
+    assert!(index.get("demo", "demo", "nested::first", false).is_some());
+    fs::remove_dir_all(root).unwrap();
+}
