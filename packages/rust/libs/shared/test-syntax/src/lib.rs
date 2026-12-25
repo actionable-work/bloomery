@@ -1,5 +1,8 @@
-//! Syntax-only detection of literal wall-clock waits in test sources.
+//! Rust source ingestion, target traversal and syntax-only test policies.
+pub mod analysis;
+pub mod module_tree;
 use crate::positions::SourceMap;
+pub use analysis::{AnalysisSession, RustWorkers};
 pub mod playwright;
 pub mod positions;
 use bloomery_model::Diagnostic;

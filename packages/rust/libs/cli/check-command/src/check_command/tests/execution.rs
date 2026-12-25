@@ -3041,7 +3041,7 @@ fn scheduled_duration_scan_reuses_metadata_and_rust_syntax() {
     let source = root.join("src/lib.rs");
     fs::write(&source, "mod nested { #[test] fn first() {} }").unwrap();
     let policy = bloomery_model::slow_tests::SlowTests::from_raw(None);
-    let scan = bloomery_check::slow_tests::check(&root, &policy, &[]).unwrap();
+    let scan = bloomery_check::slow_tests::check(&root, &policy, &[], Default::default()).unwrap();
     fs::write(&manifest, "broken manifest").unwrap();
     fs::write(&source, "broken syntax {").unwrap();
     let raw = toml::from_str("checks.testDuration.enable = true").unwrap();

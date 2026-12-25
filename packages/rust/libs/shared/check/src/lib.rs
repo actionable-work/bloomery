@@ -9,8 +9,8 @@ pub mod quality;
 pub mod report;
 pub mod slow_tests;
 
-pub use bloomery_scanning::AnalysisSession;
 pub use bloomery_scanning::find_clippy_suppressions;
+pub use bloomery_scanning::{AnalysisSession, RustWorkers};
 pub use bloomery_scanning::{HealthCrateMetrics, HealthSourceCrate, HealthTarget};
 
 pub fn analyze_health(

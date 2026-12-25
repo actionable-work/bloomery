@@ -62,7 +62,7 @@ impl Fixture {
             .iter()
             .map(|name| (*name).to_owned())
             .collect::<Vec<_>>();
-        check_workspace_unused_dependencies(&self.root, &exceptions)
+        check_workspace_unused_dependencies(&self.root, &exceptions, &Default::default())
             .err()
             .unwrap_or_default()
     }

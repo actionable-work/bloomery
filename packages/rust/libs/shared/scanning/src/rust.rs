@@ -1,6 +1,6 @@
 use crate::ScanOutput;
 use crate::SourceTree;
-use crate::analysis::AnalysisSession;
+use crate::analysis::{AnalysisSession, Projection};
 use crate::conditions::{self, CfgExpression, RustCondition};
 use crate::positions::SourceMap;
 use bloomery_model::{Diagnostic, Evidence, SourceLocation, TestSite};
@@ -18,16 +18,43 @@ pub fn scan(
     let mut output = ScanOutput::default();
     let mut diagnostics = Vec::new();
     let mut conditions = Vec::new();
-    for path in paths {
-        let parsed = match filesystem_root {
-            Some(root) => session.rust_file(&root.join(path)),
-            None => session.rust_source_file(path, || {
-                tree.read(path.to_str().expect("validated path"))
-                    .map_err(|error| format!("Unable to read Rust source: {error}"))
-            }),
-        };
-        let parsed = match parsed {
-            Ok(parsed) => parsed,
+    let pending = paths
+        .iter()
+        .map(|path| {
+            let relative = path.clone();
+            let scan = move |parsed: &crate::ParsedRustFile| {
+                let mut visitor = Visitor {
+                    path: &relative,
+                    collect_conditions,
+                    inherited: conditions::attributes(&parsed.syntax.attrs),
+                    conditions: Vec::new(),
+                    positions: SourceMap::new(&parsed.source),
+                    output: ScanOutput::default(),
+                    diagnostics: Vec::new(),
+                };
+                visitor.visit_file(&parsed.syntax);
+                (visitor.output, visitor.conditions, visitor.diagnostics)
+            };
+            match filesystem_root {
+                Some(root) => session.project(&root.join(path), scan),
+                None => Projection::Ready(
+                    session
+                        .rust_source_file(path, || {
+                            tree.read(path.to_str().expect("validated path"))
+                                .map_err(|error| format!("Unable to read Rust source: {error}"))
+                        })
+                        .map(|file| scan(&file)),
+                ),
+            }
+        })
+        .collect::<Vec<_>>();
+    for (path, task) in paths.iter().zip(pending) {
+        match task.finish() {
+            Ok((found, cfg, messages)) => {
+                output.absorb(found);
+                conditions.extend(cfg);
+                diagnostics.extend(messages);
+            }
             Err(error) => {
                 let code = if error.starts_with("Unable to parse")
                     || error.starts_with("Unable to tokenize")
@@ -37,22 +64,8 @@ pub fn scan(
                     "RustScanError"
                 };
                 diagnostics.push(Diagnostic::new(code, error).at(path.clone(), Some(1)));
-                continue;
             }
-        };
-        let mut visitor = Visitor {
-            path,
-            collect_conditions,
-            inherited: conditions::attributes(&parsed.syntax.attrs),
-            conditions: Vec::new(),
-            positions: SourceMap::new(&parsed.source),
-            output: ScanOutput::default(),
-            diagnostics: Vec::new(),
-        };
-        visitor.visit_file(&parsed.syntax);
-        output.absorb(visitor.output);
-        conditions.extend(visitor.conditions);
-        diagnostics.extend(visitor.diagnostics);
+        }
     }
     if diagnostics.is_empty() {
         Ok((output, conditions))
