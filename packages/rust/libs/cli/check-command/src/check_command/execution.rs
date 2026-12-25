@@ -523,12 +523,17 @@ fn assemble_completed_record(
     }
     let mut health_baseline_refreshed = false;
     let health_baseline_path = prepared.health_baseline_path.clone();
-    let report_for_baseline = results.health_report.clone();
+    let report_for_baseline = results
+        .health_report
+        .as_ref()
+        .filter(|report| report["baseline_status"] == "initialized")
+        .cloned();
     let health_report_available = results.health_report.is_some();
     let mut operational_error = results.operational_error.take();
-    let health_report_retained = retain_health_report(
+    let health_report_retained = bloomery_check_selection::reports::retain_health_report(
         &prepared.allocation,
-        &mut results.health_report,
+        results.health_report.take(),
+        prepared.jobs,
         &mut operational_error,
     );
     if !context.no_write
@@ -538,7 +543,6 @@ fn assemble_completed_record(
             .as_ref()
             .is_some_and(|format| format.outcome == Outcome::Passed)
         && let Some(report) = report_for_baseline.as_ref()
-        && report["baseline_status"] == "initialized"
         && !context.interrupt.is_set()
     {
         match super::health::refresh_baseline(context.root, report) {
@@ -682,20 +686,6 @@ fn run_mode(no_write: bool) -> RunMode {
     } else {
         RunMode::Write
     }
-}
-
-fn retain_health_report(
-    allocation: &store::RunAllocation,
-    report: &mut Option<Value>,
-    operational_error: &mut Option<String>,
-) -> bool {
-    if let Some(report) = report.take()
-        && let Err(error) = allocation.retain_health_report(&report)
-    {
-        operational_error.get_or_insert(error);
-        return false;
-    }
-    true
 }
 
 fn run_status(
