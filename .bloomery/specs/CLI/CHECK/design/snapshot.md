@@ -64,6 +64,19 @@ else read without the cache. The latest source, catalog and plan of each
 workspace are garbage collection roots, which keeps every check derivation they
 name.
 
+Record direct input paths and explicit output paths by immutable derivation
+path within the workspace, system and Nix settings of a snapshot generation.
+Confirm that the store still has the derivations before reuse. A valid record
+keeps its input closure valid. Use the record as proof for locally present
+derivations that Nix lists among its input sources. Check other derivations
+directly. Omit incomplete rows. Query Nix for changed or missing rows and
+for outputs whose paths need resolution. Query recursive graphs separately. Check output validity and time-sensitive policies
+on every run.
+
+Keep one bounded, checksummed metadata file per scope. Replace it atomically
+after a miss. Unreadable, corrupt or oversized files count as misses. A failed
+cache write leaves the check result unchanged.
+
 ## Edits during a run
 
 Evaluation reads the snapshot taken before planning, after the formatter. After

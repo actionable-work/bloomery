@@ -174,3 +174,24 @@ type = "unwanted_behavior"
 trigger = "an object in the private repository is damaged"
 system = "bloomery check"
 action = "rebuild the repository once and evaluate from it"
+
+[[requirements]]
+id = "CLI-CHECK-SNAPSHOT-016"
+title = "Reuse immutable direct derivation metadata"
+manual = false
+design = "design/snapshot.md#records"
+ears = { type = "event", trigger = "a workspace plan repeats a valid derivation", system = "bloomery check", action = "reuse its recorded direct inputs and explicit outputs and request metadata only for missing or changed derivations" }
+
+[[requirements]]
+id = "CLI-CHECK-SNAPSHOT-017"
+title = "Recover from unusable derivation metadata"
+manual = false
+design = "design/snapshot.md#records"
+ears = { type = "unwanted_behavior", trigger = "direct metadata is corrupt, incomplete or cannot be confirmed against the store", system = "bloomery check", action = "query Nix for the affected derivations and keep checking output validity separately" }
+
+[[requirements]]
+id = "CLI-CHECK-SNAPSHOT-018"
+title = "Confirm retained derivations through their record"
+manual = false
+design = "design/snapshot.md#records"
+ears = { type = "event", trigger = "Nix lists a local derivation file as an input of a flake record", system = "bloomery check", action = "confirm the record once for all its covered inputs and probe uncovered derivations individually in the same batch" }
