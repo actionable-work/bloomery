@@ -1213,7 +1213,7 @@ impl NixCli {
     ) -> Result<BTreeMap<String, Vec<String>>, String> {
         let mut resolved = BTreeMap::new();
         // nix-store lacks --stdin. Keep counts aligned with each query.
-        for batch in derivations.chunks(64) {
+        for batch in bloomery_nix::store_path_batches(derivations, |(drv, _)| drv) {
             resolved.extend(self.query_outputs(root, batch, budget)?);
         }
         Ok(resolved)

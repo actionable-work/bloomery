@@ -13,7 +13,7 @@ pub use store::{
     INLINE_BYTES, batch_build_args, configured_cores, cores_per_job, eval_base_args,
     evaluated_derivation, format_args, formatter_build_args, full_store_path, installable_input,
     is_store_path, metadata_args, parallelism_args, parse_cannot_build, record_args,
-    valid_derivation_path, valid_paths, validity_args,
+    store_path_batches, valid_derivation_path, valid_paths, validity_args,
 };
 pub use system::{deduplicate_systems, host_nix_system, valid_system_name};
 

@@ -479,3 +479,10 @@ title = "Batch cheap backlogs"
 manual = false
 design = "design/workspace-check.md#batched-realization"
 ears = { type = "event", trigger = "the short lane has a backlog during planning", system = "bloomery check", action = "take up to 512 eligible short chains in one batch" }
+
+[[requirements]]
+id = "CLI-CHECK-NIX-058"
+title = "Batch store queries by argument size"
+manual = false
+design = "design/workspace-check.md#local-output-reuse"
+ears = { type = "ubiquitous", system = "bloomery check", action = "pack consecutive paths for validity and output resolution queries up to 1024 paths or 96 KiB including pointers and terminators, preserving input order" }

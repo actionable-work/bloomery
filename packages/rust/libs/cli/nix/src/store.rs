@@ -256,6 +256,53 @@ fn large_build_streams_all_installables_in_order() {
     assert!(args.iter().map(|a| a.len() + 1).sum::<usize>() < INLINE_BYTES);
 }
 
+/// Bound argv even on hosts with small argument limits. Callers keep any
+/// per-path metadata alongside each argument, in the original order.
+pub fn store_path_batches<T>(
+    mut paths: &[T],
+    path: impl Fn(&T) -> &str,
+) -> impl Iterator<Item = &[T]> {
+    std::iter::from_fn(move || {
+        let mut bytes = 0;
+        let mut count = 0;
+        for entry in paths.iter().take(1024) {
+            bytes += path(entry).len() + 1 + size_of::<usize>();
+            if bytes > 96 * 1024 && count != 0 {
+                break;
+            }
+            count += 1;
+        }
+        let (batch, rest) = paths.split_at(count);
+        paths = rest;
+        (!batch.is_empty()).then_some(batch)
+    })
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-NIX-058"))]
+fn store_batches_fill_both_limits_in_order() {
+    let short = vec!["x"; 1025];
+    let sizes = |paths: &[&str]| {
+        store_path_batches(paths, |s| *s)
+            .map(<[_]>::len)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(sizes(&short), [1024, 1]);
+    let long = "x".repeat(96 * 1024 - 2 * (1 + size_of::<usize>()) - 1);
+    let oversized = "x".repeat(96 * 1024);
+    let paths = ["a", &long, "b", &oversized, "c"];
+    assert_eq!(sizes(&paths), [2, 1, 1, 1]);
+    assert!(sizes(&[]).is_empty());
+    let records = [("b", 2), ("a", 1), ("b", 3)];
+    assert_eq!(
+        store_path_batches(&records, |r| r.0)
+            .flatten()
+            .copied()
+            .collect::<Vec<_>>(),
+        records
+    );
+}
+
 /// A successful check reports only invalid paths. Never infer validity from
 /// a failed process or a response that does not match the requested paths.
 pub fn valid_paths(
@@ -270,12 +317,7 @@ pub fn valid_paths(
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect::<Vec<_>>();
-    // Count pointers and trailing NULs as well as path bytes. Leave space
-    // for the environment even on platforms with small argument limits.
-    let longest = unique.iter().map(|path| path.len()).max().unwrap_or(0);
-    let stride = longest + size_of::<usize>() + 1;
-    let limit = (96 * 1024 / stride).clamp(1, 1024);
-    for batch in unique.chunks(limit) {
+    for batch in store_path_batches(&unique, |path| path.as_str()) {
         if canceled() {
             return Err("store query canceled".into());
         }
