@@ -296,8 +296,14 @@ fn validate_legacy_package(key: &str, package: &FilePackage) -> Result<(), Strin
     Ok(())
 }
 
-/// Parse lock TOML (with or without the header) into the expanded model.
-pub fn decode(text: &str) -> Result<BloomeryLock, String> {
+#[cfg(test)]
+thread_local! {
+    pub(super) static DECODE_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn parse_file(text: &str) -> Result<FileLock, String> {
+    #[cfg(test)]
+    DECODE_COUNT.set(DECODE_COUNT.get() + 1);
     let mut file: FileLock =
         toml::from_str(text).map_err(|error| format!("invalid bloomery.lock TOML: {error}"))?;
     if !matches!(file.version, 5 | 6 | LOCK_VERSION) {
@@ -315,6 +321,12 @@ pub fn decode(text: &str) -> Result<BloomeryLock, String> {
             }
         }
     }
+    Ok(file)
+}
+
+/// Parse lock TOML (with or without the header) into the expanded model.
+pub fn decode(text: &str) -> Result<BloomeryLock, String> {
+    let file = parse_file(text)?;
     let lib_names: BTreeMap<&str, Option<&str>> = file
         .packages
         .iter()
