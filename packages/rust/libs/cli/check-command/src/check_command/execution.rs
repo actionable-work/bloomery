@@ -1037,13 +1037,13 @@ fn static_tasks<'a>(
     if let Some((policy, paths)) = policies.slow {
         let root = root.to_path_buf();
         tasks.push(policy_task(SLOW_TESTS_ID, move || {
-            bloomery_check::slow_tests::check(&root, &policy, &paths)?;
+            let scan = bloomery_check::slow_tests::check(&root, &policy, &paths)?;
             // Full runs need the source inventory even with no fresh timings.
             // Keep the scan in this job and report its result at budget review.
             if !prepared.selection.partial
                 && let Some(duration) = &policies.duration
             {
-                let _ = prepared.duration_inventory.load(&root, duration);
+                prepared.duration_inventory.prepare(&scan, duration);
             }
             Ok(())
         }));

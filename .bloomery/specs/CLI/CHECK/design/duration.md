@@ -45,3 +45,7 @@ Exclude aggregates. Exemptions suppress only individual findings.
 On full selections, prepare the duration source inventory in the slow-test
 job after formatting. Share its result, including scan errors, only within
 that run. Perform the scan during budget review if no job prepared it.
+
+Use one Cargo metadata result and one Rust parse session for both passes of
+the slow-test job. Walk each duration target with its own module names and
+test scope. Release the syntax trees when the job returns.

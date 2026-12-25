@@ -76,6 +76,40 @@ impl Target {
 pub const LIBRARY_KINDS: [&str; 6] = ["lib", "rlib", "dylib", "cdylib", "staticlib", "proc-macro"];
 
 impl Metadata {
+    /// A workspace without a Cargo manifest contributes no Rust targets.
+    pub fn load_if_present(root: &Path) -> Result<Self, String> {
+        if root.join("Cargo.toml").exists() {
+            Self::load(root)
+        } else {
+            Ok(Self {
+                packages: Vec::new(),
+                workspace_members: Vec::new(),
+            })
+        }
+    }
+
+    /// Visit shared integration helpers in test scope before other targets.
+    pub fn test_first_sources(&self) -> Vec<(PathBuf, bool)> {
+        let mut targets = self
+            .workspace_packages()
+            .flat_map(|p| &p.targets)
+            .map(|t| (t.src_path.clone(), t.has_kind(&["test"])))
+            .collect::<Vec<_>>();
+        targets.sort_by_key(|(_, integration)| !integration);
+        targets
+    }
+
+    /// Package, target and integration scope for test inventory collection.
+    pub fn test_targets(&self) -> impl Iterator<Item = (&str, &Target, bool)> {
+        self.workspace_packages().flat_map(|package| {
+            package.targets.iter().filter_map(move |target| {
+                let integration = target.has_kind(&["test"]);
+                (integration || target.has_kind(&["bin"]) || target.has_kind(&LIBRARY_KINDS))
+                    .then_some((package.name.as_str(), target, integration))
+            })
+        })
+    }
+
     /// Run offline `cargo metadata --no-deps` for the workspace at `root`.
     ///
     /// Uses `$CARGO` when set so nested invocations reuse the active toolchain.

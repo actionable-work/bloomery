@@ -385,3 +385,10 @@ title = "Preserve scheduled duration scan results"
 manual = false
 design = "design/duration.md"
 ears = { type = "event", trigger = "the full run prepares duration sources during static checks", system = "Bloomery", action = "use that inventory or its scan error for budget review within the same run" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-068"
+title = "Reuse slow-test inputs for duration review"
+manual = false
+design = "design/duration.md"
+ears = { type = "event", trigger = "the slow-test job prepares the duration inventory", system = "Bloomery", action = "reuse the job's Cargo metadata and parsed Rust files while preserving target-specific test names" }

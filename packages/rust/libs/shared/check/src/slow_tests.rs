@@ -2,54 +2,66 @@
 use bloomery_cargo_metadata::Metadata;
 use bloomery_model::{Diagnostic, slow_tests::SlowTests, sort_diagnostics};
 use bloomery_scanning::{FilesystemTree, SourceTree, slow_tests};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-pub fn check(root: &Path, policy: &SlowTests, specs: &[String]) -> Result<(), Vec<Diagnostic>> {
-    let root = root
-        .canonicalize()
-        .map_err(|error| vec![source_error(error.to_string())])?;
-    let mut diagnostics = Vec::new();
-    if root.join("Cargo.toml").exists() {
-        match Metadata::load(&root) {
-            Ok(metadata) => {
-                let mut targets = metadata
-                    .workspace_packages()
-                    .flat_map(|p| &p.targets)
-                    .map(|t| (t.src_path.clone(), t.has_kind(&["test"])))
-                    .collect::<Vec<_>>();
-                // Visit shared integration helpers in test scope first.
-                targets.sort_by_key(|(_, integration)| !integration);
-                diagnostics.extend(slow_tests::rust_targets(&root, &targets, policy));
-            }
-            Err(error) => diagnostics.push(source_error(error)),
+/// Owned by one slow-test job, including its optional duration pass.
+pub struct TestScan {
+    root: PathBuf,
+    metadata: Metadata,
+    session: crate::AnalysisSession,
+}
+
+pub fn check(
+    root: &Path,
+    policy: &SlowTests,
+    specs: &[String],
+) -> Result<TestScan, Vec<Diagnostic>> {
+    let mut diagnostics = check_playwright(root, policy, specs);
+    let scan = match TestScan::load(root) {
+        Ok(scan) => scan,
+        Err(error) => {
+            diagnostics.push(source_error(error));
+            sort_diagnostics(&mut diagnostics);
+            return Err(diagnostics);
         }
-    }
-    let tree = FilesystemTree::new(&root);
-    match tree.paths() {
-        Ok(paths) => {
-            for name in paths {
-                let path = Path::new(&name);
-                if policy.exceptions.contains(path) || !playwright_source(path, policy, specs) {
-                    continue;
-                }
-                match tree.read(&name) {
-                    Ok(source) => diagnostics.extend(slow_tests::playwright_waits(
-                        path,
-                        &source,
-                        policy.threshold_ms,
-                    )),
-                    Err(error) => diagnostics.push(source_error(error).at(path, None)),
-                }
-            }
-        }
-        Err(error) => diagnostics.push(source_error(error)),
-    }
+    };
+    let targets = scan.metadata.test_first_sources();
+    diagnostics.extend(slow_tests::rust_targets(
+        &scan.root,
+        &targets,
+        policy,
+        &scan.session,
+    ));
     sort_diagnostics(&mut diagnostics);
     if diagnostics.is_empty() {
-        Ok(())
+        Ok(scan)
     } else {
         Err(diagnostics)
     }
+}
+
+fn check_playwright(root: &Path, policy: &SlowTests, specs: &[String]) -> Vec<Diagnostic> {
+    let mut diagnostics = Vec::new();
+    let tree = FilesystemTree::new(root);
+    let paths = match tree.paths() {
+        Ok(paths) => paths,
+        Err(error) => return vec![source_error(error.to_string())],
+    };
+    for name in paths {
+        let path = Path::new(&name);
+        if policy.exceptions.contains(path) || !playwright_source(path, policy, specs) {
+            continue;
+        }
+        match tree.read(&name) {
+            Ok(source) => diagnostics.extend(slow_tests::playwright_waits(
+                path,
+                &source,
+                policy.threshold_ms,
+            )),
+            Err(error) => diagnostics.push(source_error(error).at(path, None)),
+        }
+    }
+    diagnostics
 }
 
 fn source_error(message: String) -> Diagnostic {
@@ -57,70 +69,54 @@ fn source_error(message: String) -> Diagnostic {
 }
 
 fn playwright_source(path: &Path, policy: &SlowTests, specs: &[String]) -> bool {
-    matches!(
-        path.extension().and_then(|s| s.to_str()),
-        Some("ts" | "tsx" | "js" | "jsx" | "mjs" | "cjs" | "mts" | "cts")
-    ) && (policy
-        .playwright_roots
-        .iter()
-        .any(|root| path.starts_with(root))
-        || specs
-            .iter()
-            .any(|pattern| bloomery_glob::path_matches(pattern, path)))
+    SlowTests::script_owner(path, &policy.playwright_roots).is_some()
+        || (SlowTests::is_script(path)
+            && specs
+                .iter()
+                .any(|pattern| bloomery_glob::path_matches(pattern, path)))
 }
 
 use bloomery_model::slow_tests::DurationSources;
 pub use bloomery_scanning::slow_tests::slow_tag;
 use std::collections::BTreeSet;
-use std::path::PathBuf;
 
-pub fn duration_sources(
-    root: &Path,
-    exceptions: &BTreeSet<PathBuf>,
-    roots: &[PathBuf],
-) -> Result<DurationSources, String> {
-    let mut index = DurationSources::default();
-    let tree = FilesystemTree::new(root);
-    for name in tree.paths().map_err(|e| e.to_string())? {
-        let path = Path::new(&name);
-        let Some(owner) = roots
-            .iter()
-            .filter(|r| path.starts_with(r))
-            .max_by_key(|r| r.components().count())
-        else {
-            continue;
-        };
-        if !matches!(
-            path.extension().and_then(|e| e.to_str()),
-            Some("ts" | "tsx" | "js" | "jsx" | "mjs" | "cjs" | "mts" | "cts")
-        ) {
-            continue;
-        }
-        let text = tree.read(&name).map_err(|e| e.to_string())?;
-        for pos in slow_tests::slow_cases(path, &text, exceptions.contains(path)) {
-            index
-                .reasons
-                .entry(owner.display().to_string())
-                .or_default()
-                .insert(pos);
-        }
+impl TestScan {
+    pub fn load(root: &Path) -> Result<Self, String> {
+        let root = root.canonicalize().map_err(|e| e.to_string())?;
+        let metadata = Metadata::load_if_present(&root)?;
+        Ok(Self {
+            root,
+            metadata,
+            session: Default::default(),
+        })
     }
-    if !root.join("Cargo.toml").is_file() {
-        return Ok(index);
-    }
-    let root = root.canonicalize().map_err(|e| e.to_string())?;
-    let session = crate::AnalysisSession::new();
-    for package in Metadata::load(&root)?.workspace_packages() {
-        for target in &package.targets {
-            let integration = target.has_kind(&["test"]);
-            if integration
-                || target.has_kind(&["bin"])
-                || target.has_kind(&bloomery_cargo_metadata::LIBRARY_KINDS)
-            {
-                let tests = slow_tests::timed_tests(&root, &target.src_path, &session)?;
-                index.add(&package.name, &target.name, integration, tests, exceptions);
+
+    pub fn durations(
+        &self,
+        exceptions: &BTreeSet<PathBuf>,
+        roots: &[PathBuf],
+    ) -> Result<DurationSources, String> {
+        let root = &self.root;
+        let mut index = DurationSources::default();
+        let tree = FilesystemTree::new(root);
+        for name in tree.paths().map_err(|e| e.to_string())? {
+            let path = Path::new(&name);
+            let Some(owner) = SlowTests::script_owner(path, roots) else {
+                continue;
+            };
+            let text = tree.read(&name).map_err(|e| e.to_string())?;
+            for pos in slow_tests::slow_cases(path, &text, exceptions.contains(path)) {
+                index
+                    .reasons
+                    .entry(owner.display().to_string())
+                    .or_default()
+                    .insert(pos);
             }
         }
+        for (package, target, integration) in self.metadata.test_targets() {
+            let tests = slow_tests::timed_tests(root, &target.src_path, &self.session)?;
+            index.add(package, &target.name, integration, tests, exceptions);
+        }
+        Ok(index)
     }
-    Ok(index)
 }

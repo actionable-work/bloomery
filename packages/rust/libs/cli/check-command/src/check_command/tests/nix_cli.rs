@@ -2057,12 +2057,13 @@ fn static_browser_tags_and_file_reasons_expand_on_cache_hits() {
     let failures = duration_case(&root, None, &[], false, Some(&mut report));
     assert_eq!(failures.len(), 1);
     assert_eq!(report["crates"][0]["slow_exceptions"], 1);
-    let index = bloomery_check::slow_tests::duration_sources(
-        &root,
-        &[PathBuf::from("packages/playwright/spec.ts")].into(),
-        &["packages/playwright".into()],
-    )
-    .unwrap();
+    let index = bloomery_check::slow_tests::TestScan::load(&root)
+        .unwrap()
+        .durations(
+            &[PathBuf::from("packages/playwright/spec.ts")].into(),
+            &["packages/playwright".into()],
+        )
+        .unwrap();
     assert_eq!(index.count("packages/playwright"), 2);
     fs::remove_dir_all(root).unwrap();
 }

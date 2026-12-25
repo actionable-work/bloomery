@@ -4,7 +4,7 @@ use bloomery_check_storage::store::{
 pub mod health;
 pub mod health_report;
 
-use bloomery_check::slow_tests::{duration_sources, slow_tag};
+use bloomery_check::slow_tests::{TestScan, slow_tag};
 use bloomery_check_support::model::{CheckRecord, FailureDraft, FailureLocation, Notice, Outcome};
 use bloomery_check_support::model::{DurationMeasurement, DurationReview, finding};
 use bloomery_model::slow_tests::DurationPolicy;
@@ -20,9 +20,14 @@ pub type Confirm<'a> = dyn FnMut(&str, &str) -> Result<Vec<Value>, String> + 'a;
 pub struct DurationInventory(std::sync::OnceLock<Result<DurationSources, String>>);
 
 impl DurationInventory {
+    pub fn prepare(&self, scan: &TestScan, policy: &DurationPolicy) {
+        self.0
+            .get_or_init(|| scan.durations(&policy.exceptions, &policy.roots));
+    }
+
     pub fn load(&self, root: &Path, policy: &DurationPolicy) -> Result<&DurationSources, String> {
         self.0
-            .get_or_init(|| duration_sources(root, &policy.exceptions, &policy.roots))
+            .get_or_init(|| TestScan::load(root)?.durations(&policy.exceptions, &policy.roots))
             .as_ref()
             .map_err(Clone::clone)
     }
