@@ -211,7 +211,12 @@ realized the same way.
 Resolve registered hints in bulk from derivation metadata. Check the completed
 plan for remaining roots, including no-write preflight and cutoff misses.
 Deduplicate paths and use `nix-store --check-validity --print-invalid` with
-at most 1024 paths and a 96 KiB path argument budget per process. Skip scheduling and build leases only for
+at most 1024 paths and a 96 KiB path argument budget per process.
+Apply the same limits to `nix-store --query --outputs` during planning and
+upload discovery. Fill each batch in order, counting each path’s bytes,
+terminating NUL and argument pointer. Keep each derivation together with its
+expected output count. Send a single oversized argument on its own.
+Skip scheduling and build leases only for
 nonempty, complete output sets confirmed valid. Keep unknown outputs and
 inconclusive queries on the realization path. Preserve push discovery for
 hits. Duration initialization bypasses this shortcut. Final verification
