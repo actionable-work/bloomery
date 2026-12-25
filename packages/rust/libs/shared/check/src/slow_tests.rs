@@ -15,9 +15,10 @@ pub fn check(
     root: &Path,
     policy: &SlowTests,
     specs: &[String],
+    session: crate::AnalysisSession,
 ) -> Result<TestScan, Vec<Diagnostic>> {
     let mut diagnostics = check_playwright(root, policy, specs);
-    let scan = match TestScan::load(root) {
+    let scan = match TestScan::with_session(root, session) {
         Ok(scan) => scan,
         Err(error) => {
             diagnostics.push(source_error(error));
@@ -82,12 +83,16 @@ use std::collections::BTreeSet;
 
 impl TestScan {
     pub fn load(root: &Path) -> Result<Self, String> {
+        Self::with_session(root, Default::default())
+    }
+
+    fn with_session(root: &Path, session: crate::AnalysisSession) -> Result<Self, String> {
         let root = root.canonicalize().map_err(|e| e.to_string())?;
         let metadata = Metadata::load_if_present(&root)?;
         Ok(Self {
             root,
             metadata,
-            session: Default::default(),
+            session,
         })
     }
 

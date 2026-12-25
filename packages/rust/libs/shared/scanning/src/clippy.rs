@@ -1,6 +1,6 @@
 use crate::AnalysisSession;
 use crate::analysis::ParsedRustFile;
-use crate::module_tree::module_tree_files;
+use crate::module_tree::project_modules;
 use bloomery_model::{Diagnostic, sort_diagnostics};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -22,16 +22,21 @@ pub fn find_clippy_suppressions(
             format!("Unable to resolve repository root: {error}"),
         )]
     })?;
-    let allowed = allowed.iter().map(String::as_str).collect::<BTreeSet<_>>();
+    let allowed = std::sync::Arc::new(allowed.iter().cloned().collect::<BTreeSet<_>>());
+    let scan = move |parsed: &ParsedRustFile, _, _prefix: &str| {
+        let mut diagnostics = Vec::new();
+        scan_source_file(&root, parsed, &allowed, &mut diagnostics);
+        diagnostics
+    };
     let mut diagnostics = Vec::new();
     let mut paths = source_paths.to_vec();
     paths.sort();
     paths.dedup();
     let mut visited = BTreeSet::new();
     for path in paths {
-        for file in module_tree_files(&path, session, &mut visited) {
+        for file in project_modules(&path, session, &mut visited, |_| false, scan.clone()) {
             match file {
-                Ok(parsed) => scan_source_file(&root, &parsed, &allowed, &mut diagnostics),
+                Ok(found) => diagnostics.extend(found),
                 Err(error) => diagnostics
                     .push(Diagnostic::new("ClippySourceError", error.message).at(error.path, None)),
             }
@@ -48,7 +53,7 @@ pub fn find_clippy_suppressions(
 fn scan_source_file(
     root: &Path,
     parsed: &ParsedRustFile,
-    allowed: &BTreeSet<&str>,
+    allowed: &BTreeSet<String>,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     let Ok(relative) = parsed.path.strip_prefix(root) else {
@@ -68,7 +73,7 @@ fn scan_source_file(
 
 struct SuppressionVisitor<'a> {
     path: String,
-    allowed: &'a BTreeSet<&'a str>,
+    allowed: &'a BTreeSet<String>,
     diagnostics: &'a mut Vec<Diagnostic>,
 }
 

@@ -12,7 +12,7 @@ mod references;
 
 use bloomery_cargo_metadata::{Dependency, DependencyKind, LIBRARY_KINDS, Metadata, Package};
 use bloomery_model::{Diagnostic, sort_diagnostics};
-use bloomery_scanning::{AnalysisSession, module_tree_scopes};
+use bloomery_scanning::{AnalysisSession, project_modules};
 use references::References;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -25,6 +25,7 @@ const SOURCE_ERROR_CODE: &str = "UnusedDependencySourceError";
 pub fn check_workspace_unused_dependencies(
     root: &Path,
     exceptions: &[String],
+    session: &AnalysisSession,
 ) -> Result<(), Vec<Diagnostic>> {
     let metadata = Metadata::load(root).map_err(source_error)?;
     let root = std::fs::canonicalize(root)
@@ -33,7 +34,6 @@ pub fn check_workspace_unused_dependencies(
         .iter()
         .map(String::as_str)
         .collect::<BTreeSet<_>>();
-    let session = AnalysisSession::new();
     let mut diagnostics = Vec::new();
     for package in metadata.workspace_packages() {
         let inputs = PackageInputs {
@@ -41,7 +41,7 @@ pub fn check_workspace_unused_dependencies(
             metadata: &metadata,
             package,
             exceptions: &exceptions,
-            session: &session,
+            session,
         };
         diagnostics.extend(check_package(&inputs));
     }
@@ -151,11 +151,22 @@ fn target_identifiers(
 ) -> Result<References, Vec<(PathBuf, String)>> {
     let mut identifiers = References::default();
     let mut failures = Vec::new();
-    let confines =
-        |predicate: &proc_macro2::TokenStream| cfg_test::predicate_requires_test(predicate);
-    for file in module_tree_scopes(entry, session, &mut BTreeSet::new(), &confines) {
+    for file in project_modules(
+        entry,
+        session,
+        &mut BTreeSet::new(),
+        cfg_test::predicate_requires_test,
+        |parsed, test_only, _| {
+            let mut names = References::default();
+            names.collect(&parsed.tokens, test_only);
+            names
+        },
+    ) {
         match file {
-            Ok((parsed, test_only)) => identifiers.collect(&parsed.tokens, test_only),
+            Ok(names) => {
+                identifiers.production.extend(names.production);
+                identifiers.all.extend(names.all);
+            }
             Err(error) => failures.push((error.path, error.message)),
         }
     }

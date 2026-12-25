@@ -47,3 +47,24 @@ type = "event"
 trigger = "a source file fails to parse while reference extraction and test discovery both request it"
 system = "the scanner pass"
 action = "report one parse diagnostic and contribute neither references nor test sites from that file"
+
+[[requirements]]
+id = "PARSER-SCANNING-PARSING-006"
+title = "Share one file across concurrent Rust consumers"
+manual = false
+design = "design/health-analysis.md#shared-pass"
+ears = { type = "event", trigger = "check tasks with spare job slots request a Rust file concurrently", system = "the scanner", action = "route canonical aliases to one worker and share its parsed file or error across consumers for this run" }
+
+[[requirements]]
+id = "PARSER-SCANNING-PARSING-007"
+title = "Bound concurrent file analysis"
+manual = false
+design = "design/health-analysis.md#shared-pass"
+ears = { type = "ubiquitous", system = "the scanner", action = "use only reserved job slots for file workers and return projections in request order regardless of worker completion order" }
+
+[[requirements]]
+id = "PARSER-SCANNING-PARSING-008"
+title = "Release syntax while waiting for builds"
+manual = false
+design = "design/health-analysis.md#shared-pass"
+ears = { type = "event", trigger = "the final scheduled Rust consumer finishes", system = "the scanner", action = "join its workers and release their parsed files independently of the remaining builds" }

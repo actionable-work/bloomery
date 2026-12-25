@@ -43,6 +43,14 @@ adds it later. Cache failures as well as successes. Provide synchronized
 per-file initialization without holding a scheduler slot while waiting for a
 different check task to start. Discard all cached state when the command ends.
 
+With spare slots, assign each canonical file to one command-local Rust
+worker. Keep its syntax, tokens and spans on that thread. Only send owned
+results back to checks. Queue independent paths before collecting results in
+request order, retaining deterministic module traversal and diagnostics.
+Use the same operations on the calling thread with no spare slots. Release
+all workers and their file caches when the last scheduled Rust consumer
+finishes, even when builds are still running.
+
 One traversal derives requested requirement references, test sites, callable
 metrics, and production token streams from each tree. Reuse attribute
 classification, source spans, and module discovery facts across projections.

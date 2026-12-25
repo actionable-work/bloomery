@@ -2,11 +2,10 @@
 
 use crate::AnalysisSession;
 use crate::analysis::ParsedRustFile;
-use crate::modules::{module_child_dir, module_paths};
+use crate::{module_child_dir, module_paths};
 use proc_macro2::TokenStream;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 use syn::visit::{self, Visit};
 
 /// A source file in a module tree that could not be read or parsed.
@@ -16,70 +15,47 @@ pub struct ModuleSourceError {
     pub message: String,
 }
 
-/// Parse `entry` and every out-of-line module file it declares, recursively.
-///
-/// Files already in `visited` (canonical paths) are skipped, so callers can
-/// share one set across targets to scan each file once. Declared module files
-/// that do not exist are ignored; the compiler reports those.
-pub fn module_tree_files(
+/// Keep the non-Send tree with its owner. The caller controls traversal
+/// order and deduplication, including the first scope of shared helpers.
+pub fn project_modules<T: Send + 'static>(
     entry: &Path,
     session: &AnalysisSession,
     visited: &mut BTreeSet<PathBuf>,
-) -> Vec<Result<Rc<ParsedRustFile>, ModuleSourceError>> {
-    module_tree_scopes(entry, session, visited, &|_| false)
-        .into_iter()
-        .map(|file| file.map(|(parsed, _)| parsed))
-        .collect()
-}
-
-/// [`module_tree_files`] paired with whether each file is confined: its inner
-/// attributes, a declaring `mod` item, an enclosing inline module, or an
-/// ancestor file carry a `cfg(predicate)` for which `confines` holds.
-pub fn module_tree_scopes(
-    entry: &Path,
-    session: &AnalysisSession,
-    visited: &mut BTreeSet<PathBuf>,
-    confines: &dyn Fn(&TokenStream) -> bool,
-) -> Vec<Result<(Rc<ParsedRustFile>, bool), ModuleSourceError>> {
-    named_files(entry, session, visited, confines)
-        .into_iter()
-        .map(|file| file.map(|(parsed, confined, _)| (parsed, confined)))
-        .collect()
-}
-
-type NamedFile = (Rc<ParsedRustFile>, bool, String);
-
-pub(crate) fn named_files(
-    entry: &Path,
-    session: &AnalysisSession,
-    visited: &mut BTreeSet<PathBuf>,
-    confines: &dyn Fn(&TokenStream) -> bool,
-) -> Vec<Result<NamedFile, ModuleSourceError>> {
+    confines: fn(&TokenStream) -> bool,
+    project: impl Fn(&ParsedRustFile, bool, &str) -> T + Clone + Send + 'static,
+) -> Vec<Result<T, ModuleSourceError>> {
     let mut results = Vec::new();
     let entry_dir = entry.parent().unwrap_or(Path::new(".")).to_path_buf();
     let mut pending = vec![(entry.to_path_buf(), entry_dir, false, String::new())];
     while let Some((path, module_dir, inherited, prefix)) = pending.pop() {
-        let parsed = match session.rust_file(&path) {
-            Ok(parsed) => parsed,
-            Err(message) => {
-                results.push(Err(ModuleSourceError { path, message }));
-                continue;
+        let run = project.clone();
+        let result = session
+            .project(&path, move |parsed| {
+                let confined = inherited || is_confined(&parsed.syntax.attrs, &confines);
+                let mut collector = ModuleCollector {
+                    prefix: prefix.clone(),
+                    module_dir,
+                    confined,
+                    confines: &confines,
+                    children: Vec::new(),
+                };
+                collector.visit_file(&parsed.syntax);
+                (
+                    parsed.path.clone(),
+                    collector.children,
+                    run(parsed, confined, &prefix),
+                )
+            })
+            .finish();
+        match result {
+            Ok((canonical, children, value)) => {
+                if visited.insert(canonical) {
+                    pending.extend(children.into_iter().rev());
+                    results.push(Ok(value));
+                }
             }
-        };
-        if !visited.insert(parsed.path.clone()) {
-            continue;
+            Err(message) => results.push(Err(ModuleSourceError { path, message })),
         }
-        let confined = inherited || is_confined(&parsed.syntax.attrs, confines);
-        let mut collector = ModuleCollector {
-            prefix: prefix.clone(),
-            module_dir,
-            confined,
-            confines,
-            children: Vec::new(),
-        };
-        collector.visit_file(&parsed.syntax);
-        pending.extend(collector.children.into_iter().rev());
-        results.push(Ok((parsed, confined, prefix)));
     }
     results
 }
@@ -124,7 +100,7 @@ impl<'ast> Visit<'ast> for ModuleCollector<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{module_tree_files, module_tree_scopes};
+    use super::project_modules;
     use crate::AnalysisSession;
     use std::collections::BTreeSet;
     use std::fs;
@@ -147,18 +123,24 @@ mod tests {
         fs::write(root.join("src/custom.rs"), "").expect("custom");
         let session = AnalysisSession::new();
         let mut visited = BTreeSet::new();
-        let files = module_tree_files(&root.join("src/lib.rs"), &session, &mut visited)
-            .into_iter()
-            .map(|file| {
-                let path = file.expect("parsed").path.clone();
-                let relative = path
-                    .strip_prefix(fs::canonicalize(&root).expect("root"))
-                    .expect("inside root")
-                    .to_string_lossy()
-                    .into_owned();
-                relative
-            })
-            .collect::<BTreeSet<_>>();
+        let files = project_modules(
+            &root.join("src/lib.rs"),
+            &session,
+            &mut visited,
+            |_| false,
+            |file, _, _| file.path.clone(),
+        )
+        .into_iter()
+        .map(|file| {
+            let path = file.expect("parsed");
+            let relative = path
+                .strip_prefix(fs::canonicalize(&root).expect("root"))
+                .expect("inside root")
+                .to_string_lossy()
+                .into_owned();
+            relative
+        })
+        .collect::<BTreeSet<_>>();
         assert_eq!(
             files,
             BTreeSet::from(
@@ -172,7 +154,16 @@ mod tests {
                 .map(str::to_owned)
             )
         );
-        assert!(module_tree_files(&root.join("src/a.rs"), &session, &mut visited).is_empty());
+        assert!(
+            project_modules(
+                &root.join("src/a.rs"),
+                &session,
+                &mut visited,
+                |_| false,
+                |_, _, _| ()
+            )
+            .is_empty()
+        );
         let _ = fs::remove_dir_all(root);
     }
 
@@ -198,17 +189,17 @@ mod tests {
         fs::create_dir_all(root.join("src/wrapped")).expect("wrapped");
         fs::write(root.join("src/wrapped/deep.rs"), "").expect("deep");
         let canonical = fs::canonicalize(&root).expect("root");
-        let scopes = module_tree_scopes(
+        let scopes = project_modules(
             &root.join("src/lib.rs"),
             &AnalysisSession::new(),
             &mut BTreeSet::new(),
-            &confines,
+            confines,
+            |file, scoped, _| (file.path.clone(), scoped),
         )
         .into_iter()
         .map(|file| {
             let (parsed, confined) = file.expect("parsed");
             let path = parsed
-                .path
                 .strip_prefix(&canonical)
                 .expect("inside root")
                 .to_string_lossy()
