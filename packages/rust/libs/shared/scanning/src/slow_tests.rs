@@ -10,14 +10,14 @@ pub fn rust_targets(
     root: &Path,
     targets: &[(PathBuf, bool)],
     policy: &SlowTests,
+    session: &AnalysisSession,
 ) -> Vec<Diagnostic> {
-    let session = AnalysisSession::new();
     let mut visited = BTreeSet::new();
     let mut diagnostics = Vec::new();
     for (target, integration) in targets {
         for file in module_tree_scopes(
             target,
-            &session,
+            session,
             &mut visited,
             &bloomery_test_syntax::test_predicate,
         ) {

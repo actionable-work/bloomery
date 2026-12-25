@@ -1,6 +1,6 @@
 use crate::catalog::{effective_value, raw_at};
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use toml::Value;
 
 #[derive(Clone, Debug)]
@@ -12,6 +12,24 @@ pub struct SlowTests {
 }
 
 impl SlowTests {
+    pub fn is_script(path: &Path) -> bool {
+        matches!(
+            path.extension().and_then(|s| s.to_str()),
+            Some("ts" | "tsx" | "js" | "jsx" | "mjs" | "cjs" | "mts" | "cts")
+        )
+    }
+
+    /// The most specific configured suite owns a script's duration exceptions.
+    pub fn script_owner<'a>(path: &Path, roots: &'a [PathBuf]) -> Option<&'a PathBuf> {
+        if !Self::is_script(path) {
+            return None;
+        }
+        roots
+            .iter()
+            .filter(|root| path.starts_with(root))
+            .max_by_key(|root| root.components().count())
+    }
+
     /// Read catalog-validated settings, including the defaults for absent keys.
     pub fn from_raw(raw: Option<&Value>) -> Self {
         let setting =
