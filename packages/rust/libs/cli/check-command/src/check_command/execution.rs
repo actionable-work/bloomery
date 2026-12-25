@@ -25,7 +25,7 @@ use bloomery_check::RustWorkers;
 use bloomery_check_health::evaluation::ReviewResult;
 use bloomery_check_health::health_report::{self, HealthOutcome};
 use bloomery_check_selection::generated::{
-    Inventory, prune_evaluation_decisions, read_evaluation_decisions,
+    Inventory, LockReview, prune_evaluation_decisions, read_evaluation_decisions,
 };
 use bloomery_check_selection::selection::{host_catalog, prepare_selection, publish_valid_checks};
 use bloomery_cli_types::EvalCosts;
@@ -115,6 +115,7 @@ use bloomery_check_selection::cutoff::Cutoff;
 
 struct PreparedCheckRun {
     parsers: std::sync::Mutex<RustWorkers>,
+    lock_review: std::sync::OnceLock<Option<LockReview>>,
     duration_inventory: bloomery_check_health::DurationInventory,
     push_roots: std::sync::OnceLock<Vec<String>>,
     cutoff: std::sync::OnceLock<Cutoff>,
@@ -265,6 +266,7 @@ fn prepare_check_run(
         };
     Ok(PreparedCheckRun {
         parsers: parsers.into(),
+        lock_review: Default::default(),
         duration_inventory: Default::default(),
         push_roots: Default::default(),
         cutoff: Default::default(),
@@ -400,21 +402,7 @@ fn not_run_results(selected: &BTreeSet<String>, format: &FormatGate) -> Executio
         budget_notices: Vec::new(),
         test_count: 0,
         incomplete_timings: false,
-        outcomes: selected
-            .iter()
-            .map(|id| {
-                (
-                    id.clone(),
-                    CheckRecord {
-                        timing: None,
-                        id: id.clone(),
-                        outcome: Outcome::NotRun,
-                        blocked_by: None,
-                        logs: Vec::new(),
-                    },
-                )
-            })
-            .collect(),
+        outcomes: initial_outcomes(selected),
         failures: Vec::new(),
         operational_error: format.operational_error.clone(),
         health_report: None,
@@ -519,16 +507,9 @@ fn assemble_completed_record(
         if let Some(failure) = format.failure.take() {
             results.failures.push(failure);
         }
-        results.outcomes.insert(
-            FORMAT_WORKSPACE_ID.to_owned(),
-            CheckRecord {
-                timing: None,
-                id: FORMAT_WORKSPACE_ID.to_owned(),
-                outcome: format.outcome,
-                blocked_by: None,
-                logs: format.log.clone().into_iter().collect(),
-            },
-        );
+        results
+            .outcomes
+            .insert(FORMAT_WORKSPACE_ID.into(), format.record());
     }
     let mut health_baseline_refreshed = false;
     let health_baseline_path = prepared.health_baseline_path.clone();
@@ -654,7 +635,11 @@ fn audit_generated(
         duration_path: &prepared.policies.duration_path,
         test_count: results.test_count,
     };
-    let audit = inventory.audit(root, revision);
+    let audit = inventory.audit(
+        root,
+        revision,
+        prepared.lock_review.get().and_then(Option::as_ref),
+    );
     audit.report(
         &mut results.budget_notices,
         &mut results.outcomes,
@@ -666,27 +651,23 @@ fn operational_outcomes(
     selected: &BTreeSet<String>,
     format: Option<&FormatGate>,
 ) -> Vec<CheckRecord> {
-    let mut outcomes = selected
-        .iter()
-        .map(|id| CheckRecord {
-            timing: None,
-            id: id.clone(),
-            outcome: Outcome::NotRun,
-            blocked_by: None,
-            logs: Vec::new(),
-        })
-        .collect::<Vec<_>>();
+    let mut outcomes = initial_outcomes(selected);
     if let Some(format) = format {
-        outcomes.push(CheckRecord {
+        outcomes.insert(FORMAT_WORKSPACE_ID.into(), format.record());
+    }
+    outcomes.into_values().collect()
+}
+
+impl FormatGate {
+    fn record(&self) -> CheckRecord {
+        CheckRecord {
             timing: None,
             id: FORMAT_WORKSPACE_ID.to_owned(),
-            outcome: format.outcome,
+            outcome: self.outcome,
             blocked_by: None,
-            logs: format.log.clone().into_iter().collect(),
-        });
+            logs: self.log.clone().into_iter().collect(),
+        }
     }
-    outcomes.sort_by(|left, right| left.id.cmp(&right.id));
-    outcomes
 }
 
 fn run_mode(no_write: bool) -> RunMode {
@@ -895,7 +876,10 @@ struct InitialTask {
     result: InitialTaskResult,
 }
 
+const LOCK_REVIEW: &str = "generated:lock-review";
+
 enum InitialTaskResult {
+    LockReview,
     Structure(Result<Option<Box<bloomery_model::Context>>, Vec<Diagnostic>>),
     Traceability(Result<(), Vec<Diagnostic>>),
     Health(Result<HealthOutcome, Vec<Diagnostic>>),
@@ -924,21 +908,9 @@ enum InitialState {
 }
 
 fn initial_outcomes(selected: &BTreeSet<String>) -> BTreeMap<String, CheckRecord> {
-    selected
-        .iter()
-        .map(|id| {
-            (
-                id.clone(),
-                CheckRecord {
-                    timing: None,
-                    id: id.clone(),
-                    outcome: Outcome::NotRun,
-                    blocked_by: None,
-                    logs: Vec::new(),
-                },
-            )
-        })
-        .collect()
+    let mut outcomes = BTreeMap::new();
+    ensure_selected_outcomes(selected, &mut outcomes);
+    outcomes
 }
 
 const SLOW_TESTS_ID: &str = "static:slow-tests";
@@ -1547,7 +1519,7 @@ fn completed_outcome(task: &InitialTask) -> Option<Outcome> {
         InitialTaskResult::Policy(Ok(())) => Some(Outcome::Passed),
         InitialTaskResult::Policy(Err(_)) => Some(Outcome::Failed),
         InitialTaskResult::PolicyCanceled => Some(Outcome::Canceled),
-        InitialTaskResult::SharedAnalysis { .. } => None,
+        InitialTaskResult::LockReview | InitialTaskResult::SharedAnalysis { .. } => None,
         InitialTaskResult::Evaluation(_) | InitialTaskResult::NixBatch(_) => None,
     }
 }
@@ -1566,6 +1538,19 @@ fn execute_initial_schedule(
     let selected = &prepared.selected;
     let fail_fast = args.fail_fast;
     let mut tasks = static_tasks(root, prepared, no_write);
+    if !prepared.selection.partial && prepared.jobs > 1 {
+        tasks.push((
+            LOCK_REVIEW.into(),
+            Box::new(move |_| {
+                prepared
+                    .lock_review
+                    .get_or_init(|| LockReview::prepare(root));
+                InitialTask {
+                    result: InitialTaskResult::LockReview,
+                }
+            }),
+        ));
+    }
     let tracker = WorkerTracker::default();
     add_nix_tasks(
         &mut tasks,
@@ -1744,7 +1729,7 @@ fn publish_shared_outcomes(
 
 fn publish_not_run_events(queued: &[String], sink: &ProgressSink) {
     for id in queued {
-        if matches!(id.as_str(), "nix:batch" | "nix:evaluation") {
+        if matches!(id.as_str(), "nix:batch" | "nix:evaluation" | LOCK_REVIEW) {
             continue;
         }
         sink.emit(ProgressEvent::CheckFinalized {
@@ -1768,7 +1753,8 @@ fn initial_task_stops_admission(task: &InitialTask, fail_fast: bool, report: boo
         InitialTaskResult::NixBatch(result) => {
             result.operational_error.is_some() || (fail_fast && !result.failures.is_empty())
         }
-        InitialTaskResult::Structure(Ok(_))
+        InitialTaskResult::LockReview
+        | InitialTaskResult::Structure(Ok(_))
         | InitialTaskResult::Traceability(Ok(()))
         | InitialTaskResult::HealthCanceled
         | InitialTaskResult::Policy(Ok(()))
@@ -1834,6 +1820,7 @@ fn reduce_initial_report(report: ScheduleReport<InitialTask>, reporting: bool) -
                     reduction.evaluation = Err("skipped before start".into());
                 }
             }
+            LOCK_REVIEW => {}
             "nix:batch" => reduce_batch_result(result.state, &mut reduction),
             "static:health-traceability" => {
                 reduce_shared_result(result.state, &mut reduction.states);
@@ -1904,7 +1891,8 @@ fn reduce_task_state(state: ScheduledState<InitialTask>) -> Option<InitialState>
             InitialTaskResult::Policy(Err(diagnostics)) => Some(static_state(Err(diagnostics))),
             InitialTaskResult::HealthCanceled => Some(InitialState::HealthCanceled),
             InitialTaskResult::PolicyCanceled => Some(InitialState::PolicyCanceled),
-            InitialTaskResult::SharedAnalysis { .. }
+            InitialTaskResult::LockReview
+            | InitialTaskResult::SharedAnalysis { .. }
             | InitialTaskResult::Evaluation(_)
             | InitialTaskResult::NixBatch(_) => None,
         },
@@ -2208,4 +2196,40 @@ pub(super) fn assign_failure_ids(mut failures: Vec<FailureDraft>) -> Vec<Failure
             focus_tail: failure.focus_tail,
         })
         .collect()
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DECISION-023"))]
+fn full_parallel_run_prepares_the_lock_before_finalization() {
+    use super::test_support::{FakeNix, fixture, request};
+    for (jobs, partial) in [(1, false), (2, true), (2, false)] {
+        let (root, cache) = fixture(true);
+        std::fs::write(root.join("bloomery.lock"), "malformed").unwrap();
+        std::fs::write(root.join("Cargo.lock"), "").unwrap();
+        let mut args = request();
+        args.jobs = Some(jobs);
+        if partial {
+            args.selectors = vec!["static:structure".into()];
+        }
+        let context = CheckContext {
+            root: &root,
+            json_mode: true,
+            color: bloomery_cli_output::ColorMode::Auto,
+            no_write: false,
+            backend: &FakeNix::default(),
+            interrupt: InterruptFlag::new(),
+            cache_base: Some(&cache),
+            terminal: Default::default(),
+        };
+        let prepared = prepare_check_run(&args, &context).unwrap();
+        let run = execute_check_run(&args, &context, &prepared, &mut std::io::sink(), None);
+        assert_eq!(
+            prepared.lock_review.get().is_some_and(Option::is_some),
+            jobs > 1 && !partial
+        );
+        let results = run.results.unwrap();
+        assert!(!results.outcomes.contains_key(LOCK_REVIEW));
+        std::fs::remove_dir_all(root).unwrap();
+        std::fs::remove_dir_all(cache).unwrap();
+    }
 }
