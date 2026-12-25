@@ -5,7 +5,7 @@ pub mod generated {
     use bloomery_check_catalog::catalog::SystemCatalog;
     use bloomery_check_storage::decisions;
     use bloomery_check_support::model::{CheckRecord, FailureDraft, Notice, Outcome};
-    use bloomery_lockfile::{LOCK_VERSION, decode, serialize_candidate};
+    use bloomery_lockfile::{LOCK_VERSION, canonical_text, decode};
     use serde_json::Value;
     use std::collections::{BTreeMap, BTreeSet};
     use std::fs;
@@ -519,7 +519,7 @@ pub mod generated {
                     return Err(format!("unexpected context {key}"));
                 }
             }
-            if lock.version == LOCK_VERSION && serialize_candidate(&lock)? != text.as_bytes() {
+            if lock.version == LOCK_VERSION && canonical_text(&lock)? != text {
                 return Err("unexpected or redundant lock data, run bloomery sync".into());
             }
             Ok(())
@@ -713,6 +713,7 @@ pub mod generated {
 
         #[test]
         #[cfg_attr(any(), bloomery("CLI-CHECK-DECISION-017"))]
+        #[cfg_attr(any(), bloomery("CLI-CHECK-DECISION-022"))]
         fn feature_heavy_variants_fit_lock_budget() {
             let root = std::env::temp_dir().join(format!("feature-budget-{}", std::process::id()));
             fs::create_dir(&root).unwrap();
@@ -729,9 +730,14 @@ pub mod generated {
                     &features[..300]
                 );
                 let canonical = bloomery_lockfile::compact_lock(&input, "").unwrap();
-                assert_eq!(
-                    check_lock(&root, std::str::from_utf8(&canonical).unwrap()),
-                    Ok(())
+                let text = std::str::from_utf8(&canonical).unwrap();
+                assert_eq!(check_lock(&root, text), Ok(()));
+                let padded = format!("{text}\n");
+                assert_eq!(decode(&padded), decode(text));
+                assert!(
+                    check_lock(&root, &padded)
+                        .unwrap_err()
+                        .contains("unexpected or redundant lock data, run bloomery sync")
                 );
             }
             fs::remove_dir_all(root).unwrap();

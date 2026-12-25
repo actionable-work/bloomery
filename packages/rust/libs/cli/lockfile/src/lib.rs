@@ -104,9 +104,15 @@ pub fn compact_lock(input: &str, cargo_lock: &str) -> Result<Vec<u8>, String> {
     serialize_candidate(&lock)
 }
 
-pub fn serialize_candidate(lock: &BloomeryLock) -> Result<Vec<u8>, String> {
+/// Validate and re-encode an existing lock for byte comparison with its source.
+/// A new candidate also needs the round trip in `serialize_candidate`.
+pub fn canonical_text(lock: &BloomeryLock) -> Result<String, String> {
     validate_lock(lock)?;
-    let candidate = format!("{GENERATED_HEADER}{}", encoding::encode(lock));
+    Ok(format!("{GENERATED_HEADER}{}", encoding::encode(lock)))
+}
+
+pub fn serialize_candidate(lock: &BloomeryLock) -> Result<Vec<u8>, String> {
+    let candidate = canonical_text(lock)?;
 
     let parsed = encoding::decode(&candidate)
         .map_err(|error| format!("serialized bloomery.lock candidate is invalid: {error}"))?;
@@ -175,17 +181,27 @@ fn validate_lock(lock: &BloomeryLock) -> Result<(), String> {
         }
     }
 
+    validate_contexts(lock)
+}
+
+fn validate_contexts(lock: &BloomeryLock) -> Result<(), String> {
     for (member, context) in &lock.contexts {
         if member.is_empty() {
             return Err("Bloomery lock context keys must not be empty".to_owned());
         }
         for (key, package) in context {
-            if !lock.packages.contains_key(key) {
+            let Some(global) = lock.packages.get(key) else {
                 return Err(format!(
                     "context '{member}' references unknown package '{key}'"
                 ));
+            };
+            // Global edges have already been checked. Context membership below
+            // is specific to this member even when the edges match.
+            if global.dependencies != package.dependencies
+                || global.dependency_edges != package.dependency_edges
+            {
+                validate_edges(key, &package.dependencies, &package.dependency_edges, lock)?;
             }
-            validate_edges(key, &package.dependencies, &package.dependency_edges, lock)?;
             if !is_strictly_sorted(&package.features) {
                 return Err(format!(
                     "context '{member}' package '{key}' features must be sorted and deduplicated"
@@ -385,7 +401,8 @@ impl Drop for TempFileGuard {
 mod tests {
     use super::{
         BloomeryContextPackage, BloomeryDependencyEdge, BloomeryLock, BloomeryPackage,
-        PublicationOutcome, publish_candidate, publish_candidate_with, serialize_candidate,
+        PublicationOutcome, canonical_text, decode, encoding, publish_candidate,
+        publish_candidate_with, serialize_candidate,
     };
     use std::collections::{BTreeMap, BTreeSet};
     use std::fs;
@@ -678,6 +695,44 @@ selections = "app-1.0.0"
             .insert("crate-a-1.0.0".to_owned(), context.clone());
         lock.contexts.insert("crate-c-1.0.0".to_owned(), context);
         lock
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-DECISION-022"))]
+    fn canonical_comparison_reuses_the_decoded_model() {
+        let lock = lock_with_narrowed_contexts();
+        let candidate = serialize_candidate(&lock).unwrap();
+        let input = std::str::from_utf8(&candidate).unwrap();
+        let before = encoding::DECODE_COUNT.get();
+        let model = decode(input).unwrap();
+        assert_eq!(canonical_text(&model).unwrap(), input);
+        assert_eq!(encoding::DECODE_COUNT.get(), before + 1);
+        assert_eq!(serialize_candidate(&model).unwrap(), candidate);
+        assert_eq!(encoding::DECODE_COUNT.get(), before + 2);
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-DECISION-022"))]
+    fn contexts_still_require_local_dependencies_and_consistent_edges() {
+        let mut lock = sample_lock();
+        let context = lock.contexts.get_mut("crate-a-1.0.0").unwrap();
+        context.remove("crate-b-2.0.0");
+        assert_eq!(
+            canonical_text(&lock).unwrap_err(),
+            "context 'crate-a-1.0.0' package 'crate-a-1.0.0' references unresolved package 'crate-b-2.0.0'"
+        );
+
+        let mut lock = sample_lock();
+        let context = lock.contexts.get_mut("crate-a-1.0.0").unwrap();
+        context
+            .get_mut("crate-a-1.0.0")
+            .unwrap()
+            .dependencies
+            .clear();
+        assert_eq!(
+            canonical_text(&lock).unwrap_err(),
+            "package 'crate-a-1.0.0' dependencies differ from the dependency-edges projection"
+        );
     }
 
     #[test]

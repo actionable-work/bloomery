@@ -147,3 +147,10 @@ title = "Explain legacy lock size failures"
 manual = false
 design = "design/decisions.md"
 ears = { type = "event", trigger = "a version 5 or 6 lock exceeds a size bound", system = "Bloomery", action = "identify the legacy version and recommend bloomery sync" }
+
+[[requirements]]
+id = "CLI-CHECK-DECISION-022"
+title = "Audit the current lock in one decode"
+manual = false
+design = "design/decisions.md#generated-file-sizes"
+ears = { type = "event", trigger = "checking a current Bloomery lock", system = "Bloomery", action = "decode the lock once, validate the model and require its canonical encoding to match the original bytes" }
