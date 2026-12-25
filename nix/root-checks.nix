@@ -64,6 +64,7 @@ in
         cli = self.apps.${system}."bloomery:dev".program;
       };
   in {
+    "planning:cache-push" = snapshot ./checks/source-snapshot/cache-push.nix;
     "planning:snapshot-checkout" = snapshot ./checks/source-snapshot/checkout.nix;
     "planning:snapshot-reuse" = snapshot ./checks/source-snapshot/reuse.nix;
     "planning:snapshot-source" = snapshot ./checks/source-snapshot/source.nix;

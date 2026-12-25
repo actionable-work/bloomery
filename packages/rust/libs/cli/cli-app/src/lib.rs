@@ -30,6 +30,11 @@ use std::process::ExitCode;
 
 /// Parse and execute the CLI request using the current process environment.
 pub fn run(version: &'static str) -> ExitCode {
+    if std::env::args_os().nth(1).as_deref()
+        == Some(std::ffi::OsStr::new(check_command::WORKER_ARG))
+    {
+        return check_command::run_worker();
+    }
     bloomery_sync::set_cli_version(version);
     let _ = tracing_subscriber::fmt()
         .with_max_level(tracing_subscriber::filter::LevelFilter::WARN)

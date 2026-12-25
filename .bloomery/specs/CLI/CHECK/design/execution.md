@@ -333,7 +333,12 @@ lookup errors. Bypass reuse with `--no-cutoff` or duration initialization.
 ## Binary cache uploads
 
 Flush the summary and determine the exit code before discovery.
-After a passing or failing check batch, run the optional `cache.push` argv
+After a passing or failing check batch, start a separate worker and return
+without waiting for discovery or delivery. Give the worker the selected roots
+and resolved upload configuration through private input. Keep both out of the
+worker command line. Detach terminal streams and the process group. Report
+launch failures or the path to the private run log `logs/cache-push.log`
+on stderr. The worker discovers paths and runs the optional `cache.push` argv
 directly in the workspace. `BLOOMERY_PUSH` replaces argv with a JSON string
 array or disables the step with `0`. Send sorted unique locally valid outputs
 of batch derivations and recursive dependencies, if marked `ultimate` or unsigned.
@@ -347,4 +352,4 @@ and batches. After a failing batch attempt the remaining batches, then report
 one warning carrying the first failure reason. On interrupt or timeout stop
 discovery or kill the client process group.
 Discard stdout and drain stderr with a bounded UTF-8 excerpt. Report success,
-skip or warning on stderr without changing check status.
+skip or warning in the upload log without changing check status.
