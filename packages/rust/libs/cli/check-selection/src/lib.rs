@@ -975,37 +975,35 @@ pub mod push {
             All,
         }
 
-        // A fake cache client that records its invocation count and each stdin
-        // batch beside itself, then exits 0 or with a fixed failure.
-        fn fake_push(name: &str, failure: Option<FakeFailure>) -> (PathBuf, String) {
+        // Execute the installed interpreter directly. A concurrent fork can
+        // briefly hold a freshly written script open and make exec fail with ETXTBSY.
+        fn fake_push(name: &str, failure: Option<FakeFailure>) -> (PathBuf, Vec<String>) {
             let dir =
                 std::env::temp_dir().join(format!("push-batch-{name}-{}", std::process::id()));
-            let dir_text = dir.to_str().expect("unicode temp dir").to_owned();
             fs::create_dir_all(&dir).unwrap();
-            let script = dir.join("client");
-            let (guard, exit) = match failure {
-                Some(FakeFailure::Batch(index)) => (
-                    format!("if [ \"$n\" = \"{index}\" ]; then"),
-                    "printf '%s' 'boom' >&2\nexit 3",
-                ),
-                Some(FakeFailure::All) => (String::new(), "printf '%s' 'boom' >&2\nexit 3"),
-                None => ("if false; then".to_owned(), "exit 0"),
+            let fail = match failure {
+                Some(FakeFailure::Batch(index)) => index.to_string(),
+                Some(FakeFailure::All) => "all".to_owned(),
+                None => "none".to_owned(),
             };
-            fs::write(
-                &script,
-                format!(
-                    "#!/bin/sh\ncount={dir_text}/count\nn=$(( $(cat \"$count\" 2>/dev/null || echo 0) + 1 ))\nprintf '%s\\n' \"$n\" > \"$count\"\ncat >> \"{dir_text}/batch-$n\"\n{guard}\n{exit}\nfi\n"
-                ),
-            )
-            .unwrap();
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
-            }
+            let script = r#"
+n=$(( $(cat count 2>/dev/null || echo 0) + 1 ))
+echo "$n" > count
+cat > "batch-$n"
+if [ "$1" = all ] || [ "$1" = "$n" ]; then
+    printf '%s' 'boom' >&2
+    exit 3
+fi
+"#;
             (
                 dir,
-                script.to_str().expect("unicode script path").to_owned(),
+                vec![
+                    "/bin/sh".into(),
+                    "-c".into(),
+                    script.into(),
+                    "client".into(),
+                    fail,
+                ],
             )
         }
 
@@ -1041,13 +1039,7 @@ pub mod push {
         #[cfg_attr(any(), bloomery("CLI-CHECK-PUSH-010"))]
         fn empty_selection_skips_the_client_and_reports_a_skip() {
             let (dir, client) = fake_push("empty", None);
-            let result = upload(
-                Path::new(&dir),
-                &[client],
-                CachePaths::Stdin,
-                &[],
-                &budget(),
-            );
+            let result = upload(Path::new(&dir), &client, CachePaths::Stdin, &[], &budget());
             assert_eq!(result, Ok("skipped (no local outputs)".to_owned()));
             assert_eq!(invocations(&dir), 0);
             assert_eq!(
@@ -1066,7 +1058,7 @@ pub mod push {
             let (dir, client) = fake_push("one-batch", None);
             let result = upload(
                 Path::new(&dir),
-                &[client],
+                &client,
                 CachePaths::Stdin,
                 &paths(1024),
                 &budget(),
@@ -1090,7 +1082,7 @@ pub mod push {
             let (dir, client) = fake_push("remainder", None);
             let result = upload(
                 Path::new(&dir),
-                &[client],
+                &client,
                 CachePaths::Stdin,
                 &paths(1025),
                 &budget(),
@@ -1111,7 +1103,7 @@ pub mod push {
             let (dir, client) = fake_push("three-batches", None);
             let result = upload(
                 Path::new(&dir),
-                &[client],
+                &client,
                 CachePaths::Stdin,
                 &paths(3000),
                 &budget(),
@@ -1135,7 +1127,7 @@ pub mod push {
             let (dir, client) = fake_push("failing", Some(FakeFailure::Batch(2)));
             let result = upload(
                 Path::new(&dir),
-                &[client],
+                &client,
                 CachePaths::Stdin,
                 &paths(2048),
                 &budget(),
@@ -1159,7 +1151,7 @@ pub mod push {
             let (dir, client) = fake_push("all-failing", Some(FakeFailure::All));
             let result = upload(
                 Path::new(&dir),
-                &[client],
+                &client,
                 CachePaths::Stdin,
                 &paths(3000),
                 &budget(),
