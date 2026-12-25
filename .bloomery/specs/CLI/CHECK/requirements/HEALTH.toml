@@ -321,3 +321,10 @@ title = "Keep stable health references"
 manual = false
 design = "design/code-health.md#baseline-snapshots"
 ears = { type = "event", trigger = "a health update publishes compatible floors", system = "Bloomery", action = "retain each numeric crate and workspace reference within maxRegression of its measured score" }
+
+[[requirements]]
+id = "CLI-CHECK-HEALTH-055"
+title = "Bound work when encoding large health reports"
+manual = false
+design = "design/code-health.md#retained-reports"
+ears = { type = "event", trigger = "a large health report is ready for retention with multiple job slots", system = "Bloomery", action = "encode ordered groups of crates concurrently within the job limit and retain the same TOML bytes as serial encoding" }

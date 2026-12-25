@@ -1,4 +1,5 @@
 use crate::artifact;
+pub use crate::artifact::encode as encode_artifact;
 use bloomery_check_support::context::CheckError;
 use bloomery_check_support::model::{
     CheckRecord, FailureLocation, FailureRecord, Notice, Outcome, RunMode, RunRecord, RunSelection,
@@ -521,15 +522,13 @@ impl RunAllocation {
 
     /// Retain the complete health measurement before the immutable run
     /// manifest is published. The run directory is private and never reused.
-    pub fn retain_health_report(&self, report: &Value) -> Result<(), String> {
+    pub fn retain_health_report(&self, bytes: &[u8]) -> Result<(), String> {
         let path = self.directory.join(HEALTH_REPORT_FILE);
         if path.exists() {
             return Err("health report artifact already exists for this run".to_owned());
         }
         let temporary = self.directory.join(format!("{HEALTH_REPORT_FILE}.tmp"));
-        let bytes = artifact::encode(report.clone())
-            .map_err(|error| format!("unable to serialize health report: {error}"))?;
-        write_private_file(&temporary, &bytes)
+        write_private_file(&temporary, bytes)
             .map_err(|error| format!("unable to write retained health report: {error}"))?;
         fs::rename(&temporary, &path)
             .map_err(|error| format!("unable to publish retained health report: {error}"))?;
