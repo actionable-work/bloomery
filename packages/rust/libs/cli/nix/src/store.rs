@@ -309,15 +309,11 @@ pub fn valid_paths(
     program: &std::ffi::OsStr,
     root: &Path,
     paths: &[String],
-    canceled: impl Fn() -> bool,
+    jobs: usize,
+    canceled: impl Fn() -> bool + Sync,
 ) -> Result<BTreeSet<String>, String> {
-    let mut valid = BTreeSet::new();
-    let unique = paths
-        .iter()
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect::<Vec<_>>();
-    for batch in store_path_batches(&unique, |path| path.as_str()) {
+    query_batches(paths, jobs, |batch| {
+        let mut valid = BTreeSet::new();
         if canceled() {
             return Err("store query canceled".into());
         }
@@ -349,6 +345,81 @@ pub fn valid_paths(
                 return Err(format!("unexpected invalid store path {path}"));
             }
         }
+        Ok(valid)
+    })
+}
+
+type Validity = Result<BTreeSet<String>, String>;
+
+fn query_batches(
+    paths: &[String],
+    jobs: usize,
+    query: impl Fn(&[&String]) -> Validity + Sync,
+) -> Validity {
+    let unique = paths
+        .iter()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect::<Vec<_>>();
+    let batches = store_path_batches(&unique, |path| path.as_str()).collect::<Vec<_>>();
+    let mut valid = BTreeSet::new();
+    for group in batches.chunks(jobs.clamp(1, 4)) {
+        if let [batch] = group {
+            valid.append(&mut query(batch)?);
+        } else {
+            std::thread::scope(|scope| {
+                let workers = group
+                    .iter()
+                    .map(|batch| scope.spawn(|| query(batch)))
+                    .collect::<Vec<_>>();
+                for worker in workers {
+                    valid.append(&mut worker.join().expect("store query worker panicked")?);
+                }
+                Ok::<_, String>(())
+            })?;
+        }
     }
     Ok(valid)
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-NIX-059"))]
+fn validity_queries_share_the_local_limit() {
+    use std::sync::{Condvar, Mutex};
+    let mut paths = (0..4097).map(|i| format!("{i:04}")).collect::<Vec<_>>();
+    paths.extend_from_within(0..1024);
+    for (jobs, width) in [(1, 1), (2, 2), (8, 4)] {
+        // The first group must be running together before any member returns.
+        let started = Mutex::new(0);
+        let ready = Condvar::new();
+        let result = query_batches(&paths, jobs, |batch| {
+            let mut n = started.lock().unwrap();
+            *n += 1;
+            ready.notify_all();
+            let (guard, _) = ready
+                .wait_timeout_while(n, std::time::Duration::from_secs(10), |n| *n < width)
+                .unwrap();
+            assert!(*guard >= width);
+            Ok(batch.iter().copied().cloned().collect())
+        });
+        assert_eq!(result.unwrap(), paths.iter().cloned().collect());
+        assert_eq!(started.into_inner().unwrap(), 5);
+    }
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-NIX-060"))]
+fn validity_error_discards_a_whole_lookup_and_stops_after_the_group() {
+    let paths = (0..4097).map(|i| format!("{i:04}")).collect::<Vec<_>>();
+    for (jobs, width) in [(1, 1), (2, 2), (32, 4)] {
+        let queried = std::sync::Mutex::new(Vec::new());
+        let result = query_batches(&paths, jobs, |batch| {
+            queried.lock().unwrap().push(batch[0].clone());
+            Err(batch[0].clone())
+        });
+        assert_eq!(result, Err("0000".into()));
+        let mut starts = queried.into_inner().unwrap();
+        starts.sort();
+        assert_eq!(starts, ["0000", "1024", "2048", "3072"][..width]);
+    }
 }

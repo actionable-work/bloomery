@@ -129,7 +129,7 @@ impl Resolver<'_> {
     ) -> Result<Vec<String>, String> {
         let outputs = |input: &String| metadata.outputs[input].as_slice();
         let paths = inputs.iter().flat_map(outputs).cloned().collect::<Vec<_>>();
-        let valid = crate::valid_paths(self.store, self.root, &paths, self.canceled)?;
+        let valid = crate::valid_paths(self.store, self.root, &paths, 1, self.canceled)?;
         let (cached, missing): (Vec<_>, Vec<_>) = inputs.iter().cloned().partition(|drv| {
             let paths = outputs(drv);
             !paths.is_empty()
