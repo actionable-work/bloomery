@@ -799,45 +799,138 @@ pub mod push {
     /// Cache clients accept at most 1024 store paths per push invocation.
     const STDIN_BATCH: usize = 1024;
 
+    pub const WORKER_ARG: &str = "--internal-cache-push";
+
     pub fn after_check(
         root: &Path,
-        backend: &dyn NixBackend,
+        directory: &Path,
         roots: &[String],
         cancel: CancellationToken,
     ) -> Option<Notice> {
-        if cancel.is_canceled() {
+        if cancel.is_canceled() || roots.is_empty() {
             return None;
         }
         let setting = std::env::var("BLOOMERY_PUSH").ok();
-
+        if setting.as_deref() == Some("0") {
+            return None;
+        }
         let project = match config::load(root) {
             Ok(config) => config.cache,
             Err(error) if setting.is_some() => return Some(notice(Err(error.message))),
             Err(_) => return None,
         };
-        if roots.is_empty() {
-            return None;
+        let config = match resolve(project, setting.as_deref()) {
+            Ok(config) => config,
+            Err(error) => return Some(notice(Err(error))),
+        };
+        config.push.as_ref()?;
+        let logs = directory.join("logs");
+        let result = std::env::current_exe()
+            .and_then(|exe| {
+                spawn(
+                    Command::new(exe).arg(WORKER_ARG),
+                    root,
+                    &logs,
+                    &config,
+                    roots,
+                )
+            })
+            .map(|child| {
+                let id = child.id();
+                // Embedded callers can outlive the worker. Reap it without joining.
+                let _ = std::thread::Builder::new().spawn(move || {
+                    let mut child = child;
+                    let _ = child.wait();
+                });
+                format!(
+                    "started (pid {id}), log {}",
+                    logs.join("cache-push.log").display()
+                )
+            })
+            .map_err(|e| format!("could not start worker: {e}"));
+        Some(notice(result))
+    }
+
+    fn private_file(path: &Path) -> std::io::Result<std::fs::File> {
+        use std::os::unix::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new()
+            .create_new(true)
+            .read(true)
+            .write(true)
+            .mode(0o600)
+            .open(path)
+    }
+
+    fn spawn(
+        command: &mut Command,
+        root: &Path,
+        logs: &Path,
+        config: &CacheConfig,
+        roots: &[String],
+    ) -> std::io::Result<std::process::Child> {
+        use std::io::{Seek, Write};
+        use std::os::unix::process::CommandExt;
+        // Roots can exceed ARG_MAX. Unlink before writing any client arguments.
+        let path = logs.join("cache-push.input");
+        let mut input = private_file(&path)?;
+        std::fs::remove_file(path)?;
+        input.write_all(&serde_json::to_vec(&(config, roots))?)?;
+        input.rewind()?;
+        let log = private_file(&logs.join("cache-push.log"))?;
+        command
+            .current_dir(root)
+            .process_group(0)
+            .stdin(input)
+            .stdout(std::process::Stdio::null())
+            .stderr(log)
+            .spawn()
+    }
+
+    pub fn run_worker() -> std::process::ExitCode {
+        use bloomery_check_catalog::catalog::NixCli;
+        use bloomery_check_support::interrupt::InterruptFlag;
+        let cancel = CancellationToken::new(InterruptFlag::install());
+        let result = deliver(
+            Path::new("."),
+            &NixCli::default(),
+            std::io::stdin().lock(),
+            cancel,
+        );
+        eprintln!("{}", result.message);
+        if result.code == "CachePushFailed" {
+            std::process::ExitCode::FAILURE
+        } else {
+            std::process::ExitCode::SUCCESS
         }
+    }
+
+    pub fn deliver(
+        root: &Path,
+        backend: &dyn NixBackend,
+        input: impl std::io::Read,
+        cancel: CancellationToken,
+    ) -> Notice {
         let budget = PushBudget::new(PUSH_TIMEOUT, cancel);
-        let result = match resolve(project, setting.as_deref()) {
-            Ok(CacheConfig { push: None, .. }) => return None,
-            Ok(CacheConfig {
-                push: Some(argv),
-                paths,
-            }) => backend
-                .local_check_outputs(root, roots, &budget)
+        let Ok((config, roots)) = serde_json::from_reader::<_, (CacheConfig, Vec<String>)>(input)
+        else {
+            return notice(Err("invalid worker input".into()));
+        };
+        let Some(argv) = config.push else {
+            return notice(Err("missing cache client".into()));
+        };
+        notice(
+            backend
+                .local_check_outputs(root, &roots, &budget)
                 .and_then(|outputs| {
                     upload(
                         root,
                         &argv,
-                        paths,
+                        config.paths,
                         &outputs.into_iter().collect::<Vec<_>>(),
                         &budget,
                     )
                 }),
-            Err(error) => Err(error),
-        };
-        Some(notice(result))
+        )
     }
 
     fn resolve(mut project: CacheConfig, setting: Option<&str>) -> Result<CacheConfig, String> {
@@ -1005,6 +1098,49 @@ fi
                     fail,
                 ],
             )
+        }
+
+        #[test]
+        #[cfg_attr(any(), bloomery("CLI-CHECK-PUSH-012"))]
+        #[cfg_attr(any(), bloomery("CLI-CHECK-PUSH-013"))]
+        fn detached_worker_has_private_input_and_log() {
+            use std::os::unix::fs::PermissionsExt;
+            let (dir, _) = fake_push("worker", None);
+            let config = parse("push = ['client', 'two words']\npaths = 'args'").unwrap();
+            let roots = paths(10000);
+            let mut worker = Command::new("/bin/sh");
+            worker.args([
+                "-c",
+                "cat > received && echo ready >&2 && read reply < gate",
+            ]);
+            assert!(
+                Command::new("mkfifo")
+                    .arg(dir.join("gate"))
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+            use std::io::Write;
+            let mut gate = fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(dir.join("gate"))
+                .unwrap();
+            let mut child = spawn(&mut worker, &dir, &dir, &config, &roots).unwrap();
+            assert!(child.try_wait().unwrap().is_none());
+            assert!(!dir.join("cache-push.input").exists());
+            writeln!(gate, "done").unwrap();
+            assert!(child.wait().unwrap().success());
+            let log = dir.join("cache-push.log");
+            assert_eq!(fs::read_to_string(&log).unwrap(), "ready\n");
+            assert_eq!(log.metadata().unwrap().permissions().mode() & 0o077, 0);
+            let data = fs::read(dir.join("received")).unwrap();
+            let (actual, received): (CacheConfig, Vec<String>) =
+                serde_json::from_slice(&data).unwrap();
+            assert_eq!(actual.push, config.push);
+            assert_eq!(actual.paths, config.paths);
+            assert_eq!(received, roots);
+            fs::remove_dir_all(dir).unwrap();
         }
 
         fn budget() -> PushBudget {

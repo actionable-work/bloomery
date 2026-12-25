@@ -2486,32 +2486,33 @@ fn cutoff_adapter_realizes_inputs_and_reads_their_nar_hashes() {
 #[cfg_attr(any(), bloomery("CLI-CHECK-PUSH-005"))]
 fn absent_executable_emits_one_informational_notice() {
     let (root, _) = fixture(true);
-    fs::write(
-        root.join(".bloomery/config.toml"),
-        "version = 4\ncache.push = ['/missing/cache-client']\n",
-    )
-    .unwrap();
     let mut script = NixFixture::new(&root);
     script.expect(
         &strings(&["derivation", "show", "--recursive", SHARED]),
         &metadata(&[(SHARED, OUTPUT, &[])]).to_string(),
     );
     push_info(&mut script, &[(OUTPUT, true)]);
-    let notices: Vec<_> = bloomery_check_selection::push::after_check(
-        &root,
-        &script.backend(),
-        &strings(&[SHARED]),
-        CancellationToken::new(InterruptFlag::new()),
-    )
-    .into_iter()
-    .collect();
-    assert_eq!(notices.len(), 1);
-    assert_eq!(notices[0].code, "CachePush");
+    let notice = worker_delivery(&root, &script, &["/missing/cache-client"]);
+    assert_eq!(notice.code, "CachePush");
     assert_eq!(
-        notices[0].message,
+        notice.message,
         "cache push skipped (/missing/cache-client not found)"
     );
     script.verify().unwrap();
+}
+
+fn worker_delivery(
+    root: &Path,
+    script: &NixFixture,
+    argv: &[&str],
+) -> crate::check_command::model::Notice {
+    let job = json!([{"push": argv, "paths": "stdin"}, [SHARED]]);
+    bloomery_check_selection::push::deliver(
+        root,
+        &script.backend(),
+        job.to_string().as_bytes(),
+        CancellationToken::new(InterruptFlag::new()),
+    )
 }
 
 fn dependency_selection(entry: Value) -> bool {
@@ -2570,14 +2571,6 @@ fn unsigned_non_ultimate_dependency_is_included() {
 fn cache_client_receives_built_graph_outputs_without_changing_check_status() {
     for passed in [true, false] {
         let (root, cache) = fixture(true);
-        fs::write(
-            root.join(".bloomery/config.toml"),
-            format!(
-                "version = 4\ncache.push = ['{}', 'two words']\n",
-                NixFixture::executable().display()
-            ),
-        )
-        .unwrap();
         let mut script = NixFixture::new(&root);
         let dependency = "/nix/store/crate.drv";
         let local = "/nix/store/crate-out";
@@ -2623,6 +2616,8 @@ fn cache_client_receives_built_graph_outputs_without_changing_check_status() {
         )
         .unwrap();
         let (status, stdout, stderr) = invoke(selected(), &root, &cache, &script.backend(), passed);
+        let client = NixFixture::executable();
+        let notice = worker_delivery(&root, &script, &[client.to_str().unwrap(), "two words"]);
         script.verify().unwrap();
         assert_eq!(
             status,
@@ -2634,7 +2629,8 @@ fn cache_client_receives_built_graph_outputs_without_changing_check_status() {
         );
         let summary = String::from_utf8(stdout).unwrap();
         assert!(!summary.contains("cache push"));
-        let notices = String::from_utf8(stderr).unwrap();
+        assert!(!String::from_utf8(stderr).unwrap().contains("denied"));
+        let notices = notice.message;
         assert!(notices.contains("exit status: 17 denied"), "{notices}");
         assert!(!notices.contains('�'));
         assert!(!notices.contains("界tail"));
