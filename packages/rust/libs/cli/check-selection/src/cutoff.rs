@@ -66,11 +66,24 @@ impl Cutoff {
     ) -> Self {
         let mut result = Self::default();
         // Only skip plans with a corresponding selected outcome.
-        let tasks: Vec<_> = planned
+        let mut tasks: Vec<_> = planned
             .plans
             .iter()
             .filter(|(id, p)| selected.contains(*id) && p.cutoff.is_some())
             .collect();
+        // An existing check output goes through ordinary admission and final
+        // verification. This probe alone must never mark a check as passed.
+        let own: Vec<_> = tasks
+            .iter()
+            .flat_map(|(_, plan)| plan.outputs.iter().cloned())
+            .collect();
+        if !own.is_empty()
+            && let Ok(valid) = backend.poll_outputs(store.root(), &own, cancel)
+        {
+            tasks.retain(|(_, plan)| {
+                plan.outputs.is_empty() || plan.outputs.iter().any(|path| !valid.contains(path))
+            });
+        }
         if tasks.is_empty() {
             return result;
         }

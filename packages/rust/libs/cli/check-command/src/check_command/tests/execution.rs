@@ -2348,6 +2348,59 @@ fn cutoff_backend() -> FakeNix {
 }
 
 #[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-CUTOFF-028"))]
+fn only_missing_checks_need_recursive_cutoff_lookups() {
+    for missing in 0..=1 {
+        let (root, cache) = fixture(true);
+        let names: Vec<String> = (0..128).map(|index| format!("runtime-{index}")).collect();
+        let warm = names
+            .iter()
+            .skip(missing)
+            .map(|name| format!("/nix/store/{name}-out"))
+            .collect();
+        let backend = FakeNix {
+            names,
+            unique_derivations: true,
+            preexisting_outputs: std::sync::Mutex::new(warm),
+            ..cutoff_backend()
+        };
+        let (status, out, _) = invoke(request(), &root, &cache, &backend, true);
+        assert_eq!(status, std::process::ExitCode::SUCCESS);
+        let json: Value = serde_json::from_slice(&out).unwrap();
+        assert!(json["result"].get("cached_by_output").is_none());
+        assert_eq!(backend.cutoff_links.lock().unwrap().len(), missing);
+        assert_eq!(backend.build_commands.load(Ordering::SeqCst), missing);
+        let queries = backend.queried_outputs.lock().unwrap();
+        assert_eq!(queries.first().unwrap().len(), 128);
+        assert_eq!(queries.last().unwrap().len(), 128);
+        fs::remove_dir_all(root).unwrap();
+        fs::remove_dir_all(cache).unwrap();
+    }
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-CUTOFF-029"))]
+fn collected_check_output_still_needs_ordinary_admission() {
+    let (root, cache) = fixture(true);
+    let backend = cutoff_backend();
+    backend
+        .transient_outputs
+        .lock()
+        .unwrap()
+        .insert("/nix/store/check-out".into());
+    let mut args = request();
+    args.selectors = vec!["*:runtime".into()];
+    assert_eq!(
+        invoke(args, &root, &cache, &backend, true).0,
+        std::process::ExitCode::SUCCESS
+    );
+    assert!(backend.cutoff_links.lock().unwrap().is_empty());
+    assert_eq!(backend.build_commands.load(Ordering::SeqCst), 1);
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(cache).unwrap();
+}
+
+#[test]
 #[cfg_attr(any(), bloomery("CLI-CHECK-CUTOFF-007"))]
 #[cfg_attr(any(), bloomery("CLI-CHECK-CUTOFF-008"))]
 #[cfg_attr(any(), bloomery("CLI-CHECK-CUTOFF-009"))]
@@ -2358,6 +2411,8 @@ fn cutoff_reuses_selected_pass_until_bypassed() {
     args.selectors = vec!["*:runtime".into()];
     let run = |args, json| invoke(args, &root, &cache, &backend, json);
     assert_eq!(run(args.clone(), true).0, std::process::ExitCode::SUCCESS);
+    // Exercise reuse when the check itself is gone but its inputs still match.
+    backend.valid_outputs.lock().unwrap().clear();
     let (status, out, _) = run(args.clone(), true);
     assert_eq!(status, std::process::ExitCode::SUCCESS);
     let json: Value = serde_json::from_slice(&out).unwrap();

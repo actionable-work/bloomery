@@ -67,6 +67,8 @@ pub(super) struct FakeNix {
     pub(super) validity_queries: AtomicUsize,
     pub(super) queried_outputs: Mutex<Vec<Vec<String>>>,
     pub(super) valid_outputs: Mutex<std::collections::BTreeSet<String>>,
+    /// Outputs collected immediately after the first validity probe.
+    pub(super) transient_outputs: Mutex<std::collections::BTreeSet<String>>,
     /// Store outputs present before the fake realization starts.
     pub(super) preexisting_outputs: Mutex<std::collections::BTreeSet<String>>,
     pub(super) interrupt_on_evaluation: Option<InterruptFlag>,
@@ -596,6 +598,7 @@ impl NixBackend for FakeNix {
             .lock()
             .expect("valid outputs lock")
             .clone();
+        valid.append(&mut self.transient_outputs.lock().unwrap());
         valid.extend(
             self.preexisting_outputs
                 .lock()
