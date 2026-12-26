@@ -620,9 +620,8 @@ fn health_input_digest(
         std::fs::read(root.join(path))
             .map_err(|error| format!("unable to read health discovery input {path}: {error}"))
     })?;
-    for path in source_paths {
-        let source = session
-            .source_text(&root.join(&path))
+    for (path, source) in session.source_texts(root, source_paths) {
+        let source = source
             .map_err(|error| format!("unable to retrieve cached Rust source {path}: {error}"))?;
         digest.source(&path, source.as_bytes());
     }

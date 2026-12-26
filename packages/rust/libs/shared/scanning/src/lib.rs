@@ -45,7 +45,7 @@ pub use health::{
     HealthCallable, HealthCrateMetrics, HealthSourceCrate, HealthTarget, HealthToken, OpaqueSource,
     analyze_code_health,
 };
-pub use module_tree::{ModuleSourceError, project_modules};
+pub use module_tree::{ModuleSourceError, prepare_modules, project_modules};
 
 /// One scanner pass: requirement references plus discovered test sites.
 #[derive(Debug, Default, PartialEq, Eq)]
