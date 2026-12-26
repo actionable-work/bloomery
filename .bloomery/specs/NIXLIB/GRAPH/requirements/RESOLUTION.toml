@@ -349,3 +349,24 @@ title = "Stale build protection"
 manual = false
 design = "design/resolution.md#bloomery-lock"
 ears = { type = "ubiquitous", system = "Bloomery", action = "prevent crate builds from consuming stale member metadata" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-RESOLUTION-037"
+title = "Share validation of identical dependency records"
+manual = false
+design = "design/resolution.md#bloomery-lock"
+ears = { type = "event", trigger = "a context shares a package's global dependency edges and projection", system = "the Nix graph reader", action = "reuse the global validation of the edge fields and projection" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-RESOLUTION-038"
+title = "Validate the dependency membership of every context"
+manual = false
+design = "design/resolution.md#bloomery-lock"
+ears = { type = "unwanted_behavior", trigger = "a dependency of a shared or variant record is absent from the consuming context", system = "the Nix graph reader", action = "reject the lock with the context and package name and bloomery sync guidance" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-RESOLUTION-039"
+title = "Validate different edge sets and projections"
+manual = false
+design = "design/resolution.md#bloomery-lock"
+ears = { type = "event", trigger = "a context provides different edges or a different dependency projection", system = "the Nix graph reader", action = "validate the context's edge fields and their complete package projection" }
