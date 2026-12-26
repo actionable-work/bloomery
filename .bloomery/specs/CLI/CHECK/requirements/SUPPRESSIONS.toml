@@ -41,3 +41,10 @@ title = "Suppression policy follows check controls"
 manual = false
 design = "design/clippy-suppressions.md#check-integration"
 ears = { type = "ubiquitous", system = "Bloomery", action = "apply ordinary check selection, scheduling, cancellation, failure-retention, and exit-code behavior to suppression policy" }
+
+[[requirements]]
+id = "CLI-CHECK-SUPPRESSIONS-007"
+title = "Avoid redundant suppression walks"
+manual = false
+design = "design/clippy-suppressions.md#suppression-policy"
+ears = { type = "event", trigger = "a Rust file lacks the byte sequence clippy", system = "the suppression policy", action = "skip that file's attribute walk while retaining module discovery and source diagnostics" }
