@@ -1,24 +1,34 @@
 //! Static test wait policy over Cargo targets and Playwright suite sources.
-use bloomery_cargo_metadata::Metadata;
+use bloomery_cargo_metadata::{CargoDiscovery, Metadata};
 use bloomery_model::{Diagnostic, slow_tests::SlowTests, sort_diagnostics};
-use bloomery_scanning::{FilesystemTree, SourceTree, slow_tests};
+use bloomery_scanning::{AnalysisSession, FilesystemTree, SourceTree, slow_tests};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// Owned by one slow-test job, including its optional duration pass.
 pub struct TestScan {
     root: PathBuf,
-    metadata: Metadata,
-    session: crate::AnalysisSession,
+    metadata: Arc<Metadata>,
+    session: AnalysisSession,
 }
 
 pub fn check(
     root: &Path,
     policy: &SlowTests,
     specs: &[String],
-    session: crate::AnalysisSession,
+    session: AnalysisSession,
 ) -> Result<TestScan, Vec<Diagnostic>> {
-    let mut diagnostics = check_playwright(root, policy, specs);
-    let scan = match TestScan::with_session(root, session) {
+    check_with_discovery(&CargoDiscovery::new(root), policy, specs, session)
+}
+
+pub fn check_with_discovery(
+    discovery: &CargoDiscovery,
+    policy: &SlowTests,
+    specs: &[String],
+    session: AnalysisSession,
+) -> Result<TestScan, Vec<Diagnostic>> {
+    let mut diagnostics = check_playwright(discovery.root(), policy, specs);
+    let scan = match TestScan::with_discovery(discovery, session) {
         Ok(scan) => scan,
         Err(error) => {
             diagnostics.push(source_error(error));
@@ -33,12 +43,8 @@ pub fn check(
         policy,
         &scan.session,
     ));
-    sort_diagnostics(&mut diagnostics);
-    if diagnostics.is_empty() {
-        Ok(scan)
-    } else {
-        Err(diagnostics)
-    }
+    crate::validation_result(diagnostics)?;
+    Ok(scan)
 }
 
 fn check_playwright(root: &Path, policy: &SlowTests, specs: &[String]) -> Vec<Diagnostic> {
@@ -86,12 +92,17 @@ impl TestScan {
         Self::with_session(root, Default::default())
     }
 
-    pub fn with_session(root: &Path, session: crate::AnalysisSession) -> Result<Self, String> {
-        let root = root.canonicalize().map_err(|e| e.to_string())?;
-        let metadata = Metadata::load_if_present(&root)?;
+    pub fn with_session(root: &Path, session: AnalysisSession) -> Result<Self, String> {
+        Self::with_discovery(&CargoDiscovery::new(root), session)
+    }
+
+    pub fn with_discovery(
+        cargo: &CargoDiscovery,
+        session: AnalysisSession,
+    ) -> Result<Self, String> {
         Ok(Self {
-            root,
-            metadata,
+            root: cargo.root().canonicalize().map_err(|e| e.to_string())?,
+            metadata: cargo.optional()?,
             session,
         })
     }

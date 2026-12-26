@@ -10,7 +10,9 @@ mod doc_text;
 mod manifest;
 mod references;
 
-use bloomery_cargo_metadata::{Dependency, DependencyKind, LIBRARY_KINDS, Metadata, Package};
+use bloomery_cargo_metadata::{
+    CargoDiscovery, Dependency, DependencyKind, LIBRARY_KINDS, Metadata, Package,
+};
 use bloomery_model::{Diagnostic, sort_diagnostics};
 use bloomery_scanning::{AnalysisSession, ModuleSourceError, prepare_modules};
 use references::References;
@@ -27,8 +29,17 @@ pub fn check_workspace_unused_dependencies(
     exceptions: &[String],
     session: &AnalysisSession,
 ) -> Result<(), Vec<Diagnostic>> {
-    let metadata = Metadata::load(root).map_err(source_error)?;
-    let root = std::fs::canonicalize(root)
+    check_with_discovery(&CargoDiscovery::new(root), exceptions, session)
+}
+
+/// Check package dependencies against a command's shared target inventory.
+pub fn check_with_discovery(
+    discovery: &CargoDiscovery,
+    exceptions: &[String],
+    session: &AnalysisSession,
+) -> Result<(), Vec<Diagnostic>> {
+    let metadata = discovery.required().map_err(source_error)?;
+    let root = std::fs::canonicalize(discovery.root())
         .map_err(|error| source_error(format!("Unable to resolve repository root: {error}")))?;
     let exceptions = exceptions
         .iter()

@@ -5,9 +5,46 @@ use serde::Deserialize;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{Arc, OnceLock};
+
+/// One offline Cargo invocation shared by checks of the same workspace.
+pub struct CargoDiscovery {
+    root: PathBuf,
+    result: OnceLock<Result<Arc<Metadata>, String>>,
+}
+
+impl CargoDiscovery {
+    /// No subprocess is started until a check requests the metadata.
+    pub fn new(root: &Path) -> Self {
+        Self {
+            root: root.canonicalize().unwrap_or_else(|_| root.to_owned()),
+            result: OnceLock::new(),
+        }
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// Cache failures too, so each policy can report the same error in its own terms.
+    pub fn required(&self) -> Result<Arc<Metadata>, String> {
+        self.result
+            .get_or_init(|| Metadata::load(self.root()).map(Arc::new))
+            .clone()
+    }
+
+    /// An optional consumer without a manifest must not satisfy a required lookup.
+    pub fn optional(&self) -> Result<Arc<Metadata>, String> {
+        if self.root.join("Cargo.toml").exists() {
+            self.required()
+        } else {
+            Ok(Arc::default())
+        }
+    }
+}
 
 /// Workspace packages reported by Cargo.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 pub struct Metadata {
     workspace_members: Vec<String>,
     packages: Vec<Package>,
@@ -81,11 +118,26 @@ impl Metadata {
         if root.join("Cargo.toml").exists() {
             Self::load(root)
         } else {
-            Ok(Self {
-                packages: Vec::new(),
-                workspace_members: Vec::new(),
-            })
+            Ok(Self::default())
         }
+    }
+
+    /// Every target kind covered by the Clippy suppression policy.
+    pub fn clippy_sources(&self) -> Vec<PathBuf> {
+        const KINDS: [&str; 7] = [
+            "lib",
+            "bin",
+            "example",
+            "test",
+            "bench",
+            "custom-build",
+            "proc-macro",
+        ];
+        self.workspace_packages()
+            .flat_map(|package| &package.targets)
+            .filter(|target| target.has_kind(&KINDS))
+            .map(|target| target.src_path.clone())
+            .collect()
     }
 
     /// Visit shared integration helpers in test scope before other targets.
@@ -171,6 +223,17 @@ impl Metadata {
 mod tests {
     use super::{DependencyKind, Metadata};
     use std::path::Path;
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-RUN-024"))]
+    fn optional_empty_inventory_does_not_fill_required_discovery() {
+        let discovery = super::CargoDiscovery::new(Path::new("absent-cargo-workspace"));
+        assert_eq!(
+            discovery.optional().unwrap().workspace_packages().count(),
+            0
+        );
+        assert!(discovery.result.get().is_none());
+    }
 
     const METADATA: &str = r#"{
         "workspace_members": ["member"],
