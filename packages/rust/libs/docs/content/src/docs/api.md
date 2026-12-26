@@ -248,6 +248,10 @@ bloomery.mkFlake {
 
 ---
 
+## Local member test inputs
+
+In a local member override, `testOnlyFileset` excludes files from the default production selection while retaining them for tests and unused-dependency checks. `test.fileset` adds fixtures to these checks. Both default to `null`. Use `testOnlyFileset` only with the default source selection. See **Colocated Overrides** for examples and a derivation comparison.
+
 ## Workspace Return Value
 
 The evaluated workspace attribute set returned by `mkFlake` for each system exposes:

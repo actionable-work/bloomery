@@ -76,3 +76,17 @@ design = "design/catalog.md"
 type = "ubiquitous"
 system = "the documentation content renderer"
 action = "use only the first fenced-code info-string token as the displayed language label"
+
+[[requirements]]
+id = "DOCS-CONTENT-CATALOG-008"
+title = "Verify test input isolation"
+manual = false
+design = "design/catalog.md"
+ears = { type = "ubiquitous", system = "the Bloomery documentation content catalog", action = "publish examples of test-only modules, additive fixtures and a test versus production derivation comparison in the overrides guide" }
+
+[[requirements]]
+id = "DOCS-CONTENT-CATALOG-009"
+title = "Interpret warm check timings"
+manual = false
+design = "design/catalog.md"
+ears = { type = "ubiquitous", system = "the Bloomery documentation content catalog", action = "show how to interpret warm check waits and locate background upload results in the quickstart" }

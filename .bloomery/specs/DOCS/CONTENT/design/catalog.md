@@ -9,6 +9,13 @@ The current pages are `overview`, `quickstart`, `architecture`, `profiles`,
 `api`, `overrides`, `matrix`, and `benchmarks`. Their Markdown sources live in
 `packages/rust/libs/docs/content/src/docs/` and are included at compile time.
 
+The colocated overrides guide pairs Rust test placement and additive fixtures
+with a derivation comparison on a test edit. The quickstart explains how to
+measure warm checks, interpret wait categories and follow background uploads.
+Exercise the override example and its exported workspace counterpart on a
+common fixture. Require identical derivations and verify that module and
+fixture edits change only the test and unused-dependency checks.
+
 The same library provides Markdown-to-HTML rendering for the documentation UI.
 A fenced code block may carry a Bloomery role token after its language token,
 such as `toml bloomery-config`. Rendering uses only the first info-string token

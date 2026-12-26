@@ -1,0 +1,31 @@
+use bloomery_content::{get_page, render_markdown};
+
+#[test]
+#[cfg_attr(any(), bloomery("DOCS-CONTENT-CATALOG-008"))]
+fn overrides_show_how_to_check_the_test_boundary() {
+    let guide = get_page("overrides").unwrap().markdown;
+    for example in [
+        "tests/common/mod.rs",
+        "testOnlyFileset = ./src/tests.rs;",
+        "test.fileset = ./fixtures;",
+        "checks.x86_64-linux.\"bloomery-content:test\".drvPath",
+        "packages.x86_64-linux.bloomery-docs.drvPath",
+    ] {
+        assert!(
+            guide.contains(example),
+            "missing overrides example {example}"
+        );
+    }
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("DOCS-CONTENT-CATALOG-009"))]
+fn quickstart_separates_admission_lookup_and_delivery() {
+    let html = render_markdown(get_page("quickstart").unwrap().markdown);
+    for field in ["wait_ms", "lease:catalog", "lookup", "logs/cache-push.log"] {
+        assert!(
+            html.contains(&format!(">{field}</code>")),
+            "missing {field}"
+        );
+    }
+}

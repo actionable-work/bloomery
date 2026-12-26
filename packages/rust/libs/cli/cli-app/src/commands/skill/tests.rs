@@ -58,6 +58,42 @@ fn documents_identify_their_workflow() {
 }
 
 #[test]
+#[cfg_attr(any(), bloomery("CLI-SKILL-EXPORT-011"))]
+fn workspace_guide_distinguishes_test_inputs() {
+    let guide = skill_text("bloomery-workspace");
+    for example in [
+        "tests/common/mod.rs",
+        "testOnlyFileset = ./src/tests.rs;",
+        "test.fileset = ./fixtures;",
+        "drvPath",
+    ] {
+        assert!(
+            guide.contains(example),
+            "missing workspace example {example}"
+        );
+    }
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-SKILL-EXPORT-012"))]
+fn checks_guide_locates_waits_and_upload_results() {
+    let guide = skill_text("bloomery-checks");
+    for example in [
+        "bloomery check timings --run RUN",
+        "bloomery daemon status",
+        "lease:planner",
+        "lookup",
+        "logs/cache-push.log",
+    ] {
+        assert!(guide.contains(&format!("`{example}`")), "missing {example}");
+    }
+}
+
+fn skill_text(name: &str) -> &'static str {
+    SKILLS.iter().find(|(key, _)| *key == name).unwrap().1
+}
+
+#[test]
 #[cfg_attr(any(), bloomery("CLI-SKILL-EXPORT-005"))]
 fn every_example_parses() {
     for (name, text) in SKILLS {
