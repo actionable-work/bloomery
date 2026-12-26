@@ -9,6 +9,10 @@ test targets, test functions and cfg(test) modules. Match thread and Tokio
 sleep calls with literal Duration::from_secs or from_millis arguments, including
 sleep_until with an instant plus a duration. Ignore computed durations.
 
+Both Rust call names contain `sleep`. Skip the Rust wait visitor for a
+parsed file without those bytes. Still resolve its child modules and
+report source errors. Use syntax to decide whether a candidate is a wait.
+
 Scan Playwright spec paths and JS/TS sources under `checks.slowTests.playwrightRoots`
 (default `["packages/playwright"]`). List custom playwrightTest source directories
 here to include their helpers. Flag literal waitForTimeout and setTimeout delays.

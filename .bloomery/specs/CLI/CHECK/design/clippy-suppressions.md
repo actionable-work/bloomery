@@ -24,6 +24,11 @@ as `clippy::all` are exact names and do not implicitly permit their members.
 Other Rust lint namespaces and generic `warnings` allowances are outside this
 policy.
 
+Every matching lint path contains the literal identifier `clippy`. After
+parsing, module discovery and repository boundary checks, skip the
+suppression visitor for files without those bytes. A match only selects
+the file for syntax inspection. Inspect child modules independently.
+
 Diagnostics identify the repository-relative source path, attribute line, and
 suppressed lint name. Multiple disallowed names in one attribute produce one
 diagnostic per name. No source files or configuration are changed by the check.
