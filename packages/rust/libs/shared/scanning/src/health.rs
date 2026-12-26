@@ -5,7 +5,6 @@ use crate::modules::{is_test_fn, module_child_dir, module_paths};
 use bloomery_model::Diagnostic;
 use proc_macro2::{Delimiter, Group, TokenStream, TokenTree};
 use std::collections::{BTreeSet, HashMap};
-use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
@@ -853,87 +852,125 @@ fn flatten_group(group: &Group, visitor: &mut impl FnMut(HealthToken)) {
     }
 }
 
-/// One sliding token window within a callable body.
-struct WindowRef {
+/// Only bodies large enough for a window need interned tokens. Aliases
+/// keep their own owners but share a physical callable ID.
+struct Body {
     crate_index: usize,
     callable_index: usize,
+    physical: u32,
+    ids: Vec<u32>,
+}
+
+fn intern_bodies(crates: &[HealthCrateMetrics], minimum: usize) -> Vec<Body> {
+    let mut tokens = HashMap::new();
+    let mut callables = HashMap::new();
+    let mut bodies = Vec::new();
+    for (crate_index, krate) in crates.iter().enumerate() {
+        for (callable_index, callable) in krate.callables.iter().enumerate() {
+            if callable.body_tokens.len() < minimum {
+                continue;
+            }
+            let ids = callable
+                .body_tokens
+                .iter()
+                .map(|token| {
+                    let next = tokens.len() as u32;
+                    *tokens
+                        .entry((token.kind.as_str(), token.text.as_str()))
+                        .or_insert(next)
+                })
+                .collect();
+            let identity = (
+                callable.path.as_str(),
+                callable.start_line,
+                callable.start_column,
+                callable.end_line,
+                callable.end_column,
+            );
+            let next = callables.len() as u32;
+            bodies.push(Body {
+                crate_index,
+                callable_index,
+                physical: *callables.entry(identity).or_insert(next),
+                ids,
+            });
+        }
+    }
+    bodies
+}
+
+/// Evaluate the same polynomial for each window modulo 2^64. The trailing
+/// iterator removes the oldest term after the leading one shifts the window.
+fn fingerprints(ids: impl Iterator<Item = u32> + Clone, width: usize) -> impl Iterator<Item = u64> {
+    const BASE: u64 = 0x9e37_79b9_7f4a_7c15;
+    let mut trailing = ids.clone();
+    let (mut hash, mut weight) = (0_u64, 1_u64);
+    ids.enumerate()
+        .map(move |(index, id)| {
+            hash = hash.wrapping_mul(BASE).wrapping_add(u64::from(id));
+            if index < width {
+                weight = weight.wrapping_mul(BASE);
+            } else {
+                let first = trailing
+                    .next()
+                    .expect("outgoing token precedes incoming token");
+                hash = hash.wrapping_sub(u64::from(first).wrapping_mul(weight));
+            }
+            hash
+        })
+        .skip(width - 1)
+}
+
+#[derive(Clone, Copy)]
+struct WindowRef {
+    body: usize,
     start: usize,
-    physical_callable: u32,
 }
 
-/// Callable bodies with tokens interned to compact IDs. Equal IDs mean equal
-/// token kind and text, so windows compare as integer slices instead of
-/// cloned strings.
-struct InternedBodies {
-    bodies: Vec<Vec<Vec<u32>>>,
-    /// A physical callable included by more than one crate shares one ID.
-    physical_callables: Vec<Vec<u32>>,
-}
-
-impl InternedBodies {
-    fn new(crates: &[HealthCrateMetrics]) -> Self {
-        let mut tokens: HashMap<(&str, &str), u32> = HashMap::new();
-        let mut callables: HashMap<(&str, usize, usize, usize, usize), u32> = HashMap::new();
-        let mut bodies = Vec::with_capacity(crates.len());
-        let mut physical_callables = Vec::with_capacity(crates.len());
-        for crate_metrics in crates {
-            let mut crate_bodies = Vec::with_capacity(crate_metrics.callables.len());
-            let mut crate_physical = Vec::with_capacity(crate_metrics.callables.len());
-            for callable in &crate_metrics.callables {
-                let ids = callable
-                    .body_tokens
-                    .iter()
-                    .map(|token| {
-                        let next = tokens.len() as u32;
-                        *tokens
-                            .entry((token.kind.as_str(), token.text.as_str()))
-                            .or_insert(next)
-                    })
-                    .collect();
-                crate_bodies.push(ids);
-                let identity = (
-                    callable.path.as_str(),
-                    callable.start_line,
-                    callable.start_column,
-                    callable.end_line,
-                    callable.end_column,
-                );
-                let next_callable = callables.len() as u32;
-                crate_physical.push(*callables.entry(identity).or_insert(next_callable));
-            }
-            bodies.push(crate_bodies);
-            physical_callables.push(crate_physical);
-        }
-        Self {
-            bodies,
-            physical_callables,
+fn window_index(bodies: &[Body], width: usize) -> Vec<(u64, WindowRef)> {
+    let count = bodies.iter().map(|body| body.ids.len() - width + 1).sum();
+    let mut index = Vec::with_capacity(count);
+    for (body, item) in bodies.iter().enumerate() {
+        for (start, hash) in fingerprints(item.ids.iter().copied(), width).enumerate() {
+            index.push((hash, WindowRef { body, start }));
         }
     }
-
-    fn for_each_window<'a>(&'a self, minimum: usize, mut visit: impl FnMut(WindowRef, &'a [u32])) {
-        for (crate_index, callables) in self.bodies.iter().enumerate() {
-            for (callable_index, ids) in callables.iter().enumerate() {
-                if ids.len() < minimum {
-                    continue;
-                }
-                for start in 0..=ids.len() - minimum {
-                    let window = WindowRef {
-                        crate_index,
-                        callable_index,
-                        start,
-                        physical_callable: self.physical_callables[crate_index][callable_index],
-                    };
-                    visit(window, &ids[start..start + minimum]);
-                }
-            }
-        }
-    }
+    index.sort_unstable_by_key(|entry| entry.0);
+    index
 }
 
-fn window_hash(ids: &[u32]) -> u64 {
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    ids.hash(&mut hasher);
-    hasher.finish()
+fn mark_matches(
+    bodies: &[Body],
+    index: &[(u64, WindowRef)],
+    width: usize,
+    covered: &mut [Vec<Vec<bool>>],
+) {
+    // Most fingerprints occur only once. Compare the full slices of the
+    // remaining candidates, including when unrelated windows collide.
+    let mut exact: HashMap<&[u32], Vec<WindowRef>> = HashMap::new();
+    for group in index
+        .chunk_by(|a, b| a.0 == b.0)
+        .filter(|group| group.len() > 1)
+    {
+        for &(_, window) in group {
+            let ids = &bodies[window.body].ids[window.start..window.start + width];
+            exact.entry(ids).or_default().push(window);
+        }
+    }
+    for windows in exact.values() {
+        let first = bodies[windows[0].body].physical;
+        if windows
+            .iter()
+            .all(|window| bodies[window.body].physical == first)
+        {
+            continue;
+        }
+        for window in windows {
+            let body = &bodies[window.body];
+            covered[body.crate_index][body.callable_index][window.start..window.start + width]
+                .fill(true);
+        }
+    }
 }
 
 fn mark_duplicates(crates: &mut [HealthCrateMetrics], minimum: usize) {
@@ -950,33 +987,13 @@ fn mark_duplicates(crates: &mut [HealthCrateMetrics], minimum: usize) {
                 .collect::<Vec<_>>()
         })
         .collect::<Vec<_>>();
-    let interned = InternedBodies::new(crates);
-    // Most windows are unique. Counting hashes first keeps only windows that
-    // can repeat; exact slice grouping then rules out hash collisions.
-    let mut hash_counts: HashMap<u64, u32> = HashMap::new();
-    interned.for_each_window(minimum, |_, ids| {
-        *hash_counts.entry(window_hash(ids)).or_default() += 1;
-    });
-    let mut exact: HashMap<&[u32], Vec<WindowRef>> = HashMap::new();
-    interned.for_each_window(minimum, |window, ids| {
-        if hash_counts[&window_hash(ids)] > 1 {
-            exact.entry(ids).or_default().push(window);
-        }
-    });
-    for windows in exact.values() {
-        let distinct = windows
-            .iter()
-            .map(|window| window.physical_callable)
-            .collect::<BTreeSet<_>>();
-        if distinct.len() < 2 {
-            continue;
-        }
-        for window in windows {
-            covered[window.crate_index][window.callable_index]
-                [window.start..window.start + minimum]
-                .fill(true);
-        }
-    }
+    let bodies = intern_bodies(crates, minimum);
+    mark_matches(
+        &bodies,
+        &window_index(&bodies, minimum),
+        minimum,
+        &mut covered,
+    );
     for (crate_index, crate_metrics) in crates.iter_mut().enumerate() {
         for (callable_index, callable) in crate_metrics.callables.iter_mut().enumerate() {
             callable.duplicate_token_count = covered[crate_index][callable_index]
@@ -993,6 +1010,61 @@ mod tests {
     use crate::AnalysisSession;
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    #[cfg_attr(any(), bloomery("PARSER-SCANNING-HEALTH-025"))]
+    fn sliding_fingerprints_read_each_token_at_most_twice() {
+        let ids: Vec<_> = (0..4096_u32).map(|i| i.wrapping_mul(1_234_567)).collect();
+        for width in [1, 16, 64, 1024, 4096, 4097] {
+            let reads = std::cell::Cell::new(0);
+            let tokens = ids.iter().copied().inspect(|_| reads.set(reads.get() + 1));
+            let actual: Vec<_> = super::fingerprints(tokens, width).collect();
+            assert_eq!(reads.get(), ids.len() + ids.len().saturating_sub(width));
+            assert_eq!(actual.len(), ids.windows(width).len());
+            for (window, hash) in ids.windows(width).zip(actual) {
+                let fresh = super::fingerprints(window.iter().copied(), width).next();
+                assert_eq!(Some(hash), fresh);
+            }
+        }
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("PARSER-SCANNING-HEALTH-026"))]
+    fn collisions_and_aliases_need_an_exact_match_in_another_body() {
+        use super::{Body, mark_matches, window_index};
+        let body = |crate_index, physical, ids| Body {
+            crate_index,
+            physical,
+            ids,
+            callable_index: 0,
+        };
+        let bodies = [
+            body(0, 0, vec![1, 2, 3, 4, 5]),
+            body(1, 0, vec![1, 2, 3, 4, 5]),
+            body(2, 1, vec![9, 1, 2, 3, 4]),
+            body(3, 2, vec![8, 8, 8, 8, 8]),
+        ];
+        let mut index = window_index(&bodies, 3);
+        assert_eq!(index.len(), 12);
+        let expected = [
+            [true, true, true, true, false],
+            [true, true, true, true, false],
+            [false, true, true, true, true],
+            [false; 5],
+        ];
+        for collide in [false, true] {
+            if collide {
+                for (hash, _) in &mut index {
+                    *hash = 0;
+                }
+            }
+            let mut covered = vec![vec![vec![false; 5]]; 4];
+            mark_matches(&bodies, &index, 3, &mut covered);
+            for (actual, expected) in covered.iter().zip(expected) {
+                assert_eq!(actual[0], expected);
+            }
+        }
+    }
 
     #[test]
     #[cfg_attr(any(), bloomery("PARSER-SCANNING-HEALTH-024"))]
