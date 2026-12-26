@@ -146,6 +146,13 @@ with valid empty check sets are distinct from missing system outputs.
 
 ## Scheduler
 
+Share one lazy offline Cargo metadata query across Clippy suppressions,
+unused dependencies, slow tests and their test inventory. The first consumer
+starts the query after formatting. Concurrent consumers wait for that same
+result. A failure still produces each policy's own diagnostic. Without a
+manifest, the optional test inventory is empty and the policies that require
+Cargo still perform their usual discovery. Discard the result with the run.
+
 After the write-mode formatter gate passes, run independent specification
 static checks, health, Clippy suppression and unused dependency policies, and
 Nix planning concurrently. Launch builds as paths arrive. Start evaluation
