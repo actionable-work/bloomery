@@ -1,7 +1,7 @@
 //! Deterministic score arithmetic and policy evaluation for code health.
 
 use bloomery_model::health::HealthConfig;
-use bloomery_scanning::HealthCrateMetrics;
+use bloomery_scanning::{HealthCrateMetrics, HealthMetrics};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Penalties {
@@ -29,6 +29,10 @@ pub struct HealthGate {
 }
 
 pub fn score_crate(metrics: &HealthCrateMetrics, policy: &HealthConfig) -> CrateScore {
+    score_crate_for(metrics, policy)
+}
+
+pub fn score_crate_for<T>(metrics: &HealthMetrics<T>, policy: &HealthConfig) -> CrateScore {
     let callable_count = metrics.callables.len();
     let mean = |values: Vec<f64>| {
         if callable_count == 0 {
@@ -94,38 +98,34 @@ pub fn score_crate(metrics: &HealthCrateMetrics, policy: &HealthConfig) -> Crate
 }
 
 pub fn workspace_score(crates: &[HealthCrateMetrics], scores: &[CrateScore]) -> Option<u16> {
-    let total_sloc = crates
-        .iter()
-        .map(|crate_metrics| crate_metrics.sloc)
-        .sum::<usize>();
-    if total_sloc == 0 {
+    workspace_score_for(crates, scores)
+}
+
+pub fn workspace_score_for<T>(crates: &[HealthMetrics<T>], scores: &[CrateScore]) -> Option<u16> {
+    let (mut numerator, mut denominator) = (0u128, 0u128);
+    for (metrics, score) in crates.iter().zip(scores) {
+        if let Some(value) = score.score_hundredths {
+            numerator += u128::from(value) * metrics.sloc as u128;
+            denominator += metrics.sloc as u128;
+        }
+    }
+    if denominator == 0 {
         return None;
     }
-    let weighted = crates
-        .iter()
-        .zip(scores)
-        .filter_map(|(crate_metrics, score)| {
-            score
-                .score_hundredths
-                .map(|score| score as u128 * crate_metrics.sloc as u128)
-        })
-        .sum::<u128>();
-    let applicable_sloc = crates
-        .iter()
-        .zip(scores)
-        .filter(|(_, score)| score.score_hundredths.is_some())
-        .map(|(crate_metrics, _)| crate_metrics.sloc as u128)
-        .sum::<u128>();
-    if applicable_sloc == 0 {
-        return None;
-    }
-    let numerator = weighted;
-    let denominator = applicable_sloc;
     Some(((numerator + denominator / 2) / denominator).min(10_000) as u16)
 }
 
 pub fn policy_gates(
     crates: &[HealthCrateMetrics],
+    scores: &[CrateScore],
+    workspace: Option<u16>,
+    policy: &HealthConfig,
+) -> Vec<HealthGate> {
+    policy_gates_for(crates, scores, workspace, policy)
+}
+
+pub fn policy_gates_for<T>(
+    crates: &[HealthMetrics<T>],
     scores: &[CrateScore],
     workspace: Option<u16>,
     policy: &HealthConfig,

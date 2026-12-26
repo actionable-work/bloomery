@@ -181,3 +181,24 @@ title = "Verify duplicate candidates exactly"
 manual = false
 design = "design/health-analysis.md#metrics"
 ears = { type = "event", trigger = "duplicate windows share a fingerprint", system = "the health scanner", action = "mark coverage only for equal token sequences shared by distinct physical callables, including every owner of each match" }
+
+[[requirements]]
+id = "PARSER-SCANNING-HEALTH-027"
+title = "Keep callable token projections compact"
+manual = false
+design = "design/health-analysis.md#metrics"
+ears = { type = "ubiquitous", system = "the CLI health analysis", action = "retain at most three machine words per callable token plus shared identifier and literal text, keeping individual source spans in the per-file index" }
+
+[[requirements]]
+id = "PARSER-SCANNING-HEALTH-028"
+title = "Keep exact punctuation and grouping"
+manual = false
+design = "design/health-analysis.md#metrics"
+ears = { type = "ubiquitous", system = "the health scanner", action = "distinguish punctuation spacing and every opening and closing delimiter when comparing callable tokens" }
+
+[[requirements]]
+id = "PARSER-SCANNING-HEALTH-029"
+title = "Preserve the public health token details"
+manual = false
+design = "design/health-analysis.md#metrics"
+ears = { type = "event", trigger = "a caller requests analyze_code_health", system = "the health scanner", action = "return the original kind, text and start and end coordinates of each body token with the same callable counts and duplicate coverage as the compact projection" }

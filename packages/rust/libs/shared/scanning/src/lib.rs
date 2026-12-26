@@ -42,8 +42,9 @@ pub use analysis::{AnalysisSession, ParsedRustFile, RustWorkers};
 use bloomery_model::{Context, Diagnostic, Evidence, TestSite};
 pub use clippy::find_clippy_suppressions;
 pub use health::{
-    HealthCallable, HealthCrateMetrics, HealthSourceCrate, HealthTarget, HealthToken, OpaqueSource,
-    analyze_code_health,
+    CompactHealthCrateMetrics, HealthCallable, HealthCrateMetrics, HealthMetrics,
+    HealthSourceCrate, HealthTarget, HealthToken, OpaqueSource, analyze_code_health,
+    analyze_compact_code_health,
 };
 pub use module_tree::{ModuleSourceError, prepare_modules, project_modules};
 
