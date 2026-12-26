@@ -123,6 +123,13 @@ overrides against paired enclosing snapshots so unrelated prose preserves
 support and consumer identities while edits to selected support files change
 consuming tests only.
 
+The source-isolation suites take the production Nix library, the tool
+sources, the base fixture and the Python driver. Use the dedicated tool
+manifest and locks from `benchmarks/quick/tools` so the evaluator can check
+every member manifest without pulling in unrelated Rust members.
+Pass the overrides guide separately to the suite that evaluates its example.
+Supply the CLI only to suites that sync the fixture or export skills.
+
 The bundled template catalog at `templates/` is an auxiliary input of the crate
 that ships `bloomery init`. It lives outside that crate's directory, so an
 explicit fileset selects it and materializes it at a stable path. Template edits

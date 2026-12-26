@@ -243,3 +243,17 @@ title = "Protect production entrypoints"
 manual = false
 design = "design/filesets.md#test-only-files-in-source-directories"
 ears = { type = "unwanted_behavior", trigger = "testOnlyFileset overlaps the member manifest, a production target entrypoint or a declared build script input", system = "the Nix workspace builder", action = "fail evaluation naming the conflicting path" }
+
+[[requirements]]
+id = "NIX-SOURCES-FILESETS-028"
+title = "Scope the source-isolation fixture inputs"
+manual = false
+design = "design/filesets.md#assets-and-auxiliary-trees"
+ears = { type = "ubiquitous", system = "the source-isolation check builders", action = "exclude unrelated Rust members from the shared support tree and supply the overrides guide only to the suite that reads it" }
+
+[[requirements]]
+id = "NIX-SOURCES-FILESETS-029"
+title = "Omit unused fixture executables"
+manual = false
+design = "design/filesets.md#assets-and-auxiliary-trees"
+ears = { type = "state", state = "a source-isolation suite uses neither sync nor skill export", system = "the source-isolation check builder", action = "omit the Bloomery executable from the suite inputs" }

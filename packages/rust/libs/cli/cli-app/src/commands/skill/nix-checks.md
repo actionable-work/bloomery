@@ -25,6 +25,12 @@ lib.fileset.toSource {
 }
 ```
 
+Use the filtered tree in every argument and environment variable. A path
+such as `${self.outPath}/checks/run.py` still carries the entire checkout.
+Pass a standalone script as `${./checks/run.py}` or include it in the
+filtered tree when it locates files relative to itself. Supply tools only
+to checks that invoke them.
+
 Compare the check's `drvPath` before and after edits to a fixture and
 then an unrelated file. Only the fixture edit should change it. For Rust
 members, see `testOnlyFileset` and `test.fileset` in the workspace skill.
