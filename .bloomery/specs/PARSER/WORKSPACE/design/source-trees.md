@@ -14,6 +14,11 @@ The index retains canonical relative file and directory paths, infers ancestors
 and represents explicit empty directories. Duplicate paths and file/directory
 collisions are errors. Filesystem traversal excludes symbolic links and standard
 ignored directories. A selected file whose content is unavailable is an error.
+Each filesystem index collects files and explicit directories in a single
+walk. Building another index from the same adapter discovers the current
+contents again. Adapters that supply the lists separately validate file
+names before requesting directories.
+
 `SourceTree::read_bytes` preserves raw file content for snapshot identity;
 `read` supplies UTF-8 documents to parsers. Text-only adapters inherit byte
 reads from their text implementation. `MemoryTree::from_bytes` preserves binary

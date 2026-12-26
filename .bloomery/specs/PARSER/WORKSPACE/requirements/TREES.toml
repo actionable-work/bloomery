@@ -55,3 +55,17 @@ title = "Static relational validation accepts discovered evidence"
 manual = false
 design = "design/source-trees.md"
 ears = { type = "ubiquitous", system = "static repository analysis", action = "apply shared orphan, manual-automation and coverage rules to caller-supplied static evidence without executing checks" }
+
+[[requirements]]
+id = "PARSER-WORKSPACE-TREES-009"
+title = "Collect files and directories together"
+manual = false
+design = "design/source-trees.md#shared-tree-boundary"
+ears = { type = "event", trigger = "an analysis builds a filesystem tree index", system = "static repository analysis", action = "discover files and explicit directories in one fresh traversal of the repository" }
+
+[[requirements]]
+id = "PARSER-WORKSPACE-TREES-010"
+title = "Validate file paths before requesting separate directories"
+manual = false
+design = "design/source-trees.md#shared-tree-boundary"
+ears = { type = "event", trigger = "a source adapter supplies file and directory listings separately", system = "the default tree index builder", action = "reject invalid file paths before requesting the directory listing" }
