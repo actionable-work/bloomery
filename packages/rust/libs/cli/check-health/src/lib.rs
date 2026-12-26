@@ -20,9 +20,9 @@ pub type Confirm<'a> = dyn FnMut(&str, &str) -> Result<Vec<Value>, String> + 'a;
 pub struct DurationInventory(std::sync::OnceLock<Result<DurationSources, String>>);
 
 impl DurationInventory {
-    pub fn prepare(&self, scan: &TestScan, policy: &DurationPolicy) {
+    pub fn prepare(&self, scan: Result<TestScan, String>, policy: &DurationPolicy) {
         self.0
-            .get_or_init(|| scan.durations(&policy.exceptions, &policy.roots));
+            .get_or_init(|| scan?.durations(&policy.exceptions, &policy.roots));
     }
 
     pub fn load(&self, root: &Path, policy: &DurationPolicy) -> Result<&DurationSources, String> {

@@ -3047,7 +3047,7 @@ fn scheduled_duration_scan_reuses_metadata_and_rust_syntax() {
     let raw = toml::from_str("checks.testDuration.enable = true").unwrap();
     let duration = bloomery_model::slow_tests::DurationPolicy::from_raw(Some(&raw)).unwrap();
     let inventory = bloomery_check_health::DurationInventory::default();
-    inventory.prepare(&scan, &duration);
+    inventory.prepare(Ok(scan), &duration);
     let index = inventory.load(&root, &duration).unwrap();
     assert!(index.get("demo", "demo", "nested::first", false).is_some());
     fs::remove_dir_all(root).unwrap();
