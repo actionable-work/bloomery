@@ -90,6 +90,14 @@ records the derivation expectations used to verify each benchmark. The root
 flake exposes the same `bench` runner app. The benchmark contract is specified by
 [BENCHMARKS](../../BENCHMARKS/README.md).
 
+## Private Rust test inputs
+
+The CLI application, check command, scanner and unused dependency checker
+declare their separate private test modules in member `overrides.nix` files.
+Only the test and all-target sources include those modules and helpers.
+Check the actual source trees used by the root workspace so the release CLI
+can keep its derivation when a test changes.
+
 ## Fixture dependency versions
 
 Resolve registry package IDs and source expectations from `Cargo.lock` in

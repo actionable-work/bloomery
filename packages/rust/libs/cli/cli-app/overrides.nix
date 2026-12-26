@@ -15,6 +15,10 @@
     ];
   };
 in {
+  testOnlyFileset = lib.fileset.unions [
+    ./src/commands/daemon/tests.rs
+    ./src/commands/skill/tests.rs
+  ];
   test = {
     env.BLOOMERY_REPOSITORY_ROOT = "${layoutTestSources}";
   };
