@@ -39,6 +39,16 @@ The client acquires before the run crosses the machine boundary:
   Check discovery is a catalog evaluation, the plan evaluation of each
   system is the planner, evaluation-cost profiling runs are profiling
   evaluations, and reading a cutoff derivation graph is a cutoff evaluation.
+  A coordinated client can look up a strict catalog or plan by its immutable
+  store derivation without an evaluation slot. Require the same locked source
+  fingerprint from Nix, evaluator settings, system and attribute as a previous
+  admitted read. Ask Nix for the fingerprint once per snapshot using flake
+  metadata and read the derivation directly from the store. The index stores
+  a path, never check results or output validity. Retain one checksummed entry
+  per workspace and attribute in the snapshot generation.
+  Only pure, cache-enabled evaluations without flake configuration or extra
+  evaluator plugins qualify. Acquire the ordinary cancellable lease on any
+  miss and for permissive reads, fallback attributes and projections.
   A planner evaluation that finds the eval cap full queues until the cap has
   headroom for the planner weight, and starts no Nix evaluation until then.
   A cutoff evaluation releases its lease before the cutoff build acquires a

@@ -166,6 +166,11 @@ impl Leases {
         self.acquire(LeaseRequest::Eval { eval: kind }, canceled)
     }
 
+    /// Whether this command participates in machine admission.
+    pub fn coordinated(&self) -> bool {
+        self.admission.enabled()
+    }
+
     /// Admit one request, adding the time it waited to the wait record.
     pub(crate) fn acquire(
         &self,

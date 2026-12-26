@@ -80,24 +80,11 @@ impl PlanCache {
     }
 
     fn read(&self) -> Option<(Paths, Paths)> {
-        let mut bytes = Vec::new();
-        File::open(self.path.as_ref()?)
-            .ok()?
-            .take(MAX_BYTES + 1)
-            .read_to_end(&mut bytes)
-            .ok()?;
-        if bytes.len() as u64 > MAX_BYTES {
-            return None;
-        }
-        let (sum, data) = bytes.split_at_checked(16)?;
-        if sum != fingerprint(data).as_bytes() {
-            return None;
-        }
-        serde_json::from_slice(data).ok()
+        let bytes = read_checked(self.path.as_ref()?, MAX_BYTES)?;
+        serde_json::from_slice(&bytes).ok()
     }
 
     fn save(&self, data: &DerivationMetadata) -> Option<()> {
-        static SEQUENCE: AtomicU64 = AtomicU64::new(0);
         let path = self.path.as_ref()?;
         // Keep only complete, input-addressed rows. The caller still sees
         // every unresolved output for live resolution.
@@ -112,21 +99,38 @@ impl PlanCache {
             }
         }
         let bytes = serde_json::to_vec(&(outputs, dependencies)).ok()?;
-        if bytes.len() as u64 + 16 > MAX_BYTES {
-            return None;
-        }
-        let sequence = SEQUENCE.fetch_add(1, Ordering::Relaxed);
-        let temp = path.with_extension(format!("{}-{sequence}", std::process::id()));
-        let mut file = File::create_new(&temp).ok()?;
-        let saved = file
-            .write_all(fingerprint(&bytes).as_bytes())
-            .and_then(|()| file.write_all(&bytes))
-            .and_then(|()| fs::rename(&temp, path));
-        if saved.is_err() {
-            let _ = fs::remove_file(temp);
-        }
-        saved.ok()
+        save_checked(path, &bytes, MAX_BYTES)
     }
+}
+
+pub(super) fn read_checked(path: &std::path::Path, limit: u64) -> Option<Vec<u8>> {
+    let mut file = File::open(path).ok()?;
+    let mut checksum = [0; 16];
+    file.read_exact(&mut checksum).ok()?;
+    let mut bytes = Vec::new();
+    file.take(limit).read_to_end(&mut bytes).ok()?;
+    if bytes.len() as u64 + 16 > limit || checksum != fingerprint(&bytes).as_bytes() {
+        return None;
+    }
+    Some(bytes)
+}
+
+pub(super) fn save_checked(path: &std::path::Path, bytes: &[u8], limit: u64) -> Option<()> {
+    static SEQUENCE: AtomicU64 = AtomicU64::new(0);
+    if bytes.len() as u64 + 16 > limit {
+        return None;
+    }
+    let sequence = SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    let temp = path.with_extension(format!("{}-{sequence}", std::process::id()));
+    let mut file = File::create_new(&temp).ok()?;
+    let saved = file
+        .write_all(fingerprint(bytes).as_bytes())
+        .and_then(|()| file.write_all(bytes))
+        .and_then(|()| fs::rename(&temp, path));
+    if saved.is_err() {
+        let _ = fs::remove_file(temp);
+    }
+    saved.ok()
 }
 
 #[cfg(test)]

@@ -216,3 +216,24 @@ title = "Renew narrow grants"
 manual = false
 design = "design/client.md#partial-grants"
 ears = { type = "event", trigger = "a check batch receives fewer slots than requested", system = "the client", action = "take nine roots per slot initially and three on renewal plus any singleton tail unless a renewal at least as large as the remaining active grant fills the combined job budget and takes the remainder and request jobs ahead for remaining roots even with unknown closure size, limiting the batch to two simultaneous invocations and retaining builder output by derivation across their separate logs" }
+
+[[requirements]]
+id = "CLI-DAEMON-CLIENT-024"
+title = "Read a verified flake record without an evaluation lease"
+manual = false
+design = "design/client.md#admission-points"
+ears = { type = "event", trigger = "a strict catalog or plan has a matching Nix flake fingerprint, settings, system and attribute", system = "a coordinated client", action = "read its immutable record derivation directly from the store without requesting an evaluation slot" }
+
+[[requirements]]
+id = "CLI-DAEMON-CLIENT-025"
+title = "Require Nix evidence for record reuse"
+manual = false
+design = "design/client.md#admission-points"
+ears = { type = "unwanted_behavior", trigger = "a locked fingerprint is unavailable or the request is outside pure cached strict evaluation", system = "a coordinated client", action = "keep flake evaluation under the ordinary admission policy" }
+
+[[requirements]]
+id = "CLI-DAEMON-CLIENT-026"
+title = "Admit evaluation on record misses"
+manual = false
+design = "design/client.md#admission-points"
+ears = { type = "unwanted_behavior", trigger = "a record lookup misses, is corrupt or names a missing derivation", system = "a coordinated client", action = "acquire the corresponding cancellable evaluation lease before evaluating flake outputs" }

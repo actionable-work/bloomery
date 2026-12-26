@@ -22,6 +22,7 @@ pub fn user_cache() -> Option<PathBuf> {
 pub struct RecordCache {
     base: PathBuf,
     key: String,
+    reusable: bool,
 }
 
 impl RecordCache {
@@ -29,6 +30,7 @@ impl RecordCache {
         Self {
             base: base.to_owned(),
             key,
+            reusable: false,
         }
     }
 
@@ -119,6 +121,14 @@ pub fn guard_in<'a>(
     ])
 }
 
+fn has_flake_config(root: &Path) -> Result<bool, String> {
+    let path = root.join("flake.nix");
+    Ok(path.exists()
+        && std::fs::read_to_string(path)
+            .map_err(|e| e.to_string())?
+            .contains("nixConfig"))
+}
+
 /// Inspect the setting as Nix data before resolving any installable.
 /// Even a permanently trusted flake setting can override CLI options.
 pub fn check_flake_config(
@@ -126,12 +136,7 @@ pub fn check_flake_config(
     root: &std::path::Path,
     failure: impl Fn(&str, &std::process::Output) -> String,
 ) -> Result<(), String> {
-    let path = root.join("flake.nix");
-    if !path.exists()
-        || !std::fs::read_to_string(path)
-            .map_err(|e| e.to_string())?
-            .contains("nixConfig")
-    {
+    if !has_flake_config(root)? {
         return Ok(());
     }
     let args = [
