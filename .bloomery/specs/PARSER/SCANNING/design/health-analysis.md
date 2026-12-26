@@ -56,6 +56,13 @@ Use the same operations on the calling thread with no spare slots. Release
 all workers and their file caches when the last scheduled Rust consumer
 finishes, even when builds are still running.
 
+On the first module walk of a parsed file, collect out-of-line declarations
+in source order, including their inline module prefixes, path candidates and
+enclosing cfg conditions. Keep even an empty list with the file owner for
+this command. Each visitor supplies its own test predicate, inherited scope,
+directory and prefix. Check candidate files when resolving those paths so
+that aliases and distinct target roots keep their own resolution.
+
 One traversal derives requested requirement references, test sites, callable
 metrics, and production token streams from each tree. Reuse attribute
 classification, source spans, and module discovery facts across projections.

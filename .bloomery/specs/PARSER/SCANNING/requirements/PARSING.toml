@@ -82,3 +82,17 @@ title = "Preserve depth-first module ownership"
 manual = false
 design = "design/health-analysis.md#shared-pass"
 ears = { type = "event", trigger = "a module file is reachable by multiple queued paths", system = "the scanner", action = "use the scope and prefix of its first depth-first visit and retain diagnostic order across targets and sibling modules" }
+
+[[requirements]]
+id = "PARSER-SCANNING-PARSING-011"
+title = "Share module declarations across consumers"
+manual = false
+design = "design/health-analysis.md#shared-pass"
+ears = { type = "event", trigger = "multiple module traversals request a parsed Rust file in one command", system = "the scanner", action = "collect the out-of-line declarations and enclosing cfg conditions at most once on the file's owner, including files without children" }
+
+[[requirements]]
+id = "PARSER-SCANNING-PARSING-012"
+title = "Resolve each module traversal independently"
+manual = false
+design = "design/health-analysis.md#shared-pass"
+ears = { type = "event", trigger = "a consumer traverses shared declarations", system = "the scanner", action = "apply that consumer's confinement predicate, inherited scope, module prefix and directory, and check candidate existence at traversal time" }
