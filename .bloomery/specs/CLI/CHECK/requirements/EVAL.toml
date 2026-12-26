@@ -315,3 +315,24 @@ title = "Preserve the evaluation cause"
 manual = false
 design = "design/evaluation.md"
 ears = { type = "event", trigger = "Nix reports nested evaluation errors", system = "Bloomery", action = "show the last evaluation error" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-049"
+title = "Avoid repeated evaluation cache sweeps"
+manual = false
+design = "design/evaluation.md"
+ears = { type = "event", trigger = "a completed expiry scan still covers an unchanged evaluation cache", system = "bloomery check", action = "skip directory enumeration until the earliest possible expiration or one day after the scan, whichever comes first" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-050"
+title = "Invalidate obsolete expiry hints"
+manual = false
+design = "design/evaluation.md"
+ears = { type = "event", trigger = "the sample directory changes, the clock moves behind the recorded scan, the expiry hint is unusable or the scan was incomplete", system = "bloomery check", action = "scan the evaluation cache on the next access without relying on that hint" }
+
+[[requirements]]
+id = "CLI-CHECK-EVAL-051"
+title = "Check sample age on reuse"
+manual = false
+design = "design/evaluation.md"
+ears = { type = "event", trigger = "a requested evaluation sample is older than the retention period", system = "bloomery check", action = "treat it as a cache miss without refreshing its timestamp even when the directory expiry scan can be skipped" }

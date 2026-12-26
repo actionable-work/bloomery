@@ -6,8 +6,8 @@ use bloomery_check_support::model::{
     RunStatus,
 };
 use bloomery_check_support::private_file::{
-    create_private_dir, private_open_options, restrict_to_owner, set_private_directory_permissions,
-    write_private_file,
+    create_private_dir, private_open_options, prune_sample_files, restrict_to_owner,
+    set_private_directory_permissions, write_private_file,
 };
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -17,7 +17,7 @@ use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 mod cutoff;
 mod flakes;
@@ -301,45 +301,42 @@ fn cache_directory(path: &Path) -> Result<(), String> {
     create_private_dir(path).map_err(|e| format!("cannot create cache {}: {e}", path.display()))
 }
 
-fn expire_evaluation_samples(directory: &Path) -> io::Result<()> {
-    let expiry = std::time::Duration::from_secs(30 * 86400);
-    for entry in fs::read_dir(directory)? {
-        let entry = entry?;
-        let path = entry.path();
-        let temporary = path.extension() == Some(OsStr::new("tmp"));
-        if !temporary
-            && !matches!(
-                path.extension().and_then(OsStr::to_str),
-                Some("json" | "toml")
-            )
-        {
-            continue;
-        }
-        // Another workspace can prune the same directory concurrently.
-        let Ok(metadata) = entry.metadata() else {
-            continue;
-        };
-        if metadata.is_file() && metadata.modified()?.elapsed().is_ok_and(|age| age > expiry) {
-            // Writers hold an exclusive lock until the atomic rename.
-            if temporary {
-                let Ok(file) = File::open(&path) else {
-                    continue;
-                };
-                if file.try_lock().is_ok()
-                    && file
-                        .metadata()?
-                        .modified()?
-                        .elapsed()
-                        .is_ok_and(|age| age > expiry)
-                {
-                    let _ = fs::remove_file(&path);
-                }
-            } else {
-                let _ = fs::remove_file(&path);
-            }
-        }
+const DAY: u64 = 86400;
+pub(crate) const SAMPLE_RETENTION: Duration = Duration::from_secs(30 * DAY);
+
+fn since_epoch(time: SystemTime) -> Duration {
+    time.duration_since(UNIX_EPOCH).unwrap_or_default()
+}
+
+// Reuse a complete sweep only while the directory generation is unchanged.
+// A read can refresh a file's mtime, which only moves its deadline later.
+fn expire_evaluation_samples(directory: &Path, now: SystemTime) -> io::Result<bool> {
+    let marker = directory.with_extension("expiry.toml");
+    let modified = fs::metadata(directory)?.modified()?;
+    let generation = since_epoch(modified).as_nanos().to_string();
+    let current = since_epoch(now).as_secs();
+    if fs::symlink_metadata(&marker).is_ok_and(|m| m.is_file() && m.len() <= 512)
+        && let Ok(hint) = artifact::read(&marker)
+        && hint["generation"] == generation
+        && let (Some(start), Some(end)) = (hint["start"].as_u64(), hint["end"].as_u64())
+        && start <= current
+        && current < end
+        && end - start <= DAY
+    {
+        return Ok(false);
     }
-    Ok(())
+    if let Some(deadline) = prune_sample_files(directory, now, SAMPLE_RETENTION)?
+        && fs::metadata(directory)?.modified()? == modified
+    {
+        let end = since_epoch(deadline)
+            .as_secs()
+            .min(current.saturating_add(DAY));
+        let _ = write_artifact(
+            &marker,
+            &json!({"generation":generation,"start":current,"end":end}),
+        );
+    }
+    Ok(true)
 }
 
 impl RunStore {
@@ -366,7 +363,7 @@ impl RunStore {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.to_string()),
             _ => {}
         }
-        expire_evaluation_samples(&path)
+        expire_evaluation_samples(&path, SystemTime::now())
             .map_err(|e| format!("cannot prune evaluation cache: {e}"))?;
         Ok(path)
     }
@@ -1048,9 +1045,7 @@ fn string_array_object(value: &Map<String, Value>, key: &str) -> Result<Vec<Stri
 }
 
 pub fn timestamp_millis() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
+    since_epoch(SystemTime::now())
         .as_millis()
         .min(u128::from(u64::MAX)) as u64
 }
@@ -1193,6 +1188,75 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-049"))]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-033"))]
+    fn completed_sweeps_skip_enumeration_only_until_the_first_deadline() {
+        use std::time::{Duration, SystemTime};
+        let (root, cache) = paths();
+        let directory = cache.join("v1");
+        fs::create_dir_all(&directory).unwrap();
+        let day = Duration::from_secs(86400);
+        let now = SystemTime::now();
+        let old = directory.join("older.json");
+        let fresh = directory.join("fresh.toml");
+        fs::File::create(&old)
+            .unwrap()
+            .set_modified(now - day * 30 + Duration::from_secs(20))
+            .unwrap();
+        fs::File::create(&fresh).unwrap();
+        let sweep = |at| super::expire_evaluation_samples(&directory, at).unwrap();
+        assert!(sweep(now));
+        assert!(!sweep(now + Duration::from_secs(10)));
+        assert!(old.exists());
+        let later = now + Duration::from_secs(21);
+        assert!(sweep(later));
+        assert!(!old.exists());
+        assert!(fresh.exists());
+        // The directory changed when the old file expired.
+        assert!(sweep(later));
+        assert!(!sweep(later + Duration::from_secs(1)));
+        assert!(sweep(later + day));
+        fs::remove_dir_all(root).unwrap();
+        fs::remove_dir_all(cache).unwrap();
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-050"))]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-037"))]
+    fn expiry_rechecks_changes_clock_rollback_bad_hints_and_active_writers() {
+        use std::time::{Duration, SystemTime, UNIX_EPOCH};
+        let (root, cache) = paths();
+        let directory = cache.join("v1");
+        fs::create_dir_all(&directory).unwrap();
+        let marker = cache.join("v1.expiry.toml");
+        let now = SystemTime::now();
+        let sweep = |at| super::expire_evaluation_samples(&directory, at).unwrap();
+        fs::File::create(directory.join("fresh.toml")).unwrap();
+        assert!(sweep(now));
+        assert!(!sweep(now));
+        assert!(sweep(now - Duration::from_secs(60)));
+        fs::write(&marker, "broken").unwrap();
+        assert!(sweep(now));
+        assert!(!sweep(now));
+        let temporary = directory.join(".sample.tmp");
+        let writer = fs::File::create(&temporary).unwrap();
+        writer.lock().unwrap();
+        writer.set_modified(UNIX_EPOCH).unwrap();
+        // Exercise a different generation even on coarse timestamp filesystems.
+        fs::File::open(&directory)
+            .unwrap()
+            .set_modified(now - Duration::from_secs(1))
+            .unwrap();
+        assert!(sweep(now));
+        assert!(temporary.exists());
+        drop(writer);
+        assert!(sweep(now));
+        assert!(!temporary.exists());
+        fs::remove_dir_all(root).unwrap();
+        fs::remove_dir_all(cache).unwrap();
+    }
+
+    #[test]
     #[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-037"))]
     fn expiry_skips_locked_and_recent_sample_writes() {
         let (root, cache) = paths();
@@ -1216,6 +1280,31 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-051"))]
+    fn a_backdated_sample_is_a_miss_even_after_a_complete_sweep() {
+        let (root, cache) = paths();
+        let store = RunStore::open(&root, Some(&cache)).unwrap();
+        let directory = store.evaluation_cache().unwrap();
+        let samples = crate::decisions::EvaluationCache {
+            directory: &directory,
+            force: false,
+        };
+        samples.publish("key", Default::default()).unwrap();
+        let now = std::time::SystemTime::now();
+        assert!(super::expire_evaluation_samples(&directory, now).unwrap());
+        let file = fs::File::open(directory.join("key.toml")).unwrap();
+        file.set_modified(std::time::UNIX_EPOCH).unwrap();
+        assert!(!super::expire_evaluation_samples(&directory, now).unwrap());
+        assert!(samples.read("key").unwrap().is_none());
+        assert_eq!(
+            file.metadata().unwrap().modified().unwrap(),
+            std::time::UNIX_EPOCH
+        );
+        fs::remove_dir_all(root).unwrap();
+        fs::remove_dir_all(cache).unwrap();
+    }
+
+    #[test]
     #[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-033"))]
     fn old_unused_evaluation_samples_expire() {
         let (root, cache) = paths();
@@ -1225,15 +1314,23 @@ mod tests {
             directory: &directory,
             force: false,
         };
-        for key in ["unused", "recent"] {
+        let day = std::time::Duration::from_secs(86400);
+        let old = std::time::SystemTime::now() - day * 29;
+        for (key, time) in [("unused", std::time::UNIX_EPOCH), ("recent", old)] {
             samples.publish(key, Default::default()).unwrap();
             fs::File::open(directory.join(format!("{key}.toml")))
                 .unwrap()
-                .set_modified(std::time::UNIX_EPOCH)
+                .set_modified(time)
                 .unwrap();
         }
         samples.read("recent").unwrap().unwrap();
         store.evaluation_cache().unwrap();
+        assert!(!directory.join("unused.toml").exists());
+        let refreshed = fs::metadata(directory.join("recent.toml"))
+            .unwrap()
+            .modified()
+            .unwrap();
+        assert!(refreshed > old + day);
         assert!(samples.read("unused").unwrap().is_none());
         assert!(samples.read("recent").unwrap().is_some());
         fs::remove_dir_all(root).unwrap();
