@@ -27,9 +27,12 @@ the configuration file, calls the same implementation and roots domain paths and
 diagnostic locations at `root`. Diagnostic messages and notes use relative paths.
 `SourceTree` supplies files, content and optional explicit directories. File
 ancestors are inferred. Use `MemoryTree::with_directories(files, directories)`
-when empty directories matter. `TreeIndex` validates collisions and supplies
-deterministic path queries. `FilesystemTree` excludes symbolic links and standard
-ignored directories; it is an adapter for stable local content, not a sandbox.
+when empty directories matter. Use `TreeIndex::new(&tree)` when you need
+both lists. Its `files()` and `directories()` methods return sorted paths
+after checking for collisions. Each index of a `FilesystemTree` walks the
+repository once, excluding symlinks and ignored directories. Keep the source
+stable during analysis and rebuild the index after edits. The filesystem
+adapter provides no sandboxing.
 
 Tree adapters now live in `bloomery_workspace::source`; their existing
 `bloomery_scanning` re-exports remain available. Call `scan_tree(&tree,
