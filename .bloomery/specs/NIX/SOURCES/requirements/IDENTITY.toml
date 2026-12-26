@@ -309,3 +309,17 @@ title = "Preserve revision-only pins"
 manual = false
 design = "design/identity.md"
 ears = { type = "ubiquitous", system = "Bloomery", action = "allow non-default refs for Git revision selectors with no known branch or tag" }
+
+[[requirements]]
+id = "NIX-SOURCES-IDENTITY-037"
+title = "Share nested member exclusions"
+manual = false
+design = "design/identity.md#nested-members"
+ears = { type = "ubiquitous", system = "the Nix workspace builder", action = "share one ancestor index across the source selections for all local members without scanning the workspace for each directory" }
+
+[[requirements]]
+id = "NIX-SOURCES-IDENTITY-038"
+title = "Preserve nested member paths"
+manual = false
+design = "design/identity.md#nested-members"
+ears = { type = "ubiquitous", system = "the nested member index", action = "return only strict descendants in member name order with the original paths and string contexts" }

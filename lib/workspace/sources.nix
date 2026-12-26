@@ -539,6 +539,23 @@
   }:
     builtins.any (path: filesetContains fileset (crateDir + "/${path}")) (libraryEntrypoints manifest);
 
+  # Group the original paths once. Drop string context only in lookup keys.
+  # Walking parents keeps /app and /app-extra separate and includes members
+  # nested more than one level deep. attrValues preserves member name order.
+  nestedMemberIndex = members: let
+    key = dir: builtins.unsafeDiscardStringContext (toString dir);
+    ancestors = member: dir: let
+      parent = builtins.dirOf dir;
+    in
+      if parent == dir
+      then []
+      else [{inherit parent member;}] ++ ancestors member parent;
+    byParent =
+      lib.groupBy (row: row.parent)
+      (lib.concatMap (member: ancestors member (key member)) (builtins.attrValues members));
+  in
+    builtins.mapAttrs (_: dir: map (row: row.member) (byParent.${key dir} or [])) members;
+
   # Paths of workspace members nested under another member directory. Default
   # selection must not absorb these even when a nested tree resembles a Rust
   # module directory.
