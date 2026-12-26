@@ -22,6 +22,7 @@ type Taken = Result<(Snapshot, Locked), String>;
 #[derive(Default)]
 struct State {
     referrers: BTreeMap<String, String>,
+    flake_id: std::sync::OnceLock<Option<String>>,
     records: Option<Result<RecordCache, String>>,
     snapshot: Option<(PathBuf, Taken)>,
     notice: Option<String>,
@@ -51,19 +52,44 @@ impl Source {
 
     /// Keep this workspace's latest record, and with it every check derivation
     /// it names, out of garbage collection.
-    pub fn keep(&self, nix: &OsStr, label: &str, shown: &[u8]) {
-        let Some((_, mut state)) = self.state() else {
-            return;
-        };
-        let Some((_, Ok((snapshot, _)))) = &state.snapshot else {
-            return;
-        };
-        if let Some((derivation, inputs)) = record_paths(shown) {
-            root(nix, snapshot, label, &derivation);
-            for input in inputs {
-                state.referrers.insert(input, derivation.clone());
-            }
+    pub(super) fn keep(&self, nix: &OsStr, label: &str, shown: &[u8]) -> Option<String> {
+        let (_, mut state) = self.state()?;
+        let (snapshot, _) = state.snapshot.as_ref()?.1.as_ref().ok()?;
+        let (derivation, inputs) = record_paths(shown)?;
+        root(nix, snapshot, label, &derivation);
+        for input in inputs {
+            state.referrers.insert(input, derivation.clone());
         }
+        Some(derivation)
+    }
+
+    /// One entry per workspace and strict record attribute, including its
+    /// system. Ask Nix for the locked identity once per source snapshot.
+    pub(super) fn record_slot(
+        &self,
+        nix: &OsStr,
+        root: &Path,
+        attribute: &str,
+        existing: bool,
+        identify: impl FnOnce(&str) -> Option<String>,
+    ) -> Option<(PathBuf, String)> {
+        let (cache, mut state) = self.state()?;
+        let settings = records(&mut state, cache, nix, root).ok()?;
+        if !settings.reusable {
+            return None;
+        }
+        let locked = reference(&mut state, cache, nix, root)?;
+        let (snapshot, _) = state.snapshot.as_ref()?.1.as_ref().ok()?;
+        let workspace = super::fingerprint(snapshot.root.as_os_str().as_encoded_bytes());
+        let target = super::fingerprint(attribute.as_bytes());
+        let path = snapshot
+            .generation
+            .join(format!("record-v1-{workspace}-{target}"));
+        if existing && !path.is_file() {
+            return None;
+        }
+        let id = state.flake_id.get_or_init(|| identify(&locked)).as_ref()?;
+        Some((path, format!("{}:{id}:{attribute}", settings.key())))
     }
 
     /// Record caches for this run, or `None` when settings cannot be read.
@@ -186,7 +212,9 @@ fn records(
     state
         .records
         .get_or_insert_with(|| {
-            let records = RecordCache::new(cache, settings_key(nix, root)?);
+            let (key, reusable) = settings_key(nix, root)?;
+            let mut records = RecordCache::new(cache, key);
+            records.reusable = reusable;
             for directory in records.directories() {
                 prune_records(&directory, records.key());
             }
@@ -209,6 +237,7 @@ fn reference(state: &mut State, cache: &Path, nix: &OsStr, root: &Path) -> Optio
                 "Evaluating the workspace in place, without a source snapshot: {reason}."
             ));
         }
+        state.flake_id.take();
         state.snapshot = Some((root.to_owned(), taken));
     }
     let (_, snapshot) = state.snapshot.as_ref()?;
@@ -252,7 +281,7 @@ fn output(nix: &OsStr, root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
 }
 
 /// A name for the Nix version and evaluator settings in effect.
-fn settings_key(nix: &OsStr, root: &Path) -> Result<String, String> {
+fn settings_key(nix: &OsStr, root: &Path) -> Result<(String, bool), String> {
     let mut facts = output(nix, root, &["--version"])?;
     let shown = output(nix, root, &["config", "show", "--json"])?;
     let settings: serde_json::Value = serde_json::from_slice(&shown)
@@ -264,5 +293,11 @@ fn settings_key(nix: &OsStr, root: &Path) -> Result<String, String> {
     if let Some(store) = std::env::var_os("NIX_STORE_DIR") {
         facts.extend_from_slice(store.as_encoded_bytes());
     }
-    Ok(super::fingerprint(&facts))
+    let reusable = settings["pure-eval"]["value"] == true
+        && settings["eval-cache"]["value"] == true
+        && settings["plugin-files"]["value"]
+            .as_array()
+            .is_some_and(Vec::is_empty)
+        && settings["allow-unsafe-native-code-during-evaluation"]["value"] == false;
+    Ok((super::fingerprint(&facts), reusable))
 }

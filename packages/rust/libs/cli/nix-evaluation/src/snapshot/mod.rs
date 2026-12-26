@@ -5,11 +5,13 @@
 //! repository, copied to the store from there and locked by its hash.
 mod git;
 mod metadata;
+mod records;
 mod source;
 mod store;
 mod tree;
 
 pub use metadata::PlanCache;
+pub use records::Records;
 pub use source::Source;
 use store::prune_records;
 

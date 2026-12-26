@@ -13,7 +13,7 @@ use bloomery_nix::{
     batch_build_args, eval_base_args, format_args, formatter_build_args, group_output_paths,
     metadata_args, nix_start_error, status_text, valid_derivation_path, validity_args,
 };
-use bloomery_nix_evaluation::snapshot::Source;
+use bloomery_nix_evaluation::snapshot::{Records, Source};
 use bloomery_nix_progress::NixProgressCollector;
 pub use bloomery_nix_progress::{BuilderOutput, builder_output};
 #[cfg(test)]
@@ -489,39 +489,14 @@ impl NixCli {
         Ok(output.stdout)
     }
 
-    /// Read one catalog record from the flake. `None` means the flake does not
-    /// provide the record attribute.
-    fn read_record(
-        &self,
-        root: &Path,
-        system: &str,
-        record: &CatalogRecord,
-    ) -> Result<Option<(Value, bool)>, String> {
-        let workspace = self.ifd.for_root(root).workspace;
-        let target = if workspace {
-            record.output
-        } else {
-            "bloomeryStrictCatalog"
-        };
-        let (output, old) = record_output(
-            system,
-            target,
-            (!workspace).then_some(record.output),
-            |args| self.run_catalog_output(root, args, record.operation),
-            |stderr| {
-                self.source
-                    .forget(&self.executable, root, workspace, stderr)
-            },
-        )?;
-        if !output.status.success() {
-            if missing_flake_attribute(&output.stderr) {
-                return Ok(None);
-            }
-            return Err(record_failure(record.operation, &output, old));
+    fn records<'a>(&'a self, root: &'a Path) -> Records<'a> {
+        Records {
+            source: &self.source,
+            nix: &self.executable,
+            root,
+            workspace: self.ifd.for_root(root).workspace,
+            coordinated: self.leases.coordinated(),
         }
-        self.source
-            .keep(&self.executable, record.output, &output.stdout);
-        Ok(Some((parse_record(&output.stdout, record.field)?, old)))
     }
 
     fn run_recorded_formatter(
@@ -855,16 +830,20 @@ impl NixBackend for NixCli {
         if !valid_system_name(system) {
             return Err(format!("invalid Nix system name '{system}'"));
         }
-        // A canceled wait starts no discovery; a grant that races the
-        // cancellation is released by the client instead of leaking.
+        let canceled = || cancellation.is_canceled();
+        let records = self.records(root);
+        if let Some(record) = records.cached_catalog(system, canceled) {
+            return parse_recorded_catalog(&record, false);
+        }
         let _lease = self
             .leases
-            .eval(EvalKind::Catalog, &|| cancellation.is_canceled())
+            .eval(EvalKind::Catalog, &canceled)
             .ok_or("catalog canceled")?;
-        if !self.ifd.for_root(root).workspace {
+        if !records.workspace {
             bloomery_nix_evaluation::check_flake_config(&self.executable, root, catalog_failure)?;
         }
-        if let Some((record, old)) = self.read_record(root, system, &CATALOG_RECORD)? {
+        let run = |args: &[OsString]| self.run_catalog_output(root, args, CATALOG_RECORD.operation);
+        if let Some((record, old)) = records.catalog(system, run, record_failure, canceled)? {
             return parse_recorded_catalog(&record, old);
         }
         let output = self.run_catalog_command(root, &discover_args(system), "check discovery")?;
@@ -942,9 +921,21 @@ impl NixBackend for NixCli {
                     .as_ref()
                     .is_some_and(|(_, cancel)| cancel.is_canceled())
             };
+            if operation == PLAN_RECORD.operation
+                && !allowed
+                && let Some(output) = self.records(root).cached_plan(args, canceled)
+            {
+                return Ok(output);
+            }
             let _lease =
                 (self.leases.eval(EvalKind::Planner, &canceled)).ok_or("planning canceled")?;
-            self.evaluate_plan(root, system, request.attributes, args, operation, allowed)
+            let output =
+                self.evaluate_plan(root, system, request.attributes, args, operation, allowed)?;
+            if operation == PLAN_RECORD.operation && output.status.success() {
+                self.records(root)
+                    .keep_plan(args, allowed, &output.stdout, canceled);
+            }
+            Ok(output)
         };
         // The catalog shares the database a stale plan entry is dropped with.
         let forgot = std::cell::Cell::new(false);
@@ -965,7 +956,12 @@ impl NixBackend for NixCli {
         planned.plans.extend(format_check);
         if forgot.get() {
             // Record it again now, so the next run is served from the cache.
-            self.read_record(root, system, &CATALOG_RECORD)?;
+            let cancel = self
+                .stream
+                .as_ref()
+                .map(|(_, token)| token.clone())
+                .unwrap_or_else(|| CancellationToken::new(InterruptFlag::new()));
+            self.catalog(root, system, cancel)?;
         }
         self.with_metadata(root, system, planned)
     }
@@ -1111,12 +1107,7 @@ impl NixCli {
         let mut command = Command::new(&self.executable);
         let args = self.source.installables(&self.executable, root, args);
         self.guard_read(command.args(args).current_dir(root), root, allowed);
-        let output = self.run_plan(&mut command, system, attributes, operation)?;
-        if operation == PLAN_RECORD.operation && output.status.success() {
-            let label = if allowed { "exempt-plan" } else { "plan" };
-            self.source.keep(&self.executable, label, &output.stdout);
-        }
-        Ok(output)
+        self.run_plan(&mut command, system, attributes, operation)
     }
 
     fn run_plan(
@@ -1268,7 +1259,7 @@ impl NixCli {
     }
 }
 
-use bloomery_nix_evaluation::{CATALOG_RECORD, CatalogRecord, PLAN_RECORD};
+use bloomery_nix_evaluation::{CATALOG_RECORD, PLAN_RECORD};
 
 fn catalog_failure(operation: &str, output: &Output) -> String {
     record_failure(operation, output, false)
