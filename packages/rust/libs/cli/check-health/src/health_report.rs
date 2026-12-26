@@ -94,25 +94,13 @@ pub fn collect_health_report(
                 line: gate.line,
                 column: None,
             });
-            FailureDraft {
-                check: "static:code-health".to_owned(),
-                code: gate.code,
-                subject: gate.subject,
-                location,
-                message: gate.message,
-                notes: Vec::new(),
-                log: None,
-                nix_log: None,
-                focus_tail: false,
-                occurrence: 0,
-            }
+            health_failure(gate.code, gate.message, gate.subject, location)
         })
         .collect::<Vec<_>>();
     let policy = health_policy_value(&config, &raw_json);
     let input_digest = health_input_digest(root, &crates, &sources, &policy, session)
         .map_err(|error| vec![Diagnostic::new("HealthInputError", error)])?;
-    let snapshot = health_snapshot(&crates, &scores, workspace, policy, input_digest);
-    let mut report = snapshot.clone();
+    let mut report = health_snapshot(&crates, &scores, workspace, policy, input_digest);
     failures.extend(compare_health_baseline(
         HealthBaselineInputs {
             root,
@@ -121,7 +109,6 @@ pub fn collect_health_report(
             scores: &scores,
             workspace,
             no_write,
-            snapshot: &snapshot,
         },
         &mut report,
     ));
@@ -160,7 +147,6 @@ struct HealthBaselineInputs<'a> {
     scores: &'a [bloomery_check::health::CrateScore],
     workspace: Option<u16>,
     no_write: bool,
-    snapshot: &'a Value,
 }
 
 fn compare_health_baseline(
@@ -174,7 +160,6 @@ fn compare_health_baseline(
         scores,
         workspace,
         no_write,
-        snapshot,
     } = inputs;
     let (status, baseline, mut failures) = read_health_baseline(root, config, workspace, no_write);
     report["baseline_status"] = json!(status);
@@ -185,7 +170,7 @@ fn compare_health_baseline(
     let Some(baseline) = baseline else {
         return failures;
     };
-    match validate_health_baseline(&baseline, snapshot) {
+    match validate_health_baseline(&baseline, report) {
         Ok(baseline) => compare_compatible_baseline(CompatibleBaselineInputs {
             config,
             crates,
@@ -296,7 +281,7 @@ fn compare_compatible_baseline(inputs: CompatibleBaselineInputs<'_>) {
         baseline_workspace.map_or(Value::Null, |score| json!(score));
     compare_workspace_score(config, workspace, baseline_workspace, report, failures);
     compare_crate_membership(crates, baseline_crates, report);
-    report["crate_comparisons"] = json!(compare_crate_scores(
+    report["crate_comparisons"] = Value::Array(compare_crate_scores(
         config,
         crates,
         scores,
@@ -391,14 +376,14 @@ fn regression_message(scope: &str, delta: i32, allowance: u16) -> String {
 }
 
 fn health_failure(
-    code: &str,
+    code: impl Into<String>,
     message: String,
     subject: Option<String>,
     location: Option<FailureLocation>,
 ) -> FailureDraft {
     FailureDraft {
         check: "static:code-health".to_owned(),
-        code: code.to_owned(),
+        code: code.into(),
         subject,
         location,
         message,
@@ -647,11 +632,12 @@ pub fn health_discovery_value(sources: &[HealthSourceCrate]) -> Value {
                             .cmp(&right.get("kind").and_then(Value::as_str)),
                     )
             });
-            json!({
+            let mut row = json!({
                 "name": crate_source.name,
                 "manifest_path": crate_source.manifest_path,
-                "targets": targets,
-            })
+            });
+            row["targets"] = Value::Array(targets);
+            row
         })
         .collect::<Vec<_>>();
     crates.sort_by(|left, right| {
@@ -659,7 +645,7 @@ pub fn health_discovery_value(sources: &[HealthSourceCrate]) -> Value {
             .and_then(Value::as_str)
             .cmp(&right.get("manifest_path").and_then(Value::as_str))
     });
-    json!(crates)
+    Value::Array(crates)
 }
 
 fn health_snapshot(
@@ -701,22 +687,15 @@ fn health_snapshot(
                     })
                 })
                 .collect::<Vec<_>>();
-            json!({
+            let mut row = json!({
                 "manifest_path": crate_metrics.manifest_path,
                 "name": crate_metrics.name,
                 "sources": crate_metrics.sources,
-                "opaque_sources": crate_metrics.opaque_sources.iter().map(|item| json!({
-                    "path": item.path,
-                    "line": item.line,
-                    "description": item.description,
-                })).collect::<Vec<_>>(),
                 "sloc": crate_metrics.sloc,
-                "callables": callables,
                 "duplication": {
                     "covered_tokens": crate_metrics.duplicate_tokens,
                     "total_tokens": crate_metrics.callable_tokens,
                     "fraction": score.duplication_fraction,
-                    "ranges": ranges,
                 },
                 "penalties": {
                     "complexity": score.penalties.complexity,
@@ -727,19 +706,60 @@ fn health_snapshot(
                 },
                 "score_hundredths": score.score_hundredths,
                 "applicability": if score.score_hundredths.is_some() { "applicable" } else { "not_applicable" },
-            })
+            });
+            row["callables"] = Value::Array(callables);
+            row["duplication"]["ranges"] = Value::Array(ranges);
+            row["opaque_sources"] = Value::Array(crate_metrics.opaque_sources.iter().map(|item| json!({
+                    "path": item.path,
+                    "line": item.line,
+                    "description": item.description,
+                })).collect());
+            row
         })
         .collect::<Vec<_>>();
-    json!({
+    let mut report = json!({
         "schema_version": HEALTH_REPORT_SCHEMA_VERSION,
         "algorithm_version": HEALTH_ALGORITHM_VERSION,
-        "policy": policy,
-        "input_digest": input_digest,
-        "crates": crate_records,
         "workspace": {
             "total_sloc": crates.iter().map(|crate_metrics| crate_metrics.sloc).sum::<usize>(),
             "applicable_crates": scores.iter().filter(|score| score.score_hundredths.is_some()).count(),
             "score_hundredths": workspace,
         }
-    })
+    });
+    report["policy"] = policy;
+    report["input_digest"] = Value::String(input_digest);
+    report["crates"] = Value::Array(crate_records);
+    report
+}
+
+#[cfg(test)]
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-HEALTH-056"))]
+fn baseline_comparison_retains_the_owned_measurement() {
+    let policy = json!({"scoring": {}, "selection": {"members": ["math"]}});
+    let members = policy["selection"]["members"].as_array().unwrap().as_ptr();
+    let digest = String::from("input digest");
+    let bytes = digest.as_ptr();
+    let mut report = health_snapshot(&[], &[], None, policy, digest);
+    let failures = compare_health_baseline(
+        HealthBaselineInputs {
+            root: Path::new("absent-health-workspace"),
+            config: &HealthConfig::default(),
+            crates: &[],
+            scores: &[],
+            workspace: None,
+            no_write: true,
+        },
+        &mut report,
+    );
+    assert!(failures.is_empty());
+    assert_eq!(report["baseline_status"], "missing");
+    assert_eq!(report["input_digest"].as_str().unwrap().as_ptr(), bytes);
+    assert_eq!(
+        report["policy"]["selection"]["members"]
+            .as_array()
+            .unwrap()
+            .as_ptr(),
+        members
+    );
 }

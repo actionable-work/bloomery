@@ -114,6 +114,12 @@ policy are compared normally.
 
 ## Retained reports
 
+Build one report from the owned policy, input digest and crate rows. Move
+the nested callable and duplication arrays into each crate row. Validate
+baseline compatibility against the policy already in that report and add
+comparisons in place. This keeps the number of live copies of each callable
+record independent of the number of enclosing tables.
+
 For a large report, encode contiguous groups of crate tables concurrently
 using up to eight available job slots during finalization. Assemble groups in
 manifest order and publish only the completed report. The bytes, including
