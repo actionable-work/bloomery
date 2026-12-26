@@ -195,3 +195,17 @@ title = "Confirm retained derivations through their record"
 manual = false
 design = "design/snapshot.md#records"
 ears = { type = "event", trigger = "Nix lists a local derivation file as an input of a flake record", system = "bloomery check", action = "confirm the record once for all its covered inputs and probe uncovered derivations individually in the same batch" }
+
+[[requirements]]
+id = "CLI-CHECK-SNAPSHOT-019"
+title = "Read modification times only for dated directory sources"
+manual = false
+design = "design/snapshot.md#revisions"
+ears = { type = "event", trigger = "a directory snapshot has no Nix file naming lastModified", system = "bloomery check", action = "enumerate its contents without reading individual modification times for the source date" }
+
+[[requirements]]
+id = "CLI-CHECK-SNAPSHOT-020"
+title = "Avoid publishing an unchanged private index"
+manual = false
+design = "design/snapshot.md#edits-during-a-run"
+ears = { type = "event", trigger = "staging and writing the tree leave a copied index's modification time unchanged", system = "bloomery check", action = "discard the copy without scanning file change times for publication" }

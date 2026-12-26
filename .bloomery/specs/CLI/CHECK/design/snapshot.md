@@ -43,6 +43,11 @@ carry `self.dirtyRev` or `self.dirtyShortRev`, so a dirty checkout whose tracked
 Nix files name either is evaluated in place. A flake input reading them sees
 neither.
 
+In a directory, enumerate all entries and look for the time in Nix files
+before reading modification times. Only a dated source needs the newest
+timestamp. Include the root, nested and empty directories, regular files and
+symlinks themselves in that maximum.
+
 ## Evaluating in place
 
 Nix reads the workspace in place, as without snapshots, when the snapshot
@@ -88,6 +93,10 @@ into it during the run, such as a log, fails the run.
 A rewrite that keeps size and modification time within one second is invisible
 to Git's index, so an index is published only when every file was last changed
 before the second the snapshot began, and is dated at that second.
+If Git leaves the copied index's timestamp unchanged, discard that private
+copy without checking every file's change time. This shortcut only avoids
+publishing an index. Always stage the current files and compare trees to
+detect edits.
 
 ## Storage
 
