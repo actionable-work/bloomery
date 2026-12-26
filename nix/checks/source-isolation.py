@@ -7,7 +7,7 @@ import subprocess
 import sys
 import tomllib
 
-graph, cli, suite = sys.argv[1:]
+graph, cli, suite, *documents = sys.argv[1:]
 root = Path.cwd() / "fixture"
 manifest = root / "Cargo.toml"
 config = root / ".bloomery/config.toml"
@@ -258,11 +258,11 @@ def test_only_fileset():
     # Exercise the actual guide and exported skill in the same fixture.
     skills = Path.cwd() / "skills"
     subprocess.run([cli, "skill", "export", "--out", skills], cwd=root, check=True)
-    guide = source / "packages/rust/libs/docs/content/src/docs/overrides.md"
+    [guide] = documents
     (dep / "fixtures").mkdir()
     (dep / "fixtures/data.txt").write_text("input\n")
     dep_policy = dep / "overrides.nix"
-    dep_policy.write_text(test_module_override(guide))
+    dep_policy.write_text(test_module_override(Path(guide)))
     (app.parent / "src/second.rs").write_text("fn second() {}\n")
     policy = app.parent / "overrides.nix"
     policy.write_text(
@@ -369,6 +369,12 @@ def registry():
 
 
 source = Path(sys.argv[0]).resolve().parents[2]
+assert not (source / "packages/rust/libs/cli").exists(), "unrelated CLI sources in isolation inputs"
+assert not (source / "packages/rust/libs/docs").exists(), "unrelated docs sources in isolation inputs"
+assert not list((source / "lib").rglob("*.test.nix")), "unit tests in isolation inputs"
+assert len(documents) == (1 if suite == "test_only_fileset" else 0), "unexpected guide inputs"
+if suite in ("config_scope", "locks", "test_only_errors"):
+    assert not cli, f"unexpected CLI dependency for {suite}"
 reset()
 suites = {fn.__name__: fn for fn in (freshness, path_dependencies, profiles, config_scope, locks, members, targets, test_only_fileset, test_only_errors, manifests, binaries, registry)}
 suites[suite]()

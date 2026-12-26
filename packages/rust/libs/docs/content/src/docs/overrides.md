@@ -48,6 +48,10 @@ Only the first path should change. If neither changes, confirm that Nix sees the
 
 ---
 
+## Scope custom Nix checks
+
+In a custom check, `${self.outPath}/checks/run.py` makes the entire checkout an input. Use `${./checks/run.py}` for a standalone script. If it resolves paths relative to itself, select it and its fixtures together with `lib.fileset.toSource` and run it from that filtered tree. Pass additional guides or executables only to the cases that read or invoke them.
+
 ## Anatomy of an `overrides.nix`
 
 An `overrides.nix` file can be an attribute set or a function that takes arguments such as `pkgs` and `lib`.
