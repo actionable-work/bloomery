@@ -1,6 +1,6 @@
 use crate::AnalysisSession;
 use crate::analysis::ParsedRustFile;
-use crate::module_tree::project_modules;
+use crate::module_tree::prepare_modules;
 use bloomery_model::{Diagnostic, sort_diagnostics};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -33,8 +33,11 @@ pub fn find_clippy_suppressions(
     paths.sort();
     paths.dedup();
     let mut visited = BTreeSet::new();
-    for path in paths {
-        for file in project_modules(&path, session, &mut visited, |_| false, scan.clone()) {
+    let roots = paths
+        .iter()
+        .map(|path| prepare_modules(path, session, |_| false, scan.clone()));
+    for finish in session.prefetch(roots) {
+        for file in finish(&mut visited) {
             match file {
                 Ok(found) => diagnostics.extend(found),
                 Err(error) => diagnostics

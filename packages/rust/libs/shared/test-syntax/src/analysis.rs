@@ -45,6 +45,34 @@ impl AnalysisSession {
         self.project(path, |file| file.source.clone()).finish()
     }
 
+    /// Submit work ahead of the consumer without retaining a whole workspace
+    /// of pending replies. A serial session stays lazy.
+    pub fn prefetch<T>(&self, mut requests: impl Iterator<Item = T>) -> impl Iterator<Item = T> {
+        let width = self
+            .workers
+            .0
+            .as_ref()
+            .map_or(1, |pool| pool.queues.len() * 4);
+        let mut queue = std::collections::VecDeque::with_capacity(width);
+        std::iter::from_fn(move || {
+            queue.extend(requests.by_ref().take(width - queue.len()));
+            queue.pop_front()
+        })
+    }
+
+    pub fn source_texts(
+        &self,
+        root: &Path,
+        paths: impl IntoIterator<Item = String>,
+    ) -> impl Iterator<Item = (String, Result<Arc<str>, String>)> {
+        let requests = paths.into_iter().map(move |path| {
+            let job = self.project(&root.join(&path), |file| file.source.clone());
+            (path, job)
+        });
+        self.prefetch(requests)
+            .map(|(path, job)| (path, job.finish()))
+    }
+
     fn rust_file(&self, path: &Path) -> Result<Rc<ParsedRustFile>, String> {
         let canonical = fs::canonicalize(path)
             .map_err(|error| format!("Unable to resolve Rust source: {error}"))?;
@@ -267,5 +295,32 @@ mod tests {
                 jobs - remaining
             );
         }
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("PARSER-SCANNING-PARSING-009"))]
+    fn source_requests_have_bounded_ordered_lookahead() {
+        let root = std::env::temp_dir().join(format!("read-ahead-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        for i in 0..3 {
+            fs::write(root.join(i.to_string()), format!("fn f{i}() {{}}")).unwrap();
+        }
+        for (jobs, limit) in [(1, 1), (8, 8), (10, 16)] {
+            let session = RustWorkers::reserve(jobs).1.session();
+            let submitted = std::cell::Cell::new(0);
+            let paths = (0..41).map(|i| {
+                submitted.set(submitted.get() + 1);
+                (i % 3).to_string()
+            });
+            let sources = session.source_texts(&root, paths);
+            for (i, (path, text)) in sources.enumerate() {
+                assert_eq!(submitted.get(), (i + limit).min(41));
+                assert_eq!(path, (i % 3).to_string());
+                assert_eq!(&*text.unwrap(), format!("fn f{}() {{}}", i % 3));
+            }
+            assert_eq!(submitted.get(), 41);
+            assert_eq!(session.parse_count(), 3);
+        }
+        fs::remove_dir_all(root).unwrap();
     }
 }
