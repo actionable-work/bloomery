@@ -328,3 +328,10 @@ title = "Bound work when encoding large health reports"
 manual = false
 design = "design/code-health.md#retained-reports"
 ears = { type = "event", trigger = "a large health report is ready for retention with multiple job slots", system = "Bloomery", action = "encode ordered groups of crates concurrently within the job limit and retain the same TOML bytes as serial encoding" }
+
+[[requirements]]
+id = "CLI-CHECK-HEALTH-056"
+title = "Assemble a single health report"
+manual = false
+design = "design/code-health.md#retained-reports"
+ears = { type = "event", trigger = "a health measurement is ready for baseline comparison", system = "Bloomery", action = "move the owned policy, input digest and nested metric rows into one report and attach comparisons in place without duplicating the snapshot" }
