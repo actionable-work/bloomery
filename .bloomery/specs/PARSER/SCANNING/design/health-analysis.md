@@ -109,7 +109,17 @@ tokens do not contribute; shared target files count once per crate.
 Exact duplication compares contiguous windows of `duplicateMinTokens` body
 tokens across distinct callables, retaining token kinds, identifier spelling,
 and literal spelling while ignoring comments, whitespace, and source spans.
-Do not normalize names or literals. Windows cannot cross callable boundaries.
+Keep source coordinates in the per-file range index. The CLI needs only lexical
+identity for duplicate analysis. Share identifier and literal spellings
+with the index. Store punctuation and delimiter characters inline, preserving
+joint spacing and delimiter direction. Windows cannot cross callable boundaries.
+
+The full library analysis (`analyze_code_health`) projects each selected
+token with its original kind, spelling and source range. The compact
+projection used for CLI reports drops those token ranges at selection time.
+Use the same walker, callable positions, duplicate matching and scoring for
+both projections. Their reports must agree on all counts.
+
 Intern each token kind and spelling once; windows reference interned token
 sequences instead of copying tokens. For each eligible body, roll the
 window fingerprint forward by adding the incoming token and removing the

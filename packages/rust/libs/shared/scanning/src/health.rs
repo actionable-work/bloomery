@@ -6,6 +6,7 @@ use bloomery_model::Diagnostic;
 use proc_macro2::{Delimiter, Group, TokenStream, TokenTree};
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
 
@@ -32,8 +33,21 @@ pub struct HealthToken {
     pub end_column: usize,
 }
 
+pub type HealthCallable = CallableMetrics<HealthToken>;
+pub type HealthCrateMetrics = HealthMetrics<HealthToken>;
+pub type CompactHealthCrateMetrics = HealthMetrics<CompactToken>;
+
+/// Lexical identity for CLI scoring without per-token coordinates.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum CompactToken {
+    Ident(Arc<str>),
+    Literal(Arc<str>),
+    Punct { ch: char, joint: bool },
+    Delimiter(char),
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HealthCallable {
+pub struct CallableMetrics<T> {
     pub identity: String,
     pub path: String,
     pub start_line: usize,
@@ -42,7 +56,7 @@ pub struct HealthCallable {
     pub end_column: usize,
     pub cyclomatic: usize,
     pub nesting: usize,
-    pub body_tokens: Vec<HealthToken>,
+    pub body_tokens: Vec<T>,
     pub duplicate_token_count: usize,
 }
 
@@ -54,13 +68,13 @@ pub struct OpaqueSource {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HealthCrateMetrics {
+pub struct HealthMetrics<T> {
     pub name: String,
     pub manifest_path: String,
     pub sources: Vec<String>,
     pub opaque_sources: Vec<OpaqueSource>,
     pub sloc: usize,
-    pub callables: Vec<HealthCallable>,
+    pub callables: Vec<CallableMetrics<T>>,
     pub duplicate_tokens: usize,
     pub callable_tokens: usize,
 }
@@ -73,6 +87,26 @@ pub fn analyze_code_health(
     duplicate_min_tokens: usize,
     session: &AnalysisSession,
 ) -> Result<Vec<HealthCrateMetrics>, Vec<Diagnostic>> {
+    analyze(root, crates, duplicate_min_tokens, session)
+}
+
+/// Collect the same metrics for reports that only need callable locations,
+/// token counts and duplicate coverage.
+pub fn analyze_compact_code_health(
+    root: &Path,
+    crates: &[HealthSourceCrate],
+    duplicate_min_tokens: usize,
+    session: &AnalysisSession,
+) -> Result<Vec<CompactHealthCrateMetrics>, Vec<Diagnostic>> {
+    analyze(root, crates, duplicate_min_tokens, session)
+}
+
+fn analyze<T: TokenProjection>(
+    root: &Path,
+    crates: &[HealthSourceCrate],
+    duplicate_min_tokens: usize,
+    session: &AnalysisSession,
+) -> Result<Vec<HealthMetrics<T>>, Vec<Diagnostic>> {
     let root = match std::fs::canonicalize(root) {
         Ok(root) => root,
         Err(error) => {
@@ -84,7 +118,7 @@ pub fn analyze_code_health(
     };
     let mut output = crates
         .iter()
-        .map(|crate_source| HealthCrateMetrics {
+        .map(|crate_source| HealthMetrics {
             name: crate_source.name.clone(),
             manifest_path: crate_source.manifest_path.clone(),
             sources: Vec::new(),
@@ -105,7 +139,7 @@ pub fn analyze_code_health(
                 .unwrap_or(&root)
                 .join(&target.path);
             let dir = path.parent().unwrap_or(&root).to_owned();
-            pending.push((index, submit(&root, session, path, dir)));
+            pending.push((index, submit::<T>(&root, session, path, dir)));
         }
     }
     // Submit independent roots and siblings together, then consume in the
@@ -134,7 +168,7 @@ pub fn analyze_code_health(
                 metrics.callables.extend(file.callables);
                 metrics.opaque_sources.extend(file.opaque_sources);
                 for (child, dir) in file.children.into_iter().rev() {
-                    pending.push((index, submit(&root, session, child, dir)));
+                    pending.push((index, submit::<T>(&root, session, child, dir)));
                 }
             }
         }
@@ -195,21 +229,20 @@ pub fn analyze_code_health(
     Ok(output)
 }
 
-#[derive(Default)]
-struct FileMetrics {
+struct FileMetrics<T> {
     relative: String,
     sloc: usize,
-    callables: Vec<HealthCallable>,
+    callables: Vec<CallableMetrics<T>>,
     opaque_sources: Vec<OpaqueSource>,
     children: Vec<(PathBuf, PathBuf)>,
 }
 
-fn submit(
+fn submit<T: TokenProjection>(
     root: &Path,
     session: &AnalysisSession,
     requested: PathBuf,
     module_dir: PathBuf,
-) -> Result<(PathBuf, crate::analysis::Projection<FileMetrics>), Diagnostic> {
+) -> Result<(PathBuf, crate::analysis::Projection<FileMetrics<T>>), Diagnostic> {
     let canonical = std::fs::canonicalize(&requested).map_err(|error| {
         Diagnostic::new(
             "HealthSourceError",
@@ -230,7 +263,13 @@ fn submit(
         .replace('\\', "/");
     let root = root.to_owned();
     let job = session.project(&canonical, move |parsed| {
-        let mut result = FileMetrics::default();
+        let mut result = FileMetrics {
+            relative: String::new(),
+            sloc: 0,
+            callables: Vec::new(),
+            opaque_sources: Vec::new(),
+            children: Vec::new(),
+        };
         let tokens = FileTokens::new(&parsed.tokens);
         let mut walker = FileWalker {
             root: &root,
@@ -263,19 +302,19 @@ impl SourceRange {
     }
 }
 
-struct FileWalker<'a> {
+struct FileWalker<'a, T> {
     root: &'a Path,
     source_path: &'a Path,
     source_relative: &'a str,
     module_dir: PathBuf,
     tokens: &'a FileTokens,
-    output: &'a mut FileMetrics,
+    output: &'a mut FileMetrics<T>,
     module_stack: Vec<String>,
     callable_ordinal: usize,
     excluded_ranges: Vec<SourceRange>,
 }
 
-impl FileWalker<'_> {
+impl<T: TokenProjection> FileWalker<'_, T> {
     fn walk_items(&mut self, items: &[syn::Item]) {
         for item in items {
             let attrs = item_attrs(item);
@@ -384,7 +423,7 @@ impl FileWalker<'_> {
             },
             &nested_closures.ranges,
         );
-        self.output.callables.push(HealthCallable {
+        self.output.callables.push(CallableMetrics {
             identity,
             path,
             start_line: start.line,
@@ -581,15 +620,15 @@ impl BodyMetrics {
     }
 }
 
-struct ClosureCollector<'a> {
+struct ClosureCollector<'a, T> {
     path: String,
     module_path: String,
     tokens: &'a FileTokens,
-    callables: Vec<HealthCallable>,
+    callables: Vec<CallableMetrics<T>>,
     ordinal: usize,
 }
 
-impl<'ast> Visit<'ast> for ClosureCollector<'_> {
+impl<'ast, T: TokenProjection> Visit<'ast> for ClosureCollector<'_, T> {
     fn visit_expr_closure(&mut self, closure: &'ast syn::ExprClosure) {
         let mut metrics = BodyMetrics::new();
         metrics.visit_expr(&closure.body);
@@ -603,7 +642,7 @@ impl<'ast> Visit<'ast> for ClosureCollector<'_> {
         } else {
             format!("{}::{local}", self.module_path)
         };
-        self.callables.push(HealthCallable {
+        self.callables.push(CallableMetrics {
             identity,
             path: self.path.clone(),
             start_line: start.line,
@@ -719,137 +758,161 @@ fn is_test_only(attrs: &[syn::Attribute]) -> bool {
     })
 }
 
+// Keep selection and deduplication identical for both projections. Only
+// callers requesting detailed tokens pay to expand each spelling and span.
+trait TokenProjection: Sized + Send + 'static {
+    type Key<'a>: Eq + std::hash::Hash;
+    fn project(located: &LocatedToken) -> Self;
+    fn key(&self) -> Self::Key<'_>;
+}
+
+impl TokenProjection for CompactToken {
+    type Key<'a> = &'a Self;
+    fn project(located: &LocatedToken) -> Self {
+        located.token.clone()
+    }
+
+    fn key(&self) -> &Self {
+        self
+    }
+}
+
+impl TokenProjection for HealthToken {
+    type Key<'a> = (&'a str, &'a str);
+    fn project(located: &LocatedToken) -> Self {
+        let (kind, text) = match &located.token {
+            CompactToken::Ident(text) => ("ident".to_owned(), text.to_string()),
+            CompactToken::Literal(text) => ("literal".to_owned(), text.to_string()),
+            CompactToken::Punct { ch, joint } => {
+                let kind = if *joint { "punct:Joint" } else { "punct:Alone" };
+                (kind.to_owned(), ch.to_string())
+            }
+            CompactToken::Delimiter(ch) => delimiter_spelling(*ch),
+        };
+        let SourceRange { start, end } = located.range;
+        Self {
+            kind,
+            text,
+            start_line: start.0,
+            start_column: start.1,
+            end_line: end.0,
+            end_column: end.1,
+        }
+    }
+
+    fn key(&self) -> (&str, &str) {
+        (&self.kind, &self.text)
+    }
+}
+
+fn delimiter_spelling(ch: char) -> (String, String) {
+    let (side, shape) = match ch {
+        '(' => ("open", "paren"),
+        ')' => ("close", "paren"),
+        '[' => ("open", "bracket"),
+        ']' => ("close", "bracket"),
+        '{' => ("open", "brace"),
+        '}' => ("close", "brace"),
+        _ => unreachable!("only group delimiters have a spelling"),
+    };
+    (format!("{side}:{shape}"), format!("{shape}:{side}"))
+}
+
+struct LocatedToken {
+    token: CompactToken,
+    range: SourceRange,
+}
+
+impl LocatedToken {
+    fn within(&self, range: SourceRange) -> bool {
+        range.contains(self.range.start) && range.contains(self.range.end)
+    }
+}
+
 struct FileTokens {
-    all: Vec<HealthToken>,
+    all: Vec<LocatedToken>,
     ordered: bool,
 }
 
 impl FileTokens {
     fn new(stream: &TokenStream) -> Self {
         let mut all = Vec::new();
-        flatten_tokens(stream, &mut |token| all.push(token));
-        let ordered = all.is_sorted_by_key(HealthToken::start);
+        flatten_tokens(stream, &mut all);
+        let ordered = all.is_sorted_by_key(|token| token.range.start);
         Self { all, ordered }
     }
 
-    fn candidates(&self, range: SourceRange) -> &[HealthToken] {
+    fn candidates(&self, range: SourceRange) -> &[LocatedToken] {
         // Preserve traversal order even for synthetic spans.
         if !self.ordered {
             return &self.all;
         }
         let first = self
             .all
-            .partition_point(|token| token.start() < range.start);
-        let end = self.all.partition_point(|token| token.start() <= range.end);
+            .partition_point(|token| token.range.start < range.start);
+        let end = self
+            .all
+            .partition_point(|token| token.range.start <= range.end);
         &self.all[first..end]
     }
 }
 
-impl HealthToken {
-    fn start(&self) -> (usize, usize) {
-        (self.start_line, self.start_column)
-    }
-
-    fn within(&self, range: SourceRange) -> bool {
-        range.contains(self.start()) && range.contains((self.end_line, self.end_column))
-    }
-}
-
-fn production_token_lines(tokens: &[HealthToken], excluded: &[SourceRange]) -> BTreeSet<usize> {
+fn production_token_lines(tokens: &[LocatedToken], excluded: &[SourceRange]) -> BTreeSet<usize> {
     let mut lines = BTreeSet::new();
     for token in tokens {
         if !excluded.iter().any(|range| token.within(*range)) {
-            lines.extend(token.start_line..=token.end_line);
+            lines.extend(token.range.start.0..=token.range.end.0);
         }
     }
     lines
 }
 
-fn tokens_in_range(
+fn tokens_in_range<T: TokenProjection>(
     tokens: &FileTokens,
     range: SourceRange,
     excluded: &[SourceRange],
-) -> Vec<HealthToken> {
+) -> Vec<T> {
     tokens
         .candidates(range)
         .iter()
         .filter(|token| token.within(range) && !excluded.iter().any(|nested| token.within(*nested)))
-        .cloned()
+        .map(T::project)
         .collect()
 }
 
-fn flatten_tokens(tokens: &TokenStream, visitor: &mut impl FnMut(HealthToken)) {
+fn flatten_tokens(tokens: &TokenStream, output: &mut Vec<LocatedToken>) {
     for token in tokens.clone() {
-        match token {
-            TokenTree::Group(group) => flatten_group(&group, visitor),
-            TokenTree::Ident(ident) => {
-                let span = ident.span();
-                visitor(HealthToken {
-                    kind: "ident".to_owned(),
-                    text: ident.to_string(),
-                    start_line: span.start().line,
-                    start_column: span.start().column,
-                    end_line: span.end().line,
-                    end_column: span.end().column,
-                });
+        let range = span_range(token.span());
+        let token = match token {
+            TokenTree::Group(group) => {
+                flatten_group(&group, range, output);
+                continue;
             }
-            TokenTree::Punct(punct) => {
-                let span = punct.span();
-                visitor(HealthToken {
-                    kind: format!("punct:{:?}", punct.spacing()),
-                    text: punct.as_char().to_string(),
-                    start_line: span.start().line,
-                    start_column: span.start().column,
-                    end_line: span.end().line,
-                    end_column: span.end().column,
-                });
-            }
-            TokenTree::Literal(literal) => {
-                let span = literal.span();
-                visitor(HealthToken {
-                    kind: "literal".to_owned(),
-                    text: literal.to_string(),
-                    start_line: span.start().line,
-                    start_column: span.start().column,
-                    end_line: span.end().line,
-                    end_column: span.end().column,
-                });
-            }
-        }
+            TokenTree::Ident(ident) => CompactToken::Ident(ident.to_string().into()),
+            TokenTree::Literal(literal) => CompactToken::Literal(literal.to_string().into()),
+            TokenTree::Punct(punct) => CompactToken::Punct {
+                ch: punct.as_char(),
+                joint: punct.spacing() == proc_macro2::Spacing::Joint,
+            },
+        };
+        output.push(LocatedToken { token, range });
     }
 }
 
-fn flatten_group(group: &Group, visitor: &mut impl FnMut(HealthToken)) {
-    let span = group.span();
-    let delimiter = match group.delimiter() {
-        Delimiter::Parenthesis => "paren",
-        Delimiter::Brace => "brace",
-        Delimiter::Bracket => "bracket",
-        Delimiter::None => "none",
+fn flatten_group(group: &Group, range: SourceRange, output: &mut Vec<LocatedToken>) {
+    let (open, close) = match group.delimiter() {
+        Delimiter::Parenthesis => ('(', ')'),
+        Delimiter::Brace => ('{', '}'),
+        Delimiter::Bracket => ('[', ']'),
+        Delimiter::None => return flatten_tokens(&group.stream(), output),
     };
-    if group.delimiter() != Delimiter::None {
-        let start = span.start();
-        visitor(HealthToken {
-            kind: format!("open:{delimiter}"),
-            text: format!("{delimiter}:open"),
-            start_line: start.line,
-            start_column: start.column,
-            end_line: start.line,
-            end_column: start.column,
-        });
-    }
-    flatten_tokens(&group.stream(), visitor);
-    if group.delimiter() != Delimiter::None {
-        let end = span.end();
-        visitor(HealthToken {
-            kind: format!("close:{delimiter}"),
-            text: format!("{delimiter}:close"),
-            start_line: end.line,
-            start_column: end.column,
-            end_line: end.line,
-            end_column: end.column,
-        });
-    }
+    let delimiter = |ch, at| LocatedToken {
+        token: CompactToken::Delimiter(ch),
+        range: SourceRange { start: at, end: at },
+    };
+    output.push(delimiter(open, range.start));
+    flatten_tokens(&group.stream(), output);
+    output.push(delimiter(close, range.end));
 }
 
 /// Only bodies large enough for a window need interned tokens. Aliases
@@ -861,7 +924,7 @@ struct Body {
     ids: Vec<u32>,
 }
 
-fn intern_bodies(crates: &[HealthCrateMetrics], minimum: usize) -> Vec<Body> {
+fn intern_bodies<T: TokenProjection>(crates: &[HealthMetrics<T>], minimum: usize) -> Vec<Body> {
     let mut tokens = HashMap::new();
     let mut callables = HashMap::new();
     let mut bodies = Vec::new();
@@ -875,9 +938,7 @@ fn intern_bodies(crates: &[HealthCrateMetrics], minimum: usize) -> Vec<Body> {
                 .iter()
                 .map(|token| {
                     let next = tokens.len() as u32;
-                    *tokens
-                        .entry((token.kind.as_str(), token.text.as_str()))
-                        .or_insert(next)
+                    *tokens.entry(token.key()).or_insert(next)
                 })
                 .collect();
             let identity = (
@@ -973,7 +1034,7 @@ fn mark_matches(
     }
 }
 
-fn mark_duplicates(crates: &mut [HealthCrateMetrics], minimum: usize) {
+fn mark_duplicates<T: TokenProjection>(crates: &mut [HealthMetrics<T>], minimum: usize) {
     if minimum == 0 {
         return;
     }
@@ -1067,6 +1128,128 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(any(), bloomery("PARSER-SCANNING-HEALTH-027"))]
+    #[cfg_attr(any(), bloomery("PARSER-SCANNING-HEALTH-028"))]
+    fn callable_tokens_share_text_and_preserve_exact_symbols() {
+        use super::CompactToken::{Delimiter, Ident, Literal, Punct};
+        use super::{FileTokens, SourceRange, tokens_in_range};
+        let index = FileTokens::new(&"r#type::x : : [0xffu8] {()}".parse().unwrap());
+        let body = tokens_in_range::<super::CompactToken>(
+            &index,
+            SourceRange {
+                start: (1, 0),
+                end: (1, 100),
+            },
+            &[],
+        );
+        assert_eq!(
+            body,
+            [
+                Ident("r#type".into()),
+                Punct {
+                    ch: ':',
+                    joint: true
+                },
+                Punct {
+                    ch: ':',
+                    joint: false
+                },
+                Ident("x".into()),
+                Punct {
+                    ch: ':',
+                    joint: false
+                },
+                Punct {
+                    ch: ':',
+                    joint: false
+                },
+                Delimiter('['),
+                Literal("0xffu8".into()),
+                Delimiter(']'),
+                Delimiter('{'),
+                Delimiter('('),
+                Delimiter(')'),
+                Delimiter('}'),
+            ]
+        );
+        assert!(std::mem::size_of_val(body.as_slice()) <= body.len() * 3 * size_of::<usize>());
+        for (projected, original) in body.iter().zip(&index.all) {
+            match (projected, &original.token) {
+                (Ident(a), Ident(b)) | (Literal(a), Literal(b)) => {
+                    assert!(std::sync::Arc::ptr_eq(a, b))
+                }
+                _ => assert_eq!(projected, &original.token),
+            }
+        }
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("PARSER-SCANNING-HEALTH-029"))]
+    fn public_tokens_keep_spans_and_agree_with_compact_metrics() {
+        use super::{HealthCallable, HealthCrateMetrics, HealthToken, analyze_compact_code_health};
+        let root = temp_root();
+        fs::create_dir_all(&root).unwrap();
+        let source = "fn a(){x::y([0xffu8]);}\nfn b(){x::y([0xffu8]);}\n";
+        fs::write(root.join("lib.rs"), source).unwrap();
+        let crates = [HealthSourceCrate {
+            name: "tokens".into(),
+            manifest_path: "Cargo.toml".into(),
+            targets: vec![HealthTarget {
+                kind: "library".into(),
+                path: "lib.rs".into(),
+            }],
+        }];
+        let session = AnalysisSession::new();
+        let full: Vec<HealthCrateMetrics> =
+            analyze_code_health(&root, &crates, 4, &session).unwrap();
+        let compact = analyze_compact_code_health(&root, &crates, 4, &session).unwrap();
+        let _ = fs::remove_dir_all(root);
+        let calls: &[HealthCallable] = &full[0].callables;
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls.len(), compact[0].callables.len());
+        assert_eq!(full[0].sloc, compact[0].sloc);
+        assert_eq!(full[0].callable_tokens, compact[0].callable_tokens);
+        assert_eq!(full[0].duplicate_tokens, compact[0].duplicate_tokens);
+        assert!(full[0].duplicate_tokens > 0);
+        for (index, (call, other)) in calls.iter().zip(&compact[0].callables).enumerate() {
+            assert_eq!(call.identity, other.identity);
+            assert_eq!(call.body_tokens.len(), other.body_tokens.len());
+            assert_eq!(call.duplicate_token_count, other.duplicate_token_count);
+            let actual = call
+                .body_tokens
+                .iter()
+                .map(|token: &HealthToken| {
+                    assert_eq!((token.start_line, token.end_line), (index + 1, index + 1));
+                    (
+                        token.kind.as_str(),
+                        token.text.as_str(),
+                        token.start_column,
+                        token.end_column,
+                    )
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(
+                actual,
+                [
+                    ("close:paren", "paren:close", 6, 6),
+                    ("open:brace", "brace:open", 6, 6),
+                    ("ident", "x", 7, 8),
+                    ("punct:Joint", ":", 8, 9),
+                    ("punct:Alone", ":", 9, 10),
+                    ("ident", "y", 10, 11),
+                    ("open:paren", "paren:open", 11, 11),
+                    ("open:bracket", "bracket:open", 12, 12),
+                    ("literal", "0xffu8", 13, 19),
+                    ("close:bracket", "bracket:close", 20, 20),
+                    ("close:paren", "paren:close", 21, 21),
+                    ("punct:Alone", ";", 21, 22),
+                    ("close:brace", "brace:close", 23, 23),
+                ]
+            );
+        }
+    }
+
+    #[test]
     #[cfg_attr(any(), bloomery("PARSER-SCANNING-HEALTH-024"))]
     fn one_file_index_serves_neighboring_bodies_and_exclusions() {
         use super::{FileTokens, SourceRange, production_token_lines, tokens_in_range};
@@ -1085,15 +1268,14 @@ mod tests {
             end: (1, 10),
         };
         assert!(index.candidates(first).len() < index.all.len());
-        let body = tokens_in_range(&index, first, &[inner]);
+        let body = tokens_in_range::<super::CompactToken>(&index, first, &[inner]);
         // The zero-width close of () shares the opening brace's position.
+        use super::CompactToken::{Delimiter, Ident};
+        assert_eq!(body, [Delimiter(')'), Delimiter('{'), Delimiter('}')]);
         assert_eq!(
-            body.iter()
-                .map(|token| token.kind.as_str())
-                .collect::<Vec<_>>(),
-            ["close:paren", "open:brace", "close:brace"]
+            tokens_in_range::<super::CompactToken>(&index, second, &[])[2],
+            Ident("y".into())
         );
-        assert_eq!(tokens_in_range(&index, second, &[])[2].text, "y");
         assert_eq!(production_token_lines(&index.all, &[]), [1, 2].into());
     }
 

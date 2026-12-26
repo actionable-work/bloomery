@@ -11,16 +11,10 @@ pub mod slow_tests;
 
 pub use bloomery_scanning::find_clippy_suppressions;
 pub use bloomery_scanning::{AnalysisSession, RustWorkers};
-pub use bloomery_scanning::{HealthCrateMetrics, HealthSourceCrate, HealthTarget};
-
-pub fn analyze_health(
-    root: &std::path::Path,
-    crates: &[HealthSourceCrate],
-    duplicate_min_tokens: usize,
-    session: &AnalysisSession,
-) -> Result<Vec<HealthCrateMetrics>, Vec<Diagnostic>> {
-    bloomery_scanning::analyze_code_health(root, crates, duplicate_min_tokens, session)
-}
+pub use bloomery_scanning::{
+    CompactHealthCrateMetrics, HealthCrateMetrics, HealthSourceCrate, HealthTarget,
+    analyze_code_health as analyze_health, analyze_compact_code_health as analyze_compact_health,
+};
 
 pub fn run(context: &Context) -> Result<(), Vec<Diagnostic>> {
     run_with_session(context, &AnalysisSession::new())
