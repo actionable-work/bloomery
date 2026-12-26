@@ -4,8 +4,10 @@ use crate::AnalysisSession;
 use crate::analysis::ParsedRustFile;
 use crate::{module_child_dir, module_paths};
 use proc_macro2::TokenStream;
-use std::collections::BTreeSet;
+use std::cell::RefCell;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use syn::visit::{self, Visit};
 
 /// A source file in a module tree that could not be read or parsed.
@@ -39,19 +41,14 @@ pub fn prepare_modules<'a, T: Send + 'static>(
 ) -> impl FnOnce(&mut BTreeSet<PathBuf>) -> Vec<Result<T, ModuleSourceError>> + 'a {
     let submit = move |(path, module_dir, inherited, prefix): Module| {
         let run = project.clone();
-        let result = session.project(&path, move |parsed| {
-            let confined = inherited || is_confined(&parsed.syntax.attrs, &confines);
-            let mut collector = ModuleCollector {
-                prefix: prefix.clone(),
-                module_dir,
-                confined,
-                confines: &confines,
-                children: Vec::new(),
-            };
-            collector.visit_file(&parsed.syntax);
+        let result = session.project_with_owner(&path, move |owner, parsed| {
+            let confined = inherited || conditions(&parsed.syntax.attrs).any(confines);
+            let children = owner
+                .modules
+                .resolve(parsed, &module_dir, &prefix, confined, confines);
             (
                 parsed.path.clone(),
-                collector.children,
+                children,
                 run(parsed, confined, &prefix),
             )
         });
@@ -77,41 +74,93 @@ pub fn prepare_modules<'a, T: Send + 'static>(
     }
 }
 
-fn is_confined(attrs: &[syn::Attribute], confines: &dyn Fn(&TokenStream) -> bool) -> bool {
-    attrs.iter().any(|attr| {
-        matches!(&attr.meta, syn::Meta::List(list) if list.path.is_ident("cfg") && confines(&list.tokens))
+fn conditions(attrs: &[syn::Attribute]) -> impl Iterator<Item = &TokenStream> {
+    attrs.iter().filter_map(|attr| match &attr.meta {
+        syn::Meta::List(list) if list.path.is_ident("cfg") => Some(&list.tokens),
+        _ => None,
     })
 }
 
-struct ModuleCollector<'a> {
-    module_dir: PathBuf,
-    confined: bool,
-    confines: &'a dyn Fn(&TokenStream) -> bool,
-    prefix: String,
-    children: Vec<Module>,
+// Syntax and cfg token streams stay on the canonical file's owner. Paths
+// and scope depend on how each target reaches the file.
+#[derive(Default)]
+pub(crate) struct ModuleIndex(RefCell<HashMap<PathBuf, Rc<[Declaration]>>>);
+
+impl ModuleIndex {
+    fn declarations(&self, file: &ParsedRustFile) -> Rc<[Declaration]> {
+        let mut files = self.0.borrow_mut();
+        files
+            .entry(file.path.clone())
+            .or_insert_with(|| {
+                let mut collector = ModuleCollector::default();
+                collector.visit_file(&file.syntax);
+                collector.declarations.into()
+            })
+            .clone()
+    }
+
+    fn resolve(
+        &self,
+        file: &ParsedRustFile,
+        directory: &Path,
+        prefix: &str,
+        inherited: bool,
+        confines: fn(&TokenStream) -> bool,
+    ) -> Vec<Module> {
+        let mut children = Vec::new();
+        for declaration in self.declarations(file).iter() {
+            let confined = inherited || declaration.conditions.iter().any(confines);
+            for candidate in &declaration.paths {
+                let path = directory.join(candidate);
+                if path.is_file() {
+                    let child_dir = module_child_dir(&path);
+                    children.push((
+                        path,
+                        child_dir,
+                        confined,
+                        format!("{prefix}{}", declaration.prefix),
+                    ));
+                }
+            }
+        }
+        children
+    }
 }
 
-impl<'ast> Visit<'ast> for ModuleCollector<'_> {
+struct Declaration {
+    prefix: String,
+    conditions: Vec<TokenStream>,
+    paths: Vec<PathBuf>,
+}
+
+#[derive(Default)]
+struct ModuleCollector {
+    directory: PathBuf,
+    prefix: String,
+    conditions: Vec<TokenStream>,
+    declarations: Vec<Declaration>,
+}
+
+impl<'ast> Visit<'ast> for ModuleCollector {
     fn visit_item_mod(&mut self, item: &'ast syn::ItemMod) {
-        let confined = self.confined || is_confined(&item.attrs, self.confines);
+        let depth = self.conditions.len();
+        self.conditions.extend(conditions(&item.attrs).cloned());
         let prefix = format!("{}{}::", self.prefix, item.ident);
         if item.content.is_some() {
-            let previous = (self.module_dir.clone(), self.confined);
-            self.module_dir = previous.0.join(item.ident.to_string());
-            self.confined = confined;
+            self.directory.push(item.ident.to_string());
             let parent = std::mem::replace(&mut self.prefix, prefix);
             visit::visit_item_mod(self, item);
             self.prefix = parent;
-            (self.module_dir, self.confined) = previous;
-            return;
+            self.directory.pop();
+        } else {
+            self.declarations.push(Declaration {
+                prefix,
+                conditions: self.conditions.clone(),
+                // Retain both default candidates until the target directory is known.
+                paths: module_paths(item, &self.directory, |_| true),
+            });
         }
-        for path in module_paths(item, &self.module_dir, Path::is_file) {
-            if path.is_file() {
-                let child_dir = module_child_dir(&path);
-                self.children
-                    .push((path, child_dir, confined, prefix.clone()));
-            }
-        }
+        self.conditions.truncate(depth);
     }
 }
 
@@ -121,6 +170,94 @@ mod tests {
     use crate::AnalysisSession;
     use std::collections::BTreeSet;
     use std::fs;
+
+    #[test]
+    #[cfg_attr(any(), bloomery("PARSER-SCANNING-PARSING-011"))]
+    fn a_second_policy_reuses_declarations_including_leaves() {
+        let root = std::env::temp_dir().join(format!("module-reuse-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let entry = root.join("lib.rs");
+        fs::write(&entry, "#[cfg(test)] mod child;").unwrap();
+        fs::write(root.join("child.rs"), "").unwrap();
+        let session = AnalysisSession::new();
+        let scopes = |predicate| {
+            project_modules(
+                &entry,
+                &session,
+                &mut BTreeSet::new(),
+                predicate,
+                |_, scoped, _| scoped,
+            )
+            .into_iter()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap()
+        };
+        assert_eq!(scopes(|_| true), [false, true]);
+        let original = session.modules.0.borrow().clone();
+        assert_eq!(original.len(), 2);
+        assert_eq!(scopes(|_| false), [false, false]);
+        for (file, declarations) in original {
+            assert!(std::rc::Rc::ptr_eq(
+                &session.modules.0.borrow()[&file],
+                &declarations
+            ));
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("PARSER-SCANNING-PARSING-012"))]
+    fn aliases_resolve_candidates_and_scope_for_each_target() {
+        let root = std::env::temp_dir().join(format!("module-alias-{}", std::process::id()));
+        fs::create_dir_all(root.join("one/group")).unwrap();
+        fs::create_dir_all(root.join("two/group/nested")).unwrap();
+        let root = fs::canonicalize(root).unwrap();
+        let first = root.join("one/lib.rs");
+        let second = root.join("two/lib.rs");
+        fs::write(&first, "#[cfg(test)] mod group { mod nested; } mod later;").unwrap();
+        std::os::unix::fs::symlink(&first, &second).unwrap();
+        let left = root.join("one/group/nested.rs");
+        let right = root.join("two/group/nested/mod.rs");
+        let later = root.join("two/later.rs");
+        fs::write(&left, "").unwrap();
+        fs::write(&right, "").unwrap();
+
+        let (_, workers) = crate::RustWorkers::reserve(8);
+        let session = workers.session();
+        let walk = |entry: &std::path::Path, predicate| {
+            project_modules(
+                entry,
+                &session,
+                &mut BTreeSet::new(),
+                predicate,
+                |file, scoped, prefix| (file.path.clone(), scoped, prefix.to_owned()),
+            )
+            .into_iter()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap()
+        };
+        assert_eq!(
+            walk(&first, |_| true),
+            [
+                (first.clone(), false, String::new()),
+                (left, true, "group::nested::".into()),
+            ]
+        );
+        assert_eq!(
+            walk(&second, |_| false)[1],
+            (right.clone(), false, "group::nested::".into())
+        );
+        fs::write(&later, "").unwrap();
+        assert_eq!(
+            walk(&second, |_| true),
+            [
+                (first, false, String::new()),
+                (right, true, "group::nested::".into()),
+                (later, false, "later::".into()),
+            ]
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     #[cfg_attr(any(), bloomery("CLI-CHECK-SUPPRESSIONS-002"))]

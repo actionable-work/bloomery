@@ -17,6 +17,7 @@ use std::thread;
 /// source result and cannot trigger another read or parser invocation.
 #[derive(Default)]
 pub struct AnalysisSession {
+    pub(crate) modules: crate::module_tree::ModuleIndex,
     files: RefCell<HashMap<PathBuf, Result<Rc<ParsedRustFile>, String>>>,
     parsed_files: Arc<AtomicUsize>,
     workers: RustWorkers,
@@ -202,9 +203,17 @@ impl AnalysisSession {
         path: &Path,
         project: impl FnOnce(&ParsedRustFile) -> T + Send + 'static,
     ) -> Projection<T> {
+        self.project_with_owner(path, move |_, file| project(file))
+    }
+
+    pub(crate) fn project_with_owner<T: Send + 'static>(
+        &self,
+        path: &Path,
+        project: impl FnOnce(&Self, &ParsedRustFile) -> T + Send + 'static,
+    ) -> Projection<T> {
         use std::hash::{DefaultHasher, Hash, Hasher};
         let Some(pool) = &self.workers.0 else {
-            return Projection::Ready(self.rust_file(path).map(|file| project(&file)));
+            return Projection::Ready(self.rust_file(path).map(|file| project(self, &file)));
         };
         let path = match fs::canonicalize(path) {
             Ok(path) => path,
@@ -217,7 +226,7 @@ impl AnalysisSession {
         let owner = hash.finish() as usize % pool.queues.len();
         let (tx, rx) = mpsc::channel();
         let _ = pool.queues[owner].send(Box::new(move |local| {
-            let _ = tx.send(local.read(&path).map(|file| project(&file)));
+            let _ = tx.send(local.read(&path).map(|file| project(local, &file)));
         }));
         Projection::Pending(rx)
     }
