@@ -15,3 +15,9 @@
 in
   (import ./contexts.nix {inherit check;})
   // (import ./edges.nix {inherit check;})
+  // {
+    "core:lock-shared-validation" = import ./shared.nix {inherit pkgs;};
+    "core:lock-context-validation" = check "testLockContextValidation" {
+      passthru.bloomery = ["NIXLIB-GRAPH-RESOLUTION-038" "NIXLIB-GRAPH-RESOLUTION-039"];
+    };
+  }

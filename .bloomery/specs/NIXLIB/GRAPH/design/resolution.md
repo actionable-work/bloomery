@@ -34,7 +34,13 @@ uses the global record, a selected variant replaces it, an edge without
 `extern-name` binds the dependency's `lib-name`, an edge without `kind` is
 `normal`, and `dependencies` is the sorted package projection of the edges.
 Contexts share expanded records, so a resolution repeated across contexts is
-one value. A selection naming a missing variant or an unlisted package fails
+one value. Validate the global dependency edges and their sorted package
+projection once. A context with the same edges and projection reuses that
+validation. Check membership of each dependency in every context, including
+when the global record is shared. Validate differing edges or projections
+in full against the owning context.
+
+A selection naming a missing variant or an unlisted package fails
 evaluation with `bloomery sync` guidance. The global `packages` view records, for
 every package, its active features and activated dependencies as resolved with
 workspace-wide unification. Each context records the same information for one

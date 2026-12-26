@@ -179,6 +179,41 @@ in {
     };
   };
 
+  testLockContextValidation = {
+    expr = let
+      bindings = import ./dependency-bindings.nix {inherit lib;};
+      reject = context:
+        fails (bindings.validate (decoded // {contexts.member = context;}));
+      complete = decoded.contexts."app-0.1.0";
+      app = complete."app-0.1.0";
+      altered = changes: complete // {"app-0.1.0" = app // changes;};
+      edge = builtins.head app.dependency-edges;
+      variant = altered {
+        dependency-edges = [(edge // {extern-name = "alias";})];
+      };
+      omit = context: builtins.removeAttrs context ["dep-1.0.0"];
+    in {
+      shared = reject complete;
+      changed = reject variant;
+      missingShared = reject (omit complete);
+      missingVariant = reject (omit variant);
+      missingOwner = reject (complete // {unknown = app;});
+      badProjection = reject (altered {dependencies = [];});
+      badKind = reject (altered {dependency-edges = [(edge // {kind = "other";})];});
+      missingEdges = reject (complete // {"app-0.1.0" = builtins.removeAttrs app ["dependency-edges"];});
+    };
+    expected = {
+      shared = false;
+      changed = false;
+      missingShared = true;
+      missingVariant = true;
+      missingOwner = true;
+      badProjection = true;
+      badKind = true;
+      missingEdges = true;
+    };
+  };
+
   testLockOlderVersionsFail = {
     expr = builtins.all (version: fails (lockFormat.decode (lock // {inherit version;}))) [3 4];
     expected = true;
