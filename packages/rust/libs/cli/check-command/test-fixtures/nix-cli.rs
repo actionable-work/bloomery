@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 
-fn claim(root: &Path) -> io::Result<PathBuf> {
+fn claim(root: &Path, args: &[u8]) -> io::Result<PathBuf> {
     let lock = root.join("lock");
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
@@ -27,10 +27,23 @@ fn claim(root: &Path) -> io::Result<PathBuf> {
             .filter(|path| path.is_dir() && path.file_name().unwrap() != "lock")
             .collect::<Vec<_>>();
         calls.sort();
-        let call = calls
+        let mut remaining = calls
             .into_iter()
-            .find(|path| !path.join("started").exists())
+            .filter(|path| !path.join("started").exists());
+        let first = remaining
+            .next()
             .ok_or_else(|| io::Error::other("unexpected extra fixture call"))?;
+        // Only explicitly grouped siblings can start in either order.
+        // Still claim each exact argv once, before starting the next group.
+        let call = if let Ok(group) = fs::read(first.join("group")) {
+            std::iter::once(first)
+                .chain(remaining)
+                .take_while(|p| fs::read(p.join("group")).is_ok_and(|g| g == group))
+                .find(|p| fs::read(p.join("args")).is_ok_and(|expected| expected == args))
+                .ok_or_else(|| io::Error::other("unexpected grouped argv"))?
+        } else {
+            first
+        };
         OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -42,12 +55,12 @@ fn claim(root: &Path) -> io::Result<PathBuf> {
 }
 
 fn run(root: &Path) -> io::Result<i32> {
-    let call = claim(root)?;
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     let encoded = args
         .iter()
         .flat_map(|arg| arg.bytes().chain([0]))
         .collect::<Vec<_>>();
+    let call = claim(root, &encoded)?;
     fs::write(call.join("actual-args"), &encoded)?;
     if encoded != fs::read(call.join("args"))? {
         return Err(io::Error::other(format!("unexpected argv: {args:?}")));

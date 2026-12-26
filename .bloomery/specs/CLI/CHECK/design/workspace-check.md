@@ -212,6 +212,10 @@ Resolve registered hints in bulk from derivation metadata. Check the completed
 plan for remaining roots, including no-write preflight and cutoff misses.
 Deduplicate paths and use `nix-store --check-validity --print-invalid` with
 at most 1024 paths and a 96 KiB path argument budget per process.
+Run up to four independent validity queries for a lookup at once, within
+the local job limit. A single job issues them serially. Join each group
+before proceeding. On failure discard the entire lookup and report the
+first error in path order. Cancellation reaches each running query.
 Apply the same limits to `nix-store --query --outputs` during planning and
 upload discovery. Fill each batch in order, counting each path’s bytes,
 terminating NUL and argument pointer. Keep each derivation together with its

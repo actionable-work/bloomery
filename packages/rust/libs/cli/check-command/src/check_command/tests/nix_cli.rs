@@ -3429,6 +3429,7 @@ fn repeated_profiles_on_a_clean_commit_measure_the_same_thunks() {
 #[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-022"))]
 #[cfg_attr(any(), bloomery("CLI-CHECK-NIX-056"))]
 #[cfg_attr(any(), bloomery("CLI-CHECK-TIMING-009"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-NIX-059"))]
 fn thousands_of_warm_checks_never_launch_a_build() {
     let (root, cache) = fixture(true);
     let mut script = NixFixture::new(&root);
@@ -3465,15 +3466,25 @@ fn thousands_of_warm_checks_never_launch_a_build() {
         &shown.to_string(),
     );
     fs::write(call.join("stdin"), stdin).unwrap();
-    for _ in 0..2 {
+    for wave in ["admission", "final"] {
+        let mut calls = Vec::new();
         for batch in outputs.chunks(1024) {
-            validity(
+            let call = validity(
                 &mut script,
                 &batch.iter().map(|p| (p.as_str(), true)).collect::<Vec<_>>(),
             );
+            fs::write(call.join("group"), wave).unwrap();
+            calls.push(call);
+        }
+        for (index, call) in calls.iter().enumerate() {
+            let sibling = calls[1 - index].join("started");
+            fs::write(call.join("wait-for"), sibling.to_str().unwrap()).unwrap();
         }
     }
-    let (status, _, _) = invoke(selected(), &root, &cache, &script.backend(), true);
+    let backend = script
+        .backend()
+        .with_leases(Leases::new(Admission::disabled(), Some(2)));
+    let (status, _, _) = invoke(selected(), &root, &cache, &backend, true);
     script.verify().unwrap();
     assert_eq!(status, ExitCode::SUCCESS);
     let calls = script.trace();
