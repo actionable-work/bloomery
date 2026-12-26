@@ -53,7 +53,6 @@ in
   }
   // lib.optionalAttrs (system == "x86_64-linux") (import ./checks/source-isolation {
     inherit pkgs;
-    source = self.outPath;
     cli = self.apps.${system}."bloomery:dev".program;
     treefmtNix = self.inputs.treefmt-nix;
   })

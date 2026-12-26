@@ -1,9 +1,28 @@
 {
   pkgs,
-  source,
   cli,
   treefmtNix,
 }: let
+  # The driver imports lib/ from its own tree. Use the same build-tool
+  # workspace as the quick benchmark so every declared member is present.
+  inherit (pkgs.lib) fileset;
+  source = fileset.toSource {
+    root = ../../..;
+    fileset = fileset.unions [
+      ../source-isolation.py
+      ../../../tests/source-isolation-workspace/fixtures/base
+      (fileset.fileFilter (file:
+          !(pkgs.lib.hasSuffix ".test.nix" file.name)
+          && !(builtins.elem file.name ["tests.nix" "test-package.nix" "test-lock.nix"]))
+        ../../../lib)
+      ../../../packages/rust/bins/build-script
+      ../../../packages/rust/bins/dependency-policy
+      ../../../packages/rust/bins/test-runner
+      ../../../packages/rust/bins/topcoat-bundler
+      ../../../packages/rust/bins/unused-analyzer
+      ../../../packages/rust/libs/shared/semver
+    ];
+  };
   graph = pkgs.writeText "isolation-graph.nix" ''
     {source, fixture}: let
       pkgs = import ${pkgs.path} {system = "${pkgs.stdenv.hostPlatform.system}";};
@@ -49,9 +68,17 @@
       };
     }
   '';
-  check = suite: {passthru}:
+  check = suite: {
+    passthru,
+    needsCli ? true,
+  }: let
+    program = pkgs.lib.optionalString needsCli cli;
+    guide = pkgs.lib.optionalString (suite == "test_only_fileset") "${../../../packages/rust/libs/docs/content/src/docs/overrides.md}";
+  in
     pkgs.runCommand "isolation-${suite}" {
-      inherit passthru;
+      passthru.bloomery =
+        passthru.bloomery
+        ++ pkgs.lib.optionals (!needsCli) ["NIX-SOURCES-FILESETS-028" "NIX-SOURCES-FILESETS-029"];
       nativeBuildInputs = [pkgs.nix pkgs.python3 pkgs.cargo pkgs.rustc];
     } ''
       export HOME="$TMPDIR" CARGO_NET_OFFLINE=true CARGO_TARGET_DIR="$TMPDIR/target"
@@ -60,7 +87,10 @@
       mkdir -p "$NIX_CONF_DIR"
       echo "fsync-metadata = false" > "$NIX_CONF_DIR/nix.conf"
       nix-store --init
-      python3 ${source}/nix/checks/source-isolation.py ${graph} ${cli} ${suite}
+      cp -r ${source} "$TMPDIR/source"
+      chmod u+w "$TMPDIR/source"
+      cp ${../../../benchmarks/quick/tools}/* "$TMPDIR/source/"
+      python3 "$TMPDIR/source/nix/checks/source-isolation.py" ${graph} "${program}" ${suite} ${guide}
       touch "$out"
     '';
 in
