@@ -23,6 +23,7 @@
   "core:check-command-catalog" = import ./check-command-catalog.test.nix {inherit pkgs lib system;};
   "core:library-name-reader" = import ./library-name-reader.nix {inherit pkgs lib;};
   "core:private-test-inputs" = import ./private-test-inputs.nix {inherit pkgs lib workspace;};
+  "core:member-exclusions" = import ./member-exclusions.nix {inherit pkgs;};
   "core:clippy-reports-compile-errors" = import ./clippy-reports-compile-errors.nix {inherit pkgs lib;};
   # A generated database exercises the full check without evaluation-time reads.
   "core:vulnerability-policy" =
