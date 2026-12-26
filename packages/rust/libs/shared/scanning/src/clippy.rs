@@ -66,6 +66,12 @@ fn scan_source_file(
         ));
         return;
     };
+    // Only an attribute containing the literal namespace can disable a Clippy lint.
+    if !parsed.source.contains("clippy") {
+        return;
+    }
+    #[cfg(test)]
+    crate::tree_tests::SUPPRESSION_WALKS.with(|count| count.set(count.get() + 1));
     let mut visitor = SuppressionVisitor {
         path: relative.to_string_lossy().replace('\\', "/"),
         allowed,

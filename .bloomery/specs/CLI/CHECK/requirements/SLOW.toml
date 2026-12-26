@@ -56,3 +56,10 @@ title = "Playwright inline exception"
 manual = false
 design = "design/slow-tests.md"
 ears = { type = "ubiquitous", system = "Bloomery", action = "honor a reasoned @bloomery:slow tag within its Playwright test without recording evidence" }
+
+[[requirements]]
+id = "CLI-CHECK-SLOW-009"
+title = "Avoid redundant Rust wait walks"
+manual = false
+design = "design/slow-tests.md"
+ears = { type = "event", trigger = "a Rust file lacks the byte sequence sleep", system = "the slow test check", action = "skip that file's wait visitor while retaining module discovery and source diagnostics" }

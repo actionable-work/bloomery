@@ -33,9 +33,12 @@ pub fn rust_targets(
                         .at(&parsed.path, None),
                     ];
                 };
-                if policy.exceptions.contains(path) {
+                // Both sleep and sleep_until contain this identifier fragment.
+                if policy.exceptions.contains(path) || !parsed.source.contains("sleep") {
                     Vec::new()
                 } else {
+                    #[cfg(test)]
+                    crate::tree_tests::WAIT_WALKS.with(|count| count.set(count.get() + 1));
                     bloomery_test_syntax::rust(
                         path,
                         &parsed.source,
