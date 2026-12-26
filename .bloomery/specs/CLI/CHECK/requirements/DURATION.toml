@@ -392,3 +392,17 @@ title = "Reuse slow-test inputs for duration review"
 manual = false
 design = "design/duration.md"
 ears = { type = "event", trigger = "the slow-test job prepares the duration inventory", system = "Bloomery", action = "reuse the job's Cargo metadata and parsed Rust files while preserving target-specific test names" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-069"
+title = "Share the slow-test inventory with selected health checks"
+manual = false
+design = "design/duration.md"
+ears = { type = "event", trigger = "a partial run selects both slow tests and code health with duration budgets enabled", system = "Bloomery", action = "prepare the duration inventory from the scheduled slow-test scan for budget review" }
+
+[[requirements]]
+id = "CLI-CHECK-DURATION-070"
+title = "Reuse health syntax for targeted duration review"
+manual = false
+design = "design/duration.md"
+ears = { type = "event", trigger = "a health report needs duration sources without a selected slow-test job", system = "Bloomery", action = "prepare the inventory with the report's Rust analysis session and retain its result or error until budget review" }
