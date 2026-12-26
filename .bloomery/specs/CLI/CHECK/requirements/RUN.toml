@@ -237,3 +237,17 @@ title = "Guard manifest location"
 manual = false
 design = "design/pipeline.md#nix-workspaces"
 ears = { type = "ubiquitous", system = "bloomery check", action = "reject a non-root build.cargoToml during check selection" }
+
+[[requirements]]
+id = "CLI-CHECK-RUN-023"
+title = "Share Cargo target discovery"
+manual = false
+design = "design/execution.md#scheduler"
+ears = { type = "event", trigger = "several selected static policies request Cargo targets", system = "bloomery check", action = "perform offline Cargo metadata discovery once on demand and share its result across those policies for this run only" }
+
+[[requirements]]
+id = "CLI-CHECK-RUN-024"
+title = "Preserve policy-specific discovery errors"
+manual = false
+design = "design/execution.md#scheduler"
+ears = { type = "event", trigger = "Cargo discovery fails or the manifest is absent", system = "bloomery check", action = "reuse a discovery failure with each consumer's own diagnostic and keep a missing manifest an empty inventory for optional consumers" }

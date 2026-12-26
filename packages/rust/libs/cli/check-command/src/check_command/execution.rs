@@ -114,6 +114,7 @@ use bloomery_check_realization::edits::Edits;
 use bloomery_check_selection::cutoff::Cutoff;
 
 struct PreparedCheckRun {
+    cargo: bloomery_check::CargoDiscovery,
     parsers: std::sync::Mutex<RustWorkers>,
     lock_review: std::sync::OnceLock<Option<LockReview>>,
     duration_inventory: bloomery_check_health::DurationInventory,
@@ -265,6 +266,7 @@ fn prepare_check_run(
             (jobs, RustWorkers::default())
         };
     Ok(PreparedCheckRun {
+        cargo: bloomery_check::CargoDiscovery::new(context.root),
         parsers: parsers.into(),
         lock_review: Default::default(),
         duration_inventory: Default::default(),
@@ -1011,7 +1013,12 @@ fn static_tasks<'a>(
     if let Some((policy, paths)) = policies.slow {
         let parsers = owner.clone();
         tasks.push(policy_task(SLOW_TESTS_ID, move || {
-            let scan = bloomery_check::slow_tests::check(root, &policy, &paths, parsers.session())?;
+            let scan = bloomery_check::slow_tests::check_with_discovery(
+                &prepared.cargo,
+                &policy,
+                &paths,
+                parsers.session(),
+            )?;
             // Health reports need the inventory even without fresh timings.
             if (!prepared.selection.partial || prepared.health_sources.is_some())
                 && let Some(duration) = &policies.duration
@@ -1024,8 +1031,8 @@ fn static_tasks<'a>(
     if let Some(policy) = policies.clippy {
         let parsers = owner.clone();
         tasks.push(policy_task(CLIPPY_SUPPRESSIONS_ID, move || {
-            bloomery_check::clippy::check_workspace_clippy_suppressions(
-                root,
+            bloomery_check::clippy::check_with_discovery(
+                &prepared.cargo,
                 &policy.allow,
                 &parsers.session(),
             )
@@ -1034,8 +1041,8 @@ fn static_tasks<'a>(
     if let Some(policy) = policies.unused_dependencies {
         let parsers = owner.clone();
         tasks.push(policy_task(UNUSED_DEPENDENCIES_ID, move || {
-            bloomery_unused_deps::check_workspace_unused_dependencies(
-                root,
+            bloomery_unused_deps::check_with_discovery(
+                &prepared.cargo,
                 &policy.exceptions,
                 &parsers.session(),
             )
@@ -1061,6 +1068,71 @@ fn static_tasks<'a>(
         ));
     }
     tasks
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-RUN-023"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-RUN-024"))]
+fn static_policies_share_one_lazy_cargo_result_per_run() {
+    use super::test_support::{FakeNix, fixture_without_specs, request};
+    use std::fs;
+    let (root, cache) = fixture_without_specs(
+        true,
+        "specs.enable = false\nchecks.slowTests.enable = true\nchecks.clippySuppressions.enable = true\nchecks.unusedDependencies.enable = true\n",
+    );
+    let manifest = root.join("Cargo.toml");
+    let valid = "[package]\nname='demo'\nversion='0.1.0'\nedition='2024'\n";
+    fs::write(&manifest, valid).unwrap();
+    fs::create_dir(root.join("src")).unwrap();
+    fs::write(root.join("src/lib.rs"), "pub fn demo() {}").unwrap();
+    let backend = FakeNix {
+        names: vec![TREEFMT_CHECK_ATTRIBUTE.into()],
+        ..Default::default()
+    };
+    let context = CheckContext {
+        root: &root,
+        json_mode: true,
+        color: bloomery_cli_output::ColorMode::Auto,
+        no_write: true,
+        backend: &backend,
+        interrupt: InterruptFlag::new(),
+        cache_base: Some(&cache),
+        terminal: Default::default(),
+    };
+    let policies = [
+        (SLOW_TESTS_ID, "SlowTestSourceError"),
+        (CLIPPY_SUPPRESSIONS_ID, "ClippySourceError"),
+        (UNUSED_DEPENDENCIES_ID, "UnusedDependencySourceError"),
+    ];
+    let mut args = request();
+    args.selectors = policies.iter().map(|(id, _)| id.to_string()).collect();
+    for fail in [true, false] {
+        let prepared = prepare_check_run(&args, &context).unwrap();
+        let tasks = static_tasks(&root, &prepared, true);
+        assert_eq!(tasks.len(), policies.len());
+        // A discovery before the first task would miss this failure.
+        if fail {
+            fs::write(&manifest, "invalid manifest").unwrap();
+        }
+        for (id, task) in tasks {
+            let result = task(CancellationToken::new(context.interrupt.clone())).result;
+            let InitialTaskResult::Policy(result) = result else {
+                panic!("missing policy")
+            };
+            if fail {
+                let errors = result.unwrap_err();
+                let (_, expected) = policies.iter().find(|(key, _)| *key == id).unwrap();
+                assert_eq!(errors.len(), 1);
+                assert_eq!(errors[0].code, *expected);
+            } else {
+                result.unwrap();
+            }
+            // A second query in this run would see the opposite result.
+            fs::write(&manifest, if fail { valid } else { "invalid manifest" }).unwrap();
+        }
+    }
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(cache).unwrap();
 }
 
 #[test]
@@ -1703,7 +1775,7 @@ impl PreparedCheckRun {
         if self.policies.slow.is_none()
             && let Some(policy) = &self.policies.duration
         {
-            let scan = bloomery_check::slow_tests::TestScan::with_session(root, analysis);
+            let scan = bloomery_check::slow_tests::TestScan::with_discovery(&self.cargo, analysis);
             self.duration_inventory.prepare(scan, policy);
         }
         Ok(report)

@@ -1,9 +1,9 @@
 //! Workspace-wide clippy suppression discovery over Cargo targets.
 
-use bloomery_cargo_metadata::{Metadata, Package};
+use bloomery_cargo_metadata::CargoDiscovery;
 use bloomery_model::Diagnostic;
 use bloomery_scanning::{AnalysisSession, find_clippy_suppressions};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// Scan every workspace member target for clippy suppressions not in `allow`.
 ///
@@ -14,38 +14,23 @@ pub fn check_workspace_clippy_suppressions(
     allow: &[String],
     session: &AnalysisSession,
 ) -> Result<(), Vec<Diagnostic>> {
-    let metadata = Metadata::load(root).map_err(source_error)?;
-    let source_paths = workspace_target_sources(metadata.workspace_packages());
-    find_clippy_suppressions(root, &source_paths, allow, session)
+    check_with_discovery(&CargoDiscovery::new(root), allow, session)
 }
 
-/// Target kinds whose sources are scanned for suppressions.
-const SCANNED_TARGET_KINDS: [&str; 7] = [
-    "lib",
-    "bin",
-    "example",
-    "test",
-    "bench",
-    "custom-build",
-    "proc-macro",
-];
-
-fn source_error(message: String) -> Vec<Diagnostic> {
-    vec![Diagnostic::new("ClippySourceError", message)]
-}
-
-/// Source roots of every scanned target of the given workspace members.
-fn workspace_target_sources<'a>(packages: impl Iterator<Item = &'a Package>) -> Vec<PathBuf> {
-    packages
-        .flat_map(|package| &package.targets)
-        .filter(|target| target.has_kind(&SCANNED_TARGET_KINDS))
-        .map(|target| target.src_path.clone())
-        .collect()
+/// Use a command's shared target inventory.
+pub fn check_with_discovery(
+    discovery: &CargoDiscovery,
+    allow: &[String],
+    session: &AnalysisSession,
+) -> Result<(), Vec<Diagnostic>> {
+    let metadata = discovery
+        .required()
+        .map_err(|message| vec![Diagnostic::new("ClippySourceError", message)])?;
+    find_clippy_suppressions(discovery.root(), &metadata.clippy_sources(), allow, session)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::workspace_target_sources;
     use bloomery_cargo_metadata::Metadata;
     use std::path::PathBuf;
 
@@ -68,7 +53,7 @@ mod tests {
         )
         .expect("metadata");
         assert_eq!(
-            workspace_target_sources(metadata.workspace_packages()),
+            metadata.clippy_sources(),
             vec![PathBuf::from("/w/src/lib.rs"), PathBuf::from("/w/build.rs")]
         );
     }
