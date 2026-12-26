@@ -117,7 +117,14 @@ impl EvaluationCache<'_> {
         if self.force {
             return Ok(None);
         }
-        let path = self.directory.join(format!("{inputs}.toml"));
+        let path = crate::artifact::existing(self.directory.join(format!("{inputs}.toml")));
+        let access = bloomery_check_support::private_file::sample_age(&path);
+        if access
+            .as_ref()
+            .is_some_and(|(_, age)| *age > super::store::SAMPLE_RETENTION)
+        {
+            return Ok(None);
+        }
         let invalid = |reason: String| {
             format!(
                 "invalid evaluation cache entry {}: {reason}. Remove this entry to remeasure.",
@@ -132,9 +139,8 @@ impl EvaluationCache<'_> {
         let cost = EvalCost::cached(&row, inputs)
             .ok_or_else(|| invalid("unexpected key or metrics".into()))?;
         // Refresh recency at most once per day. Eviction racing a read is harmless.
-        if let Ok(file) = std::fs::File::open(&path)
-            && let Ok(modified) = file.metadata().and_then(|m| m.modified())
-            && modified.elapsed().is_ok_and(|age| age.as_secs() >= 86400)
+        if let Some((file, age)) = access
+            && age.as_secs() >= 86400
         {
             let _ = file.set_modified(std::time::SystemTime::now());
         }
