@@ -8,6 +8,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime};
 
+#[cfg(test)]
+mod tests;
+
 /// The directory Nix copies for `.#`.
 pub(crate) enum Source {
     /// A Git checkout: Nix reads the tracked files of the whole repository.
@@ -16,14 +19,13 @@ pub(crate) enum Source {
     Directory(PathBuf),
 }
 
-/// Paths relative to the source, as bytes.
+/// Files and empty directories have relative names for the Git index.
 #[derive(Default)]
 struct Listing {
     files: BTreeSet<Vec<u8>>,
     empty: Vec<Vec<u8>>,
-    /// The newest modification time in a directory, which Nix reports as
-    /// `self.lastModified`.
-    newest: u64,
+    /// Keep the directories we already opened in case Nix needs their dates.
+    directories: Vec<PathBuf>,
     /// Whether some Nix file names `lastModified`.
     dated: bool,
     /// Whether some tracked Nix file names a dirty revision.
@@ -78,11 +80,27 @@ impl Source {
                 }
             }
             Self::Directory(top) => {
-                listing.newest = modified(top);
                 walk(top, Path::new(""), &mut listing)?;
             }
         }
         Ok(listing)
+    }
+}
+
+impl Listing {
+    fn last_modified(&self, top: &Path) -> Option<u64> {
+        if !self.dated {
+            return None;
+        }
+        let files = self
+            .files
+            .iter()
+            .map(|name| modified(&top.join(OsStr::from_bytes(name))));
+        self.directories
+            .iter()
+            .map(|dir| modified(dir))
+            .chain(files)
+            .max()
     }
 }
 
@@ -122,7 +140,6 @@ fn walk(top: &Path, relative: &Path, listing: &mut Listing) -> Result<bool, Stri
             continue;
         }
         let path = relative.join(&name);
-        listing.newest = listing.newest.max(modified(&top.join(&path)));
         let kind = entry.file_type().map_err(failed)?;
         if kind.is_dir() {
             if !walk(top, &path, listing)? {
@@ -138,12 +155,18 @@ fn walk(top: &Path, relative: &Path, listing: &mut Listing) -> Result<bool, Stri
         }
         entries = true;
     }
+    listing.directories.push(directory);
     Ok(entries)
 }
 
-fn modified(path: &Path) -> u64 {
+fn timestamp_metadata(path: &Path) -> std::io::Result<std::fs::Metadata> {
+    #[cfg(test)]
+    tests::TIME_READS.set(tests::TIME_READS.get() + 1);
     path.symlink_metadata()
-        .map_or(0, |m| u64::try_from(m.mtime()).unwrap_or(0))
+}
+
+fn modified(path: &Path) -> u64 {
+    timestamp_metadata(path).map_or(0, |m| u64::try_from(m.mtime()).unwrap_or(0))
 }
 
 /// Whether `path` is a Nix file containing one of `names`.
@@ -167,8 +190,7 @@ fn start_second() -> u64 {
 /// later rewrite of the same size within the second it recorded.
 fn settled(top: &Path, files: &BTreeSet<Vec<u8>>, start: u64) -> bool {
     files.iter().all(|file| {
-        top.join(OsStr::from_bytes(file))
-            .symlink_metadata()
+        timestamp_metadata(&top.join(OsStr::from_bytes(file)))
             .is_ok_and(|m| u64::try_from(m.ctime()).is_ok_and(|changed| changed < start))
     })
 }
@@ -178,6 +200,7 @@ fn settled(top: &Path, files: &BTreeSet<Vec<u8>>, start: u64) -> bool {
 struct Index {
     shared: PathBuf,
     private: PathBuf,
+    original_time: Option<SystemTime>,
 }
 
 impl Index {
@@ -197,17 +220,36 @@ impl Index {
                 std::fs::File::options()
                     .write(true)
                     .open(&private)?
-                    .set_modified(time)
+                    .set_modified(time)?;
+                Ok(time)
             });
         if copied.is_err() {
             let _ = std::fs::remove_file(&private);
         }
-        Ok(Self { shared, private })
+        Ok(Self {
+            shared,
+            private,
+            original_time: copied.ok(),
+        })
     }
 
     /// Publish the index as written at `start`, so that Git compares the
     /// contents of anything modified since.
-    fn keep(&self, start: u64) {
+    fn keep(&self, top: &Path, files: &BTreeSet<Vec<u8>>, start: u64) {
+        // A matching timestamp can only suppress publication. Git has
+        // already staged every file and written the tree for this run.
+        if let Some(original) = self.original_time
+            && self
+                .private
+                .metadata()
+                .and_then(|m| m.modified())
+                .is_ok_and(|time| time == original)
+        {
+            return;
+        }
+        if !settled(top, files, start) {
+            return;
+        }
         let dated = std::fs::File::options()
             .write(true)
             .open(&self.private)
@@ -239,6 +281,7 @@ pub(crate) fn write(generation: &Path, source: &Source) -> Result<Written, Strin
     let top = source.top();
     let start = start_second();
     let listing = source.list()?;
+    let last_modified = listing.last_modified(top);
     let index = Index::open(generation, top)?;
     let store = || {
         let mut command = git::private(&repo);
@@ -255,12 +298,10 @@ pub(crate) fn write(generation: &Path, source: &Source) -> Result<Written, Strin
         let parts: Vec<_> = directory.split(|byte| *byte == b'/').collect();
         tree = graft(&repo, Some(&tree), &parts)?;
     }
-    if settled(top, &listing.files, start) {
-        index.keep(start);
-    }
+    index.keep(top, &listing.files, start);
     Ok(Written {
         tree,
-        last_modified: listing.dated.then_some(listing.newest),
+        last_modified,
         reads_dirty_revision: listing.reads_dirty_revision,
     })
 }
