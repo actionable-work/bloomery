@@ -10,6 +10,58 @@ use std::path::{Path, PathBuf};
 
 struct Fixture(PathBuf);
 
+thread_local! {
+    pub(crate) static WALKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("PARSER-WORKSPACE-TREES-009"))]
+fn filesystem_index_collects_files_and_directories_in_one_fresh_walk() {
+    let root = Fixture::new();
+    let disk = FilesystemTree::new(&root.0);
+    fs::create_dir(root.0.join("empty")).unwrap();
+    fs::create_dir(root.0.join("target")).unwrap();
+    fs::write(root.0.join("target/generated"), "").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("empty", root.0.join("alias")).unwrap();
+
+    WALKS.set(0);
+    let first = TreeIndex::new(&disk).unwrap();
+    assert!(first.is_file(Path::new(GROUP)));
+    assert!(first.is_dir(Path::new("empty")));
+    assert!(!first.is_dir(Path::new("alias")));
+    assert!(!first.is_file(Path::new("target/generated")));
+    assert_eq!(WALKS.replace(0), 1);
+
+    fs::rename(root.0.join("empty"), root.0.join("added")).unwrap();
+    fs::write(root.0.join("added/data"), "").unwrap();
+    let next = TreeIndex::new(&disk).unwrap();
+    assert!(!next.is_dir(Path::new("empty")));
+    assert!(next.is_file(Path::new("added/data")));
+    assert_eq!(WALKS.get(), 1);
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("PARSER-WORKSPACE-TREES-010"))]
+fn invalid_files_stop_before_separate_directory_discovery() {
+    struct Invalid;
+    impl SourceTree for Invalid {
+        fn paths(&self) -> Result<Vec<String>, String> {
+            Ok(vec!["../bad".into()])
+        }
+        fn directories(&self) -> Result<Vec<String>, String> {
+            panic!("unexpected directory request")
+        }
+        fn read(&self, _: &str) -> Result<String, String> {
+            panic!("unexpected content request")
+        }
+    }
+    assert_eq!(
+        TreeIndex::new(&Invalid).err().as_deref(),
+        Some("noncanonical source path: ../bad")
+    );
+}
+
 impl Fixture {
     fn new() -> Self {
         Self(crate::tests::fixture())

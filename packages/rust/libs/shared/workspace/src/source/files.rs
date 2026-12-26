@@ -2,6 +2,8 @@ use std::fs;
 use std::path::Path;
 
 pub(super) fn filesystem_entries(root: &Path) -> Result<(Vec<String>, Vec<String>), String> {
+    #[cfg(test)]
+    crate::tree_tests::WALKS.set(crate::tree_tests::WALKS.get() + 1);
     let mut files = Vec::new();
     let mut directories = Vec::new();
     walk_files(root, root, &mut files, &mut directories)?;

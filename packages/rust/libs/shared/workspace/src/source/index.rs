@@ -20,9 +20,16 @@ impl TreeIndex {
     }
 
     pub fn new(tree: &dyn SourceTree) -> Result<Self, String> {
-        let files: BTreeSet<_> = validate_index(tree.paths()?)?.into_iter().collect();
+        tree.tree_index()
+    }
+
+    pub(super) fn collect(
+        paths: Vec<String>,
+        explicit_directories: impl FnOnce() -> Result<Vec<String>, String>,
+    ) -> Result<Self, String> {
+        let files: BTreeSet<_> = validate_index(paths)?.into_iter().collect();
         let mut directories = BTreeSet::new();
-        for path in tree.directories()? {
+        for path in explicit_directories()? {
             validate_path(&path)?;
             if !directories.insert(path.clone()) {
                 return Err(format!("duplicate directory path: {path}"));

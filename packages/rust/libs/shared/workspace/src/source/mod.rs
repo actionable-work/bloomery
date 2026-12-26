@@ -23,6 +23,11 @@ pub trait SourceTree {
     fn directories(&self) -> Result<Vec<String>, String> {
         Ok(Vec::new())
     }
+    /// Validate files before requesting explicit directories.
+    /// [`FilesystemTree`] obtains both lists in one walk.
+    fn tree_index(&self) -> Result<TreeIndex, String> {
+        TreeIndex::collect(self.paths()?, || self.directories())
+    }
 }
 
 /// An immutable virtual tree. Construction rejects ambiguous paths.
@@ -108,6 +113,11 @@ impl FilesystemTree {
 }
 
 impl SourceTree for FilesystemTree {
+    fn tree_index(&self) -> Result<TreeIndex, String> {
+        let (files, directories) = filesystem_entries(&self.root)?;
+        TreeIndex::collect(files, || Ok(directories))
+    }
+
     fn paths(&self) -> Result<Vec<String>, String> {
         Ok(filesystem_entries(&self.root)?.0)
     }
