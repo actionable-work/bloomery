@@ -12,7 +12,7 @@ mod references;
 
 use bloomery_cargo_metadata::{Dependency, DependencyKind, LIBRARY_KINDS, Metadata, Package};
 use bloomery_model::{Diagnostic, sort_diagnostics};
-use bloomery_scanning::{AnalysisSession, project_modules};
+use bloomery_scanning::{AnalysisSession, ModuleSourceError, prepare_modules};
 use references::References;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -97,8 +97,21 @@ fn package_usage(
 ) -> Result<BTreeMap<DependencyKind, BTreeSet<String>>, Vec<Diagnostic>> {
     let mut usage = BTreeMap::<DependencyKind, BTreeSet<String>>::new();
     let mut errors = Vec::new();
-    for target in &package.targets {
-        let identifiers = match target_identifiers(&target.src_path, session) {
+    let targets = package.targets.iter().map(|target| {
+        let finish = prepare_modules(
+            &target.src_path,
+            session,
+            cfg_test::predicate_requires_test,
+            |parsed, test_only, _| {
+                let mut names = References::default();
+                names.collect(&parsed.tokens, test_only);
+                names
+            },
+        );
+        (target, finish)
+    });
+    for (target, finish) in session.prefetch(targets) {
+        let identifiers = match target_identifiers(finish(&mut BTreeSet::new())) {
             Ok(identifiers) => identifiers,
             Err(failures) => {
                 errors.extend(failures.into_iter().map(|(path, message)| {
@@ -146,22 +159,11 @@ fn visible_scopes(target: &bloomery_cargo_metadata::Target) -> Vec<(DependencyKi
 }
 
 fn target_identifiers(
-    entry: &Path,
-    session: &AnalysisSession,
+    files: Vec<Result<References, ModuleSourceError>>,
 ) -> Result<References, Vec<(PathBuf, String)>> {
     let mut identifiers = References::default();
     let mut failures = Vec::new();
-    for file in project_modules(
-        entry,
-        session,
-        &mut BTreeSet::new(),
-        cfg_test::predicate_requires_test,
-        |parsed, test_only, _| {
-            let mut names = References::default();
-            names.collect(&parsed.tokens, test_only);
-            names
-        },
-    ) {
+    for file in files {
         match file {
             Ok(names) => {
                 identifiers.production.extend(names.production);

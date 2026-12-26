@@ -1,4 +1,4 @@
-use crate::{AnalysisSession, project_modules};
+use crate::{AnalysisSession, prepare_modules};
 use bloomery_model::{Diagnostic, slow_tests::SlowTests};
 pub use bloomery_test_syntax::playwright::playwright_waits;
 use std::{
@@ -15,14 +15,13 @@ pub fn rust_targets(
     let mut visited = BTreeSet::new();
     let mut diagnostics = Vec::new();
     let policy = std::sync::Arc::new(policy.clone());
-    for (target, integration) in targets {
+    let roots = targets.iter().map(|(target, integration)| {
         let integration = *integration;
         let root = root.to_owned();
         let policy = policy.clone();
-        for file in project_modules(
+        prepare_modules(
             target,
             session,
-            &mut visited,
             bloomery_test_syntax::test_predicate,
             move |parsed, scoped, _| {
                 let Ok(path) = parsed.path.strip_prefix(&root) else {
@@ -46,7 +45,10 @@ pub fn rust_targets(
                     )
                 }
             },
-        ) {
+        )
+    });
+    for finish in session.prefetch(roots) {
+        for file in finish(&mut visited) {
             match file {
                 Ok(found) => diagnostics.extend(found),
                 Err(error) => diagnostics.push(
@@ -60,17 +62,15 @@ pub fn rust_targets(
 
 use bloomery_model::slow_tests::TimedTest;
 pub use bloomery_test_syntax::playwright::{slow_cases, slow_tag};
-pub fn timed_tests(
+pub fn prepare_timed_tests<'a>(
     root: &Path,
     entry: &Path,
-    session: &AnalysisSession,
-) -> Result<Vec<TimedTest>, String> {
-    let mut tests = Vec::new();
+    session: &'a AnalysisSession,
+) -> impl FnOnce() -> Result<Vec<TimedTest>, String> + 'a {
     let root = root.to_owned();
-    for file in project_modules(
+    let finish = prepare_modules(
         entry,
         session,
-        &mut BTreeSet::new(),
         |_| false,
         move |parsed, _, prefix| {
             let path = parsed
@@ -87,10 +87,14 @@ pub fn timed_tests(
             );
             Ok::<_, &str>(found)
         },
-    ) {
-        tests.extend(file.map_err(|err| err.message)??);
+    );
+    move || {
+        let mut tests = Vec::new();
+        for file in finish(&mut BTreeSet::new()) {
+            tests.extend(file.map_err(|err| err.message)??);
+        }
+        Ok(tests)
     }
-    Ok(tests)
 }
 
 #[cfg(test)]

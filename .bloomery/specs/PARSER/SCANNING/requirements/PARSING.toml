@@ -68,3 +68,17 @@ title = "Release syntax while waiting for builds"
 manual = false
 design = "design/health-analysis.md#shared-pass"
 ears = { type = "event", trigger = "the final scheduled Rust consumer finishes", system = "the scanner", action = "join its workers and release their parsed files independently of the remaining builds" }
+
+[[requirements]]
+id = "PARSER-SCANNING-PARSING-009"
+title = "Bound lookahead across independent Rust sources"
+manual = false
+design = "design/health-analysis.md#shared-pass"
+ears = { type = "event", trigger = "workers can accept independent Rust target roots or source requests", system = "the scanner", action = "queue up to four requests per worker before consuming the first result and replenish the queue in input order" }
+
+[[requirements]]
+id = "PARSER-SCANNING-PARSING-010"
+title = "Preserve depth-first module ownership"
+manual = false
+design = "design/health-analysis.md#shared-pass"
+ears = { type = "event", trigger = "a module file is reachable by multiple queued paths", system = "the scanner", action = "use the scope and prefix of its first depth-first visit and retain diagnostic order across targets and sibling modules" }

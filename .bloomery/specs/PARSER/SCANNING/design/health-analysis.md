@@ -47,6 +47,11 @@ With spare slots, assign each canonical file to one command-local Rust
 worker. Keep its syntax, tokens and spans on that thread. Only send owned
 results back to checks. Queue independent paths before collecting results in
 request order, retaining deterministic module traversal and diagnostics.
+Keep up to four pending target roots or source requests per worker. Start
+sibling modules together as their parent reveals them. Consume each root
+and its children in depth-first declaration order. In a shared traversal
+the first visit in that order determines a file's scope and module prefix,
+even if another worker has already finished a later reference.
 Use the same operations on the calling thread with no spare slots. Release
 all workers and their file caches when the last scheduled Rust consumer
 finishes, even when builds are still running.

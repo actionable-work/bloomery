@@ -118,9 +118,15 @@ impl TestScan {
                     .insert(pos);
             }
         }
-        for (package, target, integration) in self.metadata.test_targets() {
-            let tests = slow_tests::timed_tests(root, &target.src_path, &self.session)?;
-            index.add(package, &target.name, integration, tests, exceptions);
+        let targets = self
+            .metadata
+            .test_targets()
+            .map(|(package, target, integration)| {
+                let finish = slow_tests::prepare_timed_tests(root, &target.src_path, &self.session);
+                (package, &target.name, integration, finish)
+            });
+        for (package, name, integration, finish) in self.session.prefetch(targets) {
+            index.add(package, name, integration, finish()?, exceptions);
         }
         Ok(index)
     }
