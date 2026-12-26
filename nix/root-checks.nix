@@ -65,6 +65,7 @@ in
       };
   in {
     "planning:cache-push" = snapshot ./checks/source-snapshot/cache-push.nix;
+    "planning:snapshot-admission" = snapshot ./checks/source-snapshot/admission.nix;
     "planning:snapshot-checkout" = snapshot ./checks/source-snapshot/checkout.nix;
     "planning:snapshot-reuse" = snapshot ./checks/source-snapshot/reuse.nix;
     "planning:snapshot-source" = snapshot ./checks/source-snapshot/source.nix;
