@@ -1,21 +1,60 @@
-In large monorepos, keeping package overrides centralized in a top-level Nix file leads to clutter. Bloomery supports colocated `overrides.nix` files placed directly next to any crate's `Cargo.toml`.
+Put `overrides.nix` beside a member's `Cargo.toml`. Paths such as `./fixtures` then refer to that crate.
+
+## Keep Rust test edits local
+
+Nix tracks the selected files before Rust evaluates `#[cfg(test)]`. Editing an inline assertion in `src/lib.rs` changes the library input and can rebuild its consumers. For members with default sources, choose the narrowest scope that gives the test the access it needs.
+
+| Need | Put the code or data in | Override |
+| --- | --- | --- |
+| Public API coverage | `tests/behavior.rs` | None |
+| Helpers shared by integration binaries | `tests/common/mod.rs` | None |
+| Access to private items | `src/tests.rs` | `testOnlyFileset` |
+| Extra test data outside the selected tree | `fixtures/` | `test.fileset` |
+
+Integration tests use the public API. With Cargo's default discovery, each top-level `tests/*.rs` file becomes a separate binary. Group related cases in one file and import shared helpers with `mod common;`. A file named `tests/common.rs` would create an extra test binary.
+
+### Test private code
+
+Keep the declaration in `src/lib.rs` and put the cases in `src/tests.rs`.
+
+```rust
+#[cfg(test)]
+mod tests;
+```
+
+For a single test module use `{testOnlyFileset = ./src/tests.rs;}` in `overrides.nix`. If the module also has helpers under `src/tests/` and reads data in `fixtures/`, select just those inputs.
+
+```nix
+{lib}: {
+  testOnlyFileset = lib.fileset.unions [./src/tests.rs ./src/tests];
+  test.fileset = ./fixtures;
+}
+```
+
+`testOnlyFileset` removes the declared files from default production sources. Tests and unused-dependency checks keep them. `test.fileset` adds fixtures to those checks and leaves the production selection unchanged. Files already under `tests/` need no fixture override.
+
+Declare only files unused by production code, macros and build scripts. Bloomery rejects overlaps with the manifest, production entry points and declared build script inputs. Check indirect reads such as `include_str!` yourself. A custom `src` or `fileset` replaces the default selection and cannot be combined with `testOnlyFileset`.
+
+### Verify the boundary
+
+Take a baseline **after** moving tests and setting the override. That initial change can rebuild the library and its consumers. Compare the `drvPath` of the crate's test check and a production package that depends on the crate. For example, in Bloomery's own checkout on x86-64 Linux, run these commands before and after editing a case in `packages/rust/libs/docs/content/tests/`.
+
+```bash
+nix eval '.#checks.x86_64-linux."bloomery-content:test".drvPath'
+nix eval '.#packages.x86_64-linux.bloomery-docs.drvPath'
+```
+
+Only the first path should change. If neither changes, confirm that Nix sees the file and the test binary includes it. If both change, look for a whole source directory passed through an override or a build script. The crate's `:unused-dependencies` check and workspace-wide checks such as formatting may also change. Run `bloomery check` to validate the result.
 
 ---
 
 ## Anatomy of an `overrides.nix`
 
-An `overrides.nix` file can be an attribute set or a function taking `{ pkgs, lib, ... }`:
+An `overrides.nix` file can be an attribute set or a function that takes arguments such as `pkgs` and `lib`.
 
 ```nix
 # packages/my-app/overrides.nix
-{ pkgs, lib, ... }: {
-  # Granular source filtering with lib.fileset
-  fileset = lib.fileset.unions [
-    ./src
-    ./assets
-    ./Cargo.toml
-  ];
-
+{ pkgs, ... }: {
   # Custom compilation and documentation flags
   rustcFlags = [ "-Ctarget-cpu=native" ];
   rustdocFlags = [ "--html-in-header" "./header.html" ];
@@ -24,8 +63,8 @@ An `overrides.nix` file can be an attribute set or a function taking `{ pkgs, li
   nativeBuildInputs = [ pkgs.pkg-config ];
   buildInputs = [ pkgs.openssl pkgs.zlib ];
 
-  # Integration binaries run concurrently by default. Serialize shared state.
-  test.parallelIntegrationTests = false;
+  # Keep fixtures out of the application package.
+  test.fileset = ./fixtures;
   test.timeoutSeconds = 900; # positive seconds per unit or integration binary
 
   # Native framework asset aggregation
@@ -49,6 +88,12 @@ An `overrides.nix` file can be an attribute set or a function taking `{ pkgs, li
 ```
 
 ---
+
+## Isolate concurrent cases
+
+Give each test its own temporary directory and data. For local services, bind to port zero, keep the listener open and wait for a readiness signal with a deadline. Configure the child process's working directory and environment without changing them for the test runner.
+
+Rust integration binaries can run concurrently. If an external resource must be shared, `test.parallelIntegrationTests = false;` serializes those binaries within one crate. Cases inside each binary and other crates can still run concurrently.
 
 ## Native Framework Asset Pipeline
 

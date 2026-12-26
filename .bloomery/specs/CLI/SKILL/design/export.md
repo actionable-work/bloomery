@@ -2,11 +2,16 @@
 
 Embed four independent workflows so agents load only relevant instructions.
 Checks cover selection, timings, flake investigation and baseline review.
+Show how to isolate concurrent tests and distinguish admission waits,
+store lookups and background uploads when measuring a warm check.
+Nix check examples scope source inputs to the files a check actually reads.
 Nix check design covers module isolation, profiling and evaluation budgets.
 Require examples for every parser command path and inline names for every
 catalog table, including parameterized tables and their parents. Specifications
 cover EARS and evidence links. Workspace maintenance pairs configuration
-upgrades with dependency and lock synchronization. Each SKILL.md starts with
+upgrades with dependency and lock synchronization. Explain how to choose
+integration tests, private test modules and test fixtures, and how to verify
+that a test edit preserves production derivations. Each SKILL.md starts with
 YAML name and use-case description fields. Keep every CLI example in an inline
 code span and validate its complete argument list with the production parser.
 

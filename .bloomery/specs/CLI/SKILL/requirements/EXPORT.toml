@@ -70,3 +70,17 @@ title = "Cover the CLI and configuration in exported skills"
 manual = false
 design = "design/export.md"
 ears = { type = "event", trigger = "the skill suite is tested", system = "bloomery", action = "report every command path and schema table missing from the embedded workflows" }
+
+[[requirements]]
+id = "CLI-SKILL-EXPORT-011"
+title = "Guide test input isolation"
+manual = false
+design = "design/export.md"
+ears = { type = "event", trigger = "the workspace skill is exported", system = "bloomery", action = "explain how to isolate integration tests, private Rust modules and test fixtures and verify their effect on production derivations" }
+
+[[requirements]]
+id = "CLI-SKILL-EXPORT-012"
+title = "Diagnose a warm check"
+manual = false
+design = "design/export.md"
+ears = { type = "event", trigger = "the checks skill is exported", system = "bloomery", action = "show how to distinguish daemon admission from store lookups and inspect background upload results" }

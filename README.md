@@ -419,6 +419,16 @@ bloomery.mkFlake {
 }
 ```
 
+With the default member selection, put public API tests in `tests/`.
+For private tests in `#[cfg(test)] mod tests;`, a crate-local override of
+`{testOnlyFileset = ./src/tests.rs;}` keeps edits to that module out of
+production builds. Use `test.fileset` for extra fixtures. The
+[test isolation guide](packages/rust/libs/docs/content/src/docs/overrides.md#keep-rust-test-edits-local)
+shows how to check the effect on a consuming package.
+
+Use a custom `fileset` when the crate needs a complete replacement for
+the default selection. Include every required input, including tests.
+
 ```nix
 # crates/my-app/overrides.nix
 { pkgs, lib, ... }: {
@@ -427,6 +437,7 @@ bloomery.mkFlake {
     ./Cargo.toml
     ./templates
     ./assets
+    ./tests
   ];
   nativeBuildInputs = [ pkgs.pkg-config ];
   buildInputs = [ pkgs.openssl ];

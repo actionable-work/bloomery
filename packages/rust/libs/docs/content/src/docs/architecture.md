@@ -38,21 +38,7 @@ run `nix develop . --command bloomery sync` to recover. Only strict mode
 (`checks.throwOnOutOfDate` in Nix, `checks.lockFreshness.enable` in TOML)
 rejects stale manifests at evaluation. In strict mode use a standalone CLI.
 
-For a local library with `#[cfg(test)] mod tests;`, declare its separate
-test module in the member's `overrides.nix` to keep test-only edits from
-rebuilding downstream libraries.
-
-```nix
-{testOnlyFileset = ./src/tests.rs;}
-```
-
-If the module has helpers under `src/tests/`, select both paths with
-`{lib}: {testOnlyFileset = lib.fileset.unions [./src/tests.rs ./src/tests];}`.
-The default test and unused-dependency checks retain these files, integration
-tests and additive `test.fileset` fixtures. Production builds keep their
-usual source selection minus the declared files. Use this only for files
-that production code, macros and build scripts never read. A custom `src`
-or `fileset` owns its whole selection and cannot use `testOnlyFileset`.
+Default member sources separate integration tests under `tests/` from production. Files in `src/` participate in production even when Rust compiles their module only under `#[cfg(test)]`. The `testOnlyFileset` override can exclude separate private test modules from production while keeping them in tests and unused-dependency checks. See **Colocated Overrides** for the selection rules and a worked example.
 
 For workspace members using `#![doc = include_str!("../README.md")]`, set
 `readme = "README.md"` under `[package]`. Other crate-root prose requires
@@ -181,6 +167,8 @@ client that loses the daemon reconnects with backoff rather than falling back
 permanently. A NixOS module packages the daemon as a socket-activated service
 with a socket group for containers that share the host Nix daemon.
 
+On a warm coordinated run, Bloomery can read a strict catalog or plan directly from its Nix derivation after verifying the locked flake identity, settings and requested attribute. A missing or mismatched record goes through admission and evaluation. Bloomery still checks store validity and runs the selected static policies. Rust checks can share parsed files, module discovery and Cargo metadata within one command.
+
 ---
 
 ## Repository Internals
@@ -198,7 +186,7 @@ The Bloomery repository is itself a Rust workspace, a reusable Nix library, and 
 | `CLI/SKILL` | `packages/rust/libs/cli/cli-app/src/commands/skill.rs` |
 | `CLI/SPEC` | `packages/rust/libs/cli/spec` |
 | `CLI/CONFIG` | `packages/rust/libs/cli/config` |
-| `CLI/DAEMON` | `packages/rust/libs/cli/daemon` (planned) |
+| `CLI/DAEMON` | `packages/rust/libs/cli/daemon`, `daemon-client`, `daemon-config`, `daemon-status` |
 | `CLI/SYNC` | `packages/rust/libs/cli/sync` |
 | `PARSER/CONFIGURATION` | `packages/rust/libs/shared/model` configuration loading and `packages/rust/libs/shared/schema` catalog and policy types |
 | `PARSER/REQUIREMENTS` | `packages/rust/libs/shared/model` requirement records and identifiers |

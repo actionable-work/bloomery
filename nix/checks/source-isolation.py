@@ -232,6 +232,14 @@ def members():
     changed(before, {k for k in before if k.startswith(("other:", "pkg/other"))})
 
 
+def test_module_override(path):
+    blocks = path.read_text().split("```nix\n")[1:]
+    examples = [block.partition("```")[0] for block in blocks]
+    matches = [example for example in examples if "testOnlyFileset" in example]
+    assert len(matches) == 1, f"expected one testOnlyFileset example in {path}"
+    return matches[0]
+
+
 def test_only_fileset():
     # Put a multi-file test module in both a dependency and a binary
     # package with a build script. A module name alone changes no policy.
@@ -247,15 +255,24 @@ def test_only_fileset():
     for key in ["dep:lib", "app:lib", "pkg/app"]:
         assert before[key] != after[key], key
 
-    (dep / "overrides.nix").write_text(
-        "{lib}: {testOnlyFileset = lib.fileset.unions [./src/tests.rs ./src/tests];}\n")
+    # Exercise the actual guide and exported skill in the same fixture.
+    skills = Path.cwd() / "skills"
+    subprocess.run([cli, "skill", "export", "--out", skills], cwd=root, check=True)
+    guide = source / "packages/rust/libs/docs/content/src/docs/overrides.md"
+    (dep / "fixtures").mkdir()
+    (dep / "fixtures/data.txt").write_text("input\n")
+    dep_policy = dep / "overrides.nix"
+    dep_policy.write_text(test_module_override(guide))
     (app.parent / "src/second.rs").write_text("fn second() {}\n")
     policy = app.parent / "overrides.nix"
     policy.write_text(
         "{lib}: {testOnlyFileset = lib.fileset.unions [./src/tests.rs ./src/tests ./README.md];"
         " test.fileset = ./docs/notes.md;}\n")
     before = evaluate()
+    dep_policy.write_text(test_module_override(skills / "bloomery-workspace/SKILL.md"))
+    changed(before, set())
     for crate, path in [(dep, "src/tests.rs"), (dep, "src/tests/cases.rs"),
+                        (dep, "fixtures/data.txt"),
                         (app.parent, "src/tests.rs"), (app.parent, "tests/fixture.txt"),
                         (app.parent, "README.md"), (app.parent, "docs/notes.md")]:
         append(crate / path, "// test edit\n")

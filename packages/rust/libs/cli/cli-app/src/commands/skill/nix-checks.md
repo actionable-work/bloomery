@@ -11,6 +11,24 @@ other check. For a service contract, start with a Billet definition in the
 `billets` callback. Its validationCheck already supplies a check. Test the
 definition directly when deployment wiring is irrelevant.
 
+## Limit each check's inputs
+
+Pass the check only the files or built packages it reads. Referencing a
+whole checkout from a script or environment variable makes unrelated edits
+change the derivation. For example, a fixture directory and one schema
+can share a source tree with their original relative paths.
+
+```nix
+lib.fileset.toSource {
+  root = ./.;
+  fileset = lib.fileset.unions [./fixtures ./schema.json];
+}
+```
+
+Compare the check's `drvPath` before and after edits to a fixture and
+then an unrelated file. Only the fixture edit should change it. For Rust
+members, see `testOnlyFileset` and `test.fileset` in the workspace skill.
+
 ## Keep builds out of evaluation
 
 When planning reports import from derivation, move the read of the named

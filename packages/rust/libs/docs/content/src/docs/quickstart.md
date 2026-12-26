@@ -148,6 +148,17 @@ Or drop into an isolated shell with preconfigured `rustc`, `cargo`, and dev tool
 nix develop
 ```
 
+### Diagnose a slow warm check
+
+Enter the development shell once. Run `bloomery check` on unchanged sources twice and time the second command separately from shell startup. Compare runs with the same selectors and machine load. Check the built count first. With zero builds, static policies, source discovery and store lookups still take time.
+
+Use `bloomery check timings --run RUN` with the printed run ID. Store hits have no fresh build durations. The wait rows (also `wait_ms` in JSON) separate two kinds of work.
+
+- `lease:catalog`, `lease:planner` and other `lease:` entries measure waits for the optional admission daemon. Use `bloomery daemon status` during a slow run to inspect the queue and pressure.
+- `lookup` measures store validity and output cutoff lookups. These can run concurrently. Wait totals can exceed elapsed time.
+
+With `cache.push` configured, a pass or failure can start a background worker even when nothing built. The check returns without waiting for discovery or upload. Read the private `logs/cache-push.log` named on stderr for the result. Delivery is best effort and can be interrupted by CI teardown. Set `BLOOMERY_PUSH=0` to skip uploads. `bloomery check --no-write` alone still permits them.
+
 ### Reuse expensive runtime checks
 
 A VM test that exercises a packaged server can opt in on the check derivation.
@@ -156,11 +167,7 @@ A VM test that exercises a packaged server can opt in on the check derivation.
 passthru.bloomeryCutoff.inputs = [ server ];
 ```
 
-Choose a few packages whose contents determine the result. Avoid this option
-if the test relies on their store addresses or on state outside the derivation.
-Bloomery builds the packages first and compares their output NAR hashes.
-An upstream comment can leave a previous pass reusable even through a wrapper.
-Changed package bytes, test scripts or other inputs invalidate reuse.
+Choose a few packages whose contents determine the result. Avoid this option if the test relies on their store addresses or on state outside the derivation. An already valid check output counts as an ordinary store hit. When the check would otherwise build, Bloomery realizes the packages first and compares their output NAR hashes. An upstream comment can leave a previous pass reusable even through a wrapper. Changed package bytes, test scripts or other inputs invalidate reuse.
 
 Bloomery keeps the 4096 most recently used passing keys per workspace in
 the user cache under `bloomery/check/<workspace key>/cutoff-v1`. You can

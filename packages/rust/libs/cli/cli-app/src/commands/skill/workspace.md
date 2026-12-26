@@ -1,6 +1,6 @@
 ---
 name: bloomery-workspace
-description: Use when changing Bloomery dependencies, crate layout, generated locks or workspace configuration.
+description: Use when isolating Rust test inputs or changing Bloomery dependencies, crate layout, generated locks or workspace configuration.
 ---
 
 # Maintain a Bloomery workspace
@@ -36,22 +36,6 @@ enter `nix develop` and run `bloomery sync` to recover. Only strict mode
 (`checks.throwOnOutOfDate` in Nix, `checks.lockFreshness.enable` in TOML)
 rejects stale manifests at evaluation. In strict mode use a standalone CLI.
 
-For a local library with `#[cfg(test)] mod tests;`, declare its separate
-test module in the member's `overrides.nix` to keep test-only edits from
-rebuilding downstream libraries.
-
-```nix
-{testOnlyFileset = ./src/tests.rs;}
-```
-
-If the module has helpers under `src/tests/`, select both paths with
-`{lib}: {testOnlyFileset = lib.fileset.unions [./src/tests.rs ./src/tests];}`.
-The default test and unused-dependency checks retain these files, integration
-tests and additive `test.fileset` fixtures. Production builds keep their
-usual source selection minus the declared files. Use this only for files
-that production code, macros and build scripts never read. A custom `src`
-or `fileset` owns its whole selection and cannot use `testOnlyFileset`.
-
 For workspace members using `#![doc = include_str!("../README.md")]`, set
 `readme = "README.md"` under `[package]`. Other crate-root prose requires
 an explicit fileset. Use regular files under a member’s `src/` or supply
@@ -85,6 +69,41 @@ run use `bloomery sync --update rust --cooldown 24h` or
 `bloomery sync --update rust --cutoff 2026-01-01T00:00:00Z`. Zero disables
 the age limit. The default deadline is UTC midnight minus the configured
 age. Inspect `held_back` in JSON for recent locks and skipped updates.
+
+## Keep test edits local
+
+For a local member with default sources, choose by what the test needs.
+
+- For **public APIs**, put related cases in `tests/behavior.rs` and helpers
+  in `tests/common/mod.rs`. Default production builds omit `tests/`.
+- For **private access**, keep `#[cfg(test)] mod tests;` next to the code and
+  move the cases into `src/tests.rs`. Inline tests still change a production
+  input. In the member's `overrides.nix` set `{testOnlyFileset = ./src/tests.rs;}`.
+- For **extra fixtures**, add `test.fileset = ./fixtures;` to the override for
+  data outside the default selection. This adds test inputs. It cannot remove
+  production inputs.
+
+For a private module with helpers under `src/tests/` and extra fixture
+data in `fixtures/`, combine the two options.
+
+```nix
+{lib}: {
+  testOnlyFileset = lib.fileset.unions [./src/tests.rs ./src/tests];
+  test.fileset = ./fixtures;
+}
+```
+
+Use `testOnlyFileset` only for files that production code, macros and build
+scripts never read. A custom `src` or `fileset` owns its whole selection and
+cannot use this option. Check for broad source paths in `test.env` and custom
+checks that could pull the files back into other builds.
+
+Take the baseline after installing the override. Compare the Nix `drvPath` of
+`<crate>:test` and a consuming production package before and after editing
+just one test. The test should change and the package should stay identical.
+The crate's `:unused-dependencies` check can also change. Run
+`bloomery check --check '*:my-crate:test'` with the real crate name, then
+`bloomery check`.
 
 ## Change configuration
 

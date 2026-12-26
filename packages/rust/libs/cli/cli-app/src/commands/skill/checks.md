@@ -1,6 +1,6 @@
 ---
 name: bloomery-checks
-description: Use when verifying a Bloomery workspace, investigating failed checks or reviewing code health changes.
+description: Use when writing isolated tests, verifying a Bloomery workspace, diagnosing slow or failed checks or reviewing code health changes.
 ---
 
 # Verify a change
@@ -35,13 +35,13 @@ Interactive terminals keep the live status line. `bloomery check --json` suppres
 
 The optional `cache` table sets `cache.push` to a client argv. After a pass or
 failure, the client receives locally built or unsigned check and dependency
-outputs on stdin or,
-with `cache.paths = "args"`, as arguments. This includes no-write runs.
+outputs on stdin or, with `cache.paths = "args"`, as arguments. This includes
+no-write runs and can include warm runs with zero builds.
 Set `BLOOMERY_PUSH=0` to skip uploads or supply a JSON argv array to override
 the command. Bloomery excludes outputs signed by trusted cache keys.
 Discovery and uploads run in the background with a shared two-minute deadline.
-Read the private upload log named on stderr for the result. Interrupting
-the worker preserves the check result.
+Read the private `logs/cache-push.log` named on stderr for the result. A
+passing check does not guarantee delivery. CI teardown can interrupt the worker.
 
 ## Reuse runtime checks
 
@@ -49,7 +49,9 @@ For an expensive VM test driven by a server package, set
 `passthru.bloomeryCutoff.inputs = [ server ];` on the check. Use this only
 for sandboxed checks that depend on package contents and ignore store addresses. With unchanged NAR
 hashes and other check inputs, a local pass for this system and check ID counts
-as `cached by output`. Use `bloomery check --no-cutoff` to bypass reuse for one run.
+as `cached by output`. An already valid check output is a normal store hit.
+`bloomery check --no-cutoff` bypasses output comparison for one run and
+still allows ordinary Nix reuse.
 
 ## Investigate a run
 
@@ -66,6 +68,14 @@ A passing write-mode health check initializes missing floors at
 `bloomery check health update --run RUN` to publish reviewed changes.
 
 ## Locate the cost
+
+Measure consecutive `bloomery check` runs on unchanged sources inside one
+development shell. Separate shell startup and any external queue from the
+command. Check the built count before attributing a delay to recompilation.
+In `bloomery check timings --run RUN`, `lease:catalog` and `lease:planner`
+measure admission waits. Inspect live pressure with `bloomery daemon status`.
+`lookup` covers store validity and cutoff lookups. Waits can overlap, so
+compare each with elapsed time separately. Static policies still run on hits.
 
 Use `bloomery check timings --run RUN --limit 10` for builds and evaluation,
 `bloomery check timings --tests --run RUN` for Rust and Playwright cases or
@@ -100,6 +110,16 @@ share setup before recording a justified exception. Aggregate limits
 still apply. Check `bloomery check health` for Rust exception counts
 (default maximum five per crate).
 
+## Write independent tests
+
+Use `tests/` for public behavior. Group related cases in one integration
+binary and put shared helpers in `tests/common/mod.rs`. For private tests,
+see `testOnlyFileset` in the workspace skill. Give each case its own scratch
+directory and data. For local services, bind to port zero and keep the
+listener open. Set the environment and working directory on the child
+process. Keep the test runner's global state stable. Wait for readiness
+with a deadline.
+
 ## Remove waits and reproduce flakes
 
 Run `bloomery check --check static:slow-tests` with `checks.slowTests`
@@ -119,9 +139,10 @@ The seed controls shuffle and thread count. Scheduling can still vary.
 For routine coverage set `checks.soak` to the number of extra whole-binary
 passes after success (default zero). Cache hits skip execution.
 
-Rust integration binaries run concurrently. In overrides.nix use
-`test.parallelIntegrationTests = false;` for shared resources and
-`test.timeoutSeconds` for per-binary deadlines (default 900).
+Rust integration binaries run concurrently. If sharing a resource is
+unavoidable, `test.parallelIntegrationTests = false;` in `overrides.nix`
+serializes binaries in that crate. Cases within a binary can still overlap.
+Use `test.timeoutSeconds` for per-binary deadlines (default 900).
 Playwright shares one server across files and defaults to one worker per
 build core, capped at four. Set `workers = 1;` in playwrightTest when
 files share mutable state.
