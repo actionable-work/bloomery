@@ -21,7 +21,7 @@ use super::scheduler::{
     FollowupSchedule, ScheduleReport, ScheduledState, WorkerTracker, run_with_followups,
 };
 use super::store;
-use bloomery_check::AnalysisSession;
+use bloomery_check::RustWorkers;
 use bloomery_check_health::evaluation::ReviewResult;
 use bloomery_check_health::health_report::{self, HealthOutcome};
 use bloomery_check_selection::generated::{
@@ -114,6 +114,7 @@ use bloomery_check_realization::edits::Edits;
 use bloomery_check_selection::cutoff::Cutoff;
 
 struct PreparedCheckRun {
+    parsers: std::sync::Mutex<RustWorkers>,
     duration_inventory: bloomery_check_health::DurationInventory,
     push_roots: std::sync::OnceLock<Vec<String>>,
     cutoff: std::sync::OnceLock<Cutoff>,
@@ -255,7 +256,15 @@ fn prepare_check_run(
     let store =
         store::RunStore::open(context.root, context.cache_base).map_err(CheckError::operational)?;
     let allocation = store.allocate().map_err(CheckError::operational)?;
+    let jobs = args.jobs.unwrap_or_else(default_jobs).max(1);
+    let (jobs, parsers) =
+        if selected.contains("static:code-health") || selected.contains("static:traceability") {
+            RustWorkers::reserve(jobs)
+        } else {
+            (jobs, RustWorkers::default())
+        };
     Ok(PreparedCheckRun {
+        parsers: parsers.into(),
         duration_inventory: Default::default(),
         push_roots: Default::default(),
         cutoff: Default::default(),
@@ -271,7 +280,7 @@ fn prepare_check_run(
         store,
         allocation,
         started_at: store::timestamp_millis(),
-        jobs: args.jobs.unwrap_or_else(default_jobs).max(1),
+        jobs,
     })
 }
 
@@ -1023,11 +1032,14 @@ fn static_tasks<'a>(
 ) -> Vec<InitialWork<'a>> {
     let selected = &prepared.selected;
     let policies = prepared.policies.clone();
+    // Only Rust tasks keep the trees alive. Leave one owner for the
+    // traceability follow-up until structure completes.
+    let mut owner = prepared.parsers.lock().unwrap();
     let mut tasks = Vec::new();
     if let Some((policy, paths)) = policies.slow {
-        let root = root.to_path_buf();
+        let parsers = owner.clone();
         tasks.push(policy_task(SLOW_TESTS_ID, move || {
-            let scan = bloomery_check::slow_tests::check(&root, &policy, &paths)?;
+            let scan = bloomery_check::slow_tests::check(root, &policy, &paths, parsers.session())?;
             // Full runs need the source inventory even with no fresh timings.
             // Keep the scan in this job and report its result at budget review.
             if !prepared.selection.partial
@@ -1039,24 +1051,31 @@ fn static_tasks<'a>(
         }));
     }
     if let Some(policy) = policies.clippy {
-        let root = root.to_path_buf();
+        let parsers = owner.clone();
         tasks.push(policy_task(CLIPPY_SUPPRESSIONS_ID, move || {
-            bloomery_check::clippy::check_workspace_clippy_suppressions(&root, &policy.allow)
+            bloomery_check::clippy::check_workspace_clippy_suppressions(
+                root,
+                &policy.allow,
+                &parsers.session(),
+            )
         }));
     }
     if let Some(policy) = policies.unused_dependencies {
-        let root = root.to_path_buf();
+        let parsers = owner.clone();
         tasks.push(policy_task(UNUSED_DEPENDENCIES_ID, move || {
-            bloomery_unused_deps::check_workspace_unused_dependencies(&root, &policy.exceptions)
+            bloomery_unused_deps::check_workspace_unused_dependencies(
+                root,
+                &policy.exceptions,
+                &parsers.session(),
+            )
         }));
     }
     if selected.contains("static:structure") {
-        let root = root.to_path_buf();
         tasks.push((
             "static:structure".to_owned(),
             Box::new(move |_cancellation: CancellationToken| InitialTask {
                 result: InitialTaskResult::Structure(
-                    bloomery_workspace::load(&root).map(|context| Some(Box::new(context))),
+                    bloomery_workspace::load(root).map(|context| Some(Box::new(context))),
                 ),
             }) as _,
         ));
@@ -1064,8 +1083,9 @@ fn static_tasks<'a>(
     if selected.contains("static:code-health") && !selected.contains("static:traceability") {
         tasks.push(standalone_health_task(
             root,
-            prepared.health_sources.as_ref(),
+            prepared,
             no_write,
+            std::mem::take(&mut *owner),
         ));
     }
     tasks
@@ -1544,7 +1564,6 @@ fn execute_initial_schedule(
     let root = context.root;
     let no_write = context.no_write;
     let selected = &prepared.selected;
-    let health_sources = prepared.health_sources.as_ref();
     let fail_fast = args.fail_fast;
     let mut tasks = static_tasks(root, prepared, no_write);
     let tracker = WorkerTracker::default();
@@ -1567,9 +1586,7 @@ fn execute_initial_schedule(
         should_stop: Box::new(|task: &InitialTask| {
             initial_task_stops_admission(task, fail_fast, report)
         }),
-        followups: Box::new(|task: &mut InitialTask| {
-            followup_work(root, selected, health_sources, no_write, task)
-        }),
+        followups: Box::new(|task: &mut InitialTask| followup_work(root, prepared, no_write, task)),
         on_complete: Box::new(|id: &str, task: &InitialTask| {
             publish_completion_events(id, task, selected, sink)
         }),
@@ -1580,44 +1597,39 @@ fn execute_initial_schedule(
 
 fn followup_work<'a>(
     root: &'a Path,
-    selected: &BTreeSet<String>,
-    health_sources: Option<&Result<Vec<bloomery_check::HealthSourceCrate>, String>>,
+    prepared: &'a PreparedCheckRun,
     no_write: bool,
     task: &mut InitialTask,
 ) -> Vec<InitialWork<'a>> {
-    if let InitialTaskResult::Structure(Ok(context)) = &mut task.result
-        && let Some(context) = context.take()
-        && selected.contains("static:traceability")
-    {
-        return vec![shared_analysis_task(
-            root,
-            *context,
-            selected.contains("static:code-health"),
-            health_sources,
-            no_write,
-        )];
+    let InitialTaskResult::Structure(result) = &mut task.result else {
+        return Vec::new();
+    };
+    if !prepared.selected.contains("static:traceability") {
+        return Vec::new();
     }
-    if matches!(&task.result, InitialTaskResult::Structure(Err(_)))
-        && selected.contains("static:code-health")
-        && selected.contains("static:traceability")
-    {
-        return vec![standalone_health_task(root, health_sources, no_write)];
+    let parsers = std::mem::take(&mut *prepared.parsers.lock().unwrap());
+    match result {
+        Ok(context) => context
+            .take()
+            .map(|context| shared_analysis_task(root, *context, prepared, no_write, parsers))
+            .into_iter()
+            .collect(),
+        Err(_) if prepared.selected.contains("static:code-health") => {
+            vec![standalone_health_task(root, prepared, no_write, parsers)]
+        }
+        _ => Vec::new(),
     }
-    Vec::new()
 }
 
 fn shared_analysis_task<'a>(
     root: &'a Path,
     context: bloomery_model::Context,
-    health_selected: bool,
-    health_sources: Option<&Result<Vec<bloomery_check::HealthSourceCrate>, String>>,
+    prepared: &'a PreparedCheckRun,
     no_write: bool,
+    parsers: RustWorkers,
 ) -> InitialWork<'a> {
-    let traceability_selected = true;
-    let sources = health_sources
-        .cloned()
-        .unwrap_or_else(|| Err("health source projection was not prepared".to_owned()));
-    let id = if health_selected {
+    let sources = prepared.health_sources.as_ref();
+    let id = if sources.is_some() {
         "static:health-traceability"
     } else {
         "static:traceability"
@@ -1625,27 +1637,24 @@ fn shared_analysis_task<'a>(
     (
         id.to_owned(),
         Box::new(move |cancellation: CancellationToken| {
-            let analysis = AnalysisSession::new();
-            let traceability = traceability_selected
-                .then(|| bloomery_check::run_with_session(&context, &analysis));
-            let health = health_selected.then(|| {
+            let analysis = parsers.session();
+            let traceability = bloomery_check::run_with_session(&context, &analysis);
+            let health = sources.map(|sources| {
                 if cancellation.is_canceled() {
                     Err(vec![Diagnostic::new(
                         "HealthCanceled",
                         "code health analysis was canceled before it started",
                     )])
                 } else {
-                    health_report::collect_health_report(root, &sources, &analysis, no_write)
+                    health_report::collect_health_report(root, sources, &analysis, no_write)
                 }
             });
-            let result = match (traceability, health) {
-                (Some(traceability), Some(health)) => InitialTaskResult::SharedAnalysis {
+            let result = match health {
+                Some(health) => InitialTaskResult::SharedAnalysis {
                     traceability,
                     health,
                 },
-                (Some(traceability), None) => InitialTaskResult::Traceability(traceability),
-                (None, Some(health)) => InitialTaskResult::Health(health),
-                (None, None) => unreachable!("follow-up has a consumer"),
+                None => InitialTaskResult::Traceability(traceability),
             };
             InitialTask { result }
         }),
@@ -1654,22 +1663,23 @@ fn shared_analysis_task<'a>(
 
 fn standalone_health_task<'a>(
     root: &'a Path,
-    health_sources: Option<&Result<Vec<bloomery_check::HealthSourceCrate>, String>>,
+    prepared: &'a PreparedCheckRun,
     no_write: bool,
+    parsers: RustWorkers,
 ) -> InitialWork<'a> {
-    let root = root.to_path_buf();
-    let sources = health_sources
-        .cloned()
-        .unwrap_or_else(|| Err("health source projection was not prepared".to_owned()));
+    let sources = prepared
+        .health_sources
+        .as_ref()
+        .expect("code health selection prepares sources");
     (
         "static:code-health".to_owned(),
         Box::new(move |cancellation: CancellationToken| {
             let result = if cancellation.is_canceled() {
                 InitialTaskResult::HealthCanceled
             } else {
-                let analysis = AnalysisSession::new();
+                let analysis = parsers.session();
                 InitialTaskResult::Health(health_report::collect_health_report(
-                    &root, &sources, &analysis, no_write,
+                    root, sources, &analysis, no_write,
                 ))
             };
             InitialTask { result }

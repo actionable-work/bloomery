@@ -1,4 +1,4 @@
-use crate::{AnalysisSession, module_tree_scopes};
+use crate::{AnalysisSession, project_modules};
 use bloomery_model::{Diagnostic, slow_tests::SlowTests};
 pub use bloomery_test_syntax::playwright::playwright_waits;
 use std::{
@@ -14,35 +14,41 @@ pub fn rust_targets(
 ) -> Vec<Diagnostic> {
     let mut visited = BTreeSet::new();
     let mut diagnostics = Vec::new();
+    let policy = std::sync::Arc::new(policy.clone());
     for (target, integration) in targets {
-        for file in module_tree_scopes(
+        let integration = *integration;
+        let root = root.to_owned();
+        let policy = policy.clone();
+        for file in project_modules(
             target,
             session,
             &mut visited,
-            &bloomery_test_syntax::test_predicate,
+            bloomery_test_syntax::test_predicate,
+            move |parsed, scoped, _| {
+                let Ok(path) = parsed.path.strip_prefix(&root) else {
+                    return vec![
+                        Diagnostic::new(
+                            "SlowTestSourceError",
+                            "Rust source resolves outside the repository",
+                        )
+                        .at(&parsed.path, None),
+                    ];
+                };
+                if policy.exceptions.contains(path) {
+                    Vec::new()
+                } else {
+                    bloomery_test_syntax::rust(
+                        path,
+                        &parsed.source,
+                        &parsed.syntax,
+                        integration || scoped,
+                        policy.threshold_ms,
+                    )
+                }
+            },
         ) {
             match file {
-                Ok((parsed, scoped)) => {
-                    let Ok(path) = parsed.path.strip_prefix(root) else {
-                        diagnostics.push(
-                            Diagnostic::new(
-                                "SlowTestSourceError",
-                                "Rust source resolves outside the repository",
-                            )
-                            .at(&parsed.path, None),
-                        );
-                        continue;
-                    };
-                    if !policy.exceptions.contains(path) {
-                        diagnostics.extend(bloomery_test_syntax::rust(
-                            path,
-                            &parsed.source,
-                            &parsed.syntax,
-                            *integration || scoped,
-                            policy.threshold_ms,
-                        ));
-                    }
-                }
+                Ok(found) => diagnostics.extend(found),
                 Err(error) => diagnostics.push(
                     Diagnostic::new("SlowTestSourceError", error.message).at(error.path, None),
                 ),
@@ -60,19 +66,29 @@ pub fn timed_tests(
     session: &AnalysisSession,
 ) -> Result<Vec<TimedTest>, String> {
     let mut tests = Vec::new();
-    for file in crate::module_tree::named_files(entry, session, &mut BTreeSet::new(), &|_| false) {
-        let (parsed, _, prefix) = file.map_err(|err| err.message)?;
-        let path = parsed
-            .path
-            .strip_prefix(root)
-            .map_err(|_| "Test source outside repository")?;
-        bloomery_test_syntax::collect_tests(
-            &parsed.syntax.items,
-            &prefix,
-            path,
-            &crate::positions::SourceMap::new(&parsed.source),
-            &mut tests,
-        );
+    let root = root.to_owned();
+    for file in project_modules(
+        entry,
+        session,
+        &mut BTreeSet::new(),
+        |_| false,
+        move |parsed, _, prefix| {
+            let path = parsed
+                .path
+                .strip_prefix(&root)
+                .map_err(|_| "Test source outside repository")?;
+            let mut found = Vec::new();
+            bloomery_test_syntax::collect_tests(
+                &parsed.syntax.items,
+                prefix,
+                path,
+                &crate::positions::SourceMap::new(&parsed.source),
+                &mut found,
+            );
+            Ok::<_, &str>(found)
+        },
+    ) {
+        tests.extend(file.map_err(|err| err.message)??);
     }
     Ok(tests)
 }

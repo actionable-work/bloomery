@@ -621,10 +621,10 @@ fn health_input_digest(
             .map_err(|error| format!("unable to read health discovery input {path}: {error}"))
     })?;
     for path in source_paths {
-        let parsed = session
-            .rust_file(&root.join(&path))
+        let source = session
+            .source_text(&root.join(&path))
             .map_err(|error| format!("unable to retrieve cached Rust source {path}: {error}"))?;
-        digest.source(&path, parsed.source.as_bytes());
+        digest.source(&path, source.as_bytes());
     }
     digest.finish(policy)
 }

@@ -12,10 +12,11 @@ use std::path::{Path, PathBuf};
 pub fn check_workspace_clippy_suppressions(
     root: &Path,
     allow: &[String],
+    session: &AnalysisSession,
 ) -> Result<(), Vec<Diagnostic>> {
     let metadata = Metadata::load(root).map_err(source_error)?;
     let source_paths = workspace_target_sources(metadata.workspace_packages());
-    find_clippy_suppressions(root, &source_paths, allow, &AnalysisSession::new())
+    find_clippy_suppressions(root, &source_paths, allow, session)
 }
 
 /// Target kinds whose sources are scanned for suppressions.

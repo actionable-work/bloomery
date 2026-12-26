@@ -97,23 +97,46 @@ pub fn analyze_code_health(
         })
         .collect::<Vec<_>>();
     let mut diagnostics = Vec::new();
-    {
-        let mut inputs = WalkInputs {
-            root: &root,
-            output: &mut output,
-            session,
-            diagnostics: &mut diagnostics,
+    let mut pending = Vec::new();
+    for (index, krate) in crates.iter().enumerate() {
+        for target in &krate.targets {
+            let path = root
+                .join(&krate.manifest_path)
+                .parent()
+                .unwrap_or(&root)
+                .join(&target.path);
+            let dir = path.parent().unwrap_or(&root).to_owned();
+            pending.push((index, submit(&root, session, path, dir)));
+        }
+    }
+    // Submit independent roots and siblings together, then consume in the
+    // original depth-first order. The first path to a source wins per crate.
+    pending.reverse();
+    let mut visited = BTreeSet::new();
+    while let Some((index, task)) = pending.pop() {
+        let (path, task) = match task {
+            Ok(pair) => pair,
+            Err(error) => {
+                diagnostics.push(error);
+                continue;
+            }
         };
-        for (crate_index, crate_source) in crates.iter().enumerate() {
-            let mut visited = BTreeSet::new();
-            for target in &crate_source.targets {
-                let path = root
-                    .join(&crate_source.manifest_path)
-                    .parent()
-                    .unwrap_or(&root)
-                    .join(&target.path);
-                let module_dir = path.parent().unwrap_or(&root).to_path_buf();
-                walk_file(&mut inputs, crate_index, &path, &module_dir, &mut visited);
+        if !visited.insert((index, path.clone())) {
+            continue;
+        }
+        match task.finish() {
+            Err(error) => {
+                diagnostics.push(Diagnostic::new("HealthSourceError", error).at(path, Some(1)))
+            }
+            Ok(file) => {
+                let metrics = &mut output[index];
+                metrics.sources.push(file.relative);
+                metrics.sloc += file.sloc;
+                metrics.callables.extend(file.callables);
+                metrics.opaque_sources.extend(file.opaque_sources);
+                for (child, dir) in file.children.into_iter().rev() {
+                    pending.push((index, submit(&root, session, child, dir)));
+                }
             }
         }
     }
@@ -173,82 +196,60 @@ pub fn analyze_code_health(
     Ok(output)
 }
 
-struct WalkInputs<'a> {
-    root: &'a Path,
-    output: &'a mut [HealthCrateMetrics],
-    session: &'a AnalysisSession,
-    diagnostics: &'a mut Vec<Diagnostic>,
+#[derive(Default)]
+struct FileMetrics {
+    relative: String,
+    sloc: usize,
+    callables: Vec<HealthCallable>,
+    opaque_sources: Vec<OpaqueSource>,
+    children: Vec<(PathBuf, PathBuf)>,
 }
 
-fn walk_file(
-    inputs: &mut WalkInputs<'_>,
-    crate_index: usize,
-    requested_path: &Path,
-    module_dir: &Path,
-    visited: &mut BTreeSet<PathBuf>,
-) {
-    let canonical = match std::fs::canonicalize(requested_path) {
-        Ok(path) => path,
-        Err(error) => {
-            inputs.diagnostics.push(
-                Diagnostic::new(
-                    "HealthSourceError",
-                    format!("Unable to resolve required Rust module: {error}"),
-                )
-                .at(requested_path.to_path_buf(), Some(1)),
-            );
-            return;
-        }
-    };
-    if !canonical.starts_with(inputs.root) {
-        inputs.diagnostics.push(
+fn submit(
+    root: &Path,
+    session: &AnalysisSession,
+    requested: PathBuf,
+    module_dir: PathBuf,
+) -> Result<(PathBuf, crate::analysis::Projection<FileMetrics>), Diagnostic> {
+    let canonical = std::fs::canonicalize(&requested).map_err(|error| {
+        Diagnostic::new(
+            "HealthSourceError",
+            format!("Unable to resolve required Rust module: {error}"),
+        )
+        .at(&requested, Some(1))
+    })?;
+    let relative = canonical
+        .strip_prefix(root)
+        .map_err(|_| {
             Diagnostic::new(
                 "HealthSourceEscape",
                 "Rust health source resolves outside the repository",
             )
-            .at(requested_path.to_path_buf(), Some(1)),
-        );
-        return;
-    }
-    if !visited.insert(canonical.clone()) {
-        return;
-    }
-    let relative = canonical
-        .strip_prefix(inputs.root)
-        .unwrap_or(&canonical)
+            .at(requested, Some(1))
+        })?
         .to_string_lossy()
         .replace('\\', "/");
-    let parsed = match inputs.session.rust_file(&canonical) {
-        Ok(parsed) => parsed,
-        Err(error) => {
-            inputs
-                .diagnostics
-                .push(Diagnostic::new("HealthSourceError", error).at(canonical, Some(1)));
-            return;
-        }
-    };
-    inputs.output[crate_index].sources.push(relative.clone());
-
-    let tokens = FileTokens::new(&parsed.tokens);
-    let mut file_walk = FileWalker {
-        root: inputs.root,
-        crate_index,
-        source_path: &canonical,
-        source_relative: &relative,
-        module_dir: module_dir.to_path_buf(),
-        tokens: &tokens,
-        visited,
-        output: inputs.output,
-        session: inputs.session,
-        diagnostics: inputs.diagnostics,
-        module_stack: Vec::new(),
-        callable_ordinal: 0,
-        excluded_ranges: Vec::new(),
-    };
-    file_walk.walk_items(&parsed.syntax.items);
-    let excluded = file_walk.excluded_ranges.clone();
-    let sloc_lines = production_token_lines(&tokens.all, &excluded);
-    file_walk.output[crate_index].sloc += sloc_lines.len();
+    let root = root.to_owned();
+    let job = session.project(&canonical, move |parsed| {
+        let mut result = FileMetrics::default();
+        let tokens = FileTokens::new(&parsed.tokens);
+        let mut walker = FileWalker {
+            root: &root,
+            source_path: &parsed.path,
+            source_relative: &relative,
+            module_dir,
+            tokens: &tokens,
+            output: &mut result,
+            module_stack: Vec::new(),
+            callable_ordinal: 0,
+            excluded_ranges: Vec::new(),
+        };
+        walker.walk_items(&parsed.syntax.items);
+        result.sloc = production_token_lines(&tokens.all, &walker.excluded_ranges).len();
+        result.relative = relative;
+        result
+    });
+    Ok((canonical, job))
 }
 
 #[derive(Clone, Copy)]
@@ -265,15 +266,11 @@ impl SourceRange {
 
 struct FileWalker<'a> {
     root: &'a Path,
-    crate_index: usize,
     source_path: &'a Path,
     source_relative: &'a str,
     module_dir: PathBuf,
     tokens: &'a FileTokens,
-    visited: &'a mut BTreeSet<PathBuf>,
-    output: &'a mut [HealthCrateMetrics],
-    session: &'a AnalysisSession,
-    diagnostics: &'a mut Vec<Diagnostic>,
+    output: &'a mut FileMetrics,
     module_stack: Vec<String>,
     callable_ordinal: usize,
     excluded_ranges: Vec<SourceRange>,
@@ -307,19 +304,7 @@ impl FileWalker<'_> {
                     } else {
                         for path in module_paths(item, &self.module_dir, Path::is_file) {
                             let child_dir = module_child_dir(&path);
-                            let mut inputs = WalkInputs {
-                                root: self.root,
-                                output: &mut *self.output,
-                                session: self.session,
-                                diagnostics: &mut *self.diagnostics,
-                            };
-                            walk_file(
-                                &mut inputs,
-                                self.crate_index,
-                                &path,
-                                &child_dir,
-                                self.visited,
-                            );
+                            self.output.children.push((path, child_dir));
                         }
                     }
                     self.module_stack.pop();
@@ -400,20 +385,18 @@ impl FileWalker<'_> {
             },
             &nested_closures.ranges,
         );
-        self.output[self.crate_index]
-            .callables
-            .push(HealthCallable {
-                identity,
-                path,
-                start_line: start.line,
-                start_column: start.column,
-                end_line: end.line,
-                end_column: end.column,
-                cyclomatic: metrics.cyclomatic,
-                nesting: metrics.maximum_nesting,
-                body_tokens,
-                duplicate_token_count: 0,
-            });
+        self.output.callables.push(HealthCallable {
+            identity,
+            path,
+            start_line: start.line,
+            start_column: start.column,
+            end_line: end.line,
+            end_column: end.column,
+            cyclomatic: metrics.cyclomatic,
+            nesting: metrics.maximum_nesting,
+            body_tokens,
+            duplicate_token_count: 0,
+        });
     }
 
     fn discover_closures(&mut self, node: &syn::Block) {
@@ -425,9 +408,7 @@ impl FileWalker<'_> {
             ordinal: 0,
         };
         visitor.visit_block(node);
-        self.output[self.crate_index]
-            .callables
-            .extend(visitor.callables);
+        self.output.callables.extend(visitor.callables);
     }
 
     fn inspect_macros(&mut self, node: &syn::Block) {
@@ -454,9 +435,7 @@ impl FileWalker<'_> {
             ordinal: 0,
         };
         closures.visit_trait_item(member);
-        self.output[self.crate_index]
-            .callables
-            .extend(closures.callables);
+        self.output.callables.extend(closures.callables);
     }
 
     fn inspect_item(&mut self, item: &syn::Item) {
@@ -471,9 +450,7 @@ impl FileWalker<'_> {
             ordinal: 0,
         };
         closures.visit_item(item);
-        self.output[self.crate_index]
-            .callables
-            .extend(closures.callables);
+        self.output.callables.extend(closures.callables);
     }
 
     fn process_macros(&mut self, macros: Vec<MacroReference>) {
@@ -482,36 +459,20 @@ impl FileWalker<'_> {
                 if let Some(path) = reference.literal {
                     let include = self.source_path.parent().unwrap_or(self.root).join(path);
                     let module_dir = module_child_dir(&include);
-                    let mut inputs = WalkInputs {
-                        root: self.root,
-                        output: &mut *self.output,
-                        session: self.session,
-                        diagnostics: &mut *self.diagnostics,
-                    };
-                    walk_file(
-                        &mut inputs,
-                        self.crate_index,
-                        &include,
-                        &module_dir,
-                        self.visited,
-                    );
+                    self.output.children.push((include, module_dir));
                 } else {
-                    self.output[self.crate_index]
-                        .opaque_sources
-                        .push(OpaqueSource {
-                            path: self.source_relative.to_owned(),
-                            line: reference.line,
-                            description: "nonliteral include! path".to_owned(),
-                        });
-                }
-            } else {
-                self.output[self.crate_index]
-                    .opaque_sources
-                    .push(OpaqueSource {
+                    self.output.opaque_sources.push(OpaqueSource {
                         path: self.source_relative.to_owned(),
                         line: reference.line,
-                        description: format!("macro invocation {}!", reference.name),
+                        description: "nonliteral include! path".to_owned(),
                     });
+                }
+            } else {
+                self.output.opaque_sources.push(OpaqueSource {
+                    path: self.source_relative.to_owned(),
+                    line: reference.line,
+                    description: format!("macro invocation {}!", reference.name),
+                });
             }
         }
     }
@@ -1132,6 +1093,9 @@ mod tests {
         }];
         let report = analyze_code_health(&root, &crates, 16, &AnalysisSession::new())
             .expect("health analysis");
+        let (_, pool) = crate::RustWorkers::reserve(10);
+        let parallel = analyze_code_health(&root, &crates, 16, &pool.session()).unwrap();
+        assert_eq!(parallel, report);
         let crate_report = &report[0];
         assert!(
             crate_report
