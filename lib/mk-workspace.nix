@@ -216,6 +216,10 @@ in
             if b ? fileset && b.fileset != null
             then b.fileset
             else a.fileset or null;
+          testOnlyFileset =
+            if b ? testOnlyFileset && b.testOnlyFileset != null
+            then b.testOnlyFileset
+            else a.testOnlyFileset or null;
           test = mergeTestOverrides (a.test or {}) (b.test or {});
           optimize = mergeOptimizeOverrides (a.optimize or {}) (b.optimize or {});
         })
@@ -338,6 +342,14 @@ in
     builderUnusedDependencies = builders.unusedDependenciesCheckWith {inherit rustc stdenv mold lld defaultLinker;};
     cargoTargets = import ./workspace/cargo-targets.nix {inherit lib;};
     doctestScan = import ./workspace/doctests.nix {inherit lib;};
+    memberScans =
+      lib.mapAttrs (name: _: let
+        testOnlyFileset = (getOverride name).testOnlyFileset or null;
+      in
+        if testOnlyFileset == null
+        then doctestScan
+        else import ./workspace/doctests.nix {inherit lib testOnlyFileset;})
+      discoveredWorkspaceMembers;
     # A library crate gets a doctest check only when its sources may hold
     # documentation tests; a scan that is unsure keeps the check. A replaced
     # source (`override.src`) is not the tree that is scanned, so it is never
@@ -356,7 +368,7 @@ in
         || crateDir == null
         || lib.isDerivation crateDir
         || ((getOverride pkg.name).src or null) != null
-        || doctestScan.mentionsAny ["macro_export"] crateDir)
+        || memberScans.${pkg.name}.mentionsAny ["macro_export"] crateDir)
       workspaceIds;
     workspaceEdgeTargets = id: builtins.filter (dep: workspaceIds ? ${dep}) (map (edge: edge.package) (edgesFor id id));
     # The workspace crates `id` depends on, directly or not, besides itself.
@@ -378,7 +390,7 @@ in
       || (override.alwaysDoctest or false)
       || lib.isDerivation crateDir
       || (override.src or null) != null
-      || doctestScan.mayHaveDoctests {
+      || memberScans.${name}.mayHaveDoctests {
         inherit crateDir;
         libPath = memberMetadata.${name}.libPath;
       }
@@ -1309,7 +1321,7 @@ in
         == null
         || lib.isDerivation crateDir
         || ((getOverride pkg.name).src or null) != null
-        || doctestScan.mentionsClippyCfg crateDir)
+        || memberScans.${pkg.name}.mentionsClippyCfg crateDir)
       workspaceIds;
     clippyCoversCheck = wpkg:
       !(cfg.checks.alwaysCrateCheck || ((getOverride wpkg.name).alwaysCrateCheck or false))

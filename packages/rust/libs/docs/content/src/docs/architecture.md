@@ -38,6 +38,22 @@ run `nix develop . --command bloomery sync` to recover. Only strict mode
 (`checks.throwOnOutOfDate` in Nix, `checks.lockFreshness.enable` in TOML)
 rejects stale manifests at evaluation. In strict mode use a standalone CLI.
 
+For a local library with `#[cfg(test)] mod tests;`, declare its separate
+test module in the member's `overrides.nix` to keep test-only edits from
+rebuilding downstream libraries.
+
+```nix
+{testOnlyFileset = ./src/tests.rs;}
+```
+
+If the module has helpers under `src/tests/`, select both paths with
+`{lib}: {testOnlyFileset = lib.fileset.unions [./src/tests.rs ./src/tests];}`.
+The default test and unused-dependency checks retain these files, integration
+tests and additive `test.fileset` fixtures. Production builds keep their
+usual source selection minus the declared files. Use this only for files
+that production code, macros and build scripts never read. A custom `src`
+or `fileset` owns its whole selection and cannot use `testOnlyFileset`.
+
 For workspace members using `#![doc = include_str!("../README.md")]`, set
 `readme = "README.md"` under `[package]`. Other crate-root prose requires
 an explicit fileset. Use regular files under a member’s `src/` or supply

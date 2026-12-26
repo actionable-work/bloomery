@@ -337,6 +337,18 @@
     hasExplicitSrc = override ? src && override.src != null;
     hasExplicitFileset = override ? fileset && override.fileset != null;
     assetDirs = override.assetDirs or [];
+    testOnly = override.testOnlyFileset or null;
+    testInputs =
+      if testOnly == null
+      then testFileset
+      else lib.fileset.unions ([testOnly] ++ lib.optional (testFileset != null) testFileset);
+
+    # Keep discovery independent of the exclusion, including targets that
+    # are currently disabled by their required features.
+    targets = (import ./cargo-targets.nix {inherit lib;}).discover {inherit crateDir manifest;};
+    productionTargets = builtins.filter (target: builtins.elem target.kind ["lib" "proc-macro" "bin" "build"]) targets;
+    protected = ["Cargo.toml"] ++ map (t: t.path) productionTargets ++ (override.buildScript.extraSources or []);
+    conflict = lib.findFirst (name: filesetContains testOnly (crateDir + "/${name}")) null protected;
 
     manifest = readManifest crateDir;
     # Pinned trees have stable identities. Preserve symlinks verbatim since
@@ -353,7 +365,7 @@
           includeTests = withTests;
           extraFileset =
             if withTests
-            then testFileset
+            then testInputs
             else null;
         };
 
@@ -406,7 +418,11 @@
     # Keep discovery on the complete tree. Builders install the projected
     # manifest separately so the original bytes never enter their inputs.
     paths = names: lib.fileset.unions (map (name: lib.fileset.maybeMissing (crateDir + "/${name}")) names);
-    normal = lib.fileset.difference defaultSelection (paths ["Cargo.toml"]);
+    withoutManifest = lib.fileset.difference defaultSelection (paths ["Cargo.toml"]);
+    normal =
+      if testOnly == null
+      then withoutManifest
+      else lib.fileset.difference withoutManifest testOnly;
     tree = fileset:
       materialize (lib.fileset.toSource {
         root = crateDir;
@@ -452,19 +468,24 @@
           inherit crateDir;
           fileset = defaultSelection;
         };
-  in {
-    inherit src production library;
-    buildMetadata = lib.optionalAttrs (!custom) (let
-      manifestFile = normalManifest manifest;
-    in {
-      inherit manifestFile;
-      installManifest = "cp ${manifestFile} Cargo.toml\n";
-      scriptSrc = production;
-      scriptCompileSrc = script;
-    });
-    evalSrc = selectionSrc;
-    hasLibrary = libraryAvailable;
-  };
+  in
+    if testOnly != null && (custom || pinned)
+    then throw "bloomery: testOnlyFileset requires the default local member sources. Remove src or fileset and use a local workspace member."
+    else if testOnly != null && conflict != null
+    then throw "bloomery: testOnlyFileset overlaps production input ${conflict} in ${manifest.package.name or (baseNameOf crateDir)}"
+    else {
+      inherit src production library;
+      buildMetadata = lib.optionalAttrs (!custom) (let
+        manifestFile = normalManifest manifest;
+      in {
+        inherit manifestFile;
+        installManifest = "cp ${manifestFile} Cargo.toml\n";
+        scriptSrc = production;
+        scriptCompileSrc = script;
+      });
+      evalSrc = selectionSrc;
+      hasLibrary = libraryAvailable;
+    };
 
   # Cargo pins the commit after #. Use its selector only to scope the fetch.
   parseGitSource = srcStr: let

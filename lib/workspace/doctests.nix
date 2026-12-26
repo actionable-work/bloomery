@@ -4,7 +4,14 @@
 # having doctests. Known gap: examples that a macro from a crate outside the
 # workspace generates are not seen; `checks.alwaysDoctests` and the per-crate
 # `alwaysDoctest` override keep the check regardless.
-{lib}: let
+{
+  lib,
+  testOnlyFileset ? null,
+}: let
+  # Check selection must ignore the same test-only files that compilation
+  # excludes. Build the lookup once for all scans of an opted-in member.
+  testOnly = lib.genAttrs (map toString (lib.fileset.toList testOnlyFileset)) (_: true);
+
   # Markers of a possible doctest: fenced code, block doc comments, doc
   # attributes (which may include files or generate text) and ways to pull in
   # text from outside the scanned directory (including `path` attributes
@@ -65,7 +72,7 @@
       if type == "directory"
       then anyRustSource predicate path
       else if lib.hasSuffix ".rs" entry
-      then predicate (builtins.readFile path)
+      then (testOnlyFileset == null || !(testOnly ? ${toString path})) && predicate (builtins.readFile path)
       else type == "symlink" || type == "unknown";
   in
     builtins.any judge (builtins.attrNames entries);

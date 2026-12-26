@@ -302,3 +302,10 @@ title = "Flag lists reject profile-owned settings"
 manual = false
 design = "design/workspace-options.md#flags"
 ears = { type = "unwanted_behavior", trigger = "build.flags.rustc, build.flags.test, or build.flags.clippy sets opt-level, codegen-units, debuginfo, or overflow-checks", system = "the workspace builder", action = "fail evaluation with an error naming the profile fields to set instead" }
+
+[[requirements]]
+id = "NIXLIB-FLAKE-OPTIONS-031"
+title = "Merge optional test-only source selection"
+manual = false
+design = "design/workspace-options.md#overrides"
+ears = { type = "event", trigger = "a member declares testOnlyFileset in one or more override layers", system = "the Nix workspace builder", action = "apply the last non-null selection independently of test.fileset and keep the option disabled by default" }

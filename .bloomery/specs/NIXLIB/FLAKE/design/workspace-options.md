@@ -63,6 +63,13 @@ sys-crate overrides, colocated `overrides.nix` files, and the `overrides`
 constructor argument merge in that order with explicit values winning. Override
 keys match package IDs, hyphenated names, and underscored names.
 
+The optional Nix override `testOnlyFileset` marks local member files for
+test and all-target builders. It defaults to null. The last non-null
+selection wins across the built-in, colocated and explicit layers. Merge
+additive `test.fileset` fixtures independently. The [source selection
+rules](../../../NIX/SOURCES/design/filesets.md#test-only-files-in-source-directories)
+define the supported combinations.
+
 ## Optimization
 
 `optimize` opts a discovered binary into an optimized build. Each entry is

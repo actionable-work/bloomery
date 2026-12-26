@@ -49,7 +49,7 @@ def evaluate(error=None, attr="identities"):
         return
     assert result.returncode == 0, result.stderr
     data = json.loads(result.stdout)
-    if attr == "recovery":
+    if attr != "identities":
         return data
     paths = data["checks"]
     for section, prefix in [("compilers", "compile/"), ("scripts", "script/"), ("packages", "pkg/")]:
@@ -232,6 +232,74 @@ def members():
     changed(before, {k for k in before if k.startswith(("other:", "pkg/other"))})
 
 
+def test_only_fileset():
+    # Put a multi-file test module in both a dependency and a binary
+    # package with a build script. A module name alone changes no policy.
+    dep = root / "crates/dep"
+    for crate in [dep, app.parent]:
+        append(crate / "src/lib.rs", "#[cfg(test)] mod tests;\n")
+        (crate / "src/tests.rs").write_text("mod cases;\n")
+        (crate / "src/tests").mkdir()
+        (crate / "src/tests/cases.rs").write_text("#[test] fn sample() {}\n")
+    before = evaluate()
+    append(dep / "src/tests.rs", "// edit\n")
+    after = evaluate()
+    for key in ["dep:lib", "app:lib", "pkg/app"]:
+        assert before[key] != after[key], key
+
+    (dep / "overrides.nix").write_text(
+        "{lib}: {testOnlyFileset = lib.fileset.unions [./src/tests.rs ./src/tests];}\n")
+    (app.parent / "src/second.rs").write_text("fn second() {}\n")
+    policy = app.parent / "overrides.nix"
+    policy.write_text(
+        "{lib}: {testOnlyFileset = lib.fileset.unions [./src/tests.rs ./src/tests ./README.md];"
+        " test.fileset = ./docs/notes.md;}\n")
+    before = evaluate()
+    for crate, path in [(dep, "src/tests.rs"), (dep, "src/tests/cases.rs"),
+                        (app.parent, "src/tests.rs"), (app.parent, "tests/fixture.txt"),
+                        (app.parent, "README.md"), (app.parent, "docs/notes.md")]:
+        append(crate / path, "// test edit\n")
+        before = changed(before, {crate.name + ":test", crate.name + ":unused-dependencies"})
+    append(app.parent / "src/embedded.md", "production edit\n")
+    changed(before, {k for k in before if k.startswith(("app:", "pkg/app"))}
+            | {"pkg/default", "script/app"})
+
+    # The explicit app selection replaces the colocated one. An unrelated
+    # override with a default null selection preserves the dep declaration.
+    views = evaluate(attr="selection")
+    normal = Path(views["app"])
+    assert not (normal / "Cargo.toml").exists()
+    assert (normal / "src/tests.rs").exists() and not (normal / "src/second.rs").exists()
+    assert not (Path(views["dep"]) / "src/tests.rs").exists()
+    for file in ["src/tests.rs", "src/second.rs", "tests/integration.rs", "docs/notes.md"]:
+        assert (Path(views["tests"]) / file).is_file(), file
+
+    # A marker in a helper must not add checks for the production crate
+    # or its dependents. Keep looking for the same markers in normal files.
+    for crate in [dep, app.parent]:
+        (crate / "src/lib.rs").write_text("#[cfg(test)] mod tests;\npub fn item() {}\n")
+    markers = "// cfg(clippy) macro_export ```\n"
+    added = {"dep:doctest", "app:doctest", "dep:check", "app:check"}
+    before = evaluate()
+    assert added.isdisjoint(before), added & before.keys()
+    append(dep / "src/tests/cases.rs", markers)
+    changed(before, {"dep:test", "dep:unused-dependencies"})
+    append(dep / "src/lib.rs", markers)
+    assert added <= evaluate().keys()
+
+
+def test_only_errors():
+    policy = app.parent / "overrides.nix"
+    (app.parent / "src/tests.rs").write_text("#[test] fn sample() {}\n")
+    assert not evaluate(attr="acceptsPinned")
+    for custom in ["src", "fileset"]:
+        policy.write_text("{testOnlyFileset = ./src/tests.rs; " + custom + " = ./.;}\n")
+        evaluate("testOnlyFileset requires the default local member sources")
+    for path in ["Cargo.toml", "src/lib.rs", "src/main.rs", "build.rs", "src/data.bin"]:
+        policy.write_text('{buildScript.extraSources = ["src/data.bin"]; testOnlyFileset = ./' + path + ';}\n')
+        evaluate("testOnlyFileset overlaps production input " + path)
+
+
 def targets():
     before = evaluate()
     for directory in ("examples", "benches"):
@@ -285,5 +353,5 @@ def registry():
 
 source = Path(sys.argv[0]).resolve().parents[2]
 reset()
-suites = {fn.__name__: fn for fn in (freshness, path_dependencies, profiles, config_scope, locks, members, targets, manifests, binaries, registry)}
+suites = {fn.__name__: fn for fn in (freshness, path_dependencies, profiles, config_scope, locks, members, targets, test_only_fileset, test_only_errors, manifests, binaries, registry)}
 suites[suite]()

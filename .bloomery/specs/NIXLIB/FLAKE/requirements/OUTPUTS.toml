@@ -478,3 +478,10 @@ title = "Scan each workspace crate once"
 manual = false
 design = "design/output-contract.md#checks"
 ears = { type = "ubiquitous", system = "mkFlake", action = "judge the sources of each workspace crate once for macros and the clippy cfg, however many crates depend on it" }
+
+[[requirements]]
+id = "NIXLIB-FLAKE-OUTPUTS-050"
+title = "Limit production scans to production inputs"
+manual = false
+design = "design/output-contract.md#checks"
+ears = { type = "event", trigger = "a member declares testOnlyFileset", system = "mkFlake", action = "ignore the declared files when scanning for doctests, macro exports and the clippy cfg in that member or its dependencies" }
