@@ -486,3 +486,17 @@ title = "Batch store queries by argument size"
 manual = false
 design = "design/workspace-check.md#local-output-reuse"
 ears = { type = "ubiquitous", system = "bloomery check", action = "pack consecutive paths for validity and output resolution queries up to 1024 paths or 96 KiB including pointers and terminators, preserving input order" }
+
+[[requirements]]
+id = "CLI-CHECK-NIX-059"
+title = "Overlap independent validity queries"
+manual = false
+design = "design/workspace-check.md#local-output-reuse"
+ears = { type = "event", trigger = "a local validity lookup needs several batches", system = "bloomery check", action = "run independent batches together up to the smaller of four and the local job limit, keeping a single job serial" }
+
+[[requirements]]
+id = "CLI-CHECK-NIX-060"
+title = "Reject incomplete validity lookups"
+manual = false
+design = "design/workspace-check.md#local-output-reuse"
+ears = { type = "unwanted_behavior", trigger = "a batch fails during a concurrent validity lookup", system = "bloomery check", action = "join the active queries and return the first error in batch order without admitting partial results or launching later batches" }

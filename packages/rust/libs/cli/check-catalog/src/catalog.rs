@@ -985,9 +985,13 @@ impl NixBackend for NixCli {
         cancel: &CancellationToken,
     ) -> Result<BTreeSet<String>, String> {
         let start = std::time::Instant::now();
-        let valid = bloomery_nix::valid_paths(&self.store_executable, root, outputs, || {
-            cancel.is_canceled()
-        });
+        let valid = bloomery_nix::valid_paths(
+            &self.store_executable,
+            root,
+            outputs,
+            self.leases.jobs(),
+            || cancel.is_canceled(),
+        );
         self.leases.note_wait("lookup", start.elapsed());
         valid
     }

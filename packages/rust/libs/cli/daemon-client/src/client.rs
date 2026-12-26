@@ -155,6 +155,11 @@ impl Leases {
         }
     }
 
+    /// The local limit on parallel work within one invocation.
+    pub fn jobs(&self) -> usize {
+        self.jobs as usize
+    }
+
     /// Hold an eval lease of `kind` until the returned permit drops; `None`
     /// once `canceled` reports true first.
     pub fn eval(&self, kind: EvalKind, canceled: &dyn Fn() -> bool) -> Option<Permit> {
