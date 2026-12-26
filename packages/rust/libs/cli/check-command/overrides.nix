@@ -1,4 +1,8 @@
-{pkgs, ...}: let
+{
+  pkgs,
+  lib,
+  ...
+}: let
   fixture =
     pkgs.runCommand "bloomery-nix-cli-fixture" {
       nativeBuildInputs = [pkgs.stdenv.cc];
@@ -7,6 +11,14 @@
       ${pkgs.rustc}/bin/rustc --edition=2024 ${./test-fixtures/nix-cli.rs} -o "$out/bin/nix-cli-fixture"
     '';
 in {
+  testOnlyFileset = lib.fileset.unions [
+    ./src/check_command/admission/tests.rs
+    ./src/check_command/admission/throughput.rs
+    ./src/check_command/test_support.rs
+    ./src/check_command/test_support
+    ./src/check_command/tests.rs
+    ./src/check_command/tests
+  ];
   # Bound concurrent subprocess fixtures on hosts with many logical CPUs.
   test.env.RUST_TEST_THREADS = "4";
   test.env.BLOOMERY_TEST_GIT = "${pkgs.git}/bin/git";

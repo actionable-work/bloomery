@@ -425,6 +425,9 @@ For private tests in `#[cfg(test)] mod tests;`, a crate-local override of
 production builds. Use `test.fileset` for extra fixtures. The
 [test isolation guide](packages/rust/libs/docs/content/src/docs/overrides.md#keep-rust-test-edits-local)
 shows how to check the effect on a consuming package.
+Bloomery's own [check command](packages/rust/libs/cli/check-command/overrides.nix)
+selects both private test modules and their helpers alongside the crate's
+test environment.
 
 Use a custom `fileset` when the crate needs a complete replacement for
 the default selection. Include every required input, including tests.

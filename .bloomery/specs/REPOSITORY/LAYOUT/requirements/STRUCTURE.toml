@@ -138,3 +138,10 @@ title = "Fixture source checks follow locked dependency versions"
 manual = false
 design = "design/repository-layout.md#fixture-dependency-versions"
 ears = { type = "ubiquitous", system = "upgradable repository fixtures", action = "derive registry source expectations from Cargo.lock" }
+
+[[requirements]]
+id = "REPOSITORY-LAYOUT-STRUCTURE-014"
+title = "Isolate private Rust test modules in the CLI"
+manual = false
+design = "design/repository-layout.md#private-rust-test-inputs"
+ears = { type = "ubiquitous", system = "the Bloomery root workspace", action = "include the separate private test modules of cli-app, check-command, scanning and unused-deps in test and unused-dependency sources while excluding them from production library sources" }
