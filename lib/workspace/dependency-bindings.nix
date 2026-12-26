@@ -6,6 +6,7 @@ in {
   inherit projection;
   validate = lock: let
     packages = lock.packages or {};
+    invalidEdge = label: invalid "${label} has an invalid dependency edge or missing library name";
     validateRecord = label: available: record: let
       edges = record.dependency-edges or (invalid "${label} has no dependency-edges");
       dependencies = record.dependencies or (invalid "${label} has no dependencies");
@@ -19,7 +20,7 @@ in {
         && ((edge.target or null) == null || (builtins.isString edge.target && edge.target != ""));
     in
       if !builtins.isList edges || !(builtins.all edgeValid edges)
-      then invalid "${label} has an invalid dependency edge or missing library name"
+      then invalidEdge label
       else if projection edges != dependencies
       then invalid "${label} dependencies differ from its edge projection"
       else true;
@@ -29,12 +30,23 @@ in {
         then invalid "${key} has an invalid lib-name"
         else validateRecord key packages record)
       packages;
-    validContexts = lib.concatLists (lib.mapAttrsToList (member: context:
-      lib.mapAttrsToList (key: record:
-        if !(packages ? ${key})
-        then invalid "context ${member} references unknown ${key}"
-        else validateRecord "context ${member}/${key}" context record)
-      context) (lock.contexts or {}));
+    # The decoder shares global lists across contexts. Only membership
+    # depends on the consuming context when both lists are unchanged.
+    validContext = member: context: key: let
+      record = context.${key};
+      global = packages.${key} or (invalid "context ${member} references unknown ${key}");
+      label = "context ${member}/${key}";
+    in
+      if
+        (record.dependency-edges or null)
+        == global.dependency-edges
+        && (record.dependencies or null) == global.dependencies
+      then builtins.all (dep: context ? ${dep}) global.dependencies || invalidEdge label
+      else validateRecord label context record;
+    validContexts =
+      lib.mapAttrsToList (member: context:
+        builtins.all (validContext member context) (builtins.attrNames context))
+      (lock.contexts or {});
   in
     builtins.deepSeq [validPackages validContexts] lock;
 
