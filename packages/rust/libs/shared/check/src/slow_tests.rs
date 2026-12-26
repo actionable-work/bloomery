@@ -86,7 +86,7 @@ impl TestScan {
         Self::with_session(root, Default::default())
     }
 
-    fn with_session(root: &Path, session: crate::AnalysisSession) -> Result<Self, String> {
+    pub fn with_session(root: &Path, session: crate::AnalysisSession) -> Result<Self, String> {
         let root = root.canonicalize().map_err(|e| e.to_string())?;
         let metadata = Metadata::load_if_present(&root)?;
         Ok(Self {

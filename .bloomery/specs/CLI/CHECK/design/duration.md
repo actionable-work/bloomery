@@ -42,9 +42,11 @@ discovering extra catalogs. Include source reasons when health analysis or
 a slow Rust case requires the source inventory.
 Exclude aggregates. Exemptions suppress only individual findings.
 
-On full selections, prepare the duration source inventory in the slow-test
-job after formatting. Share its result, including scan errors, only within
-that run. Perform the scan during budget review if no job prepared it.
+For a full selection or one including code health, prepare the duration
+inventory in the slow-test job after formatting. If slow tests are unselected,
+prepare it from the health report's Rust session when the report is ready.
+Share the inventory or its scan error only within the run. Perform the scan
+during budget review if required and no job prepared it.
 
 Use one Cargo metadata result and one Rust parse session for both passes of
 the slow-test job. Walk each duration target with its own module names and
