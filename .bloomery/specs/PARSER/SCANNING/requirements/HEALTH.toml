@@ -167,3 +167,17 @@ title = "Reuse file tokens for callable ranges"
 manual = false
 design = "design/health-analysis.md#metrics"
 ears = { type = "ubiquitous", system = "Bloomery", action = "flatten the token stream once per health file walk and reuse those tokens for production lines and every callable range" }
+
+[[requirements]]
+id = "PARSER-SCANNING-HEALTH-025"
+title = "Bound token reads for duplicate candidates"
+manual = false
+design = "design/health-analysis.md#metrics"
+ears = { type = "ubiquitous", system = "the health scanner", action = "read each interned callable token at most twice to identify candidate windows, independently of the configured window length" }
+
+[[requirements]]
+id = "PARSER-SCANNING-HEALTH-026"
+title = "Verify duplicate candidates exactly"
+manual = false
+design = "design/health-analysis.md#metrics"
+ears = { type = "event", trigger = "duplicate windows share a fingerprint", system = "the health scanner", action = "mark coverage only for equal token sequences shared by distinct physical callables, including every owner of each match" }
