@@ -20,6 +20,15 @@ compiler flags, profiles, resolved features, and active dependency derivations.
 Unchanged values produce unchanged derivation paths. Registry and pinned Git
 crate derivations do not depend on unrelated local workspace content.
 
+## Nested members
+
+Index workspace members by ancestor directory once for production, test
+and whole-target sources. Each member excludes all strict descendants in
+member name order. Keep the original paths and their Nix context. A sibling
+with a shared name prefix and another name for the same directory are
+outside that set. Work follows the number of path components and matches,
+without comparing every pair of workspace members.
+
 ## Invalidation boundaries
 
 | Changed input | Required invalidation boundary |

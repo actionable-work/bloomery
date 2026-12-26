@@ -270,11 +270,13 @@ in
 
     getTestFileset = nameOrId: (getOverride nameOrId).test.fileset or null;
 
+    nestedMembers = workspace.sources.nestedMemberIndex discoveredWorkspaceMembers;
+
     resolveMemberSource = cname: crateDir:
       workspace.sources.resolve {
         inherit crateDir;
         override = getOverride cname;
-        excludeDirs = workspace.sources.nestedMemberPaths crateDir discoveredWorkspaceMembers;
+        excludeDirs = nestedMembers.${cname};
       };
 
     resolveTestMemberSource = cname: crateDir:
@@ -283,7 +285,7 @@ in
         override = getOverride cname;
         includeTests = true;
         testFileset = getTestFileset cname;
-        excludeDirs = workspace.sources.nestedMemberPaths crateDir discoveredWorkspaceMembers;
+        excludeDirs = nestedMembers.${cname};
       };
 
     # Resolved source plus library availability for every member. Library
@@ -299,7 +301,7 @@ in
         override = getOverride cname;
         includeAllTargets = true;
         testFileset = getTestFileset cname;
-        excludeDirs = workspace.sources.nestedMemberPaths crateDir discoveredWorkspaceMembers;
+        excludeDirs = nestedMembers.${cname};
       };
 
     memberSourceInfo = lib.mapAttrs resolveMemberSource discoveredWorkspaceMembers;
