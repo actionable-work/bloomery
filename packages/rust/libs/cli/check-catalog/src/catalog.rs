@@ -647,7 +647,7 @@ impl NixBackend for NixCli {
         derivations: &[String],
         budget: &PushBudget,
     ) -> Result<BTreeSet<String>, String> {
-        let (outputs, _) = self.load_plan_metadata(root, derivations, true, Some(budget))?;
+        let (outputs, _) = self.recursive_metadata(root, derivations, Some(budget))?;
         let paths = outputs.into_values().flatten().collect::<Vec<_>>();
         budget.check()?;
         if paths.is_empty() {
@@ -967,7 +967,7 @@ impl NixBackend for NixCli {
             // Record it again now, so the next run is served from the cache.
             self.read_record(root, system, &CATALOG_RECORD)?;
         }
-        self.with_metadata(root, planned)
+        self.with_metadata(root, system, planned)
     }
 
     fn validate_outputs(
@@ -1068,6 +1068,7 @@ impl NixCli {
     fn with_metadata(
         &self,
         root: &Path,
+        system: &str,
         mut planned: PlannedSystem,
     ) -> Result<PlannedSystem, String> {
         let plans = &mut planned.plans;
@@ -1076,7 +1077,12 @@ impl NixCli {
             .iter()
             .filter_map(|plan| plan.derivation.clone())
             .collect::<Vec<_>>();
-        let (outputs, dependencies) = self.load_plan_metadata(root, &relevant, false, None)?;
+        let metadata = self.source.plan_cache(system).resolve(
+            &relevant,
+            |paths| self.validate_outputs(root, paths),
+            |paths| self.show_derivations(root, paths, false, None),
+        )?;
+        let (outputs, dependencies) = self.resolved_paths(root, metadata, None);
         for plan in plans {
             if let Some(derivation) = &plan.derivation
                 && let Some(paths) = outputs.get(derivation)
@@ -1148,8 +1154,7 @@ impl NixCli {
         if !needed {
             return BTreeMap::new();
         }
-        let Ok((outputs, dependencies)) = self.load_plan_metadata(root, derivations, true, None)
-        else {
+        let Ok((outputs, dependencies)) = self.recursive_metadata(root, derivations, None) else {
             return BTreeMap::new();
         };
         let metadata = outputs
@@ -1160,17 +1165,50 @@ impl NixCli {
         dependencies
     }
 
-    /// Resolve requested output paths and direct inputs. Recursive queries are
-    /// reserved for dependency failure or substitution evidence.
-    fn load_plan_metadata(
+    // Failure attribution, substitution evidence and uploads need the live graph.
+    fn recursive_metadata(
+        &self,
+        root: &Path,
+        derivations: &[String],
+        budget: Option<&PushBudget>,
+    ) -> Result<PlanMetadata, String> {
+        let metadata = self.show_derivations(root, derivations, true, budget)?;
+        Ok(self.resolved_paths(root, metadata, budget))
+    }
+
+    fn resolved_paths(
+        &self,
+        root: &Path,
+        mut metadata: bloomery_nix::DerivationMetadata,
+        budget: Option<&PushBudget>,
+    ) -> PlanMetadata {
+        let mut resolved = BTreeMap::new();
+        // Missing explicit paths always need a live query. Only merge them if
+        // every batch returned the declared number of outputs.
+        for batch in bloomery_nix::store_path_batches(&metadata.unresolved_outputs, |(drv, _)| drv)
+        {
+            let Ok(paths) = self.query_outputs(root, batch, budget) else {
+                return (metadata.outputs, metadata.dependencies);
+            };
+            resolved.extend(paths);
+        }
+        metadata.outputs.append(&mut resolved);
+        (metadata.outputs, metadata.dependencies)
+    }
+
+    fn show_derivations(
         &self,
         root: &Path,
         derivations: &[String],
         recursive: bool,
         budget: Option<&PushBudget>,
-    ) -> Result<PlanMetadata, String> {
+    ) -> Result<bloomery_nix::DerivationMetadata, String> {
         if derivations.is_empty() {
-            return Ok((BTreeMap::new(), BTreeMap::new()));
+            return Ok(bloomery_nix::DerivationMetadata {
+                outputs: BTreeMap::new(),
+                dependencies: BTreeMap::new(),
+                unresolved_outputs: vec![],
+            });
         }
         let mut args = metadata_args();
         if recursive {
@@ -1191,32 +1229,7 @@ impl NixCli {
         } else {
             self.run_catalog_command(root, &args, "derivation metadata")?
         };
-        let bloomery_nix::DerivationMetadata {
-            mut outputs,
-            dependencies,
-            unresolved_outputs,
-        } = bloomery_nix::parse_plan_metadata(&output)?;
-        if let Ok(resolved) = self.resolve_output_paths(root, &unresolved_outputs, budget) {
-            outputs.extend(resolved);
-        }
-        Ok((outputs, dependencies))
-    }
-
-    /// Nix omits `path` for fixed-output derivations in `nix derivation show`.
-    /// Resolve those paths in bounded store queries so cached outputs remain
-    /// measurable across large dependency closures.
-    fn resolve_output_paths(
-        &self,
-        root: &Path,
-        derivations: &[(String, usize)],
-        budget: Option<&PushBudget>,
-    ) -> Result<BTreeMap<String, Vec<String>>, String> {
-        let mut resolved = BTreeMap::new();
-        // nix-store lacks --stdin. Keep counts aligned with each query.
-        for batch in bloomery_nix::store_path_batches(derivations, |(drv, _)| drv) {
-            resolved.extend(self.query_outputs(root, batch, budget)?);
-        }
-        Ok(resolved)
+        bloomery_nix::parse_plan_metadata(&output)
     }
 
     fn query_outputs(

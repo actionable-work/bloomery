@@ -4,10 +4,12 @@
 //! dirty checkout, has no such lock, so its content is recorded in a private
 //! repository, copied to the store from there and locked by its hash.
 mod git;
+mod metadata;
 mod source;
 mod store;
 mod tree;
 
+pub use metadata::PlanCache;
 pub use source::Source;
 use store::prune_records;
 

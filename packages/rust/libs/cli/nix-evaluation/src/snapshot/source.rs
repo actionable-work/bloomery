@@ -2,6 +2,7 @@
 //! caches after the settings their entries depend on.
 use super::{Locked, Snapshot, locked, prune_records};
 use crate::{RecordCache, user_cache};
+use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -20,6 +21,7 @@ type Taken = Result<(Snapshot, Locked), String>;
 
 #[derive(Default)]
 struct State {
+    referrers: BTreeMap<String, String>,
     records: Option<Result<RecordCache, String>>,
     snapshot: Option<(PathBuf, Taken)>,
     notice: Option<String>,
@@ -50,14 +52,17 @@ impl Source {
     /// Keep this workspace's latest record, and with it every check derivation
     /// it names, out of garbage collection.
     pub fn keep(&self, nix: &OsStr, label: &str, shown: &[u8]) {
-        let Some((_, state)) = self.state() else {
+        let Some((_, mut state)) = self.state() else {
             return;
         };
         let Some((_, Ok((snapshot, _)))) = &state.snapshot else {
             return;
         };
-        if let Some(derivation) = record_path(shown) {
+        if let Some((derivation, inputs)) = record_paths(shown) {
             root(nix, snapshot, label, &derivation);
+            for input in inputs {
+                state.referrers.insert(input, derivation.clone());
+            }
         }
     }
 
@@ -84,10 +89,33 @@ impl Source {
             .collect()
     }
 
+    /// Keep direct metadata with the snapshot, separately for each system
+    /// and the settings used to read flake records.
+    pub fn plan_cache(&self, system: &str) -> super::PlanCache {
+        self.plan_scope(system).unwrap_or_default()
+    }
+
+    fn plan_scope(&self, system: &str) -> Option<super::PlanCache> {
+        let (_, state) = self.state()?;
+        let (snapshot, _) = state.snapshot.as_ref()?.1.as_ref().ok()?;
+        let settings = state.records.as_ref()?.as_ref().ok()?.key();
+        let workspace = super::fingerprint(snapshot.root.as_os_str().as_encoded_bytes());
+        let target = super::fingerprint(system.as_bytes());
+        Some(super::PlanCache {
+            path: Some(
+                snapshot
+                    .generation
+                    .join(format!("metadata-v1-{workspace}-{settings}-{target}")),
+            ),
+            referrers: state.referrers.clone(),
+        })
+    }
+
     /// Read the workspace again at the next evaluation.
     pub fn invalidate(&self) {
         if let Some((_, mut state)) = self.state() {
             state.snapshot = None;
+            state.referrers.clear();
         }
     }
 
@@ -134,11 +162,19 @@ fn root(nix: &OsStr, snapshot: &Snapshot, label: &str, target: &str) {
         .output();
 }
 
-fn record_path(shown: &[u8]) -> Option<String> {
+fn record_paths(shown: &[u8]) -> Option<(String, Vec<String>)> {
     let value: serde_json::Value = serde_json::from_slice(shown).ok()?;
     let derivations = value.get("derivations").unwrap_or(&value).as_object()?;
-    let name = derivations.keys().next()?;
-    Some(bloomery_nix::full_store_path(name))
+    let (name, record) = derivations.iter().next()?;
+    let inputs = record["inputs"]["srcs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| entry.as_str())
+        .map(bloomery_nix::full_store_path)
+        .filter(|path| bloomery_nix::valid_derivation_path(path) && Path::new(path).is_file())
+        .collect();
+    Some((bloomery_nix::full_store_path(name), inputs))
 }
 
 fn records(
