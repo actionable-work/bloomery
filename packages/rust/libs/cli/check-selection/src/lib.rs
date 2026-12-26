@@ -314,7 +314,12 @@ pub mod generated {
             )
         }
 
-        pub fn audit(&self, root: &Path, revision: Option<&str>) -> Audit {
+        pub fn audit(
+            &self,
+            root: &Path,
+            revision: Option<&str>,
+            review: Option<&LockReview>,
+        ) -> Audit {
             let mut audit = Audit {
                 growth: vec![],
                 failures: vec![],
@@ -356,7 +361,7 @@ pub mod generated {
                     audit.growth.push(growth(path, text.len(), old));
                 }
                 let checked = match path {
-                    "bloomery.lock" => check_lock(root, &text),
+                    "bloomery.lock" => LockReview::check(review, root, &text),
                     "Cargo.lock" => check_cargo(&text),
                     "flake.lock" => check_flake(&text),
                     _ => self.summary(path, &text),
@@ -460,11 +465,39 @@ pub mod generated {
         )
     }
 
-    fn check_lock(root: &Path, text: &str) -> Result<(), String> {
-        let cargo: Value = toml::from_str(
-            &fs::read_to_string(root.join("Cargo.lock")).map_err(|e| e.to_string())?,
-        )
-        .map_err(|e| e.to_string())?;
+    /// Hold both inputs for exact comparison at finalization, for this run only.
+    pub struct LockReview {
+        lock: String,
+        cargo: String,
+        result: Result<(), String>,
+    }
+
+    impl LockReview {
+        pub fn prepare(root: &Path) -> Option<Self> {
+            let lock = fs::read_to_string(root.join("bloomery.lock")).ok()?;
+            let cargo = fs::read_to_string(root.join("Cargo.lock")).ok()?;
+            let result = check_lock(&lock, &cargo);
+            Some(Self {
+                lock,
+                cargo,
+                result,
+            })
+        }
+
+        fn check(prepared: Option<&Self>, root: &Path, text: &str) -> Result<(), String> {
+            let cargo = fs::read_to_string(root.join("Cargo.lock")).map_err(|e| e.to_string())?;
+            if let Some(first) = prepared
+                && first.lock == text
+                && first.cargo == cargo
+            {
+                return first.result.clone();
+            }
+            check_lock(text, &cargo)
+        }
+    }
+
+    fn check_lock(text: &str, cargo: &str) -> Result<(), String> {
+        let cargo: Value = toml::from_str(cargo).map_err(|e| e.to_string())?;
         let packages = cargo["package"]
             .as_array()
             .ok_or("missing Cargo packages")?;
@@ -731,15 +764,52 @@ pub mod generated {
                 );
                 let canonical = bloomery_lockfile::compact_lock(&input, "").unwrap();
                 let text = std::str::from_utf8(&canonical).unwrap();
-                assert_eq!(check_lock(&root, text), Ok(()));
+                assert_eq!(LockReview::check(None, &root, text), Ok(()));
                 let padded = format!("{text}\n");
                 assert_eq!(decode(&padded), decode(text));
                 assert!(
-                    check_lock(&root, &padded)
+                    LockReview::check(None, &root, &padded)
                         .unwrap_err()
                         .contains("unexpected or redundant lock data, run bloomery sync")
                 );
             }
+            fs::remove_dir_all(root).unwrap();
+        }
+
+        #[test]
+        #[cfg_attr(any(), bloomery("CLI-CHECK-DECISION-023"))]
+        #[cfg_attr(any(), bloomery("CLI-CHECK-DECISION-024"))]
+        fn final_audit_reuses_only_the_same_pair_of_lock_files() {
+            let root = std::env::temp_dir().join(format!("lock-review-{}", std::process::id()));
+            fs::create_dir(&root).unwrap();
+            let cargo = "[[package]]\nname='demo'\nversion='1.0.0'\n";
+            let input = format!(
+                "version=7\ncargo-lock-hash='{}'\n[packages.'demo-1.0.0']\n",
+                "a".repeat(64)
+            );
+            let text =
+                String::from_utf8(bloomery_lockfile::compact_lock(&input, cargo).unwrap()).unwrap();
+            fs::write(root.join("Cargo.lock"), cargo).unwrap();
+            fs::write(root.join("bloomery.lock"), &text).unwrap();
+            assert_eq!(LockReview::check(None, &root, &text), Ok(()));
+            let mut prepared = LockReview::prepare(&root).unwrap();
+            assert_eq!(prepared.result, Ok(()));
+            prepared.result = Err("prepared".into());
+            assert_eq!(
+                LockReview::check(Some(&prepared), &root, &text),
+                Err("prepared".into())
+            );
+            let compare_cold = |input: &str, reason: &str| {
+                let error = LockReview::check(Some(&prepared), &root, input).unwrap_err();
+                assert!(error.contains(reason), "{error}");
+                assert_eq!(Err(error), LockReview::check(None, &root, input));
+            };
+            compare_cold(
+                &format!("{text}\n"),
+                "unexpected or redundant lock data, run bloomery sync",
+            );
+            fs::write(root.join("Cargo.lock"), cargo.replace("demo", "also")).unwrap();
+            compare_cold(&text, "stale package demo-1.0.0");
             fs::remove_dir_all(root).unwrap();
         }
 
@@ -778,7 +848,7 @@ pub mod generated {
                     "x".repeat(2000)
                 );
                 assert_eq!(
-                    check_lock(&root, &input).unwrap_err(),
+                    LockReview::check(None, &root, &input).unwrap_err(),
                     format!(
                         "{} bytes, bound 1600 bytes. entry header has {} bytes, limit 1024. Largest contributors: header {} B. Legacy lock version {version}, run bloomery sync",
                         input.len(),

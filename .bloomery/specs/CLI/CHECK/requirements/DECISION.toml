@@ -154,3 +154,17 @@ title = "Audit the current lock in one decode"
 manual = false
 design = "design/decisions.md#generated-file-sizes"
 ears = { type = "event", trigger = "checking a current Bloomery lock", system = "Bloomery", action = "decode the lock once, validate the model and require its canonical encoding to match the original bytes" }
+
+[[requirements]]
+id = "CLI-CHECK-DECISION-023"
+title = "Prepare the lock audit during a full check"
+manual = false
+design = "design/decisions.md#generated-file-sizes"
+ears = { type = "state", state = "a complete check has more than one job slot", system = "Bloomery", action = "schedule the Bloomery lock audit with other foreground work and reuse its result at finalization for unchanged inputs" }
+
+[[requirements]]
+id = "CLI-CHECK-DECISION-024"
+title = "Judge the final lock bytes"
+manual = false
+design = "design/decisions.md#generated-file-sizes"
+ears = { type = "unwanted_behavior", trigger = "the prepared audit is absent or either input differs at finalization", system = "Bloomery", action = "audit the current Bloomery and Cargo lock bytes without reusing a previous decision" }
