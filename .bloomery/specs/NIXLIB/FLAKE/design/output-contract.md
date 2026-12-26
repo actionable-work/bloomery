@@ -50,7 +50,10 @@ or has a source the scan cannot read. Known gap: macros from crates outside the
 workspace that expand to such code are not seen; `checks.alwaysCrateCheck` and
 the `alwaysCrateCheck` crate override always keep the check.
 The scans for macros and the clippy cfg judge each workspace crate once, however
-many crates depend on it. Package checks
+many crates depend on it. In members that declare a `testOnlyFileset`,
+exclude exactly those files from production scans for doctests, exported
+macros and the clippy cfg. Preserve the full tree for Cargo target discovery.
+Package checks
 `<bin>:bin` and `<crate>:lib` are included only when
 `checks.packages.enable` is enabled; it is also off by default. Enabling
 package checks reuses the release crate and binary derivations.

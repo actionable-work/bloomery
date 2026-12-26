@@ -208,3 +208,38 @@ title = "Script compile additions"
 manual = false
 design = "design/filesets.md#default-member-sources"
 ears = { type = "ubiquitous", system = "Bloomery", action = "add declared buildScript.extraSources to script compilation independently of library selection" }
+
+[[requirements]]
+id = "NIX-SOURCES-FILESETS-023"
+title = "Isolate declared test-only edits"
+manual = false
+design = "design/filesets.md#test-only-files-in-source-directories"
+ears = { type = "event", trigger = "a local member changes only files selected by testOnlyFileset", system = "the Nix workspace builder", action = "preserve production, script, documentation and downstream derivation identities" }
+
+[[requirements]]
+id = "NIX-SOURCES-FILESETS-024"
+title = "Keep complete test inputs"
+manual = false
+design = "design/filesets.md#test-only-files-in-source-directories"
+ears = { type = "event", trigger = "a member declares testOnlyFileset", system = "the Nix workspace builder", action = "include the selected files alongside default sources, integration tests and additive fixtures in tests and whole-target analysis" }
+
+[[requirements]]
+id = "NIX-SOURCES-FILESETS-025"
+title = "Keep default production selection"
+manual = false
+design = "design/filesets.md#test-only-files-in-source-directories"
+ears = { type = "event", trigger = "a member declares testOnlyFileset", system = "the Nix workspace builder", action = "preserve the default manifest projection and continue tracking unselected production inputs" }
+
+[[requirements]]
+id = "NIX-SOURCES-FILESETS-026"
+title = "Reject conflicting source policies"
+manual = false
+design = "design/filesets.md#test-only-files-in-source-directories"
+ears = { type = "unwanted_behavior", trigger = "testOnlyFileset is combined with src, fileset or a pinned source", system = "the Nix workspace builder", action = "reject the conflicting source selection during evaluation" }
+
+[[requirements]]
+id = "NIX-SOURCES-FILESETS-027"
+title = "Protect production entrypoints"
+manual = false
+design = "design/filesets.md#test-only-files-in-source-directories"
+ears = { type = "unwanted_behavior", trigger = "testOnlyFileset overlaps the member manifest, a production target entrypoint or a declared build script input", system = "the Nix workspace builder", action = "fail evaluation naming the conflicting path" }

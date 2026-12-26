@@ -91,6 +91,22 @@ and user test settings merge independently of the common settings and overlay
 only the test builder. The additive fileset unions with the common compilation
 selection; an explicit full `src` or `fileset` remains caller-owned.
 
+## Test-only files in source directories
+
+A local member can declare a crate-relative Nix `testOnlyFileset` when
+files under a production source directory belong exclusively to tests.
+Subtract these files from the default production tree before projecting
+the library, binaries and build script inputs. Keep the usual manifest
+projection, source layout, assets and nested-member exclusions. Include
+the declared files in the test and all-target trees alongside integration
+tests and `test.fileset` fixtures. Leave discovery on the original tree.
+
+The member author owns this declaration. Keep every file unless explicitly
+selected, regardless of its name or Rust attributes. Reject a declaration
+combined with `src`, `fileset` or a pinned tree. Reject overlap with
+`Cargo.toml`, any production Cargo target entrypoint or declared
+`buildScript.extraSources`. Name the conflicting input in the error.
+
 ## Assets and auxiliary trees
 
 Workspace `assets`, `static`, and `public` are independently materialized source

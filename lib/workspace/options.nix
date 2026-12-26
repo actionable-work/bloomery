@@ -114,6 +114,11 @@
         default = null;
         description = "Custom lib.fileset for this workspace crate.";
       };
+      testOnlyFileset = lib.mkOption {
+        type = types.nullOr types.raw;
+        default = null;
+        description = "Local member files to include in tests and all-target analysis and exclude from the default production sources.";
+      };
       src = lib.mkOption {
         type = types.nullOr (types.either types.path types.package);
         default = null;
