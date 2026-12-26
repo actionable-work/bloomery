@@ -28,6 +28,20 @@ on first use. Publish the total and anchor atomically on completion. Publish eac
 marginal as soon as its anchor is available. Resume only missing projections.
 Expire samples after 30 days without use, tracking reuse to daily precision. During expiry remove abandoned sample `.tmp` files older than the same
 retention interval. Skip active writers and tolerate concurrent removal.
+
+Repeated warm runs can share a completed expiry scan. Record a best-effort
+hint beside `evaluation/v1` with the directory modification time, scan
+time and next deadline. New entries and replacements change the directory.
+Refreshing an entry on read only advances its expiration. Never defer a
+scan past the oldest retained file's expiration or more than one day.
+Check the clock and directory again on each access. A missing, malformed
+or invalidated hint costs a fresh scan. Skip publication for incomplete
+scans, including an expired temporary file held by a writer. Hints do
+not contain measurements and never replace validation of selected samples.
+Check the age of each requested sample before reusing it. A timestamp
+restored in place can predate the last sweep without changing its directory.
+A stale sample is a miss even while the directory hint is current.
+
 Report corrupt published entries as operational
 errors. In enabled write mode --init-eval-costs forces fresh measurements
 and repairs malformed entries while preserving valid allowances. Use it after
