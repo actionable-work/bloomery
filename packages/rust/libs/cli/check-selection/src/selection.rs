@@ -210,12 +210,16 @@ fn static_check_ids(root: &Path) -> Result<Vec<String>, CheckError> {
             .map_err(|diagnostic| CheckError::operational(diagnostic.message))?;
     let layers = bloomery_model::layers::LayersConfig::from_raw(loaded.raw.as_ref())
         .map_err(|diagnostic| CheckError::operational(diagnostic.message))?;
+    let build_scripts =
+        bloomery_model::build_script_inputs::BuildScriptInputsConfig::from_raw(loaded.raw.as_ref())
+            .map_err(|diagnostic| CheckError::operational(diagnostic.message))?;
     if has_cargo {
         for (enabled, id) in [
             (clippy.enabled, "static:clippy-suppressions"),
             (unused.enabled, "static:unused-dependencies"),
             (blast_radius.enabled, "static:blast-radius"),
             (layers.enabled, "static:layer-boundaries"),
+            (build_scripts.enabled, "static:build-script-inputs"),
         ] {
             if enabled {
                 checks.push(id.to_owned());
@@ -276,6 +280,10 @@ pub fn missing_check_controls(
         ),
         ("checks.blastRadius.enable", "static:blast-radius"),
         ("checks.layers.enable", "static:layer-boundaries"),
+        (
+            "checks.buildScriptInputs.enable",
+            "static:build-script-inputs",
+        ),
     ];
     if specifications_available {
         controls.push(("checks.specifications.enable", "static:structure"));
@@ -291,6 +299,7 @@ pub fn missing_check_controls(
                 && *key != "checks.unusedDependencies.enable"
                 && *key != "checks.blastRadius.enable"
                 && *key != "checks.layers.enable"
+                && *key != "checks.buildScriptInputs.enable"
                 && *key != "checks.specifications.enable")
         })
         .filter(|(key, _)| {

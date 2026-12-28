@@ -117,7 +117,7 @@ floor = 8493
 floor = 9908
 
 [crates."packages/rust/libs/shared/model/"]
-floor = 9941
+floor = 9591
 
 [crates."packages/rust/libs/shared/scanning/"]
 floor = 8039

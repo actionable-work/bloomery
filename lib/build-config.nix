@@ -54,7 +54,7 @@
     ];
     flags = ["rustc" "test" "clippy" "doc" "doctest"];
     devShell = ["enable" "packages" "shellHook"];
-    checks = ["allowWorkspaceIFD" "allowIFD" "failureDetailsLimit" "failureDetailsLines" "failureDetailsBytes" "soak" "enable" "profile" "crates" "packages" "lockFreshness" "workspaceDependencies" "noDefaultFeatures" "yanked" "vulnerabilities" "licenses" "bans" "codeHealth" "specifications" "clippySuppressions" "slowTests" "testDuration" "evalCost" "unusedDependencies" "blastRadius" "layers"];
+    checks = ["allowWorkspaceIFD" "allowIFD" "failureDetailsLimit" "failureDetailsLines" "failureDetailsBytes" "soak" "enable" "profile" "crates" "packages" "lockFreshness" "workspaceDependencies" "noDefaultFeatures" "yanked" "vulnerabilities" "licenses" "bans" "codeHealth" "specifications" "clippySuppressions" "slowTests" "testDuration" "evalCost" "unusedDependencies" "blastRadius" "layers" "buildScriptInputs"];
     features = ["cratesIoIndex"];
   };
 
@@ -304,6 +304,19 @@
     then throw "bloomery: checks.layers.enable must be a boolean"
     else if !(isList deny)
     then throw "bloomery: checks.layers.deny must be a list of rule tables"
+    else config;
+
+  checkBuildScriptInputs = value: let
+    config = checkTable "checks.buildScriptInputs" ["enable" "deny" "allow"] value;
+    deny = config.deny or [];
+    allow = config.allow or {};
+  in
+    if (config ? enable && !builtins.isBool config.enable)
+    then throw "bloomery: checks.buildScriptInputs.enable must be a boolean"
+    else if !(isList deny) || !(builtins.all isString deny)
+    then throw "bloomery: checks.buildScriptInputs.deny must be a list of strings"
+    else if !(isAttrs allow)
+    then throw "bloomery: checks.buildScriptInputs.allow must be a table mapping crate names to lists"
     else config;
 
   checkBooleanEnable = name: config:
@@ -599,6 +612,7 @@
     checkedUnusedDependencies = lib.optionalAttrs (rawChecks ? unusedDependencies) {unusedDependencies = checkUnusedDependencies rawChecks.unusedDependencies;};
     checkedBlastRadius = lib.optionalAttrs (rawChecks ? blastRadius) {blastRadius = checkBlastRadius rawChecks.blastRadius;};
     checkedLayers = lib.optionalAttrs (rawChecks ? layers) {layers = checkLayers rawChecks.layers;};
+    checkedBuildScriptInputs = lib.optionalAttrs (rawChecks ? buildScriptInputs) {buildScriptInputs = checkBuildScriptInputs rawChecks.buildScriptInputs;};
     checkedIFD = let
       entries = rawChecks.allowIFD or {};
       nonblank = s: isString s && builtins.match "[[:space:]]*" s == null;
@@ -608,7 +622,7 @@
       else if isAttrs entries && builtins.all (name: nonblank name && nonblank entries.${name}) (attrNames entries)
       then entries
       else throw "bloomery: checks.allowIFD must map exact check attributes to nonblank reasons";
-    checks = builtins.deepSeq [checkedIFD checkedCrates checkedPackages checkedLockFreshness checkedWorkspaceDependencies checkedNoDefaultFeatures checkedVulnerabilities checkedBans checkedLicenses checkedHealth checkedSpecifications checkedEval checkedDuration checkedSlowTests checkedClippySuppressions checkedUnusedDependencies checkedBlastRadius checkedLayers] (
+    checks = builtins.deepSeq [checkedIFD checkedCrates checkedPackages checkedLockFreshness checkedWorkspaceDependencies checkedNoDefaultFeatures checkedVulnerabilities checkedBans checkedLicenses checkedHealth checkedSpecifications checkedEval checkedDuration checkedSlowTests checkedClippySuppressions checkedUnusedDependencies checkedBlastRadius checkedLayers checkedBuildScriptInputs] (
       builtins.removeAttrs rawChecks [
         "allowWorkspaceIFD"
         "allowIFD"
@@ -633,6 +647,7 @@
         "unusedDependencies"
         "blastRadius"
         "layers"
+        "buildScriptInputs"
       ]
       // (lib.optionalAttrs (checkedCrates ? enable) {crateCheck = checkedCrates.enable;})
       // (lib.optionalAttrs (checkedPackages ? enable) {includePackageChecks = checkedPackages.enable;})
