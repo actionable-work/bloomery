@@ -103,7 +103,7 @@ impl KeySpec {
 }
 
 /// Increment when the catalog changes.
-pub const CATALOG_VERSION: u32 = 29;
+pub const CATALOG_VERSION: u32 = 30;
 
 fn is_check_control(path: &[&str]) -> bool {
     matches!(
@@ -879,6 +879,10 @@ pub const CATALOG: &[CatalogEntry] = &[
         recommended: Some(DefaultValue::Integer(0)),
         documentation: "Maximum allowed reverse-dependency increase above the committed baseline.",
     },
+    recommended_check!(
+        "layers",
+        "Enable declarative layer-boundary dependency checks."
+    ),
     CatalogEntry {
         path: &["checks", "codeHealth", "baseline"],
         value_type: ValueType::Path,
@@ -1585,6 +1589,18 @@ fn collect_leaves<'a>(
             }
         }
         _ => {
+            if *path == ["checks", "layers", "deny"] {
+                let valid = value
+                    .as_array()
+                    .is_some_and(|a| a.iter().all(Value::is_table));
+                if !valid {
+                    diagnostics.push(Diagnostic::new(
+                        "ConfigurationError",
+                        "checks.layers.deny must be an array of tables",
+                    ));
+                }
+                return;
+            }
             let key = path.join(".");
             match resolve(path) {
                 Some(entry) => {

@@ -1,9 +1,12 @@
 //! Lockfile-based workspace dependency graph and blast-radius ratchet check.
 
+pub mod layers;
+
 use bloomery_glob::matches as glob_matches;
 use bloomery_lockfile::{BloomeryDependencyEdge, BloomeryLock, decode};
 use bloomery_model::Diagnostic;
 use bloomery_model::blast_radius::BlastRadiusConfig;
+use bloomery_model::layers::LayersConfig;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs;
 use std::path::Path;
@@ -15,6 +18,7 @@ pub const BLAST_RADIUS_ID: &str = "static:blast-radius";
 #[derive(Debug, Clone, Default)]
 pub struct GraphPolicies {
     pub blast_radius: Option<BlastRadiusConfig>,
+    pub layers: Option<LayersConfig>,
 }
 
 /// Check ID and deferred runner returned for a selected graph policy.
@@ -32,7 +36,14 @@ impl GraphPolicies {
             .contains(BLAST_RADIUS_ID)
             .then(|| BlastRadiusConfig::from_raw(raw))
             .transpose()?;
-        Ok(Self { blast_radius })
+        let layers = selected
+            .contains(layers::LAYERS_ID)
+            .then(|| LayersConfig::from_raw(raw))
+            .transpose()?;
+        Ok(Self {
+            blast_radius,
+            layers,
+        })
     }
 
     /// Return `(check_id, runner)` tasks for each selected graph policy.
@@ -42,6 +53,13 @@ impl GraphPolicies {
             out.push((
                 BLAST_RADIUS_ID,
                 Box::new(move || check_blast_radius(root, &policy))
+                    as Box<dyn FnOnce() -> Result<(), Vec<Diagnostic>> + Send + 'a>,
+            ));
+        }
+        if let Some(policy) = self.layers {
+            out.push((
+                layers::LAYERS_ID,
+                Box::new(move || layers::check_layer_boundaries(root, &policy))
                     as Box<dyn FnOnce() -> Result<(), Vec<Diagnostic>> + Send + 'a>,
             ));
         }
@@ -189,7 +207,11 @@ fn record_edge(
         .insert(from.to_owned());
 }
 
-fn reconstruct_path(from: &str, to: &str, parent: &BTreeMap<String, String>) -> Vec<String> {
+pub(crate) fn reconstruct_path(
+    from: &str,
+    to: &str,
+    parent: &BTreeMap<String, String>,
+) -> Vec<String> {
     let mut path = vec![to.to_owned()];
     let mut cursor = to;
     while cursor != from {
@@ -302,7 +324,7 @@ fn parse_crates_section(
     Ok(crates)
 }
 
-fn load_lock(root: &Path) -> Result<BloomeryLock, Diagnostic> {
+pub(crate) fn load_lock(root: &Path) -> Result<BloomeryLock, Diagnostic> {
     let lock_path = root.join("bloomery.lock");
     let lock_text = fs::read_to_string(&lock_path).map_err(|error| {
         Diagnostic::new(

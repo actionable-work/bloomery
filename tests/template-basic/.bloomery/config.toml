@@ -80,6 +80,9 @@ enable = true
 regressionPercent = 10
 thunks = 2000000
 
+[checks.layers]
+enable = true
+
 [checks.licenses]
 allow = []
 deny = []
@@ -137,6 +140,9 @@ unmaintained = "warn"
 unsound = "warn"
 
 [checks.workspaceDependencies]
+enable = true
+
+[checks.yanked]
 enable = true
 
 [devShell]
@@ -204,9 +210,6 @@ paths = ["packages/rust/**/*.rs"]
 
 [specs]
 dir = "specs"
-
-[checks.yanked]
-enable = true
 
 [sync]
 cooldownDays = 7

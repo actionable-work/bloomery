@@ -2,6 +2,7 @@ pub mod blast_radius;
 pub mod catalog;
 pub mod clippy;
 pub mod config;
+pub mod layers;
 pub mod slow_tests;
 pub use bloomery_schema::diagnostics;
 pub use bloomery_schema::{RequirementId, is_requirement_id, parse_requirement_id};

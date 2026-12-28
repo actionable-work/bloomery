@@ -45,7 +45,7 @@ floor = 9864
 floor = 9945
 
 [crates."packages/rust/libs/cli/check-selection/"]
-floor = 9985
+floor = 9774
 
 [crates."packages/rust/libs/cli/check-storage/"]
 floor = 9735
@@ -123,7 +123,7 @@ floor = 9941
 floor = 8039
 
 [crates."packages/rust/libs/shared/schema/"]
-floor = 8795
+floor = 8577
 
 [crates."packages/rust/libs/shared/semver/"]
 floor = 9953

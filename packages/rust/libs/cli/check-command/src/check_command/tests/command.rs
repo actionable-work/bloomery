@@ -166,6 +166,26 @@ fn clippy_suppression_check_scans_each_cargo_target_kind() {
 }
 
 #[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-LAYERS-001"))]
+fn layer_boundaries_check_is_independently_selectable() {
+    let config =
+        "[specs]\nenable = false\n\n[checks]\nenable = false\n\n[checks.layers]\nenable = true\n";
+    let (root, cache) = fixture_without_specs(true, config);
+    fs::write(
+        root.join("Cargo.toml"),
+        "[package]\nname = \"layers-fixture\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    )
+    .expect("manifest");
+    let backend = FakeNix::default();
+    let selectors = vec!["static:*".to_owned()];
+    let catalog = discover_for_selection(&root, &selectors, &[], &backend, never_canceled())
+        .expect("static-only catalog");
+    assert_eq!(catalog.ids, ["static:layer-boundaries"]);
+    let _ = fs::remove_dir_all(root);
+    let _ = fs::remove_dir_all(cache);
+}
+
+#[test]
 #[cfg_attr(any(), bloomery("CLI-CHECK-BLAST-001"))]
 fn blast_radius_check_is_independently_selectable() {
     let config = "[specs]\nenable = false\n\n[checks]\nenable = false\n\n[checks.blastRadius]\nenable = true\n";
