@@ -1,4 +1,5 @@
 pub mod blast_radius;
+pub mod build_script_inputs;
 pub mod catalog;
 pub mod clippy;
 pub mod config;

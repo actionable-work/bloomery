@@ -42,6 +42,10 @@ enable = true
 includeDevDependencies = false
 maxRegression = 0
 
+[checks.buildScriptInputs]
+deny = []
+enable = true
+
 [checks.clippySuppressions]
 allow = []
 enable = true

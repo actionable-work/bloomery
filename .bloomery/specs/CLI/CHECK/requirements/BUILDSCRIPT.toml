@@ -1,0 +1,29 @@
+group = "BUILDSCRIPT"
+
+[[requirements]]
+id = "CLI-CHECK-BUILDSCRIPT-001"
+title = "Build-script input check is independently selectable"
+manual = false
+design = "design/build-script-inputs.md#check-integration"
+ears = { type = "ubiquitous", system = "Bloomery", action = "include static:build-script-inputs in the catalog exactly when checks.buildScriptInputs.enable is true, independently of specs, Rust scanning, Nix checks, and selected systems" }
+
+[[requirements]]
+id = "CLI-CHECK-BUILDSCRIPT-002"
+title = "Deny list catches transitive build-script inputs"
+manual = false
+design = "design/build-script-inputs.md#policy-evaluation"
+ears = { type = "event", trigger = "a crate build.rs transitively depends on a crate matching checks.buildScriptInputs.deny", system = "static:build-script-inputs", action = "report BuildScriptInputViolation with the offending dependency chain" }
+
+[[requirements]]
+id = "CLI-CHECK-BUILDSCRIPT-003"
+title = "Allowlist rejects unlisted direct build dependencies"
+manual = false
+design = "design/build-script-inputs.md#policy-evaluation"
+ears = { type = "event", trigger = "a crate build.rs has a direct build dependency absent from its configured allowlist", system = "static:build-script-inputs", action = "report BuildScriptInputViolation naming the unlisted dependency" }
+
+[[requirements]]
+id = "CLI-CHECK-BUILDSCRIPT-004"
+title = "Allowlist permits listed direct build dependencies"
+manual = false
+design = "design/build-script-inputs.md#policy-evaluation"
+ears = { type = "state", state = "every direct build dependency of a crate matches its configured allowlist", system = "static:build-script-inputs", action = "accept that crate without reporting BuildScriptInputViolation" }

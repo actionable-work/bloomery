@@ -103,7 +103,7 @@ impl KeySpec {
 }
 
 /// Increment when the catalog changes.
-pub const CATALOG_VERSION: u32 = 30;
+pub const CATALOG_VERSION: u32 = 31;
 
 fn is_check_control(path: &[&str]) -> bool {
     matches!(
@@ -883,6 +883,16 @@ pub const CATALOG: &[CatalogEntry] = &[
         "layers",
         "Enable declarative layer-boundary dependency checks."
     ),
+    recommended_check!(
+        "buildScriptInputs",
+        "Enable build.rs input hygiene checks against bloomery.lock."
+    ),
+    CatalogEntry {
+        path: &["checks", "buildScriptInputs", "deny"],
+        value_type: ValueType::StringList,
+        recommended: Some(DefaultValue::StringList(&[])),
+        documentation: "Crate names or globs forbidden as direct or transitive build-script dependencies.",
+    },
     CatalogEntry {
         path: &["checks", "codeHealth", "baseline"],
         value_type: ValueType::Path,
@@ -1489,6 +1499,7 @@ pub const DYNAMIC_TABLES: &[&[&str]] = &[
     &["checks", "specifications", "crates", "<manifest>"],
     &["checks", "codeHealth", "crateExceptions", "<manifest>"],
     &["checks", "allowIFD"],
+    &["checks", "buildScriptInputs", "allow"],
     &["checks", "slowTests", "exceptions"],
     &["checks", "licenses", "overrides"],
     &["checks", "yanked", "exceptions", "<selector>"],

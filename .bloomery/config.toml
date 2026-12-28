@@ -46,6 +46,11 @@ enable = true # Enable the reverse-dependency blast-radius ratchet check.
 includeDevDependencies = false # Include dev-dependencies when counting reverse dependencies.
 maxRegression = 0 # Maximum allowed reverse-dependency increase above the committed baseline.
 
+[checks.buildScriptInputs]
+deny = [
+] # Crate names or globs forbidden as direct or transitive build-script dependencies.
+enable = true # Enable build.rs input hygiene checks against bloomery.lock.
+
 [checks.clippySuppressions]
 allow = []    # Exact Clippy lint names permitted in inline allow attributes.
 enable = true # Enable the inline Clippy suppression policy check.

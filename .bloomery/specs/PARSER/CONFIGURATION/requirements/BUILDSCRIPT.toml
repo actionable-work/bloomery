@@ -1,0 +1,22 @@
+group = "BUILDSCRIPT"
+
+[[requirements]]
+id = "PARSER-CONFIGURATION-BUILDSCRIPT-001"
+title = "Build-script input keys are catalogued"
+manual = false
+design = "design/build-script-inputs.md"
+ears = { type = "ubiquitous", system = "the configuration schema", action = "catalogue checks.buildScriptInputs.enable and checks.buildScriptInputs.deny with their types, documentation, and recommended defaults" }
+
+[[requirements]]
+id = "PARSER-CONFIGURATION-BUILDSCRIPT-002"
+title = "Build-script input policy defaults off"
+manual = false
+design = "design/build-script-inputs.md"
+ears = { type = "ubiquitous", system = "configuration loading", action = "default checks.buildScriptInputs.enable to false and deny and allow to empty collections" }
+
+[[requirements]]
+id = "PARSER-CONFIGURATION-BUILDSCRIPT-003"
+title = "Build-script input policy reads deny and allow"
+manual = false
+design = "design/build-script-inputs.md"
+ears = { type = "ubiquitous", system = "configuration loading", action = "parse checks.buildScriptInputs.deny and per-crate checks.buildScriptInputs.allow lists" }

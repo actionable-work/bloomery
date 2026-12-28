@@ -1,11 +1,13 @@
 //! Lockfile-based workspace dependency graph and blast-radius ratchet check.
 
+pub mod build_script_inputs;
 pub mod layers;
 
 use bloomery_glob::matches as glob_matches;
 use bloomery_lockfile::{BloomeryDependencyEdge, BloomeryLock, decode};
 use bloomery_model::Diagnostic;
 use bloomery_model::blast_radius::BlastRadiusConfig;
+use bloomery_model::build_script_inputs::BuildScriptInputsConfig;
 use bloomery_model::layers::LayersConfig;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs;
@@ -19,6 +21,7 @@ pub const BLAST_RADIUS_ID: &str = "static:blast-radius";
 pub struct GraphPolicies {
     pub blast_radius: Option<BlastRadiusConfig>,
     pub layers: Option<LayersConfig>,
+    pub build_script_inputs: Option<BuildScriptInputsConfig>,
 }
 
 /// Check ID and deferred runner returned for a selected graph policy.
@@ -40,9 +43,14 @@ impl GraphPolicies {
             .contains(layers::LAYERS_ID)
             .then(|| LayersConfig::from_raw(raw))
             .transpose()?;
+        let build_script_inputs = selected
+            .contains(build_script_inputs::BUILD_SCRIPT_INPUTS_ID)
+            .then(|| BuildScriptInputsConfig::from_raw(raw))
+            .transpose()?;
         Ok(Self {
             blast_radius,
             layers,
+            build_script_inputs,
         })
     }
 
@@ -60,6 +68,13 @@ impl GraphPolicies {
             out.push((
                 layers::LAYERS_ID,
                 Box::new(move || layers::check_layer_boundaries(root, &policy))
+                    as Box<dyn FnOnce() -> Result<(), Vec<Diagnostic>> + Send + 'a>,
+            ));
+        }
+        if let Some(policy) = self.build_script_inputs {
+            out.push((
+                build_script_inputs::BUILD_SCRIPT_INPUTS_ID,
+                Box::new(move || build_script_inputs::check_build_script_inputs(root, &policy))
                     as Box<dyn FnOnce() -> Result<(), Vec<Diagnostic>> + Send + 'a>,
             ));
         }
@@ -222,7 +237,7 @@ pub(crate) fn reconstruct_path(
     path
 }
 
-fn matches_any(name: &str, patterns: &[String]) -> bool {
+pub(crate) fn matches_any(name: &str, patterns: &[String]) -> bool {
     patterns
         .iter()
         .any(|pattern| pattern == name || glob_matches(pattern, name))
