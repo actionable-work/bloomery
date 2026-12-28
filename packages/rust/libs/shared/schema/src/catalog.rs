@@ -103,7 +103,7 @@ impl KeySpec {
 }
 
 /// Increment when the catalog changes.
-pub const CATALOG_VERSION: u32 = 28;
+pub const CATALOG_VERSION: u32 = 29;
 
 fn is_check_control(path: &[&str]) -> bool {
     matches!(
@@ -850,6 +850,34 @@ pub const CATALOG: &[CatalogEntry] = &[
         value_type: ValueType::StringList,
         recommended: Some(DefaultValue::StringList(&[])),
         documentation: "Dependency package names exempt from the unused dependency checks.",
+    },
+    recommended_check!(
+        "blastRadius",
+        "Enable the reverse-dependency blast-radius ratchet check."
+    ),
+    CatalogEntry {
+        path: &["checks", "blastRadius", "baseline"],
+        value_type: ValueType::Path,
+        recommended: Some(DefaultValue::String(".bloomery/blast-radius-summary.toml")),
+        documentation: "Repository-relative reviewed blast-radius baseline snapshot.",
+    },
+    CatalogEntry {
+        path: &["checks", "blastRadius", "crates"],
+        value_type: ValueType::StringList,
+        recommended: Some(DefaultValue::StringList(&[])),
+        documentation: "Optional workspace crate names or globs to track; empty tracks all workspace crates.",
+    },
+    CatalogEntry {
+        path: &["checks", "blastRadius", "includeDevDependencies"],
+        value_type: ValueType::Bool,
+        recommended: Some(DefaultValue::Bool(false)),
+        documentation: "Include dev-dependencies when counting reverse dependencies.",
+    },
+    CatalogEntry {
+        path: &["checks", "blastRadius", "maxRegression"],
+        value_type: ValueType::UnsignedUpTo(u32::MAX as u64),
+        recommended: Some(DefaultValue::Integer(0)),
+        documentation: "Maximum allowed reverse-dependency increase above the committed baseline.",
     },
     CatalogEntry {
         path: &["checks", "codeHealth", "baseline"],

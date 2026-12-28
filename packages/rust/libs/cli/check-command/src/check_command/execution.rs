@@ -933,13 +933,11 @@ struct StaticPolicies {
     slow: Option<(bloomery_model::slow_tests::SlowTests, Vec<String>)>,
     clippy: Option<bloomery_model::clippy::ClippySuppressionConfig>,
     unused_dependencies: Option<bloomery_model::unused_dependencies::UnusedDependencyConfig>,
+    graph: bloomery_check_graph::GraphPolicies,
 }
 
 impl StaticPolicies {
     fn load(root: &Path, selected: &BTreeSet<String>) -> Result<Self, CheckError> {
-        let clippy_selected = selected.contains(CLIPPY_SUPPRESSIONS_ID);
-        let unused_selected = selected.contains(UNUSED_DEPENDENCIES_ID);
-        let slow_selected = selected.contains(SLOW_TESTS_ID);
         let operational = |diagnostic: Diagnostic| CheckError::operational(diagnostic.message);
         let loaded = bloomery_model::config::load_with_raw(root).map_err(operational)?;
         let raw = loaded.raw.as_ref();
@@ -965,20 +963,23 @@ impl StaticPolicies {
             eval: bloomery_model::slow_tests::EvalPolicy::from_raw(raw),
             init_durations: false,
             duration: bloomery_model::slow_tests::DurationPolicy::from_raw(raw),
-            slow: slow_selected.then(|| {
+            slow: selected.contains(SLOW_TESTS_ID).then(|| {
                 (
                     bloomery_model::slow_tests::SlowTests::from_raw(raw),
                     loaded.config.scanners.playwright.paths,
                 )
             }),
-            clippy: clippy_selected
+            clippy: selected
+                .contains(CLIPPY_SUPPRESSIONS_ID)
                 .then(|| bloomery_model::clippy::ClippySuppressionConfig::from_raw(raw))
                 .transpose()
                 .map_err(operational)?,
-            unused_dependencies: unused_selected
+            unused_dependencies: selected
+                .contains(UNUSED_DEPENDENCIES_ID)
                 .then(|| bloomery_model::unused_dependencies::UnusedDependencyConfig::from_raw(raw))
                 .transpose()
                 .map_err(operational)?,
+            graph: bloomery_check_graph::GraphPolicies::load(raw, selected).map_err(operational)?,
         })
     }
 }
@@ -1047,6 +1048,9 @@ fn static_tasks<'a>(
                 &parsers.session(),
             )
         }));
+    }
+    for (id, run) in policies.graph.tasks(root) {
+        tasks.push(policy_task(id, run));
     }
     if selected.contains("static:structure") {
         tasks.push((

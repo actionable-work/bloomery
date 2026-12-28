@@ -1,3 +1,4 @@
+pub mod blast_radius;
 pub mod catalog;
 pub mod clippy;
 pub mod config;

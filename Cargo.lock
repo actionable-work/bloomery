@@ -246,6 +246,7 @@ dependencies = [
  "bloomery-check",
  "bloomery-check-catalog",
  "bloomery-check-eval",
+ "bloomery-check-graph",
  "bloomery-check-health",
  "bloomery-check-output",
  "bloomery-check-realization",
@@ -275,6 +276,16 @@ dependencies = [
  "bloomery-model",
  "serde_json",
  "sha2 0.10.9",
+]
+
+[[package]]
+name = "bloomery-check-graph"
+version = "0.1.0"
+dependencies = [
+ "bloomery-glob",
+ "bloomery-lockfile",
+ "bloomery-model",
+ "toml",
 ]
 
 [[package]]
