@@ -152,7 +152,7 @@ files share mutable state.
 Start at `checks` for suite selection. Inspect `checks.crates`,
 `checks.packages`, `checks.lockFreshness` and `checks.noDefaultFeatures`
 for build coverage. Review dependency findings under
-`checks.workspaceDependencies`, `checks.unusedDependencies`, `checks.blastRadius`, `checks.bans`,
+`checks.workspaceDependencies`, `checks.unusedDependencies`, `checks.blastRadius`, `checks.layers`, `checks.bans`,
 `checks.licenses` (including `checks.licenses.overrides`) and
 `checks.vulnerabilities` (including `checks.vulnerabilities.informational`).
 Inspect `workspace:yanked` and `checks.yanked` against the last sync snapshot. Run

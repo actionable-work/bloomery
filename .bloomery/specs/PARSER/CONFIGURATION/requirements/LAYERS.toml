@@ -1,0 +1,29 @@
+group = "LAYERS"
+
+[[requirements]]
+id = "PARSER-CONFIGURATION-LAYERS-001"
+title = "Layer-boundary enablement is catalogued"
+manual = false
+design = "design/layer-boundaries.md"
+ears = { type = "ubiquitous", system = "the configuration schema", action = "catalogue checks.layers.enable with its type, documentation, and recommended default" }
+
+[[requirements]]
+id = "PARSER-CONFIGURATION-LAYERS-002"
+title = "Layer-boundary policy defaults off"
+manual = false
+design = "design/layer-boundaries.md"
+ears = { type = "ubiquitous", system = "configuration loading", action = "default checks.layers.enable to false and checks.layers.deny to an empty list when omitted" }
+
+[[requirements]]
+id = "PARSER-CONFIGURATION-LAYERS-003"
+title = "Layer rules default to transitive normal and build edges"
+manual = false
+design = "design/layer-boundaries.md"
+ears = { type = "ubiquitous", system = "configuration loading", action = "default checks.layers.deny entries to transitive = true and kinds = [normal, build]" }
+
+[[requirements]]
+id = "PARSER-CONFIGURATION-LAYERS-004"
+title = "Invalid dependency kinds are rejected"
+manual = false
+design = "design/layer-boundaries.md"
+ears = { type = "unwanted_behavior", trigger = "a layer rule specifies an unrecognized dependency kind", system = "configuration loading", action = "reject the configuration with ConfigurationError" }

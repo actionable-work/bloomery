@@ -202,20 +202,25 @@ fn static_check_ids(root: &Path) -> Result<Vec<String>, CheckError> {
     }
     let clippy = bloomery_model::clippy::ClippySuppressionConfig::from_raw(loaded.raw.as_ref())
         .map_err(|diagnostic| CheckError::operational(diagnostic.message))?;
-    if has_cargo && clippy.enabled {
-        checks.push("static:clippy-suppressions".to_owned());
-    }
     let unused =
         bloomery_model::unused_dependencies::UnusedDependencyConfig::from_raw(loaded.raw.as_ref())
             .map_err(|diagnostic| CheckError::operational(diagnostic.message))?;
-    if has_cargo && unused.enabled {
-        checks.push("static:unused-dependencies".to_owned());
-    }
     let blast_radius =
         bloomery_model::blast_radius::BlastRadiusConfig::from_raw(loaded.raw.as_ref())
             .map_err(|diagnostic| CheckError::operational(diagnostic.message))?;
-    if has_cargo && blast_radius.enabled {
-        checks.push("static:blast-radius".to_owned());
+    let layers = bloomery_model::layers::LayersConfig::from_raw(loaded.raw.as_ref())
+        .map_err(|diagnostic| CheckError::operational(diagnostic.message))?;
+    if has_cargo {
+        for (enabled, id) in [
+            (clippy.enabled, "static:clippy-suppressions"),
+            (unused.enabled, "static:unused-dependencies"),
+            (blast_radius.enabled, "static:blast-radius"),
+            (layers.enabled, "static:layer-boundaries"),
+        ] {
+            if enabled {
+                checks.push(id.to_owned());
+            }
+        }
     }
     Ok(checks)
 }
@@ -270,6 +275,7 @@ pub fn missing_check_controls(
             "nix:unused-dependencies",
         ),
         ("checks.blastRadius.enable", "static:blast-radius"),
+        ("checks.layers.enable", "static:layer-boundaries"),
     ];
     if specifications_available {
         controls.push(("checks.specifications.enable", "static:structure"));
@@ -284,6 +290,7 @@ pub fn missing_check_controls(
                 && *key != "checks.clippySuppressions.enable"
                 && *key != "checks.unusedDependencies.enable"
                 && *key != "checks.blastRadius.enable"
+                && *key != "checks.layers.enable"
                 && *key != "checks.specifications.enable")
         })
         .filter(|(key, _)| {

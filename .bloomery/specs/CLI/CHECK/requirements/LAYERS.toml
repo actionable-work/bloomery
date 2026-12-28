@@ -1,0 +1,29 @@
+group = "LAYERS"
+
+[[requirements]]
+id = "CLI-CHECK-LAYERS-001"
+title = "Layer-boundary check is independently selectable"
+manual = false
+design = "design/layer-boundaries.md#check-integration"
+ears = { type = "ubiquitous", system = "Bloomery", action = "include static:layer-boundaries in the catalog exactly when checks.layers.enable is true, independently of specs, Rust scanning, Nix checks, and selected systems" }
+
+[[requirements]]
+id = "CLI-CHECK-LAYERS-002"
+title = "Transitive deny rules report offending paths"
+manual = false
+design = "design/layer-boundaries.md#rule-evaluation"
+ears = { type = "event", trigger = "a transitive path matches a checks.layers.deny rule", system = "static:layer-boundaries", action = "report LayerBoundaryViolation with the offending dependency chain and configured message" }
+
+[[requirements]]
+id = "CLI-CHECK-LAYERS-003"
+title = "Direct-only rules allow indirect paths"
+manual = false
+design = "design/layer-boundaries.md#rule-evaluation"
+ears = { type = "state", state = "transitive is false on a layer rule", system = "static:layer-boundaries", action = "report only direct edges matching from, to, and kinds" }
+
+[[requirements]]
+id = "CLI-CHECK-LAYERS-004"
+title = "Dependency kind filters control matching"
+manual = false
+design = "design/layer-boundaries.md#rule-evaluation"
+ears = { type = "ubiquitous", system = "static:layer-boundaries", action = "ignore dependency edges whose kind is absent from the rule kinds list" }

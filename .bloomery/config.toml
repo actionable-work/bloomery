@@ -85,6 +85,20 @@ enable = true
 regressionPercent = 10
 thunks = 2000000
 
+[checks.layers]
+enable = true # Enable declarative layer-boundary dependency checks.
+
+[[checks.layers.deny]]
+from = [
+  "bloomery-glob",
+  "bloomery-lockfile",
+  "bloomery-model",
+  "bloomery-schema",
+  "bloomery-semver",
+]
+message = "Foundation crates must not depend on CLI or check crates."
+to = ["bloomery-check-*", "bloomery-cli-*"]
+
 [checks.licenses]
 allow = [
   "Apache-2.0",
@@ -638,6 +652,9 @@ unsound = "warn"      # Outcome for unsoundness advisories.
 [checks.workspaceDependencies]
 enable = true # Validate workspace dependency declarations.
 
+[checks.yanked]
+enable = true
+
 [devShell]
 enable = true  # Generate the default development shell.
 packages = []  # Additional nixpkgs packages in the development shell.
@@ -788,9 +805,6 @@ paths = [
 
 [specs]
 dir = "specs" # Directory inside .bloomery/ that holds the specification tree.
-
-[checks.yanked]
-enable = true
 
 [sync]
 cooldownDays = 7
