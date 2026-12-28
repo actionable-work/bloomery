@@ -35,6 +35,13 @@ deny = []
 enable = true
 exceptions = []
 
+[checks.blastRadius]
+baseline = ".bloomery/blast-radius-summary.toml"
+crates = []
+enable = true
+includeDevDependencies = false
+maxRegression = 0
+
 [checks.clippySuppressions]
 allow = []
 enable = true

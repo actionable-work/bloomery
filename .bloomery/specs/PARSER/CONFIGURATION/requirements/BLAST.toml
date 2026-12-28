@@ -1,0 +1,15 @@
+group = "BLAST"
+
+[[requirements]]
+id = "PARSER-CONFIGURATION-BLAST-001"
+title = "Blast-radius policy is catalogued"
+manual = false
+design = "design/blast-radius.md"
+ears = { type = "ubiquitous", system = "the configuration schema", action = "catalogue checks.blastRadius keys with their types, documentation, and recommended defaults" }
+
+[[requirements]]
+id = "PARSER-CONFIGURATION-BLAST-002"
+title = "Blast-radius policy defaults are applied"
+manual = false
+design = "design/blast-radius.md"
+ears = { type = "ubiquitous", system = "configuration loading", action = "default checks.blastRadius.enable to false, baseline to .bloomery/blast-radius-summary.toml, crates to empty, includeDevDependencies to false, and maxRegression to 0" }

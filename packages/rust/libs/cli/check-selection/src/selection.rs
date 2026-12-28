@@ -211,6 +211,12 @@ fn static_check_ids(root: &Path) -> Result<Vec<String>, CheckError> {
     if has_cargo && unused.enabled {
         checks.push("static:unused-dependencies".to_owned());
     }
+    let blast_radius =
+        bloomery_model::blast_radius::BlastRadiusConfig::from_raw(loaded.raw.as_ref())
+            .map_err(|diagnostic| CheckError::operational(diagnostic.message))?;
+    if has_cargo && blast_radius.enabled {
+        checks.push("static:blast-radius".to_owned());
+    }
     Ok(checks)
 }
 
@@ -263,6 +269,7 @@ pub fn missing_check_controls(
             "checks.unusedDependencies.compiler",
             "nix:unused-dependencies",
         ),
+        ("checks.blastRadius.enable", "static:blast-radius"),
     ];
     if specifications_available {
         controls.push(("checks.specifications.enable", "static:structure"));
@@ -276,6 +283,7 @@ pub fn missing_check_controls(
                 && *key != "checks.codeHealth.enable"
                 && *key != "checks.clippySuppressions.enable"
                 && *key != "checks.unusedDependencies.enable"
+                && *key != "checks.blastRadius.enable"
                 && *key != "checks.specifications.enable")
         })
         .filter(|(key, _)| {

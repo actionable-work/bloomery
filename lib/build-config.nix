@@ -54,7 +54,7 @@
     ];
     flags = ["rustc" "test" "clippy" "doc" "doctest"];
     devShell = ["enable" "packages" "shellHook"];
-    checks = ["allowWorkspaceIFD" "allowIFD" "failureDetailsLimit" "failureDetailsLines" "failureDetailsBytes" "soak" "enable" "profile" "crates" "packages" "lockFreshness" "workspaceDependencies" "noDefaultFeatures" "yanked" "vulnerabilities" "licenses" "bans" "codeHealth" "specifications" "clippySuppressions" "slowTests" "testDuration" "evalCost" "unusedDependencies"];
+    checks = ["allowWorkspaceIFD" "allowIFD" "failureDetailsLimit" "failureDetailsLines" "failureDetailsBytes" "soak" "enable" "profile" "crates" "packages" "lockFreshness" "workspaceDependencies" "noDefaultFeatures" "yanked" "vulnerabilities" "licenses" "bans" "codeHealth" "specifications" "clippySuppressions" "slowTests" "testDuration" "evalCost" "unusedDependencies" "blastRadius"];
     features = ["cratesIoIndex"];
   };
 
@@ -275,6 +275,25 @@
     then throw "bloomery: checks.unusedDependencies.exceptions must contain Cargo package names"
     else if builtins.length exceptions != builtins.length (lib.unique exceptions)
     then throw "bloomery: checks.unusedDependencies.exceptions must not contain duplicate package names"
+    else config;
+
+  checkBlastRadius = value: let
+    config = checkTable "checks.blastRadius" ["enable" "baseline" "crates" "includeDevDependencies" "maxRegression"] value;
+    crates = config.crates or [];
+    nonblank = s: isString s && builtins.match "[[:space:]]*" s == null;
+  in
+    if (config ? enable && !builtins.isBool config.enable)
+    then throw "bloomery: checks.blastRadius.enable must be a boolean"
+    else if (config ? baseline && !(nonblank config.baseline))
+    then throw "bloomery: checks.blastRadius.baseline must be a non-empty path"
+    else if !(isList crates) || !(builtins.all nonblank crates)
+    then throw "bloomery: checks.blastRadius.crates must contain non-empty crate names or globs"
+    else if builtins.length crates != builtins.length (lib.unique crates)
+    then throw "bloomery: checks.blastRadius.crates must not contain duplicate entries"
+    else if (config ? includeDevDependencies && !builtins.isBool config.includeDevDependencies)
+    then throw "bloomery: checks.blastRadius.includeDevDependencies must be a boolean"
+    else if (config ? maxRegression && !(isInt config.maxRegression && config.maxRegression >= 0 && config.maxRegression <= 4294967295))
+    then throw "bloomery: checks.blastRadius.maxRegression must be an unsigned integer"
     else config;
 
   checkBooleanEnable = name: config:
@@ -568,6 +587,7 @@
     checkedSlowTests = checkSlowTests (rawChecks.slowTests or {});
     checkedClippySuppressions = lib.optionalAttrs (rawChecks ? clippySuppressions) {clippySuppressions = checkClippySuppressions rawChecks.clippySuppressions;};
     checkedUnusedDependencies = lib.optionalAttrs (rawChecks ? unusedDependencies) {unusedDependencies = checkUnusedDependencies rawChecks.unusedDependencies;};
+    checkedBlastRadius = lib.optionalAttrs (rawChecks ? blastRadius) {blastRadius = checkBlastRadius rawChecks.blastRadius;};
     checkedIFD = let
       entries = rawChecks.allowIFD or {};
       nonblank = s: isString s && builtins.match "[[:space:]]*" s == null;
@@ -577,7 +597,7 @@
       else if isAttrs entries && builtins.all (name: nonblank name && nonblank entries.${name}) (attrNames entries)
       then entries
       else throw "bloomery: checks.allowIFD must map exact check attributes to nonblank reasons";
-    checks = builtins.deepSeq [checkedIFD checkedCrates checkedPackages checkedLockFreshness checkedWorkspaceDependencies checkedNoDefaultFeatures checkedVulnerabilities checkedBans checkedLicenses checkedHealth checkedSpecifications checkedEval checkedDuration checkedSlowTests checkedClippySuppressions checkedUnusedDependencies] (
+    checks = builtins.deepSeq [checkedIFD checkedCrates checkedPackages checkedLockFreshness checkedWorkspaceDependencies checkedNoDefaultFeatures checkedVulnerabilities checkedBans checkedLicenses checkedHealth checkedSpecifications checkedEval checkedDuration checkedSlowTests checkedClippySuppressions checkedUnusedDependencies checkedBlastRadius] (
       builtins.removeAttrs rawChecks [
         "allowWorkspaceIFD"
         "allowIFD"
@@ -600,6 +620,7 @@
         "evalCost"
         "clippySuppressions"
         "unusedDependencies"
+        "blastRadius"
       ]
       // (lib.optionalAttrs (checkedCrates ? enable) {crateCheck = checkedCrates.enable;})
       // (lib.optionalAttrs (checkedPackages ? enable) {includePackageChecks = checkedPackages.enable;})

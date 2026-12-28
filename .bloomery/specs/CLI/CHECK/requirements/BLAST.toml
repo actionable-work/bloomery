@@ -1,0 +1,43 @@
+group = "BLAST"
+
+[[requirements]]
+id = "CLI-CHECK-BLAST-001"
+title = "Blast-radius check is independently selectable"
+manual = false
+design = "design/blast-radius.md#check-integration"
+ears = { type = "ubiquitous", system = "Bloomery", action = "include static:blast-radius in the catalog exactly when checks.blastRadius.enable is true, independently of specs, Rust scanning, Nix checks, and selected systems" }
+
+[[requirements]]
+id = "CLI-CHECK-BLAST-002"
+title = "Transitive reverse dependencies exclude dev edges by default"
+manual = false
+design = "design/blast-radius.md#baseline-policy"
+ears = { type = "ubiquitous", system = "static:blast-radius", action = "exclude dev-dependency edges unless checks.blastRadius.includeDevDependencies is true" }
+
+[[requirements]]
+id = "CLI-CHECK-BLAST-003"
+title = "Blast-radius regressions report an example path"
+manual = false
+design = "design/blast-radius.md#diagnostics"
+ears = { type = "event", trigger = "a tracked crate exceeds baseline plus maxRegression", system = "static:blast-radius", action = "report BlastRadiusRegression with an example shortest forward dependency path" }
+
+[[requirements]]
+id = "CLI-CHECK-BLAST-004"
+title = "Blast-radius baseline round-trips with end separator"
+manual = false
+design = "design/blast-radius.md#baseline-policy"
+ears = { type = "ubiquitous", system = "the blast-radius baseline format", action = "encode and parse schema_version = 1 TOML entries with a trailing # end comment" }
+
+[[requirements]]
+id = "CLI-CHECK-BLAST-005"
+title = "Missing and stale baseline entries are reported"
+manual = false
+design = "design/blast-radius.md#diagnostics"
+ears = { type = "ubiquitous", system = "static:blast-radius", action = "report BlastRadiusUnbaselined for untracked baseline gaps and BlastRadiusStaleEntry for unknown or out-of-scope baseline entries" }
+
+[[requirements]]
+id = "CLI-CHECK-BLAST-006"
+title = "Workspace crate keys match longest prefix first"
+manual = false
+design = "design/blast-radius.md#baseline-policy"
+ears = { type = "ubiquitous", system = "lockfile graph resolution", action = "match package keys longest-prefix-first against manifest-hashes so prefix-sharing crate names remain distinct" }

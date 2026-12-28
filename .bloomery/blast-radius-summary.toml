@@ -1,0 +1,168 @@
+schema_version = 1
+
+[crates."bloomery-build-command"]
+rdeps = 2
+
+[crates."bloomery-build-script"]
+rdeps = 0
+
+[crates."bloomery-cargo-metadata"]
+rdeps = 13
+
+[crates."bloomery-check"]
+rdeps = 11
+
+[crates."bloomery-check-catalog"]
+rdeps = 9
+
+[crates."bloomery-check-command"]
+rdeps = 3
+
+[crates."bloomery-check-eval"]
+rdeps = 4
+
+[crates."bloomery-check-graph"]
+rdeps = 4
+
+[crates."bloomery-check-health"]
+rdeps = 4
+
+[crates."bloomery-check-output"]
+rdeps = 6
+
+[crates."bloomery-check-realization"]
+rdeps = 4
+
+[crates."bloomery-check-retrieval"]
+rdeps = 4
+
+[crates."bloomery-check-scheduler"]
+rdeps = 15
+
+[crates."bloomery-check-selection"]
+rdeps = 7
+
+[crates."bloomery-check-storage"]
+rdeps = 10
+
+[crates."bloomery-check-support"]
+rdeps = 14
+
+[crates."bloomery-cli"]
+rdeps = 0
+
+[crates."bloomery-cli-app"]
+rdeps = 1
+
+[crates."bloomery-cli-output"]
+rdeps = 16
+
+[crates."bloomery-cli-parser"]
+rdeps = 2
+
+[crates."bloomery-cli-types"]
+rdeps = 24
+
+[crates."bloomery-config"]
+rdeps = 2
+
+[crates."bloomery-content"]
+rdeps = 3
+
+[crates."bloomery-daemon"]
+rdeps = 12
+
+[crates."bloomery-daemon-client"]
+rdeps = 10
+
+[crates."bloomery-daemon-config"]
+rdeps = 13
+
+[crates."bloomery-daemon-status"]
+rdeps = 2
+
+[crates."bloomery-dependency-policy"]
+rdeps = 0
+
+[crates."bloomery-disk"]
+rdeps = 2
+
+[crates."bloomery-docs"]
+rdeps = 0
+
+[crates."bloomery-docs-check"]
+rdeps = 0
+
+[crates."bloomery-docs-consistency"]
+rdeps = 1
+
+[crates."bloomery-docs-server"]
+rdeps = 1
+
+[crates."bloomery-glob"]
+rdeps = 19
+
+[crates."bloomery-init"]
+rdeps = 2
+
+[crates."bloomery-lockfile"]
+rdeps = 13
+
+[crates."bloomery-model"]
+rdeps = 30
+
+[crates."bloomery-nix"]
+rdeps = 18
+
+[crates."bloomery-nix-evaluation"]
+rdeps = 10
+
+[crates."bloomery-nix-progress"]
+rdeps = 10
+
+[crates."bloomery-releases"]
+rdeps = 4
+
+[crates."bloomery-review"]
+rdeps = 2
+
+[crates."bloomery-scanning"]
+rdeps = 13
+
+[crates."bloomery-schema"]
+rdeps = 31
+
+[crates."bloomery-semver"]
+rdeps = 6
+
+[crates."bloomery-spec"]
+rdeps = 2
+
+[crates."bloomery-sync"]
+rdeps = 3
+
+[crates."bloomery-test-macros"]
+rdeps = 0
+
+[crates."bloomery-test-runner"]
+rdeps = 0
+
+[crates."bloomery-test-syntax"]
+rdeps = 14
+
+[crates."bloomery-topcoat-bundler"]
+rdeps = 0
+
+[crates."bloomery-ui"]
+rdeps = 2
+
+[crates."bloomery-unused-analyzer"]
+rdeps = 0
+
+[crates."bloomery-unused-deps"]
+rdeps = 4
+
+[crates."bloomery-workspace"]
+rdeps = 17
+
+# end

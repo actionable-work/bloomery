@@ -38,6 +38,14 @@ deny = []       # Package selectors rejected by the package ban check.
 enable = true   # Check package allowlists, denylists, and exceptions.
 exceptions = [] # Package selectors exempt from package ban rules.
 
+[checks.blastRadius]
+baseline = ".bloomery/blast-radius-summary.toml" # Repository-relative reviewed blast-radius baseline snapshot.
+crates = [
+] # Optional workspace crate names or globs to track; empty tracks all workspace crates.
+enable = true # Enable the reverse-dependency blast-radius ratchet check.
+includeDevDependencies = false # Include dev-dependencies when counting reverse dependencies.
+maxRegression = 0 # Maximum allowed reverse-dependency increase above the committed baseline.
+
 [checks.clippySuppressions]
 allow = []    # Exact Clippy lint names permitted in inline allow attributes.
 enable = true # Enable the inline Clippy suppression policy check.
@@ -216,6 +224,9 @@ features = ["CLI/CHECK"] # Feature identifiers owned by this crate.
 features = ["CLI/CHECK"] # Feature identifiers owned by this crate.
 
 [checks.specifications.crates."packages/rust/libs/cli/check-eval/Cargo.toml"]
+features = ["CLI/CHECK"] # Feature identifiers owned by this crate.
+
+[checks.specifications.crates."packages/rust/libs/cli/check-graph/Cargo.toml"]
 features = ["CLI/CHECK"] # Feature identifiers owned by this crate.
 
 [checks.specifications.crates."packages/rust/libs/cli/check-health/Cargo.toml"]
