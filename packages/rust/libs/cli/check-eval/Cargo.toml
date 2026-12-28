@@ -1,0 +1,16 @@
+[dependencies]
+bloomery-check-catalog = { workspace = true }
+bloomery-check-storage = { workspace = true }
+bloomery-check-support = { workspace = true }
+bloomery-cli-types = { workspace = true }
+bloomery-model = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+
+[dev-dependencies]
+
+[package]
+edition = "2024"
+license.workspace = true
+name = "bloomery-check-eval"
+version = "0.1.0"

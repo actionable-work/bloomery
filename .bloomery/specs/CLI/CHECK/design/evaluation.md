@@ -21,11 +21,18 @@ Only --init-eval-costs adopts missing excesses. Preserve existing allowances. Ke
 
 Use the catalog's project additions including overrides. Treat plain flakes
 as project checks. Partition raw samples under the user cache at evaluation/v1
-by canonical workspace root, Nix version, system, projection and check or plan.
-Hash Nix sources, flake locks, .bloomery/config.toml, Cargo.lock, bloomery.lock
-and all workspace Cargo.toml files. Remove the old workspace evaluation-cache.json
-on first use. Publish the total and anchor atomically on completion. Publish each completed
-marginal as soon as its anchor is available. Resume only missing projections.
+by input digest, Nix version, system, projection and check or plan so identical
+checkouts at different paths share samples.
+Hash relative paths and contents of Nix sources, flake locks, .bloomery/config.toml,
+Cargo.lock, bloomery.lock and all workspace Cargo.toml files, skipping tool, cache
+and build output directories (.git, .jj, .direnv, .cache, .venv, __pycache__,
+.next, .turbo, node_modules, target, result, result-*). Remove the old workspace
+evaluation-cache.json on first use. Publish the total and anchor atomically on
+completion. Publish each completed marginal as soon as its anchor is available.
+When three or more uncached project checks are reviewed without forced
+initialization, probe groups against the minimum effective allowance of their
+members (reusing the Discovery plan total when it matches) and split only groups
+that exceed that ceiling. Resume only missing projections.
 Expire samples after 30 days without use, tracking reuse to daily precision. During expiry remove abandoned sample `.tmp` files older than the same
 retention interval. Skip active writers and tolerate concurrent removal.
 

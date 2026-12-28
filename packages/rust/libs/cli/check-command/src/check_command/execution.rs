@@ -22,7 +22,7 @@ use super::scheduler::{
 };
 use super::store;
 use bloomery_check::RustWorkers;
-use bloomery_check_health::evaluation::ReviewResult;
+use bloomery_check_eval::ReviewResult;
 use bloomery_check_health::health_report::{self, HealthOutcome};
 use bloomery_check_selection::generated::{
     Inventory, LockReview, prune_evaluation_decisions, read_evaluation_decisions,
@@ -1332,7 +1332,7 @@ fn review_evaluation(
     )?;
     let (mut decisions, repair) = read_evaluation_decisions(&path, force)?;
     let original = decisions.clone();
-    let failures = bloomery_check_health::evaluation::Review {
+    let failures = bloomery_check_eval::Review {
         root: prepared.store.root(),
         directory: &prepared.allocation.directory,
         cache: &cache,
@@ -1472,7 +1472,7 @@ fn execute_selected(
     let mut findings = if report && !plans.values().any(|plan| plan.derivation.is_some()) {
         Vec::new()
     } else {
-        bloomery_check_health::evaluation::reduce(
+        bloomery_check_eval::reduce(
             reduction.evaluation,
             prepared.policies.eval_mode,
             &mut budget_notices,

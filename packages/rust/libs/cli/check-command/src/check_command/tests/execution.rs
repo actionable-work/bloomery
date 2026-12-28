@@ -1497,6 +1497,41 @@ fn one_plan_starts_one_build_alongside_bounded_profiles() {
 }
 
 #[test]
+fn subset_pruning_skips_individual_checks_when_group_is_within_budget() {
+    let (root, cache) = fixture(true);
+    fs::write(
+        root.join(".bloomery/config.toml"),
+        "version = 4\nchecks.evalCost.enable = true\nchecks.evalCost.thunks = 1000\nchecks.evalCost.allocatedBytes = 1000\n",
+    )
+    .unwrap();
+    let backend = FakeNix {
+        names: (0..8).map(|i| format!("c{i}")).collect(),
+        ..Default::default()
+    };
+    let mut args = request();
+    args.eval_costs = Some(bloomery_cli_types::EvalCosts::Enforce);
+    args.jobs = Some(3);
+    args.selectors = vec!["nix:*".into()];
+    let (status, stdout, stderr) = invoke(args.clone(), &root, &cache, &backend, true);
+    assert_eq!(
+        status,
+        std::process::ExitCode::SUCCESS,
+        "{}{}",
+        String::from_utf8_lossy(&stdout),
+        String::from_utf8_lossy(&stderr)
+    );
+    // Discovery plan + anchor only: plan marginal (8 * 7 = 56) <= 1000 proves all 8 checks pass.
+    assert_eq!(backend.profiles.lock().unwrap().len(), 2);
+    // Second run hits cache for plan and anchor with zero profiles.
+    backend.profiles.lock().unwrap().clear();
+    let (status, _, _) = invoke(args, &root, &cache, &backend, true);
+    assert_eq!(status, std::process::ExitCode::SUCCESS);
+    assert_eq!(backend.profiles.lock().unwrap().len(), 0);
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(cache).unwrap();
+}
+
+#[test]
 #[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-018"))]
 #[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-019"))]
 #[cfg_attr(any(), bloomery("CLI-CHECK-EVAL-020"))]
@@ -1624,7 +1659,7 @@ fn evaluation_samples_follow_workspace_inputs_and_nix_version() {
         "Cargo.toml",
         "nested/Cargo.toml",
     ];
-    for dir in [&root, &other] {
+    for (index, dir) in [&root, &other].into_iter().enumerate() {
         fs::create_dir(dir.join("nested")).unwrap();
         for path in inputs {
             fs::write(
@@ -1637,7 +1672,7 @@ fn evaluation_samples_follow_workspace_inputs_and_nix_version() {
             )
             .unwrap();
         }
-        measure(dir, 3);
+        measure(dir, if index == 0 { 3 } else { 0 });
         measure(dir, 0);
     }
     let store = RunStore::open(&root, Some(&cache)).unwrap();

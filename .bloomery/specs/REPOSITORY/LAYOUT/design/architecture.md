@@ -30,6 +30,7 @@ packages/rust/
     │   ├── check-storage/      # run records, retained reports, and run loading
     │   ├── check-output/       # check rendering and JSON documents
     │   ├── check-retrieval/    # list, failures, and details over stored runs
+    │   ├── check-eval/         # evaluation cost profiling and group pruning
     │   ├── check-health/       # health policy, reports, and destinations
     │   ├── check-command/      # check command orchestration
     │   ├── build-command/      # production package materialization
