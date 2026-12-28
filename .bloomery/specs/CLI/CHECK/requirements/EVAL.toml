@@ -101,10 +101,10 @@ ears = { type = "ubiquitous", system = "bloomery check", action = "fill free slo
 
 [[requirements]]
 id = "CLI-CHECK-EVAL-018"
-title = "Isolate workspace measurements"
+title = "Share matching measurements across checkouts"
 manual = false
 design = "design/evaluation.md"
-ears = { type = "ubiquitous", system = "bloomery check", action = "reuse matching samples only within the same canonical workspace root under evaluation/v1 and remove its obsolete evaluation-cache.json on first use" }
+ears = { type = "ubiquitous", system = "bloomery check", action = "reuse matching samples under evaluation/v1 across checkout paths when inputs and Nix version match and remove obsolete evaluation-cache.json on first use" }
 
 [[requirements]]
 id = "CLI-CHECK-EVAL-019"

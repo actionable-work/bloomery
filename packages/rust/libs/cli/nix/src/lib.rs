@@ -76,10 +76,24 @@ pub fn visit_evaluation_inputs(
         let path = entry.path();
         let kind = entry.file_type()?;
         if kind.is_dir() {
-            if !matches!(
-                entry.file_name().to_str(),
-                Some(".git" | ".jj" | ".direnv" | "node_modules" | "target")
-            ) {
+            let name = entry.file_name();
+            let ignored = name.to_str().is_some_and(|name| {
+                matches!(
+                    name,
+                    ".git"
+                        | ".jj"
+                        | ".direnv"
+                        | ".cache"
+                        | ".venv"
+                        | "__pycache__"
+                        | ".next"
+                        | ".turbo"
+                        | "node_modules"
+                        | "target"
+                        | "result"
+                ) || name.starts_with("result-")
+            });
+            if !ignored {
                 visit_evaluation_inputs(&path, visit)?;
             }
         } else if (kind.is_file() || kind.is_symlink())
@@ -531,4 +545,56 @@ pub fn group_output_paths(
         offset += count;
     }
     Ok(resolved)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn visit_evaluation_inputs_skips_ignored_dirs() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "bloomery-eval-inputs-{}-{nanos}",
+            std::process::id()
+        ));
+        fs::create_dir_all(root.join(".bloomery")).unwrap();
+        fs::write(root.join(".bloomery/config.toml"), "").unwrap();
+        fs::write(root.join("flake.nix"), "{}").unwrap();
+        let ignored = [
+            ".git",
+            ".jj",
+            ".direnv",
+            ".cache",
+            ".venv",
+            "__pycache__",
+            ".next",
+            ".turbo",
+            "node_modules",
+            "target",
+            "result",
+            "result-bin",
+        ];
+        for dir in ignored {
+            let path = root.join(dir);
+            fs::create_dir_all(&path).unwrap();
+            fs::write(path.join("ignored.nix"), "{}").unwrap();
+        }
+        let mut seen = Vec::new();
+        visit_evaluation_inputs(&root, &mut |path| {
+            seen.push(
+                path.strip_prefix(&root)
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned(),
+            );
+            Ok(())
+        })
+        .unwrap();
+        fs::remove_dir_all(&root).unwrap();
+        assert_eq!(seen, vec![".bloomery/config.toml", "flake.nix"]);
+    }
 }

@@ -245,6 +245,7 @@ version = "0.1.0"
 dependencies = [
  "bloomery-check",
  "bloomery-check-catalog",
+ "bloomery-check-eval",
  "bloomery-check-health",
  "bloomery-check-output",
  "bloomery-check-realization",
@@ -261,6 +262,19 @@ dependencies = [
  "bloomery-workspace",
  "serde_json",
  "toml",
+]
+
+[[package]]
+name = "bloomery-check-eval"
+version = "0.1.0"
+dependencies = [
+ "bloomery-check-catalog",
+ "bloomery-check-storage",
+ "bloomery-check-support",
+ "bloomery-cli-types",
+ "bloomery-model",
+ "serde_json",
+ "sha2 0.10.9",
 ]
 
 [[package]]
