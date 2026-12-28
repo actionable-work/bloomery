@@ -191,7 +191,7 @@
       src = source;
       entry = "src/main.rs";
       defaultRustcFlags = [];
-      dependencies = [{bloomeryHasTopcoatAssets = true;}];
+      dependencies = [(prebuiltBin // {bloomeryHasTopcoatAssets = true;})];
       prebuilt = prebuiltBin;
       inherit assetsFrom;
     };
