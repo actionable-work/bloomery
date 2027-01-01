@@ -661,7 +661,7 @@ id = "NIXLIB-GRAPH-DERIVATIONS-071"
 title = "Separate integration programs by default"
 manual = false
 design = "design/derivations.md#shared-integration-program"
-ears = { type = "event", trigger = "a member omits test.singleProgram", system = "Bloomery", action = "produce the same derivation paths as explicit false" }
+ears = { type = "event", trigger = "a member omits test.singleProgram and the workspace has no threshold", system = "Bloomery", action = "produce the same derivation paths as explicit false" }
 
 [[requirements]]
 id = "NIXLIB-GRAPH-DERIVATIONS-072"
@@ -795,3 +795,52 @@ title = "Ordinary integration identifiers"
 manual = false
 design = "design/derivations.md#shared-integration-program"
 ears = { type = "event", trigger = "args denotes a field, method, definition or visible local binding unaffected by glob imports or macro input containing use", system = "Bloomery", action = "keep the target eligible when no other fallback applies" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-091"
+title = "Override test checks"
+manual = false
+design = "design/derivations.md#shared-integration-program"
+ears = { type = "event", trigger = "a caller applies overrideAttrs to a crate test check", system = "Bloomery", action = "provide one derivation with separate programs, original compiler steps, names and hooks" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-092"
+title = "Reproduce test checks"
+manual = false
+design = "design/derivations.md#shared-integration-program"
+ears = { type = "event", trigger = "a test is replayed or hunted", system = "Bloomery", action = "retain the selected mode and all combined compilation inputs" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-093"
+title = "Combine threshold"
+manual = false
+design = "design/derivations.md#shared-integration-program"
+ears = { type = "event", trigger = "checks.tests.combineFrom is set", system = "Bloomery", action = "combine from that many visible integration files and preserve ordinary derivation paths below it or for unreadable sources" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-094"
+title = "Member program policy"
+manual = false
+design = "design/derivations.md#shared-integration-program"
+ears = { type = "event", trigger = "a member specifies test.singleProgram", system = "Bloomery", action = "prefer its boolean, positive file threshold or verify mode over workspace settings" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-095"
+title = "Workspace verification"
+manual = false
+design = "design/derivations.md#shared-integration-program"
+ears = { type = "event", trigger = "checks.tests.verify is enabled", system = "Bloomery", action = "verify every crate selected by the workspace threshold unless overridden" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-096"
+title = "Independent test listing"
+manual = false
+design = "design/derivations.md#shared-integration-program"
+ears = { type = "event", trigger = "a plain unconditional test is absent from the combined listing", system = "Bloomery", action = "report the omission and compile its file separately" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-097"
+title = "Integration identity"
+manual = false
+design = "design/derivations.md#shared-integration-program"
+ears = { type = "event", trigger = "the file count crosses the combination threshold", system = "Bloomery", action = "preserve check names, test names and duration keys" }

@@ -11,9 +11,9 @@
   testOverrideOptionModule = {
     options = {
       singleProgram = lib.mkOption {
-        type = types.nullOr (types.either types.bool (types.enum ["verify"]));
+        type = types.nullOr (types.oneOf [types.bool types.ints.positive (types.enum ["verify"])]);
         default = null;
-        description = "Compile compatible integration files together and run each in its own process. Use verify to compare with separate programs (default false).";
+        description = "Compile compatible integration files together and run each in its own process. Use a positive file threshold or verify to compare with separate programs. Overrides workspace settings.";
       };
       parallelIntegrationTests = lib.mkOption {
         type = types.nullOr types.bool;
@@ -474,6 +474,16 @@
 
       # ── Checks & CI ──────────────────────────────────────────────────────────
       checks = {
+        tests.combineFrom = lib.mkOption {
+          type = types.nullOr types.ints.positive;
+          default = null;
+          description = "Combine integration tests from this many files per crate.";
+        };
+        tests.verify = lib.mkOption {
+          type = types.bool;
+          default = false;
+          description = "Compare workspace-selected combined programs with separate programs.";
+        };
         soak = lib.mkOption {
           type = types.ints.unsigned;
           default = 0;

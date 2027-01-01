@@ -43,6 +43,8 @@
   scriptProfile ? "debug",
   override ? {},
   soak ? 0,
+  tests ? {},
+  evalSrc ? src,
   defaultRustcFlags ? [],
   edition ? null,
   isProcMacro ? null,
@@ -102,16 +104,11 @@
     else if builtins.isBool value
     then value
     else throw "bloomery: ${pname} test.parallelIntegrationTests must be a boolean";
-  singleProgram = let
-    value = override.test.singleProgram or null;
-  in
-    if value == null || value == false
-    then ""
-    else if value == true
-    then " --single-program"
-    else if value == "verify"
-    then " --verify-single-program"
-    else throw "bloomery: ${pname} test.singleProgram must be a boolean or \"verify\"";
+  singleProgram = import ./single-program.nix {inherit lib;} {
+    inherit pname tests;
+    src = evalSrc;
+    member = override.test.singleProgram or null;
+  };
   mode =
     if parallel
     then "parallel"
@@ -123,14 +120,21 @@
     else if builtins.isInt timeout && timeout > 0
     then timeout
     else throw "bloomery: ${pname} test.timeoutSeconds must be a positive integer";
+  # External wrappers depend on the original compile hooks and _test_* files.
+  mkTest = attrs:
+    (stdenv.mkDerivation (attrs singleProgram))
+    // {
+      overrideAttrs = (stdenv.mkDerivation (attrs "")).overrideAttrs;
+    };
 in
-  stdenv.mkDerivation (finalAttrs: let
+  mkTest (flag: finalAttrs: let
     runner =
       if finalAttrs ? BLOOMERY_SCHEDULE
       then tools.seededRunner
       else tools.bloomery-test-runner;
   in
     {
+      passthru.replay = attrs: finalAttrs.finalPackage.overrideAttrs attrs;
       passthru.hunt = seed: finalAttrs.finalPackage.overrideAttrs {BLOOMERY_SCHEDULE = "hunt:${toString seed}";};
       name = "${pname}-${version}-test";
       inherit pname version src crateDrv;
@@ -240,7 +244,7 @@ in
           if [ -f "$file" ]; then tests+=("$file"); fi
         done
         ${script.environment}${runner}/bin/bloomery-test-runner \
-          ${toString timeoutSeconds} ${mode}${singleProgram} \
+          ${toString timeoutSeconds} ${mode}${flag} \
           "''${tests[@]}" -- "$EDITION_FLAG" -L dependency=_deps \
           "''${EXTERN_FLAGS[@]}" "''${BUILD_SCRIPT_FLAGS[@]}" "''${EXTRA_LINK_FLAGS[@]}" \
           ${lib.escapeShellArgs (script.featureFlags ++ extraRustcFlags ++ compilerFlags.target)}

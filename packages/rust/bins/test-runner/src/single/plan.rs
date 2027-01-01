@@ -2,6 +2,7 @@ use crate::integration_name;
 use proc_macro2::TokenStream;
 mod bindings;
 mod inspect;
+mod plain;
 use bindings::Args;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -50,6 +51,7 @@ type Reason = &'static str;
 
 pub(super) struct File {
     pub path: String,
+    pub expected: Vec<String>,
     source: String,
     helpers: Helpers,
 }
@@ -266,6 +268,8 @@ impl File {
         if file.attrs.iter().any(|attr| literal(attr, "doc").is_none()) {
             return Err("inner attribute");
         }
+        let mut expected = Vec::new();
+        plain::collect(&file.items, name, &mut expected);
         let mut helpers = Helpers::new();
         // Replace declarations from right to left, preserving original span offsets.
         for item in file.items.into_iter().rev() {
@@ -293,6 +297,7 @@ impl File {
         }
         Ok(Self {
             path: path.to_owned(),
+            expected,
             source,
             helpers,
         })

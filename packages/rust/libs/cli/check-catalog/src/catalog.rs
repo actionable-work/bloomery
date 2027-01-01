@@ -566,12 +566,14 @@ pub use bloomery_nix_evaluation::confirmation_expression;
 pub use bloomery_nix_evaluation::hunt_expression;
 #[test]
 #[cfg_attr(any(), bloomery("CLI-CHECK-DURATION-059"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DURATION-041"))]
 fn confirmation_inputs_are_unique() {
     let first = confirmation_expression("demo:test", "integration:one", "r1");
     assert_ne!(
         first,
         confirmation_expression("demo:test", "integration:one", "r2")
     );
+    assert!(first.contains("check.replay or check.overrideAttrs"));
     assert!(first.contains("allowSubstitutes = false"));
     assert!(first.contains("integration:one"));
 }

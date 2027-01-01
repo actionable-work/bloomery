@@ -4,7 +4,7 @@ mod output;
 mod plan;
 
 use crate::{Run, process};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::io::{self, Write};
 use std::process::Command;
@@ -50,6 +50,18 @@ impl Program {
             };
             filters.push(test);
             program.total += 1;
+        }
+        for (name, file) in &plan.files {
+            let listed: BTreeSet<_> = program.listed[name].iter().collect();
+            if let Some(missing) = file.expected.iter().find(|test| !listed.contains(test)) {
+                writeln!(
+                    out,
+                    "Own test program for {}: missing combined test {missing}",
+                    file.path
+                )?;
+                // Its remaining tests still contribute to libtest's filtered count.
+                program.listed.remove(name);
+            }
         }
         Ok(program)
     }

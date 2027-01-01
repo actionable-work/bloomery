@@ -6,6 +6,12 @@ fn overrides_show_how_to_check_the_test_boundary() {
     let guide = get_page("overrides").unwrap().markdown;
     for example in [
         "tests/common/mod.rs",
+        "[checks.tests]",
+        "combineFrom = 4",
+        "verify = true",
+        "test.singleProgram = 4;",
+        "test.singleProgram = false;",
+        "overrideAttrs",
         r#"test.singleProgram = "verify";"#,
         "test.singleProgram = true;",
         "module_path!()",

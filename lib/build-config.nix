@@ -54,7 +54,7 @@
     ];
     flags = ["rustc" "test" "clippy" "doc" "doctest"];
     devShell = ["enable" "packages" "shellHook"];
-    checks = ["allowWorkspaceIFD" "allowIFD" "failureDetailsLimit" "failureDetailsLines" "failureDetailsBytes" "soak" "enable" "profile" "crates" "packages" "lockFreshness" "workspaceDependencies" "noDefaultFeatures" "yanked" "vulnerabilities" "licenses" "bans" "codeHealth" "specifications" "clippySuppressions" "slowTests" "testDuration" "evalCost" "unusedDependencies" "blastRadius" "layers" "buildScriptInputs"];
+    checks = ["allowWorkspaceIFD" "allowIFD" "failureDetailsLimit" "failureDetailsLines" "failureDetailsBytes" "soak" "tests" "enable" "profile" "crates" "packages" "lockFreshness" "workspaceDependencies" "noDefaultFeatures" "yanked" "vulnerabilities" "licenses" "bans" "codeHealth" "specifications" "clippySuppressions" "slowTests" "testDuration" "evalCost" "unusedDependencies" "blastRadius" "layers" "buildScriptInputs"];
     features = ["cratesIoIndex"];
   };
 
@@ -586,6 +586,14 @@
     flags = checkTable "build.flags" allowedKeys.flags (build.flags or {});
     devShell = checkTable "devShell" allowedKeys.devShell (config.devShell or {});
     rawChecks = checkCheckProfile (checkTable "checks" allowedKeys.checks (config.checks or {}));
+    checkedTests = let
+      tests = checkTable "checks.tests" ["combineFrom" "verify"] (rawChecks.tests or {});
+    in
+      if tests ? combineFrom && !(isInt tests.combineFrom && tests.combineFrom > 0)
+      then throw "bloomery: checks.tests.combineFrom must be a positive integer"
+      else if tests ? verify && !builtins.isBool tests.verify
+      then throw "bloomery: checks.tests.verify must be a boolean"
+      else tests;
     checkedCrates = checkEnableTable "checks.crates" (rawChecks.crates or {});
     checkedPackages = checkEnableTable "checks.packages" (rawChecks.packages or {});
     checkedLockFreshness = checkEnableTable "checks.lockFreshness" (rawChecks.lockFreshness or {});
@@ -622,7 +630,7 @@
       else if isAttrs entries && builtins.all (name: nonblank name && nonblank entries.${name}) (attrNames entries)
       then entries
       else throw "bloomery: checks.allowIFD must map exact check attributes to nonblank reasons";
-    checks = builtins.deepSeq [checkedIFD checkedCrates checkedPackages checkedLockFreshness checkedWorkspaceDependencies checkedNoDefaultFeatures checkedVulnerabilities checkedBans checkedLicenses checkedHealth checkedSpecifications checkedEval checkedDuration checkedSlowTests checkedClippySuppressions checkedUnusedDependencies checkedBlastRadius checkedLayers checkedBuildScriptInputs] (
+    checks = builtins.deepSeq [checkedIFD checkedTests checkedCrates checkedPackages checkedLockFreshness checkedWorkspaceDependencies checkedNoDefaultFeatures checkedVulnerabilities checkedBans checkedLicenses checkedHealth checkedSpecifications checkedEval checkedDuration checkedSlowTests checkedClippySuppressions checkedUnusedDependencies checkedBlastRadius checkedLayers checkedBuildScriptInputs] (
       builtins.removeAttrs rawChecks [
         "allowWorkspaceIFD"
         "allowIFD"

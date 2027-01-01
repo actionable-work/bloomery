@@ -31,6 +31,8 @@ fn main() -> io::Result<ExitCode> {
     let mut out = io::stdout().lock();
 
     let replay = env::var("BLOOMERY_REPLAY").ok();
+    // Replay the original shared program, including helper collisions and fallbacks.
+    let replay_inputs = (combine && replay.is_some()).then(|| files.clone());
     if let Some(selector) = &replay {
         files.retain(|file| selector == &format!("integration:{}", integration_name(file)));
     }
@@ -53,8 +55,9 @@ fn main() -> io::Result<ExitCode> {
         writeln!(out, "Compiling integration test {name} from {file}...")?;
     }
     let jobs = if parallel { cores } else { 1 };
-    let program = if combine {
-        single::build(&mut out, &files, &flags, limit)?
+    let program = if combine && !files.is_empty() {
+        let inputs = replay_inputs.as_deref().unwrap_or(&files);
+        single::build(&mut out, inputs, &flags, limit)?
     } else {
         single::Program::default()
     };

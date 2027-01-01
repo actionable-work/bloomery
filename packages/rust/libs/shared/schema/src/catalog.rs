@@ -111,6 +111,7 @@ fn is_check_control(path: &[&str]) -> bool {
         ["checks", "enable"]
             | ["checks", _, "enable"]
             | ["checks", "unusedDependencies", "compiler"]
+            | ["checks", "tests", "verify"]
     )
 }
 
@@ -807,6 +808,18 @@ pub const CATALOG: &[CatalogEntry] = &[
         documentation: "Maximum bytes per expanded failure (default 65536).",
     },
     recommended_check!("slowTests", "Fail on long literal waits in tests."),
+    CatalogEntry {
+        path: &["checks", "tests", "combineFrom"],
+        value_type: ValueType::PositiveInteger,
+        recommended: None,
+        documentation: "Combine eligible integration tests from this many files per crate (off when omitted).",
+    },
+    CatalogEntry {
+        path: &["checks", "tests", "verify"],
+        value_type: ValueType::Bool,
+        recommended: None,
+        documentation: "Compare combined tests selected by combineFrom with separate programs (default false).",
+    },
     CatalogEntry {
         path: &["checks", "soak"],
         value_type: ValueType::UnsignedUpTo(i64::MAX as u64),

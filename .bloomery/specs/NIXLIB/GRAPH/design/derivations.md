@@ -213,7 +213,17 @@ filtered counts. Preserve the existing deadlines, ordering and records.
 Code that requires stable `module_path!` or tracing targets leaves the
 option disabled.
 
-Accept booleans and the string `"verify"`. Reject other non-null settings.
+Accept booleans, positive file thresholds and the string `"verify"`.
+Member settings take precedence over `checks.tests.combineFrom` (off by
+default) and `checks.tests.verify`. Count visible `tests/*.rs` and
+`tests/*/main.rs` in the evaluated test source. Preserve ordinary derivation
+paths below the threshold and for unreadable counts. Keep check names,
+test names and duration keys stable across the threshold.
+Give overrideAttrs one derivation with separate programs and ordinary
+compiler steps, names and hooks. Replay and hunt retain the selected mode
+and combined compilation inputs. Replay executes only the selected target.
+Compare plain unconditional test names from source with the combined
+listing. Report missing names and compile affected files separately.
 In verify mode build and run separate references for combined targets.
 Report skipped targets. Compare original listings, totals and identifiable
 statuses in each pass. Match exact filters to the listing. Require a complete

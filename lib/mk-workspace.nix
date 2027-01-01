@@ -1262,7 +1262,8 @@ in
         in {
           name = mkCheckName wpkg.name "test";
           value = builderTest {
-            inherit (cfg.checks) soak;
+            inherit (cfg.checks) soak tests;
+            evalSrc = testMemberSourceInfo.${wpkg.name}.evalSrc;
             features = crates.${wpkg.id}.bloomeryFeatures;
             pkg = wpkg;
             src = cratePath;

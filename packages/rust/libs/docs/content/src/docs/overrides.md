@@ -101,6 +101,27 @@ Rust integration binaries can run concurrently. If an external resource must be 
 
 ## Compile integration tests together
 
+Combining is off by default. To verify every crate with at least four
+integration files, add this table to `.bloomery/config.toml` and run
+`bloomery check`.
+
+```toml
+[checks.tests]
+combineFrom = 4
+verify = true
+```
+
+Remove `verify` after comparison to run only the selected programs. Remove
+`combineFrom` to turn off workspace combining. Bloomery counts visible
+`tests/*.rs` and `tests/*/main.rs` in each crate's selected test source.
+A threshold has no effect if that source is unavailable during evaluation.
+
+A crate's `test.singleProgram` takes precedence over both settings. Use
+`test.singleProgram = 4;` for a local threshold or `test.singleProgram = false;`
+to opt out. Check names, test names and duration keys stay the same.
+Calling `overrideAttrs` on a crate test check always gives the wrapper
+separate programs with the usual compile hooks and `_test_*` names.
+
 Before enabling this for a crate, set `test.singleProgram = "verify";` in its
 `overrides.nix` and run the crate's test check once. This runs eligible tests
 twice, comparing names and statuses with separate programs. A missing, extra
@@ -110,13 +131,15 @@ against the selected tests and their results.
 
 For a crate with many integration files that import the same helpers, add
 `{ test.singleProgram = true; }` to the member's `overrides.nix`, or set
-`overrides.my-crate.test.singleProgram = true;` in the workspace. The default
-is `false`. Bloomery compiles compatible files together and shares modules
+`overrides.my-crate.test.singleProgram = true;` in the workspace.
+Bloomery compiles compatible files together and shares modules
 such as `tests/common/mod.rs`. Each file still runs in a fresh process with
 its own timeout, test names and results, including during soak and hunt runs.
 
 Bloomery logs a file and reason when it needs a separate program, for example
 when a file has crate-level attributes or uses `crate::` outside shared helpers.
+If the combined listing omits a plain unconditional `#[test]`, Bloomery
+reports the missing name and compiles that file separately.
 If the shared build fails, Bloomery retries the original files individually
 so compiler errors identify the affected target.
 
