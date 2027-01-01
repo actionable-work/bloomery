@@ -33,6 +33,7 @@ bloomery-daemon = { default-features = false, path = "packages/rust/libs/cli/dae
 bloomery-daemon-client = { default-features = false, path = "packages/rust/libs/cli/daemon-client" }
 bloomery-daemon-config = { default-features = false, path = "packages/rust/libs/cli/daemon-config" }
 bloomery-daemon-status = { default-features = false, path = "packages/rust/libs/cli/daemon-status" }
+bloomery-diagnostics = { default-features = false, path = "packages/rust/libs/shared/diagnostics" }
 bloomery-disk = { default-features = false, path = "packages/rust/libs/cli/disk" }
 bloomery-docs-consistency = { default-features = false, path = "packages/rust/libs/docs/consistency" }
 bloomery-docs-server = { default-features = false, path = "packages/rust/libs/docs/docs-server" }

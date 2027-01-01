@@ -1,7 +1,7 @@
 //! Configuration schema, specification policies, and portable diagnostics.
 
 pub mod catalog;
-pub mod diagnostics;
+pub use bloomery_diagnostics as diagnostics;
 pub mod requirement_id;
 pub mod specifications;
 
