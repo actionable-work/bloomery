@@ -11,7 +11,7 @@ pub(crate) fn trace(
     root: &Path,
     ids: &[String],
 ) -> Result<SpecOutcome, SpecError> {
-    let output = bloomery_scanning::scan_all(context).map_err(SpecError::from_diagnostics)?;
+    let output = bloomery_evidence::scan_all(context).map_err(SpecError::from_diagnostics)?;
     let mut by_id: BTreeMap<String, Vec<&Evidence>> = BTreeMap::new();
     for item in &output.evidence {
         by_id.entry(item.id.clone()).or_default().push(item);
@@ -52,7 +52,7 @@ pub(crate) fn trace(
 }
 
 pub(crate) fn candidates(context: &Context, root: &Path) -> Result<SpecOutcome, SpecError> {
-    let output = bloomery_scanning::scan_all(context).map_err(SpecError::from_diagnostics)?;
+    let output = bloomery_evidence::scan_all(context).map_err(SpecError::from_diagnostics)?;
     let mut candidates = output
         .tests
         .iter()

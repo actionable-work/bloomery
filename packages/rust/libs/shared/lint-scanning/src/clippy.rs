@@ -1,7 +1,7 @@
 use crate::AnalysisSession;
 use crate::analysis::ParsedRustFile;
 use crate::module_tree::prepare_facts;
-use bloomery_model::{Diagnostic, sort_diagnostics};
+use bloomery_diagnostics::{Diagnostic, sort_diagnostics};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use syn::spanned::Spanned;

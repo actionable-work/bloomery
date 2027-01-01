@@ -35,7 +35,8 @@ in
       "check_command/tests.rs"
       "check_command/tests/execution.rs"
     ]}
-    ${verify ../../packages/rust/libs/shared/scanning ["tree_tests.rs"]}
+    ${verify ../../packages/rust/libs/shared/evidence ["tree_tests.rs" "wait_tests.rs"]}
+    ${verify ../../packages/rust/libs/shared/lint-scanning ["tree_tests.rs"]}
     ${verify ../../packages/rust/libs/shared/unused-deps ["tests.rs"]}
     touch "$out"
   ''

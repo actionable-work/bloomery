@@ -1,5 +1,4 @@
 [dependencies]
-bloomery-check = { workspace = true }
 bloomery-check-catalog = { workspace = true }
 bloomery-check-output = { workspace = true }
 bloomery-check-selection = { workspace = true }
@@ -8,7 +7,10 @@ bloomery-check-support = { workspace = true }
 bloomery-cli-output = { workspace = true }
 bloomery-cli-types = { workspace = true }
 bloomery-config-model = { workspace = true }
+bloomery-health-metrics = { workspace = true }
+bloomery-health-scoring = { workspace = true }
 bloomery-policy-model = { workspace = true }
+bloomery-slow-check = { workspace = true }
 bloomery-test-model = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }

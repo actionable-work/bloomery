@@ -14,8 +14,10 @@ use bloomery_cargo_metadata::{
     CargoDiscovery, Dependency, DependencyKind, LIBRARY_KINDS, Metadata, Package,
 };
 use bloomery_diagnostics::{Diagnostic, sort_diagnostics};
-use bloomery_scanning::{
-    AnalysisPlan, AnalysisSession, ModuleSourceError, ParsedRustFile, prepare_facts,
+use bloomery_test_syntax::{
+    AnalysisPlan, AnalysisSession,
+    analysis::ParsedRustFile,
+    module_tree::{ModuleSourceError, prepare_facts},
 };
 use references::References;
 use std::collections::{BTreeMap, BTreeSet};

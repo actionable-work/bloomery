@@ -2,8 +2,8 @@ use super::{
     Binding, BindingResolution, Coverage, Location, RequirementRecord, StageState, StaticReport,
     TestRecord, add_findings,
 };
+use bloomery_evidence::ScanOutput;
 use bloomery_model::{Context, SourceLocation};
-use bloomery_scanning::ScanOutput;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) fn requirements(context: &Context) -> Vec<RequirementRecord> {

@@ -200,6 +200,38 @@ from = ["bloomery-config-model", "bloomery-policy-model"]
 message = "Configuration loading must not pull in resolved specification records or test facts."
 to = ["bloomery-model", "bloomery-spec-model", "bloomery-test-model"]
 
+[[checks.layers.deny]]
+from = ["bloomery-evidence", "bloomery-spec", "bloomery-traceability"]
+message = "Evidence discovery and traceability must stay independent of health and lint implementations."
+to = [
+  "bloomery-clippy-check",
+  "bloomery-health-metrics",
+  "bloomery-health-scoring",
+  "bloomery-lint-scanning",
+  "bloomery-slow-check",
+]
+
+[[checks.layers.deny]]
+from = [
+  "bloomery-check-health",
+  "bloomery-health-metrics",
+  "bloomery-health-scoring",
+  "bloomery-lint-scanning",
+  "bloomery-unused-deps",
+]
+message = "Independent source analysis must not depend on traceability or aggregate scanner crates."
+to = [
+  "bloomery-check",
+  "bloomery-evidence",
+  "bloomery-scanning",
+  "bloomery-traceability",
+]
+
+[[checks.layers.deny]]
+from = ["bloomery-unused-deps"]
+message = "Unused-dependency checks share syntax ingestion without other analysis implementations."
+to = ["bloomery-health-*", "bloomery-lint-scanning"]
+
 [checks.licenses]
 allow = [
   "Apache-2.0",
@@ -480,6 +512,9 @@ features = [
   "PARSER/WORKSPACE",
 ] # Feature identifiers owned by this crate.
 
+[checks.specifications.crates."packages/rust/libs/shared/clippy-check/Cargo.toml"]
+features = ["CLI/CHECK"] # Feature identifiers owned by this crate.
+
 [checks.specifications.crates."packages/rust/libs/shared/command-paths/Cargo.toml"]
 features = ["CLI/INTERFACE"] # Feature identifiers owned by this crate.
 
@@ -492,11 +527,23 @@ features = ["CLI/INTERFACE"] # Feature identifiers owned by this crate.
 [checks.specifications.crates."packages/rust/libs/shared/eval-cost/Cargo.toml"]
 features = ["CLI/CHECK"] # Feature identifiers owned by this crate.
 
+[checks.specifications.crates."packages/rust/libs/shared/evidence/Cargo.toml"]
+features = ["PARSER/SCANNING"] # Feature identifiers owned by this crate.
+
 [checks.specifications.crates."packages/rust/libs/shared/glob/Cargo.toml"]
 features = [
   "CLI/CHECK",
   "PARSER/WORKSPACE",
 ] # Feature identifiers owned by this crate.
+
+[checks.specifications.crates."packages/rust/libs/shared/health-metrics/Cargo.toml"]
+features = ["PARSER/SCANNING"] # Feature identifiers owned by this crate.
+
+[checks.specifications.crates."packages/rust/libs/shared/health-scoring/Cargo.toml"]
+features = ["CLI/CHECK"] # Feature identifiers owned by this crate.
+
+[checks.specifications.crates."packages/rust/libs/shared/lint-scanning/Cargo.toml"]
+features = ["CLI/CHECK"] # Feature identifiers owned by this crate.
 
 [checks.specifications.crates."packages/rust/libs/shared/model/Cargo.toml"]
 features = [
@@ -522,6 +569,9 @@ features = [
 [checks.specifications.crates."packages/rust/libs/shared/semver/Cargo.toml"]
 features = ["CLI/SYNC", "NIXLIB/GRAPH"]
 
+[checks.specifications.crates."packages/rust/libs/shared/slow-check/Cargo.toml"]
+features = ["CLI/CHECK"] # Feature identifiers owned by this crate.
+
 [checks.specifications.crates."packages/rust/libs/shared/source-model/Cargo.toml"]
 features = ["CLI/CHECK"] # Feature identifiers owned by this crate.
 
@@ -546,6 +596,12 @@ features = ["PARSER/SCANNING"] # Feature identifiers owned by this crate.
 
 [checks.specifications.crates."packages/rust/libs/shared/test-syntax/Cargo.toml"]
 features = ["CLI/CHECK", "PARSER/SCANNING"]
+
+[checks.specifications.crates."packages/rust/libs/shared/traceability/Cargo.toml"]
+features = [
+  "CLI/CHECK",
+  "PARSER/WORKSPACE",
+] # Feature identifiers owned by this crate.
 
 [checks.specifications.crates."packages/rust/libs/shared/unused-deps/Cargo.toml"]
 features = ["CLI/CHECK"] # Feature identifiers owned by this crate.
@@ -636,7 +692,7 @@ reason = "One default build invocation verifies discovery, host selection, reali
 [checks.specifications.testExceptions.extracts_static_references_with_locations_without_running_tests]
 maxRequirements = 6                                                                                                              # Requirement ID limit for matching validating sites.
 name = "extracts_static_references_with_locations_without_running_tests"                                                         # Exact test name restricted by this breadth exception.
-path = "packages/rust/libs/shared/scanning/src/lib.rs"                                                                           # Repository-relative path glob for this test breadth exception.
+path = "packages/rust/libs/shared/evidence/src/lib.rs"                                                                           # Repository-relative path glob for this test breadth exception.
 reason = "One cross-language fixture verifies literal extraction and source locations while proving that no source is executed." # Reason for this specification policy exception or ownership.
 
 [checks.specifications.testExceptions.first_write_health_run_initializes_a_missing_baseline_without_failure]
@@ -756,7 +812,7 @@ reason = "One scaffold verifies the server, UI, assets and project substitution 
 [checks.specifications.testExceptions.source_health_resolves_modules_and_measures_callable_bodies]
 maxRequirements = 12                                                                                          # Requirement ID limit for matching validating sites.
 name = "source_health_resolves_modules_and_measures_callable_bodies"                                          # Exact test name restricted by this breadth exception.
-path = "packages/rust/libs/shared/scanning/src/health.rs"                                                     # Repository-relative path glob for this test breadth exception.
+path = "packages/rust/libs/shared/health-metrics/src/lib.rs"                                                  # Repository-relative path glob for this test breadth exception.
 reason = "One cross-module AST fixture validates source selection and the correlated callable metric report." # Reason for this specification policy exception or ownership.
 
 [checks.specifications.testExceptions.source_isolation_workspace]

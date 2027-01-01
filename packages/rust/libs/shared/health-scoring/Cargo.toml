@@ -1,0 +1,9 @@
+[dependencies]
+bloomery-health-metrics = { workspace = true }
+bloomery-policy-model = { workspace = true }
+
+[package]
+edition = "2024"
+license.workspace = true
+name = "bloomery-health-scoring"
+version = "0.1.0"

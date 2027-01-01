@@ -1,0 +1,19 @@
+[dependencies]
+bloomery-model = { workspace = true }
+bloomery-test-syntax = { workspace = true }
+bloomery-workspace = { workspace = true }
+oxc_allocator = { workspace = true }
+oxc_ast = { workspace = true }
+oxc_parser = { workspace = true }
+oxc_span = { workspace = true }
+syn = { workspace = true }
+
+[dev-dependencies]
+bloomery-health-metrics = { workspace = true }
+bloomery-lint-scanning = { workspace = true }
+
+[package]
+edition = "2024"
+license.workspace = true
+name = "bloomery-evidence"
+version = "0.1.0"

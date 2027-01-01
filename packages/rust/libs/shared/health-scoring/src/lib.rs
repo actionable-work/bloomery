@@ -1,7 +1,7 @@
 //! Deterministic score arithmetic and policy evaluation for code health.
 
-use bloomery_model::health::HealthConfig;
-use bloomery_scanning::{HealthCrateMetrics, HealthMetrics};
+use bloomery_health_metrics::{HealthCrateMetrics, HealthMetrics};
+use bloomery_policy_model::health::HealthConfig;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Penalties {
@@ -214,9 +214,9 @@ fn excess(value: usize, limit: usize) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::{policy_gates, score_crate, workspace_score};
-    use bloomery_model::health::HealthConfig;
-    use bloomery_scanning::HealthToken;
-    use bloomery_scanning::{HealthCallable, HealthCrateMetrics};
+    use bloomery_health_metrics::HealthToken;
+    use bloomery_health_metrics::{HealthCallable, HealthCrateMetrics};
+    use bloomery_policy_model::health::HealthConfig;
 
     fn crate_metrics(manifest: &str, sloc: usize, complexities: &[usize]) -> HealthCrateMetrics {
         let callables = complexities
@@ -339,7 +339,7 @@ mod tests {
     #[cfg_attr(any(), bloomery("CLI-CHECK-HEALTH-040"))]
     fn configured_weights_control_the_crate_size_deduction() {
         let mut policy = HealthConfig::default();
-        policy.weights = bloomery_model::health::HealthWeights {
+        policy.weights = bloomery_policy_model::health::HealthWeights {
             complexity: 4_000,
             size: 0,
             nesting: 0,
@@ -380,7 +380,7 @@ mod tests {
     fn crate_exceptions_change_hard_gates_for_only_the_matching_manifest() {
         use std::collections::BTreeMap;
 
-        use bloomery_model::health::HealthLimitOverrides;
+        use bloomery_policy_model::health::HealthLimitOverrides;
 
         let mut policy = HealthConfig {
             min_crate_score: 0,

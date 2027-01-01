@@ -1,8 +1,8 @@
 [dependencies]
-bloomery-check = { workspace = true }
 bloomery-cli-types = { workspace = true }
+bloomery-evidence = { workspace = true }
 bloomery-model = { workspace = true }
-bloomery-scanning = { workspace = true }
+bloomery-traceability = { workspace = true }
 bloomery-workspace = { workspace = true }
 serde = { workspace = true }
 toml_edit = { workspace = true }

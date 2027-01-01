@@ -2,8 +2,8 @@ use super::{
     CargoTestRecord, ConditionRecord, ConditionState, Location, RustCfg, StageState, StaticReport,
     cfg,
 };
+use bloomery_evidence::RustModule;
 use bloomery_model::Diagnostic;
-use bloomery_scanning::RustModule;
 use bloomery_workspace::source::{SourceTree, TreeIndex, resolve_relative_path};
 use serde::Serialize;
 use std::{collections::BTreeSet, path::Path};

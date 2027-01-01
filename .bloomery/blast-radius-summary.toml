@@ -1,7 +1,7 @@
 schema_version = 1
 
 [crates."bloomery-analysis-cache"]
-rdeps = 15
+rdeps = 17
 
 [crates."bloomery-build-command"]
 rdeps = 2
@@ -10,10 +10,10 @@ rdeps = 2
 rdeps = 0
 
 [crates."bloomery-cargo-metadata"]
-rdeps = 8
+rdeps = 9
 
 [crates."bloomery-check"]
-rdeps = 6
+rdeps = 4
 
 [crates."bloomery-check-catalog"]
 rdeps = 9
@@ -84,6 +84,9 @@ rdeps = 2
 [crates."bloomery-cli-types"]
 rdeps = 21
 
+[crates."bloomery-clippy-check"]
+rdeps = 5
+
 [crates."bloomery-command-paths"]
 rdeps = 24
 
@@ -91,7 +94,7 @@ rdeps = 24
 rdeps = 2
 
 [crates."bloomery-config-model"]
-rdeps = 22
+rdeps = 24
 
 [crates."bloomery-content"]
 rdeps = 3
@@ -118,7 +121,7 @@ rdeps = 13
 rdeps = 0
 
 [crates."bloomery-diagnostics"]
-rdeps = 33
+rdeps = 40
 
 [crates."bloomery-disk"]
 rdeps = 2
@@ -138,23 +141,35 @@ rdeps = 1
 [crates."bloomery-eval-cost"]
 rdeps = 15
 
+[crates."bloomery-evidence"]
+rdeps = 8
+
 [crates."bloomery-glob"]
-rdeps = 17
+rdeps = 19
+
+[crates."bloomery-health-metrics"]
+rdeps = 8
+
+[crates."bloomery-health-scoring"]
+rdeps = 6
 
 [crates."bloomery-init"]
 rdeps = 2
+
+[crates."bloomery-lint-scanning"]
+rdeps = 9
 
 [crates."bloomery-lockfile"]
 rdeps = 13
 
 [crates."bloomery-model"]
-rdeps = 13
+rdeps = 15
 
 [crates."bloomery-nix"]
 rdeps = 13
 
 [crates."bloomery-nix-cutoff"]
-rdeps = 12
+rdeps = 13
 
 [crates."bloomery-nix-evaluation"]
 rdeps = 10
@@ -163,7 +178,7 @@ rdeps = 10
 rdeps = 10
 
 [crates."bloomery-policy-model"]
-rdeps = 24
+rdeps = 29
 
 [crates."bloomery-releases"]
 rdeps = 4
@@ -172,12 +187,15 @@ rdeps = 4
 rdeps = 2
 
 [crates."bloomery-scanning"]
-rdeps = 8
+rdeps = 5
 
 [crates."bloomery-schema"]
-rdeps = 26
+rdeps = 31
 
 [crates."bloomery-semver"]
+rdeps = 6
+
+[crates."bloomery-slow-check"]
 rdeps = 6
 
 [crates."bloomery-source-model"]
@@ -187,7 +205,7 @@ rdeps = 14
 rdeps = 2
 
 [crates."bloomery-spec-model"]
-rdeps = 14
+rdeps = 16
 
 [crates."bloomery-summary"]
 rdeps = 11
@@ -205,16 +223,19 @@ rdeps = 15
 rdeps = 0
 
 [crates."bloomery-test-model"]
-rdeps = 15
+rdeps = 22
 
 [crates."bloomery-test-runner"]
 rdeps = 0
 
 [crates."bloomery-test-syntax"]
-rdeps = 9
+rdeps = 16
 
 [crates."bloomery-topcoat-bundler"]
 rdeps = 0
+
+[crates."bloomery-traceability"]
+rdeps = 6
 
 [crates."bloomery-ui"]
 rdeps = 2
@@ -226,6 +247,6 @@ rdeps = 0
 rdeps = 4
 
 [crates."bloomery-workspace"]
-rdeps = 12
+rdeps = 14
 
 # end

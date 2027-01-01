@@ -26,7 +26,7 @@ use std::process::ExitCode;
 pub type CheckContext<'a> = HealthContext<'a, dyn NixBackend + 'a>;
 
 pub type PreparedHealthSources = (
-    Option<Result<Vec<bloomery_check::HealthSourceCrate>, String>>,
+    Option<Result<Vec<bloomery_health_metrics::HealthSourceCrate>, String>>,
     Option<String>,
 );
 
@@ -299,7 +299,7 @@ fn validate_report_freshness(
 fn current_health_sources(
     context: &CheckContext<'_>,
     run: &str,
-) -> Result<Vec<bloomery_check::HealthSourceCrate>, UpdateFailure> {
+) -> Result<Vec<bloomery_health_metrics::HealthSourceCrate>, UpdateFailure> {
     let system = context
         .backend
         .host_system(context.root)
@@ -417,7 +417,7 @@ fn read_health_report(directory: &Path) -> Result<Value, String> {
 fn current_input_digest(
     root: &Path,
     report: &Value,
-    sources: &[bloomery_check::HealthSourceCrate],
+    sources: &[bloomery_health_metrics::HealthSourceCrate],
     policy: &Value,
 ) -> Result<String, String> {
     let mut digest = HealthInputDigest::discovery(policy, sources, |path| {

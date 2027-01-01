@@ -226,13 +226,12 @@ name = "bloomery-check"
 version = "0.1.0"
 dependencies = [
  "bloomery-cargo-metadata",
- "bloomery-glob",
- "bloomery-model",
+ "bloomery-clippy-check",
+ "bloomery-health-scoring",
  "bloomery-nix-cutoff",
  "bloomery-scanning",
- "bloomery-workspace",
- "serde",
- "serde_json",
+ "bloomery-slow-check",
+ "bloomery-traceability",
 ]
 
 [[package]]
@@ -321,7 +320,6 @@ dependencies = [
 name = "bloomery-check-health"
 version = "0.1.0"
 dependencies = [
- "bloomery-check",
  "bloomery-check-catalog",
  "bloomery-check-output",
  "bloomery-check-selection",
@@ -330,7 +328,10 @@ dependencies = [
  "bloomery-cli-output",
  "bloomery-cli-types",
  "bloomery-config-model",
+ "bloomery-health-metrics",
+ "bloomery-health-scoring",
  "bloomery-policy-model",
+ "bloomery-slow-check",
  "bloomery-test-model",
  "serde_json",
  "sha2 0.10.9",
@@ -503,6 +504,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bloomery-clippy-check"
+version = "0.1.0"
+dependencies = [
+ "bloomery-cargo-metadata",
+ "bloomery-diagnostics",
+ "bloomery-lint-scanning",
+]
+
+[[package]]
 name = "bloomery-command-paths"
 version = "0.1.0"
 
@@ -653,14 +663,61 @@ dependencies = [
 ]
 
 [[package]]
+name = "bloomery-evidence"
+version = "0.1.0"
+dependencies = [
+ "bloomery-health-metrics",
+ "bloomery-lint-scanning",
+ "bloomery-model",
+ "bloomery-test-syntax",
+ "bloomery-workspace",
+ "oxc_allocator",
+ "oxc_ast",
+ "oxc_parser",
+ "oxc_span",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "bloomery-glob"
 version = "0.1.0"
+
+[[package]]
+name = "bloomery-health-metrics"
+version = "0.1.0"
+dependencies = [
+ "bloomery-diagnostics",
+ "bloomery-source-model",
+ "bloomery-test-syntax",
+ "proc-macro2",
+ "serde",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "bloomery-health-scoring"
+version = "0.1.0"
+dependencies = [
+ "bloomery-health-metrics",
+ "bloomery-policy-model",
+]
 
 [[package]]
 name = "bloomery-init"
 version = "0.1.0"
 dependencies = [
  "bloomery-sync",
+]
+
+[[package]]
+name = "bloomery-lint-scanning"
+version = "0.1.0"
+dependencies = [
+ "bloomery-diagnostics",
+ "bloomery-policy-model",
+ "bloomery-test-syntax",
+ "serde",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -751,17 +808,9 @@ dependencies = [
 name = "bloomery-scanning"
 version = "0.1.0"
 dependencies = [
- "bloomery-model",
- "bloomery-source-model",
- "bloomery-test-syntax",
- "bloomery-workspace",
- "oxc_allocator",
- "oxc_ast",
- "oxc_parser",
- "oxc_span",
- "proc-macro2",
- "serde",
- "syn 2.0.119",
+ "bloomery-evidence",
+ "bloomery-health-metrics",
+ "bloomery-lint-scanning",
 ]
 
 [[package]]
@@ -778,6 +827,19 @@ name = "bloomery-semver"
 version = "0.1.0"
 
 [[package]]
+name = "bloomery-slow-check"
+version = "0.1.0"
+dependencies = [
+ "bloomery-cargo-metadata",
+ "bloomery-diagnostics",
+ "bloomery-glob",
+ "bloomery-lint-scanning",
+ "bloomery-policy-model",
+ "bloomery-test-model",
+ "bloomery-workspace",
+]
+
+[[package]]
 name = "bloomery-source-model"
 version = "0.1.0"
 
@@ -785,10 +847,10 @@ version = "0.1.0"
 name = "bloomery-spec"
 version = "0.1.0"
 dependencies = [
- "bloomery-check",
  "bloomery-cli-types",
+ "bloomery-evidence",
  "bloomery-model",
- "bloomery-scanning",
+ "bloomery-traceability",
  "bloomery-workspace",
  "serde",
  "toml_edit",
@@ -877,6 +939,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "bloomery-traceability"
+version = "0.1.0"
+dependencies = [
+ "bloomery-evidence",
+ "bloomery-glob",
+ "bloomery-model",
+ "bloomery-nix-cutoff",
+ "bloomery-workspace",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "bloomery-ui"
 version = "0.1.0"
 dependencies = [
@@ -897,7 +972,7 @@ version = "0.1.0"
 dependencies = [
  "bloomery-cargo-metadata",
  "bloomery-diagnostics",
- "bloomery-scanning",
+ "bloomery-test-syntax",
  "proc-macro2",
  "serde",
  "toml_edit",

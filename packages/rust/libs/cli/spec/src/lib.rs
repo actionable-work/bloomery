@@ -1,9 +1,9 @@
 mod editing;
 mod trace;
 
-pub use bloomery_check::report::StaticReport;
 use bloomery_cli_types::SpecOperation;
 use bloomery_model::{Context, Diagnostic, Requirement};
+pub use bloomery_traceability::report::StaticReport;
 use serde::Serialize;
 use std::path::Path;
 
@@ -167,15 +167,15 @@ pub fn run_at(operation: &SpecOperation, root: &Path) -> Result<SpecReport, Spec
     if let SpecOperation::TraceReport { rust_cfg } = operation {
         let cfg = rust_cfg
             .as_deref()
-            .map(bloomery_check::report::RustCfg::parse_json)
+            .map(bloomery_traceability::report::RustCfg::parse_json)
             .transpose()
             .map_err(SpecError::usage)?;
         let config = bloomery_model::config::load(root).map_err(SpecError::from_diagnostic)?;
         return Ok(SpecReport {
             outcome: SpecOutcome::TraceReport {
                 report: Box::new(match cfg {
-                    Some(cfg) => bloomery_check::report::analyze_with_cfg(root, config, cfg),
-                    None => bloomery_check::report::analyze(root, config),
+                    Some(cfg) => bloomery_traceability::report::analyze_with_cfg(root, config, cfg),
+                    None => bloomery_traceability::report::analyze(root, config),
                 }),
             },
         });

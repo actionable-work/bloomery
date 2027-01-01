@@ -1,0 +1,12 @@
+[dependencies]
+bloomery-diagnostics = { workspace = true }
+bloomery-policy-model = { workspace = true }
+bloomery-test-syntax = { workspace = true }
+serde = { workspace = true }
+syn = { workspace = true }
+
+[package]
+edition = "2024"
+license.workspace = true
+name = "bloomery-lint-scanning"
+version = "0.1.0"

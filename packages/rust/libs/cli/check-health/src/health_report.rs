@@ -1,9 +1,10 @@
-use bloomery_check::health::{policy_gates_for, score_crate_for, workspace_score_for};
-use bloomery_check::{
-    AnalysisSession, HealthSourceCrate, IndexedHealthCrateMetrics, analyze_indexed_health,
-};
 use bloomery_check_support::model::{FailureDraft, FailureLocation};
 use bloomery_config_model::Diagnostic;
+use bloomery_health_metrics::{
+    AnalysisSession, HealthSourceCrate, IndexedHealthCrateMetrics,
+    analyze_indexed_code_health as analyze_indexed_health,
+};
+use bloomery_health_scoring::{policy_gates_for, score_crate_for, workspace_score_for};
 use bloomery_policy_model::health::HealthConfig;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -148,7 +149,7 @@ struct HealthBaselineInputs<'a> {
     root: &'a Path,
     config: &'a HealthConfig,
     crates: &'a [IndexedHealthCrateMetrics],
-    scores: &'a [bloomery_check::health::CrateScore],
+    scores: &'a [bloomery_health_scoring::CrateScore],
     workspace: Option<u16>,
     no_write: bool,
 }
@@ -261,7 +262,7 @@ fn read_health_baseline(
 struct CompatibleBaselineInputs<'a> {
     config: &'a HealthConfig,
     crates: &'a [IndexedHealthCrateMetrics],
-    scores: &'a [bloomery_check::health::CrateScore],
+    scores: &'a [bloomery_health_scoring::CrateScore],
     workspace: Option<u16>,
     baseline_workspace: Option<u16>,
     baseline_crates: &'a BTreeMap<String, Option<u16>>,
@@ -335,7 +336,7 @@ fn compare_crate_membership(
 fn compare_crate_scores(
     config: &HealthConfig,
     crates: &[IndexedHealthCrateMetrics],
-    scores: &[bloomery_check::health::CrateScore],
+    scores: &[bloomery_health_scoring::CrateScore],
     baseline_crates: &BTreeMap<String, Option<u16>>,
     failures: &mut Vec<FailureDraft>,
 ) -> Vec<Value> {
@@ -403,7 +404,7 @@ pub fn validate_health_source_overlap(
     root: &Path,
     config: &HealthConfig,
     raw: &Option<Value>,
-    sources: &[bloomery_check::HealthSourceCrate],
+    sources: &[bloomery_health_metrics::HealthSourceCrate],
 ) -> Result<(), String> {
     let root = std::fs::canonicalize(root)
         .map_err(|error| format!("unable to resolve repository root: {error}"))?;
@@ -655,7 +656,7 @@ pub fn health_discovery_value(sources: &[HealthSourceCrate]) -> Value {
 
 fn health_snapshot(
     crates: &[IndexedHealthCrateMetrics],
-    scores: &[bloomery_check::health::CrateScore],
+    scores: &[bloomery_health_scoring::CrateScore],
     workspace: Option<u16>,
     policy: Value,
     input_digest: String,

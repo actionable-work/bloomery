@@ -1,7 +1,7 @@
 //! Static repository analysis with deterministic, versioned report identities.
 //!
 //! ```
-//! use bloomery_check::report::{analyze_tree, StageState};
+//! use bloomery_traceability::report::{analyze_tree, StageState};
 //! use bloomery_model::Config;
 //! use bloomery_workspace::source::MemoryTree;
 //!
@@ -39,8 +39,8 @@ mod target_tests;
 mod tests;
 mod types;
 
+use bloomery_evidence::{DiscoveryState, scan_tree_with_conditions, scan_tree_with_rust_root};
 use bloomery_model::{Config, Diagnostic};
-use bloomery_scanning::{DiscoveryState, scan_tree_with_conditions, scan_tree_with_rust_root};
 use bloomery_workspace::source::{FilesystemTree, SourceTree};
 use identity::{Manifest, identity, snapshot};
 use std::path::Path;

@@ -1,0 +1,10 @@
+[dependencies]
+bloomery-cargo-metadata = { workspace = true }
+bloomery-diagnostics = { workspace = true }
+bloomery-lint-scanning = { workspace = true }
+
+[package]
+edition = "2024"
+license.workspace = true
+name = "bloomery-clippy-check"
+version = "0.1.0"

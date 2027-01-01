@@ -173,3 +173,10 @@ paired source ranges and owning crate identities for explanations.
 
 The scoring and persistence contract lives in
 [CLI/CHECK](../../../CLI/CHECK/design/code-health.md).
+
+## Analysis boundaries
+
+Evidence discovery, lint scanning, health measurement and unused dependency
+analysis share a command-scoped syntax session. Independent consumers register
+their projections before ingestion. Traceability consumes discovered evidence.
+Health scoring consumes metrics. Neither policy repeats source traversal.
