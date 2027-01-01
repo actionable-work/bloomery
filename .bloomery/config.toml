@@ -95,6 +95,7 @@ enable = true # Enable declarative layer-boundary dependency checks.
 
 [[checks.layers.deny]]
 from = [
+  "bloomery-diagnostics",
   "bloomery-glob",
   "bloomery-lockfile",
   "bloomery-model",
@@ -103,6 +104,11 @@ from = [
 ]
 message = "Foundation crates must not depend on CLI or check crates."
 to = ["bloomery-check-*", "bloomery-cli-*"]
+
+[[checks.layers.deny]]
+from = ["bloomery-cli-output", "bloomery-diagnostics"]
+message = "Portable diagnostics and CLI output must remain independent of configuration and workspace models."
+to = ["bloomery-model", "bloomery-schema"]
 
 [checks.licenses]
 allow = [
@@ -356,6 +362,9 @@ features = [
   "CLI/CHECK",
   "PARSER/WORKSPACE",
 ] # Feature identifiers owned by this crate.
+
+[checks.specifications.crates."packages/rust/libs/shared/diagnostics/Cargo.toml"]
+features = ["CLI/INTERFACE"] # Feature identifiers owned by this crate.
 
 [checks.specifications.crates."packages/rust/libs/shared/glob/Cargo.toml"]
 features = [

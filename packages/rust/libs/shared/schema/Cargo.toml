@@ -1,4 +1,5 @@
 [dependencies]
+bloomery-diagnostics = { workspace = true }
 serde = { workspace = true }
 toml = { workspace = true }
 
