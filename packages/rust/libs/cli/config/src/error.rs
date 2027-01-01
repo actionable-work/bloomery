@@ -1,4 +1,4 @@
-use bloomery_model::Diagnostic;
+use bloomery_config_model::Diagnostic;
 use std::fmt;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -2,7 +2,7 @@ use crate::Review;
 use bloomery_check_catalog::catalog::{EvalBaseline, nix_check_id};
 use bloomery_check_storage::decisions::EvaluationCache;
 use bloomery_check_support::model::EvalCost;
-use bloomery_model::slow_tests::EvalPolicy;
+use bloomery_policy_model::slow_tests::EvalPolicy;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 

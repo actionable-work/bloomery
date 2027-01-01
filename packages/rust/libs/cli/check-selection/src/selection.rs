@@ -172,11 +172,11 @@ pub fn validate_selected_outputs(
 }
 
 fn static_check_ids(root: &Path) -> Result<Vec<String>, CheckError> {
-    let loaded = bloomery_model::config::load_with_raw(root)
+    let loaded = bloomery_config_model::config::load_with_raw(root)
         .map_err(|diagnostic| CheckError::operational(diagnostic.message))?;
     let mut checks = Vec::new();
     if loaded.config.spec_management_enabled(root)
-        && bloomery_model::catalog::effective_value(
+        && bloomery_config_model::catalog::effective_value(
             loaded.raw.as_ref(),
             &["checks", "specifications", "enable"],
         )
@@ -188,7 +188,7 @@ fn static_check_ids(root: &Path) -> Result<Vec<String>, CheckError> {
             "static:traceability".to_owned(),
         ]);
     }
-    let health = bloomery_model::health::HealthConfig::from_raw(loaded.raw.as_ref())
+    let health = bloomery_policy_model::health::HealthConfig::from_raw(loaded.raw.as_ref())
         .map_err(|diagnostic| CheckError::operational(diagnostic.message))?;
     let has_cargo = loaded
         .config
@@ -197,22 +197,26 @@ fn static_check_ids(root: &Path) -> Result<Vec<String>, CheckError> {
     if has_cargo && health.enabled {
         checks.push("static:code-health".to_owned());
     }
-    if bloomery_model::slow_tests::SlowTests::from_raw(loaded.raw.as_ref()).enabled {
+    if bloomery_policy_model::slow_tests::SlowTests::from_raw(loaded.raw.as_ref()).enabled {
         checks.push("static:slow-tests".to_owned());
     }
-    let clippy = bloomery_model::clippy::ClippySuppressionConfig::from_raw(loaded.raw.as_ref())
-        .map_err(|diagnostic| CheckError::operational(diagnostic.message))?;
-    let unused =
-        bloomery_model::unused_dependencies::UnusedDependencyConfig::from_raw(loaded.raw.as_ref())
+    let clippy =
+        bloomery_policy_model::clippy::ClippySuppressionConfig::from_raw(loaded.raw.as_ref())
             .map_err(|diagnostic| CheckError::operational(diagnostic.message))?;
+    let unused = bloomery_policy_model::unused_dependencies::UnusedDependencyConfig::from_raw(
+        loaded.raw.as_ref(),
+    )
+    .map_err(|diagnostic| CheckError::operational(diagnostic.message))?;
     let blast_radius =
-        bloomery_model::blast_radius::BlastRadiusConfig::from_raw(loaded.raw.as_ref())
+        bloomery_policy_model::blast_radius::BlastRadiusConfig::from_raw(loaded.raw.as_ref())
             .map_err(|diagnostic| CheckError::operational(diagnostic.message))?;
-    let layers = bloomery_model::layers::LayersConfig::from_raw(loaded.raw.as_ref())
+    let layers = bloomery_policy_model::layers::LayersConfig::from_raw(loaded.raw.as_ref())
         .map_err(|diagnostic| CheckError::operational(diagnostic.message))?;
     let build_scripts =
-        bloomery_model::build_script_inputs::BuildScriptInputsConfig::from_raw(loaded.raw.as_ref())
-            .map_err(|diagnostic| CheckError::operational(diagnostic.message))?;
+        bloomery_policy_model::build_script_inputs::BuildScriptInputsConfig::from_raw(
+            loaded.raw.as_ref(),
+        )
+        .map_err(|diagnostic| CheckError::operational(diagnostic.message))?;
     if has_cargo {
         for (enabled, id) in [
             (clippy.enabled, "static:clippy-suppressions"),
@@ -230,7 +234,7 @@ fn static_check_ids(root: &Path) -> Result<Vec<String>, CheckError> {
 }
 
 pub fn warn_missing_check_controls(root: &Path) {
-    let Ok(loaded) = bloomery_model::config::load_with_raw(root) else {
+    let Ok(loaded) = bloomery_config_model::config::load_with_raw(root) else {
         return;
     };
     let Some(raw) = loaded.raw.as_ref() else {
@@ -250,7 +254,8 @@ pub fn missing_check_controls(
     specifications_available: bool,
 ) -> Vec<(String, String)> {
     let nix_checks_explicitly_disabled =
-        bloomery_model::catalog::raw_at(raw, &["checks", "enable"]).and_then(toml::Value::as_bool)
+        bloomery_config_model::catalog::raw_at(raw, &["checks", "enable"])
+            .and_then(toml::Value::as_bool)
             == Some(false);
     let mut controls = vec![
         ("checks.enable", "nix:*"),
@@ -304,7 +309,7 @@ pub fn missing_check_controls(
         })
         .filter(|(key, _)| {
             let path = key.split('.').collect::<Vec<_>>();
-            bloomery_model::catalog::raw_at(raw, &path).is_none()
+            bloomery_config_model::catalog::raw_at(raw, &path).is_none()
         })
         .map(|(key, check)| (key.to_owned(), check.to_owned()))
         .collect()

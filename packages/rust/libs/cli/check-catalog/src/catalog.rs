@@ -221,7 +221,7 @@ pub trait NixBackend: Send + Sync {
     fn source_notice(&self) -> Option<String> {
         None
     }
-    fn evaluation_policy(&self, _root: &Path) -> Option<&bloomery_model::config::EvaluationPolicy> {
+    fn evaluation_policy(&self, _root: &Path) -> Option<&EvaluationPolicy> {
         None
     }
 
@@ -365,7 +365,7 @@ pub trait NixBackend: Send + Sync {
 pub struct NixCli {
     stream: Option<(PlanListener, CancellationToken)>,
     executable: OsString,
-    ifd: std::sync::Arc<bloomery_model::config::EvaluationExceptions>,
+    ifd: std::sync::Arc<EvaluationExceptions>,
     cores: std::sync::Arc<std::sync::OnceLock<usize>>,
     store_executable: OsString,
     leases: Leases,
@@ -612,7 +612,7 @@ impl NixBackend for NixCli {
         self.source.notice()
     }
 
-    fn evaluation_policy(&self, root: &Path) -> Option<&bloomery_model::config::EvaluationPolicy> {
+    fn evaluation_policy(&self, root: &Path) -> Option<&EvaluationPolicy> {
         Some(self.ifd.for_root(root))
     }
 
@@ -1522,6 +1522,7 @@ pub fn plan_expression(attributes: &[String]) -> String {
     bloomery_nix_evaluation::plan_expression(attributes, NIX_PLAN_EXPRESSION)
 }
 
+use bloomery_config_model::config::{EvaluationExceptions, EvaluationPolicy};
 #[cfg(test)]
 use bloomery_nix::nix_string_literal;
 use bloomery_source_model::{HealthSourceCrate, HealthTarget};

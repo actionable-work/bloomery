@@ -36,6 +36,7 @@ bloomery-cli-parser = { default-features = false, path = "packages/rust/libs/cli
 bloomery-cli-types = { default-features = false, path = "packages/rust/libs/cli/cli-types" }
 bloomery-command-paths = { default-features = false, path = "packages/rust/libs/shared/command-paths" }
 bloomery-config = { default-features = false, path = "packages/rust/libs/cli/config" }
+bloomery-config-model = { default-features = false, path = "packages/rust/libs/shared/config-model" }
 bloomery-content = { default-features = false, path = "packages/rust/libs/docs/content" }
 bloomery-daemon = { default-features = false, path = "packages/rust/libs/cli/daemon" }
 bloomery-daemon-client = { default-features = false, path = "packages/rust/libs/cli/daemon-client" }
@@ -56,6 +57,7 @@ bloomery-nix = { default-features = false, path = "packages/rust/libs/cli/nix" }
 bloomery-nix-cutoff = { default-features = false, path = "packages/rust/libs/shared/nix-cutoff" }
 bloomery-nix-evaluation = { default-features = false, path = "packages/rust/libs/cli/nix-evaluation" }
 bloomery-nix-progress = { default-features = false, path = "packages/rust/libs/cli/nix-progress" }
+bloomery-policy-model = { default-features = false, path = "packages/rust/libs/shared/policy-model" }
 bloomery-releases = { default-features = false, path = "packages/rust/libs/cli/releases" }
 bloomery-review = { default-features = false, path = "packages/rust/libs/cli/review" }
 bloomery-scanning = { default-features = false, path = "packages/rust/libs/shared/scanning" }
@@ -63,11 +65,13 @@ bloomery-schema = { default-features = false, path = "packages/rust/libs/shared/
 bloomery-semver = { default-features = false, path = "packages/rust/libs/shared/semver" }
 bloomery-source-model = { default-features = false, path = "packages/rust/libs/shared/source-model" }
 bloomery-spec = { default-features = false, path = "packages/rust/libs/cli/spec" }
+bloomery-spec-model = { default-features = false, path = "packages/rust/libs/shared/spec-model" }
 bloomery-summary = { default-features = false, path = "packages/rust/libs/shared/summary" }
 bloomery-summary-model = { default-features = false, path = "packages/rust/libs/shared/summary-model" }
 bloomery-sync = { default-features = false, path = "packages/rust/libs/cli/sync" }
 bloomery-system-name = { default-features = false, path = "packages/rust/libs/shared/system-name" }
 bloomery-test-macros = { default-features = false, path = "packages/rust/libs/shared/test-macros" }
+bloomery-test-model = { default-features = false, path = "packages/rust/libs/shared/test-model" }
 bloomery-test-syntax = { default-features = false, path = "packages/rust/libs/shared/test-syntax" }
 bloomery-ui = { default-features = false, path = "packages/rust/libs/docs/ui" }
 bloomery-unused-deps = { default-features = false, path = "packages/rust/libs/shared/unused-deps" }

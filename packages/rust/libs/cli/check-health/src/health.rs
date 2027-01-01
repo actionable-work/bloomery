@@ -14,7 +14,7 @@ use bloomery_check_support::interrupt::CancellationToken;
 use bloomery_check_support::model::{Outcome, RunMode, RunRecord, RunStatus};
 use bloomery_cli_output::{ColorMode, Status, error_envelope, success_envelope};
 use bloomery_cli_types::{HealthArgs, HealthUpdateArgs};
-use bloomery_model::health::HealthConfig;
+use bloomery_policy_model::health::HealthConfig;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::fs;

@@ -1,5 +1,5 @@
 use crate::{SyncError, format_diagnostic};
-use bloomery_model::config::{LoadedConfig, load_with_raw};
+use bloomery_config_model::config::{LoadedConfig, load_with_raw};
 use std::collections::BTreeSet;
 use std::fs;
 use std::io::ErrorKind;

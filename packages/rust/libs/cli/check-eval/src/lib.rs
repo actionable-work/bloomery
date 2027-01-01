@@ -10,7 +10,7 @@ use bloomery_check_support::interrupt::CancellationToken;
 use bloomery_check_support::model::{
     BudgetDecision, FailureDraft, Notice, budget_decision, evaluation_finding,
 };
-use bloomery_model::slow_tests::EvalPolicy;
+use bloomery_policy_model::slow_tests::EvalPolicy;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};

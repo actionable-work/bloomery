@@ -1,8 +1,8 @@
 //! Declarative directional layer-boundary checks over `bloomery.lock`.
 
 use crate::{WorkspaceGraph, WorkspaceLock};
-use bloomery_model::Diagnostic;
-use bloomery_model::layers::{LayerRule, LayersConfig};
+use bloomery_policy_model::Diagnostic;
+use bloomery_policy_model::layers::{LayerRule, LayersConfig};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::Path;
 

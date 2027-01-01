@@ -9,8 +9,8 @@ use std::path::Path;
 use crate::document;
 use crate::error::ConfigError;
 use crate::{DiffRecord, DiffStatus};
-use bloomery_model::catalog;
-use bloomery_model::config::CURRENT_CONFIG_VERSION;
+use bloomery_config_model::catalog;
+use bloomery_config_model::config::CURRENT_CONFIG_VERSION;
 use toml_edit::{DocumentMut, Item, Table};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

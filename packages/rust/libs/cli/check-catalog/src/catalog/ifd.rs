@@ -66,7 +66,7 @@ pub(super) fn plan(
     system: &str,
     request: &PlanRequest<'_>,
     has_formatter: bool,
-    policy: &bloomery_model::config::EvaluationPolicy,
+    policy: &bloomery_config_model::config::EvaluationPolicy,
     evaluate: impl Fn(&[OsString], &str, bool) -> Result<Output, String>,
     forget: impl Fn(bool, &[u8]) -> bool,
 ) -> Result<PlannedSystem, String> {
@@ -148,7 +148,7 @@ fn recorded(
 }
 
 fn plan_outputs(
-    policy: &bloomery_model::config::EvaluationPolicy,
+    policy: &bloomery_config_model::config::EvaluationPolicy,
     request: &PlanRequest<'_>,
     allowed: bool,
 ) -> (&'static str, Option<&'static str>) {

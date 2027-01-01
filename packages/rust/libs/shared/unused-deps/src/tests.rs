@@ -1,5 +1,5 @@
 use super::check_workspace_unused_dependencies;
-use bloomery_model::Diagnostic;
+use bloomery_diagnostics::Diagnostic;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};

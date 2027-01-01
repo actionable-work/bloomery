@@ -1,8 +1,10 @@
 # Configuration schema catalog
 
-`bloomery-schema` owns the shared catalog, specification policy types, and
-portable diagnostics. `bloomery-model` re-exports these interfaces and adds
-model-owned health validation and repository configuration loading.
+`bloomery-schema` owns the catalog and specification policy types.
+`bloomery-policy-model` interprets check policies. `bloomery-config-model`
+loads repository configuration and validates health constraints.
+`bloomery-model` combines configuration and resolved requirement records.
+`bloomery-diagnostics` owns portable source diagnostics.
 
 The schema catalog is the single enumerated description of every configurable
 `.bloomery/config.toml` option. The top-level `version` field is format metadata

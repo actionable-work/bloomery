@@ -10,8 +10,8 @@ pub mod positions;
 pub mod stored;
 pub mod timed;
 pub mod tokens;
-use bloomery_model::Diagnostic;
-use bloomery_model::slow_tests::TimedTest;
+use bloomery_diagnostics::Diagnostic;
+use bloomery_test_model::TimedTest;
 use std::path::{Path, PathBuf};
 use syn::{
     Expr, Meta,

@@ -8,7 +8,7 @@ use bloomery_cli_types::{
     CliCommand, CliInvocation, ColorChoice, MISSING_FLAKE_MESSAGE, flake_present,
     write_required_operation,
 };
-use bloomery_model::render_diagnostics;
+use bloomery_config_model::render_diagnostics;
 #[cfg(test)]
 use commands::config::render_config_outcome;
 use commands::config::run_config_at;
@@ -238,7 +238,7 @@ fn report_missing_flake(
 fn write_diagnostics(
     stderr: &mut impl Write,
     root: &Path,
-    diagnostics: &[bloomery_model::Diagnostic],
+    diagnostics: &[bloomery_config_model::Diagnostic],
     mode: output::ColorMode,
 ) {
     let rendered = render_diagnostics(root, diagnostics);
@@ -252,7 +252,7 @@ fn write_diagnostics(
 fn report_configuration_error(
     command: Option<&str>,
     root: &Path,
-    diagnostic: bloomery_model::Diagnostic,
+    diagnostic: bloomery_config_model::Diagnostic,
     json_mode: bool,
     stdout: &mut impl Write,
     stderr: &mut impl Write,
@@ -292,7 +292,7 @@ fn load_configuration_preflight(
     {
         return Ok(());
     }
-    match bloomery_model::config::load(root) {
+    match bloomery_config_model::config::load(root) {
         Ok(_) => Ok(()),
         Err(diagnostic) => Err(report_configuration_error(
             command, root, diagnostic, json_mode, stdout, stderr,
@@ -1916,7 +1916,7 @@ mod tests {
                 fs::remove_dir_all(root).unwrap();
                 continue;
             }
-            for entry in bloomery_model::catalog::recommended_entries() {
+            for entry in bloomery_config_model::catalog::recommended_entries() {
                 let expected = entry
                     .recommended
                     .expect("recommended entry carries a value")
@@ -1928,7 +1928,7 @@ mod tests {
                     entry.path.join(".")
                 );
             }
-            for entry in bloomery_model::catalog::CATALOG
+            for entry in bloomery_config_model::catalog::CATALOG
                 .iter()
                 .filter(|entry| entry.recommended.is_none())
             {

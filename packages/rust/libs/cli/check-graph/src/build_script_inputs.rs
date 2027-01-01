@@ -2,8 +2,8 @@
 
 use crate::{WorkspaceLock, matches_any};
 use bloomery_lockfile::ResolvedLock;
-use bloomery_model::Diagnostic;
-use bloomery_model::build_script_inputs::BuildScriptInputsConfig;
+use bloomery_policy_model::Diagnostic;
+use bloomery_policy_model::build_script_inputs::BuildScriptInputsConfig;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::Path;
 

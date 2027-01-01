@@ -1,6 +1,7 @@
 //! Private Rust projections. The portable diagnostics crate stays independent
 //! of the cache format. Only Rust evidence uses these scanner-free records.
-use bloomery_model::{Diagnostic, Evidence, SourceLocation, TestSite, slow_tests::TimedTest};
+use bloomery_diagnostics::{Diagnostic, SourceLocation};
+use bloomery_test_model::{Evidence, TestSite, TimedTest};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 

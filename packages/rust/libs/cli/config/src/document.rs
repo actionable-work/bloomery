@@ -1,6 +1,6 @@
 use crate::error::ConfigError;
-use bloomery_model::catalog::{self, CatalogEntry, DefaultValue, KeySpec, ValueType};
-use bloomery_model::config::CURRENT_CONFIG_VERSION;
+use bloomery_config_model::catalog::{self, CatalogEntry, DefaultValue, KeySpec, ValueType};
+use bloomery_config_model::config::CURRENT_CONFIG_VERSION;
 use std::fs;
 use std::path::Path;
 use toml_edit::{Array, DocumentMut, Item, RawString, Table, Value as EditValue};

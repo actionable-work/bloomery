@@ -4,7 +4,7 @@ bloomery-check-scheduler = { workspace = true }
 bloomery-check-storage = { workspace = true }
 bloomery-check-support = { workspace = true }
 bloomery-cli-types = { workspace = true }
-bloomery-model = { workspace = true }
+bloomery-policy-model = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
 

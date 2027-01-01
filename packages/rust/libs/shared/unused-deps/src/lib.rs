@@ -13,7 +13,7 @@ mod references;
 use bloomery_cargo_metadata::{
     CargoDiscovery, Dependency, DependencyKind, LIBRARY_KINDS, Metadata, Package,
 };
-use bloomery_model::{Diagnostic, sort_diagnostics};
+use bloomery_diagnostics::{Diagnostic, sort_diagnostics};
 use bloomery_scanning::{
     AnalysisPlan, AnalysisSession, ModuleSourceError, ParsedRustFile, prepare_facts,
 };

@@ -6,7 +6,7 @@ mod manifest;
 
 pub use manifest::{Manifest, Surface, load_manifest};
 
-use bloomery_model::Diagnostic;
+use bloomery_config_model::Diagnostic;
 use std::path::Path;
 
 /// Validate the repository documentation against the coverage manifest.
@@ -29,12 +29,12 @@ pub fn validate(root: &Path, manifest: &Manifest, features: &[String]) -> Vec<Di
     diagnostics.extend(coverage::check(root, manifest, features));
     diagnostics.extend(links::check(root, manifest));
     diagnostics.extend(excerpts::check(root, manifest));
-    bloomery_model::sort_diagnostics(&mut diagnostics);
+    bloomery_config_model::sort_diagnostics(&mut diagnostics);
     diagnostics
 }
 
 fn discover_features(root: &Path) -> Result<Vec<String>, String> {
-    let config = bloomery_model::config::load(root).map_err(|error| error.to_string())?;
+    let config = bloomery_config_model::config::load(root).map_err(|error| error.to_string())?;
     let specs_root = config.specs_root(root).map_err(|error| error.to_string())?;
     if !specs_root.is_dir() {
         return Ok(Vec::new());

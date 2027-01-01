@@ -277,7 +277,7 @@ fn json_reports_preview_content_or_written_paths() {
 #[test]
 #[cfg_attr(any(), bloomery("CLI-SKILL-EXPORT-010"))]
 fn skills_cover_commands_and_config_tables() {
-    use bloomery_model::catalog::{CATALOG, DYNAMIC_TABLES};
+    use bloomery_config_model::catalog::{CATALOG, DYNAMIC_TABLES};
     use std::collections::BTreeSet;
 
     let spans: BTreeSet<_> = SKILLS

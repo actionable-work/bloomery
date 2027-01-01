@@ -1,5 +1,5 @@
 use crate::positions::SourceMap;
-use bloomery_model::Diagnostic;
+use bloomery_diagnostics::Diagnostic;
 use oxc_allocator::Allocator;
 use oxc_ast::{
     Visit,
@@ -58,7 +58,11 @@ pub fn playwright_waits(path: &Path, source: &str, threshold: u64) -> Vec<Diagno
     scan(path, source, threshold, &mut Vec::new(), false)
 }
 
-pub fn slow_cases(path: &Path, source: &str, file: bool) -> Vec<bloomery_model::SourceLocation> {
+pub fn slow_cases(
+    path: &Path,
+    source: &str,
+    file: bool,
+) -> Vec<bloomery_diagnostics::SourceLocation> {
     let mut positions = Vec::new();
     scan(path, source, u64::MAX, &mut positions, file);
     positions
@@ -68,7 +72,7 @@ fn scan(
     path: &Path,
     source: &str,
     threshold: u64,
-    cases: &mut Vec<bloomery_model::SourceLocation>,
+    cases: &mut Vec<bloomery_diagnostics::SourceLocation>,
     file: bool,
 ) -> Vec<Diagnostic> {
     let allocator = Allocator::default();
@@ -108,7 +112,7 @@ fn scan(
 }
 
 struct WaitVisitor<'a> {
-    cases: &'a mut Vec<bloomery_model::SourceLocation>,
+    cases: &'a mut Vec<bloomery_diagnostics::SourceLocation>,
     file: bool,
     path: &'a Path,
     positions: SourceMap<'a>,

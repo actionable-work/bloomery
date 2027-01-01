@@ -1,4 +1,4 @@
-use bloomery_model::SourceLocation;
+use bloomery_diagnostics::SourceLocation;
 use std::ops::Range;
 use std::path::Path;
 
