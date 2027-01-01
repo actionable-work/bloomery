@@ -849,14 +849,14 @@ in {
       "/// List\n///\n/// -     code\npub fn f() {}\n"
       "//! Inner\n//!\n//! -     code\n"
       "/// ${builtins.concatStringsSep "" (builtins.genList (_: "word ") 60)}\npub fn f() {}\n"
-      "/** block docs */\npub fn f() {}\n"
+      "/** block docs\n\n    f();\n*/\npub fn f() {}\n"
       "#![doc = include_str!(\"../README.md\")]\n"
-      "#[cfg_attr(docsrs, doc(cfg(unix)))]\npub fn f() {}\n"
-      "include!(\"generated.rs\");\n"
+      "#[cfg_attr(docsrs, doc = generated!())]\npub fn f() {}\n"
+      "include!(\"../generated.rs\");\n"
       "#[path = \"../other.rs\"]\nmod other;\n"
       "#[cfg_attr(unix, path = \"../other.rs\")]\nmod other;\n"
       "#[cfg_attr(unix, path=\"../other.rs\")]\nmod other;\n"
-      "macro_rules! m { () => { #[doc = \"x\"] pub fn f() {} } }\n"
+      "macro_rules! m { () => { #[doc = $d] pub fn f() {} } }\n"
     ];
     range = lib.range 0 999;
   in {
@@ -914,7 +914,7 @@ in {
 
   # NIXLIB-FLAKE-OUTPUTS-044: a library keeps its doctest check when a
   # workspace crate it depends on, directly or not, is a procedural macro,
-  # exports macros or has a replaced source, even though it has no example.
+  # exports macros with examples or has a replaced source, even though it has no example.
   testDoctestChecksStayForCratesThatDependOnWorkspaceMacros = let
     fixtureLock = builtins.toFile "doctest-macros-Cargo.lock" ''
       version = 4
@@ -970,9 +970,9 @@ in {
       replacedSource = doctestNames {plain.src = ../tests/doctest-macros-workspace/crates/plain;};
     };
     expected = {
-      # `macros` and `carrier` carry macros, `plain` and `uses-plain` do not.
-      plain = ["indirect" "uses-carrier" "uses-macros"];
-      replacedSource = ["indirect" "plain" "uses-carrier" "uses-macros" "uses-plain"];
+      # `macros` and `carrier` can add docs, the export of `plain` cannot.
+      plain = ["carrier" "indirect" "uses-carrier" "uses-macros"];
+      replacedSource = ["carrier" "indirect" "plain" "uses-carrier" "uses-macros" "uses-plain"];
     };
   };
 

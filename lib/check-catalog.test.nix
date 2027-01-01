@@ -56,6 +56,7 @@
     ])
     systems;
 in {
+  "check-catalog:doctests" = import ./doctest-catalog.test.nix {inherit pkgs flake system;};
   "check-catalog:records" =
     assert readRecord flake.bloomeryStrictCatalog.${system} "catalog" == catalog;
     assert readRecord flake.bloomeryStrictPlan.${system} "plan" == plan;

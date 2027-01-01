@@ -112,6 +112,9 @@
     auxiliary = map normalizeRelPath (declaredPaths "example" ++ declaredPaths "bench");
   };
 
+  testDirs = ["tests"];
+  auxiliaryDirs = ["examples" "benches"];
+
   # Default compilation fileset for a member. The fileset is rooted at the
   # crate directory and preserves the crate-relative layout. It selects:
   #   * the member manifest and root-level Rust sources (including build.rs),
@@ -155,8 +158,8 @@
       && relativeEntryType crateDir readme == "regular";
     srcDir = crateDir + "/src";
     sourceDirs =
-      lib.optional includeTests "tests"
-      ++ lib.optionals includeAllTargets ["examples" "benches"]
+      lib.optionals includeTests testDirs
+      ++ lib.optionals includeAllTargets auxiliaryDirs
       ++ ["assets" "static" "public"]
       ++ assetDirs;
     moduleDirs = rootModuleDirs crateDir;
@@ -324,6 +327,7 @@
   # manifest and lock inspection, and equals `src` otherwise.
   resolve = {
     crateDir,
+    manifest ? readManifest crateDir,
     sourceRoot ? crateDir,
     pinned ? false,
     override ? {},
@@ -350,7 +354,6 @@
     protected = ["Cargo.toml"] ++ map (t: t.path) productionTargets ++ (override.buildScript.extraSources or []);
     conflict = lib.findFirst (name: filesetContains testOnly (crateDir + "/${name}")) null protected;
 
-    manifest = readManifest crateDir;
     # Pinned trees have stable identities. Preserve symlinks verbatim since
     # evaluation has no readlink primitive to inspect their destinations.
     defaultSelection =
@@ -486,6 +489,36 @@
       evalSrc = selectionSrc;
       hasLibrary = libraryAvailable;
     };
+
+  # Share the exact selection between check kinds when the broader
+  # projection has no extra paths, entrypoints or explicit filesets.
+  memberSources = member: testFileset: let
+    inherit (member) crateDir override;
+    manifest = readManifest crateDir;
+    args = member // {inherit manifest;};
+    entries = builtins.readDir crateDir;
+    paths = manifestEntrypoints manifest;
+    present = dirs: builtins.any (dir: entries ? ${dir}) dirs;
+    production = resolve args;
+    test =
+      if testFileset == null && (override.testOnlyFileset or null) == null && paths.test == [] && !(present testDirs)
+      then production
+      else
+        resolve (args
+          // {
+            inherit testFileset;
+            includeTests = true;
+          });
+    all =
+      if paths.auxiliary == [] && !(present auxiliaryDirs)
+      then test
+      else
+        resolve (args
+          // {
+            inherit testFileset;
+            includeAllTargets = true;
+          });
+  in {inherit production test all;};
 
   # Cargo pins the commit after #. Use its selector only to scope the fetch.
   parseGitSource = srcStr: let

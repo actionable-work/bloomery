@@ -69,6 +69,7 @@ in {
     checks,
     formatter,
     healthSources,
+    doctests ? {},
     projectChecks,
     baseline,
   }:
@@ -96,6 +97,7 @@ in {
     }
     // {
       # Keep these lazy and out of the serialized catalog.
+      inherit doctests;
       evaluation = {inherit baseline checks;};
     };
 

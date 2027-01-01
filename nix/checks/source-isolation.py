@@ -295,7 +295,7 @@ def test_only_fileset():
     # or its dependents. Keep looking for the same markers in normal files.
     for crate in [dep, app.parent]:
         (crate / "src/lib.rs").write_text("#[cfg(test)] mod tests;\npub fn item() {}\n")
-    markers = "// cfg(clippy) macro_export ```\n"
+    markers = "// cfg(clippy) macro_export\n/// ```\n/// assert!(true);\n/// ```\npub fn example() {}\n"
     added = {"dep:doctest", "app:doctest", "dep:check", "app:check"}
     before = evaluate()
     assert added.isdisjoint(before), added & before.keys()
