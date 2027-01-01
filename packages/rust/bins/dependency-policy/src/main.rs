@@ -66,6 +66,13 @@ fn run() -> Result<Findings, String> {
     let path = env::args_os()
         .nth(1)
         .ok_or("expected a policy input file")?;
+    if path == "--prepare-rustsec" {
+        let mut args = env::args_os().skip(2);
+        let root = args.next().ok_or("expected database")?;
+        let out = args.next().ok_or("expected output")?;
+        vulnerabilities::prepare(root.as_ref(), out.as_ref())?;
+        return Ok(Findings::default());
+    }
     let bytes = fs::read(path).map_err(|e| e.to_string())?;
     let findings = check(serde_json::from_slice(&bytes).map_err(|e| e.to_string())?)?;
     if !findings.expiries.is_empty()

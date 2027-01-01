@@ -52,6 +52,40 @@ configs can opt in with `bloomery config upgrade`. The check uses the last
 snapshot offline. Document any exception under `[checks.yanked.exceptions]`
 with an exact key and reason such as `"example@1.2.3" = "Waiting for upstream fix"`.
 
+## RustSec vulnerability checks
+
+Add a non-flake input to your flake and pass its source to `mkFlake`.
+
+```nix
+inputs.rustsec = {
+  url = "github:RustSec/advisory-db";
+  flake = false;
+};
+outputs = { nixpkgs, bloomery, rustsec, ... }:
+  bloomery.mkFlake {
+    inherit nixpkgs;
+    root = ./.;
+    rustsecAdvisoryDb = rustsec.outPath;
+  };
+```
+
+Set `checks.vulnerabilities.enable = true` in `.bloomery/config.toml`.
+Run `nix flake lock` to pin the input and `nix flake update rustsec` to refresh
+it. Review and commit `flake.lock`. Run `bloomery check --check '*:vulnerabilities'`
+after each refresh. Checks use the pinned database offline.
+
+A denied advisory fails the affected member's check. For example,
+
+```text
+app-1.0.0 policy finding: crate-a-1.2.2 RUSTSEC-2024-1001: crate-a memory safety issue
+  path: app (1.0.0) -> crate-a (1.2.2)
+```
+
+Informational advisories warn by default. Configure categories under
+`checks.vulnerabilities.informational` with `warn`, `deny` or `ignore`.
+Withdrawn records and toolchain advisories do not match crates.io dependencies.
+Findings cover all platforms and functions, including those outside the build target.
+
 ## Check progress
 
 Failure logs now appear in CI job output by default. In public CI, use
@@ -278,7 +312,7 @@ setting from a required `.bloomery/config.toml` at the workspace root.
 
 `mkFlake` accepts `nixpkgs`, `root`, an optional `systems` list, an optional
 `overrides` set, an optional `extraFormatters` set, an optional `extraOutputs`
-callback, an optional `billets` callback, and an optional `self`. It does not
+callback, an optional `billets` callback, an optional `rustsecAdvisoryDb` path, and an optional `self`. It does not
 accept workspace options as arguments.
 
 ```toml bloomery-config
