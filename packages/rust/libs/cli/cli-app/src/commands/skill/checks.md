@@ -166,3 +166,26 @@ For lint and score changes inspect `checks.clippySuppressions`,
 `checks.codeHealth` and `checks.codeHealth.weights`. Look up existing
 crate allowances in `checks.codeHealth.crateExceptions` by
 `checks.codeHealth.crateExceptions.<manifest>`.
+
+## Keep test code out of production
+
+Enable `static:layer-boundaries` and add a `checks.layers.deny` rule.
+For a workspace with test helpers under `testing` directories and tools
+named `tools_*`, use the following in `.bloomery/config.toml`.
+
+```toml
+[checks.layers]
+enable = true
+
+[[checks.layers.deny]]
+from = ["*"]
+except = ["path:**/testing/**", "tools_*"]
+to = ["path:**/testing/**"]
+message = "Move test helpers to dev-dependencies."
+```
+
+New production crates are covered automatically. Exceptions remove sources
+only. A production dependency through a tool still counts. By default the
+check follows normal and build dependencies transitively, ignoring dev edges.
+Run `bloomery check --check static:layer-boundaries`. Warnings identify
+unmatched selectors by zero-based rule and list position.

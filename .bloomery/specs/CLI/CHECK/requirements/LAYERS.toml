@@ -12,7 +12,7 @@ id = "CLI-CHECK-LAYERS-002"
 title = "Transitive deny rules report offending paths"
 manual = false
 design = "design/layer-boundaries.md#rule-evaluation"
-ears = { type = "event", trigger = "a transitive path matches a checks.layers.deny rule", system = "static:layer-boundaries", action = "report LayerBoundaryViolation with the offending dependency chain and configured message" }
+ears = { type = "event", trigger = "a transitive path matches a checks.layers.deny rule", system = "static:layer-boundaries", action = "report LayerBoundaryViolation with the rule index, offending dependency chain and configured message" }
 
 [[requirements]]
 id = "CLI-CHECK-LAYERS-003"
@@ -34,3 +34,24 @@ title = "Reuse the layer search across targets"
 manual = false
 design = "design/layer-boundaries.md#rule-evaluation"
 ears = { type = "event", trigger = "a transitive layer rule selects several targets", system = "static:layer-boundaries", action = "search at most once per source and report each reachable distinct target with its first shortest path in target name order" }
+
+[[requirements]]
+id = "CLI-CHECK-LAYERS-006"
+title = "Cover new sources automatically"
+manual = false
+design = "design/layer-boundaries.md#rule-evaluation"
+ears = { type = "ubiquitous", system = "static:layer-boundaries", action = "check every matching source including new members except those selected by except, retaining excluded crates as targets and intermediate dependencies" }
+
+[[requirements]]
+id = "CLI-CHECK-LAYERS-007"
+title = "Report stale selectors"
+manual = false
+design = "design/layer-boundaries.md#rule-evaluation"
+ears = { type = "event", trigger = "a from, except or to selector matches no workspace crate", system = "static:layer-boundaries", action = "warn with its rule and selector position without failing the check" }
+
+[[requirements]]
+id = "CLI-CHECK-LAYERS-008"
+title = "Select workspace directories"
+manual = false
+design = "design/layer-boundaries.md#rule-evaluation"
+ears = { type = "event", trigger = "a rule uses path: selectors", system = "static:layer-boundaries", action = "match workspace-relative member directories and report incomplete directory discovery" }

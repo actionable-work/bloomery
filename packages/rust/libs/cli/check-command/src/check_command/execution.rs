@@ -1005,6 +1005,7 @@ fn static_tasks<'a>(
 ) -> Vec<InitialWork<'a>> {
     let selected = &prepared.selected;
     let policies = prepared.policies.clone();
+    let cargo = &prepared.cargo;
     // Only Rust tasks keep the trees alive. Leave one owner for the
     // traceability follow-up until structure completes.
     let mut owner = prepared.parsers.lock().unwrap();
@@ -1013,7 +1014,7 @@ fn static_tasks<'a>(
         let parsers = owner.clone();
         tasks.push(policy_task(SLOW_TESTS_ID, move || {
             let scan = bloomery_check::slow_tests::check_with_discovery(
-                &prepared.cargo,
+                cargo,
                 &policy,
                 &paths,
                 parsers.session(),
@@ -1030,25 +1031,24 @@ fn static_tasks<'a>(
     if let Some(policy) = policies.clippy {
         let parsers = owner.clone();
         tasks.push(policy_task(CLIPPY_SUPPRESSIONS_ID, move || {
-            bloomery_check::clippy::check_with_discovery(
-                &prepared.cargo,
-                &policy.allow,
-                &parsers.session(),
-            )
+            bloomery_check::clippy::check_with_discovery(cargo, &policy.allow, &parsers.session())
         }));
     }
     if let Some(policy) = policies.unused_dependencies {
         let parsers = owner.clone();
         tasks.push(policy_task(UNUSED_DEPENDENCIES_ID, move || {
             bloomery_unused_deps::check_with_discovery(
-                &prepared.cargo,
+                cargo,
                 &policy.exceptions,
                 &parsers.session(),
             )
         }));
     }
     let lock = bloomery_check_graph::WorkspaceLock::new(root);
-    for (id, run) in policies.graph.tasks_with_lock(lock.clone()) {
+    let graph = policies
+        .graph
+        .tasks_with_directories(lock.clone(), || cargo.member_directories());
+    for (id, run) in graph {
         tasks.push(policy_task(id, run));
     }
     if selected.contains("static:structure") {

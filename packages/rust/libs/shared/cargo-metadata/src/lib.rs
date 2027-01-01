@@ -33,6 +33,24 @@ impl CargoDiscovery {
             .clone()
     }
 
+    /// Workspace-relative directories keyed by Cargo package name.
+    pub fn member_directories(
+        &self,
+    ) -> Result<std::collections::BTreeMap<String, PathBuf>, String> {
+        Ok(self
+            .required()?
+            .workspace_packages()
+            .filter_map(|package| {
+                let dir = package
+                    .manifest_path
+                    .parent()?
+                    .strip_prefix(self.root())
+                    .ok()?;
+                Some((package.name.clone(), dir.to_owned()))
+            })
+            .collect())
+    }
+
     /// An optional consumer without a manifest must not satisfy a required lookup.
     pub fn optional(&self) -> Result<Arc<Metadata>, String> {
         if self.root.join("Cargo.toml").exists() {

@@ -62,6 +62,15 @@ impl GraphPolicies {
 
     /// Share the same input with the full-run lock audit when scheduled.
     pub fn tasks_with_lock<'a>(self, input: WorkspaceLock<'a>) -> Vec<GraphTask<'a>> {
+        self.tasks_with_directories(input, || Ok(BTreeMap::new()))
+    }
+
+    /// Resolve member directories only when a layer selector uses a path.
+    pub fn tasks_with_directories<'a>(
+        self,
+        input: WorkspaceLock<'a>,
+        directories: impl FnOnce() -> Result<layers::Directories, String> + Send + 'a,
+    ) -> Vec<GraphTask<'a>> {
         let mut out: Vec<GraphTask<'a>> = Vec::new();
         if let Some(policy) = self.blast_radius {
             let input = input.clone();
@@ -74,7 +83,7 @@ impl GraphPolicies {
             let input = input.clone();
             out.push((
                 layers::LAYERS_ID,
-                Box::new(move || layers::check(&input, &policy)),
+                Box::new(move || layers::check(&input, &policy, directories)),
             ));
         }
         if let Some(policy) = self.build_script_inputs {
@@ -528,6 +537,7 @@ mod tests {
                 enabled: true,
                 deny: vec![bloomery_policy_model::layers::LayerRule {
                     from: vec!["a".into()],
+                    except: vec![],
                     to: vec!["b".into()],
                     kinds: vec!["normal".into()],
                     transitive: true,

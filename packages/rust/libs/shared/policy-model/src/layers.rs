@@ -8,6 +8,7 @@ const VALID_KINDS: &[&str] = &["normal", "build", "dev"];
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LayerRule {
     pub from: Vec<String>,
+    pub except: Vec<String>,
     pub to: Vec<String>,
     pub kinds: Vec<String>,
     pub transitive: bool,
@@ -61,6 +62,11 @@ fn parse_rule(index: usize, value: &Value) -> Result<LayerRule, Diagnostic> {
         .as_table()
         .ok_or_else(|| cfg_err(format!("checks.layers.deny[{index}] must be a table")))?;
     let from = string_list(table.get("from"), index, "from")?;
+    let except = table
+        .get("except")
+        .map(|v| string_list(Some(v), index, "except"))
+        .transpose()?
+        .unwrap_or_default();
     let to = string_list(table.get("to"), index, "to")?;
     let kinds = match table.get("kinds") {
         None => DEFAULT_KINDS.iter().map(|s| (*s).to_owned()).collect(),
@@ -100,6 +106,7 @@ fn parse_rule(index: usize, value: &Value) -> Result<LayerRule, Diagnostic> {
         .transpose()?;
     Ok(LayerRule {
         from,
+        except,
         to,
         kinds,
         transitive,
@@ -164,6 +171,7 @@ mod tests {
         let config = LayersConfig::from_raw(Some(&raw)).expect("valid policy");
         assert_eq!(config.deny.len(), 1);
         assert!(config.deny[0].transitive);
+        assert!(config.deny[0].except.is_empty());
         assert_eq!(config.deny[0].kinds, ["normal", "build"]);
         assert_eq!(config.deny[0].message, None);
     }
@@ -176,5 +184,25 @@ mod tests {
         )
         .expect("TOML");
         assert!(LayersConfig::from_raw(Some(&raw)).is_err());
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("PARSER-CONFIGURATION-LAYERS-005"))]
+    fn exceptions_are_optional_nonempty_selectors() {
+        assert!(crate::catalog::lookup(&["checks", "layers", "deny", "except"]).is_some());
+        let parse = |value: &str| {
+            let raw = toml::from_str(&format!(
+                "[[checks.layers.deny]]\nfrom=['*']\nto=['tests']\nexcept={value}"
+            ))
+            .unwrap();
+            LayersConfig::from_raw(Some(&raw))
+        };
+        assert_eq!(
+            parse("['tools_*','path:*/testing/*']").unwrap().deny[0].except,
+            ["tools_*", "path:*/testing/*"]
+        );
+        for invalid in ["[]", "[' ']", "[false]", "'tools'"] {
+            assert!(parse(invalid).is_err());
+        }
     }
 }

@@ -103,7 +103,7 @@ impl KeySpec {
 }
 
 /// Increment when the catalog changes.
-pub const CATALOG_VERSION: u32 = 31;
+pub const CATALOG_VERSION: u32 = 32;
 
 fn is_check_control(path: &[&str]) -> bool {
     matches!(
@@ -883,6 +883,12 @@ pub const CATALOG: &[CatalogEntry] = &[
         "layers",
         "Enable declarative layer-boundary dependency checks."
     ),
+    CatalogEntry {
+        path: &["checks", "layers", "deny", "except"],
+        value_type: ValueType::StringList,
+        recommended: None,
+        documentation: "Remove matching crate names or path: directory globs from this rule’s sources.",
+    },
     recommended_check!(
         "buildScriptInputs",
         "Enable build.rs input hygiene checks against bloomery.lock."
@@ -1586,7 +1592,7 @@ fn collect_leaves<'a>(
 ) {
     match value {
         Value::Table(table) => {
-            if !is_known_table(path) {
+            if *path == ["checks", "layers", "deny"] || !is_known_table(path) {
                 diagnostics.push(Diagnostic::new(
                     "ConfigurationError",
                     format!("unknown configuration table: {}", path.join(".")),
