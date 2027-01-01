@@ -422,7 +422,7 @@ name = "bloomery-cli-parser"
 version = "0.1.0"
 dependencies = [
  "bloomery-cli-types",
- "bloomery-nix",
+ "bloomery-system-name",
  "clap",
 ]
 
@@ -592,6 +592,7 @@ dependencies = [
 name = "bloomery-nix"
 version = "0.1.0"
 dependencies = [
+ "bloomery-system-name",
  "serde_json",
 ]
 
@@ -688,6 +689,10 @@ dependencies = [
  "sha2 0.10.9",
  "toml",
 ]
+
+[[package]]
+name = "bloomery-system-name"
+version = "0.1.0"
 
 [[package]]
 name = "bloomery-test-macros"
