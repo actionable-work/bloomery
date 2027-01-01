@@ -1,6 +1,6 @@
 //! Declarative directional layer-boundary checks over `bloomery.lock`.
 
-use crate::{WorkspaceGraph, load_lock};
+use crate::{WorkspaceGraph, WorkspaceLock};
 use bloomery_model::Diagnostic;
 use bloomery_model::layers::{LayerRule, LayersConfig};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -10,12 +10,18 @@ pub const LAYERS_ID: &str = "static:layer-boundaries";
 
 /// Evaluate `static:layer-boundaries` against `bloomery.lock`.
 pub fn check_layer_boundaries(root: &Path, config: &LayersConfig) -> Result<(), Vec<Diagnostic>> {
+    check(&WorkspaceLock::new(root), config)
+}
+
+pub(super) fn check(
+    input: &WorkspaceLock<'_>,
+    config: &LayersConfig,
+) -> Result<(), Vec<Diagnostic>> {
     if config.deny.is_empty() {
         return Ok(());
     }
-    let lock = load_lock(root).map_err(|d| vec![d])?;
-    let graph = WorkspaceGraph::from_lock(&lock, true);
-    let lock_path = root.join("bloomery.lock");
+    let graph = WorkspaceGraph::from_lock(crate::load_lock(input)?, true);
+    let lock_path = input.root().join("bloomery.lock");
     evaluate_layer_boundaries(&graph, config, &lock_path)
 }
 
@@ -37,67 +43,76 @@ pub fn evaluate_layer_boundaries(
 
 fn check_rule(graph: &WorkspaceGraph, rule: &LayerRule, lock_path: &Path) -> Vec<Diagnostic> {
     let from_crates = graph.select_members(&rule.from);
-    let to_crates = graph.select_members(&rule.to);
+    let targets: BTreeSet<_> = graph.select_members(&rule.to).into_iter().collect();
     let kinds: BTreeSet<&str> = rule.kinds.iter().map(String::as_str).collect();
     let mut diagnostics = Vec::new();
 
     for from in &from_crates {
-        for to in &to_crates {
-            if from == to {
-                continue;
+        let parent = predecessors(graph, from, &targets, &kinds, rule.transitive);
+        // Keep diagnostics in target order, independent of traversal order.
+        for &to in parent.keys().filter(|&&to| targets.contains(to)) {
+            let path = crate::reconstruct_path(from, to, &parent);
+            let mut diag = Diagnostic::new(
+                "LayerBoundaryViolation",
+                format!(
+                    "forbidden dependency from '{from}' to '{to}': {}",
+                    path.join(" -> ")
+                ),
+            )
+            .at(lock_path.to_path_buf(), None);
+            if let Some(message) = &rule.message {
+                diag = diag.note(message.clone());
             }
-            if let Some(path) = find_violation_path(graph, from, to, &kinds, rule.transitive) {
-                let mut diag = Diagnostic::new(
-                    "LayerBoundaryViolation",
-                    format!(
-                        "forbidden dependency from '{from}' to '{to}': {}",
-                        path.join(" -> ")
-                    ),
-                )
-                .at(lock_path.to_path_buf(), None);
-                if let Some(message) = &rule.message {
-                    diag = diag.note(message.clone());
-                }
-                diagnostics.push(diag);
-            }
+            diagnostics.push(diag);
         }
     }
     diagnostics
 }
 
-fn find_violation_path(
-    graph: &WorkspaceGraph,
-    from: &str,
-    to: &str,
+#[cfg(test)]
+thread_local! {
+    static SEARCHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// One breadth-first search produces the first shortest path to every
+/// matching target. Borrow crate names and retain only the predecessor links.
+fn predecessors<'a>(
+    graph: &'a WorkspaceGraph,
+    from: &'a str,
+    targets: &BTreeSet<String>,
     kinds: &BTreeSet<&str>,
     transitive: bool,
-) -> Option<Vec<String>> {
-    if !transitive {
-        let edge_kinds = graph.forward.get(from)?.get(to)?;
-        return edge_kinds
-            .iter()
-            .any(|k| kinds.contains(k.as_str()))
-            .then(|| vec![from.to_owned(), to.to_owned()]);
-    }
-    let mut visited = BTreeSet::from([from.to_owned()]);
+) -> BTreeMap<&'a str, &'a str> {
     let mut parent = BTreeMap::new();
-    let mut queue = VecDeque::from([from.to_owned()]);
+    let mut missing = targets.len() - usize::from(targets.contains(from));
+    if missing == 0 {
+        return parent;
+    }
+    #[cfg(test)]
+    SEARCHES.set(SEARCHES.get() + 1);
+    let mut queue = VecDeque::from([from]);
     while let Some(current) = queue.pop_front() {
-        for (dep, edge_kinds) in graph.forward.get(&current).into_iter().flatten() {
-            if !edge_kinds.iter().any(|k| kinds.contains(k.as_str())) {
+        for (dep, edge_kinds) in graph.forward.get(current).into_iter().flatten() {
+            if dep == from || !edge_kinds.iter().any(|k| kinds.contains(k.as_str())) {
                 continue;
             }
-            if !visited.insert(dep.clone()) {
+            let std::collections::btree_map::Entry::Vacant(slot) = parent.entry(dep.as_str())
+            else {
                 continue;
+            };
+            slot.insert(current);
+            if targets.contains(dep) {
+                missing -= 1;
+                if missing == 0 {
+                    return parent;
+                }
             }
-            parent.insert(dep.clone(), current.clone());
-            if dep == to {
-                return Some(crate::reconstruct_path(from, to, &parent));
+            if transitive {
+                queue.push_back(dep.as_str());
             }
-            queue.push_back(dep.clone());
         }
     }
-    None
+    parent
 }
 
 #[cfg(test)]
@@ -186,6 +201,34 @@ mod tests {
                 .contains("identity-web -> helper -> ui-pages")
         );
         assert!(err[0].notes.iter().any(|n| n.contains("contract trait")));
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-LAYERS-005"))]
+    fn one_search_reports_all_targets_in_order_even_with_cycles() {
+        let mut graph = sample_graph();
+        graph
+            .forward
+            .get_mut("helper")
+            .unwrap()
+            .insert("identity-web".into(), BTreeSet::from(["normal".into()]));
+        let rule = LayerRule {
+            from: vec!["identity-web".into()],
+            to: vec!["*".into()],
+            kinds: vec!["normal".into()],
+            transitive: true,
+            message: None,
+        };
+        let before = SEARCHES.get();
+        let errors = check_rule(&graph, &rule, Path::new("bloomery.lock"));
+        assert_eq!(errors.len(), 2);
+        assert!(errors[0].message.ends_with("identity-web -> helper"));
+        assert!(
+            errors[1]
+                .message
+                .ends_with("identity-web -> helper -> ui-pages")
+        );
+        assert_eq!(SEARCHES.get() - before, 1);
     }
 
     #[test]

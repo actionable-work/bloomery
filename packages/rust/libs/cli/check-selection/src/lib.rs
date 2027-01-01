@@ -5,7 +5,9 @@ pub mod generated {
     use bloomery_check_catalog::catalog::SystemCatalog;
     use bloomery_check_storage::decisions;
     use bloomery_check_support::model::{CheckRecord, FailureDraft, Notice, Outcome};
-    use bloomery_lockfile::{LOCK_VERSION, canonical_text, decode};
+    use bloomery_lockfile::{
+        LOCK_VERSION, SharedLock, WorkspaceLock, canonical_text, decode_shared,
+    };
     use serde_json::Value;
     use std::collections::{BTreeMap, BTreeSet};
     use std::fs;
@@ -467,18 +469,22 @@ pub mod generated {
 
     /// Hold both inputs for exact comparison at finalization, for this run only.
     pub struct LockReview {
-        lock: String,
+        lock: std::sync::Arc<str>,
         cargo: String,
         result: Result<(), String>,
     }
 
     impl LockReview {
         pub fn prepare(root: &Path) -> Option<Self> {
-            let lock = fs::read_to_string(root.join("bloomery.lock")).ok()?;
-            let cargo = fs::read_to_string(root.join("Cargo.lock")).ok()?;
-            let result = check_lock(&lock, &cargo);
+            Self::prepare_with_lock(&WorkspaceLock::new(root))
+        }
+
+        pub fn prepare_with_lock(input: &WorkspaceLock<'_>) -> Option<Self> {
+            let snapshot = input.read().ok()?;
+            let cargo = fs::read_to_string(input.root().join("Cargo.lock")).ok()?;
+            let result = check_lock(&snapshot.text, &cargo, snapshot.model.as_ref());
             Some(Self {
-                lock,
+                lock: snapshot.text.clone(),
                 cargo,
                 result,
             })
@@ -487,16 +493,20 @@ pub mod generated {
         fn check(prepared: Option<&Self>, root: &Path, text: &str) -> Result<(), String> {
             let cargo = fs::read_to_string(root.join("Cargo.lock")).map_err(|e| e.to_string())?;
             if let Some(first) = prepared
-                && first.lock == text
+                && first.lock.as_ref() == text
                 && first.cargo == cargo
             {
                 return first.result.clone();
             }
-            check_lock(text, &cargo)
+            check_lock(text, &cargo, decode_shared(text).as_ref())
         }
     }
 
-    fn check_lock(text: &str, cargo: &str) -> Result<(), String> {
+    fn check_lock(
+        text: &str,
+        cargo: &str,
+        decoded: Result<&SharedLock, &String>,
+    ) -> Result<(), String> {
         let cargo: Value = toml::from_str(cargo).map_err(|e| e.to_string())?;
         let packages = cargo["package"]
             .as_array()
@@ -504,8 +514,8 @@ pub mod generated {
         let mut local = BTreeSet::new();
         let mut local_ids = BTreeSet::new();
         let mut limits = BTreeMap::new();
-        let lock = decode(text)?;
-        let variants = bloomery_lockfile::package_variants(&lock);
+        let lock = decoded.map_err(Clone::clone)?;
+        let variants = bloomery_lockfile::package_variants(lock);
         let mut bound = 1024;
         for row in packages {
             let name = row["name"].as_str().ok_or("missing Cargo package name")?;
@@ -535,7 +545,7 @@ pub mod generated {
             limits.insert(id, limit);
         }
         bound += local.len() * 384;
-        bound += 64 * bloomery_lockfile::distinct_selection_indexes(&lock, &variants);
+        bound += 64 * bloomery_lockfile::distinct_selection_indexes(lock, &variants);
         let validate = || -> Result<(), String> {
             for key in lock.packages.keys().chain(lock.contexts.keys()) {
                 if !limits.contains_key(key) {
@@ -552,7 +562,7 @@ pub mod generated {
                     return Err(format!("unexpected context {key}"));
                 }
             }
-            if lock.version == LOCK_VERSION && canonical_text(&lock)? != text {
+            if lock.version == LOCK_VERSION && canonical_text(lock)? != text {
                 return Err("unexpected or redundant lock data, run bloomery sync".into());
             }
             Ok(())
@@ -766,7 +776,7 @@ pub mod generated {
                 let text = std::str::from_utf8(&canonical).unwrap();
                 assert_eq!(LockReview::check(None, &root, text), Ok(()));
                 let padded = format!("{text}\n");
-                assert_eq!(decode(&padded), decode(text));
+                assert_eq!(decode_shared(&padded), decode_shared(text));
                 assert!(
                     LockReview::check(None, &root, &padded)
                         .unwrap_err()

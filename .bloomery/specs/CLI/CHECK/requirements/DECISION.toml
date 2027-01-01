@@ -175,3 +175,10 @@ title = "Portable duration decisions"
 manual = false
 design = "design/decisions.md#shared-summary-formats"
 ears = { type = "ubiquitous", system = "the summary codec", action = "preserve accepted duration entries across an in-memory TOML round trip" }
+
+[[requirements]]
+id = "CLI-CHECK-DECISION-026"
+title = "Share the foreground lock audit input"
+manual = false
+design = "design/decisions.md#generated-file-sizes"
+ears = { type = "event", trigger = "the foreground lock audit and graph policies run together", system = "bloomery check", action = "use one lazy snapshot of the Bloomery lock bytes and decoded model for both" }

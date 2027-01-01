@@ -11,9 +11,12 @@
 
 use crate::{
     BloomeryContextPackage, BloomeryDependencyEdge, BloomeryLock, BloomeryPackage, LOCK_VERSION,
+    ResolvedLock, SharedLock,
 };
 use serde::Deserialize;
+use std::borrow::Borrow;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 use toml_edit::{Array, ArrayOfTables, DocumentMut, InlineTable, Item, Table, Value};
 
 const NORMAL_KIND: &str = "normal";
@@ -119,7 +122,10 @@ struct FileContext {
 /// A context resolution as stored in the file: features plus edges.
 type Resolution<'a> = (&'a [String], &'a [BloomeryDependencyEdge]);
 
-fn is_closure(member: &str, context: &BTreeMap<String, BloomeryContextPackage>) -> bool {
+fn is_closure(
+    member: &str,
+    context: &BTreeMap<String, impl Borrow<BloomeryContextPackage>>,
+) -> bool {
     let mut seen = BTreeSet::new();
     let mut pending = vec![member];
     while let Some(key) = pending.pop() {
@@ -127,7 +133,7 @@ fn is_closure(member: &str, context: &BTreeMap<String, BloomeryContextPackage>) 
             let Some(record) = context.get(key) else {
                 return false;
             };
-            pending.extend(record.dependencies.iter().map(String::as_str));
+            pending.extend(record.borrow().dependencies.iter().map(String::as_str));
         }
     }
     seen.len() == context.len()
@@ -141,7 +147,7 @@ fn default_library(key: &str) -> Option<String> {
 }
 
 /// Render a lock as canonical TOML (without the generated-file header).
-pub(crate) fn encode(lock: &BloomeryLock) -> String {
+pub(crate) fn encode(lock: &ResolvedLock<impl Borrow<BloomeryContextPackage>>) -> String {
     let variants = package_variants(lock);
     let mut document = DocumentMut::new();
     document.insert("version", Item::Value(Value::from(i64::from(lock.version))));
@@ -247,7 +253,10 @@ pub(crate) fn encode(lock: &BloomeryLock) -> String {
     document.to_string()
 }
 
-fn encode_contexts(lock: &BloomeryLock, variants: &BTreeMap<&str, Vec<Resolution<'_>>>) -> Table {
+fn encode_contexts(
+    lock: &ResolvedLock<impl Borrow<BloomeryContextPackage>>,
+    variants: &BTreeMap<&str, Vec<Resolution<'_>>>,
+) -> Table {
     let mut contexts = implicit_table();
     let mut shared = BTreeMap::new();
     for (member, context) in &lock.contexts {
@@ -260,7 +269,7 @@ fn encode_contexts(lock: &BloomeryLock, variants: &BTreeMap<&str, Vec<Resolution
         }
         let mut selected = Table::new();
         for (key, record) in context {
-            if let Some(index) = variant_index(lock, variants, key, record) {
+            if let Some(index) = variant_index(lock, variants, key, record.borrow()) {
                 let index = i64::try_from(index).expect("variant count fits in i64");
                 selected.insert(key, Item::Value(Value::from(index)));
             }
@@ -326,6 +335,19 @@ fn parse_file(text: &str) -> Result<FileLock, String> {
 
 /// Parse lock TOML (with or without the header) into the expanded model.
 pub fn decode(text: &str) -> Result<BloomeryLock, String> {
+    decode_with(text, |record| record.as_ref().clone())
+}
+
+/// Decode the same model for checks without cloning the edges of a package
+/// for every member that reaches it.
+pub fn decode_shared(text: &str) -> Result<SharedLock, String> {
+    decode_with(text, Arc::clone)
+}
+
+fn decode_with<R>(
+    text: &str,
+    retain: impl Fn(&Arc<BloomeryContextPackage>) -> R,
+) -> Result<ResolvedLock<R>, String> {
     let file = parse_file(text)?;
     let lib_names: BTreeMap<&str, Option<&str>> = file
         .packages
@@ -345,11 +367,11 @@ pub fn decode(text: &str) -> Result<BloomeryLock, String> {
             .iter()
             .map(|variant| {
                 let dependency_edges = expand_edges(key, &variant.dependency_edges, &lib_names)?;
-                Ok(BloomeryContextPackage {
+                Ok(Arc::new(BloomeryContextPackage {
                     features: variant.features.clone(),
                     dependencies: projection(&dependency_edges),
                     dependency_edges,
-                })
+                }))
             })
             .collect::<Result<Vec<_>, String>>()?;
         package_variants.insert(key.as_str(), variants);
@@ -391,6 +413,7 @@ pub fn decode(text: &str) -> Result<BloomeryLock, String> {
     }
 
     let mut contexts = BTreeMap::new();
+    let mut globals = BTreeMap::new();
     for (member, context) in &file.contexts {
         let selected = match &context.selections {
             Some(source) if file.version == 7 && context.variants.is_empty() => {
@@ -409,12 +432,11 @@ pub fn decode(text: &str) -> Result<BloomeryLock, String> {
         if derive && file.version < 7 {
             return Err(format!("missing packages in context {member}"));
         }
-        let mut pending = context
-            .packages
-            .clone()
-            .unwrap_or_else(|| vec![member.clone()]);
-        while let Some(name) = pending.pop() {
-            let key = &name;
+        let mut pending: Vec<&str> = match &context.packages {
+            Some(keys) => keys.iter().map(String::as_str).collect(),
+            None => vec![member.as_str()],
+        };
+        while let Some(key) = pending.pop() {
             if derive && records.contains_key(key) {
                 continue;
             }
@@ -423,23 +445,28 @@ pub fn decode(text: &str) -> Result<BloomeryLock, String> {
                     "context '{member}' references unknown package '{key}'"
                 ));
             };
-            let record = match selected.get(key) {
-                Some(&index) => package_variants[key.as_str()]
-                    .get(index)
-                    .cloned()
-                    .ok_or_else(|| {
+            let (record, dependencies) = match selected.get(key) {
+                Some(&index) => {
+                    let variant = package_variants[key].get(index).ok_or_else(|| {
                         format!("context '{member}' selects missing variant {index} of '{key}'")
-                    })?,
-                None => BloomeryContextPackage {
-                    features: global.features.clone(),
-                    dependencies: global.dependencies.clone(),
-                    dependency_edges: global.dependency_edges.clone(),
-                },
+                    })?;
+                    (retain(variant), &variant.dependencies)
+                }
+                None => {
+                    let record = globals.entry(key).or_insert_with(|| {
+                        Arc::new(BloomeryContextPackage {
+                            features: global.features.clone(),
+                            dependencies: global.dependencies.clone(),
+                            dependency_edges: global.dependency_edges.clone(),
+                        })
+                    });
+                    (retain(record), &global.dependencies)
+                }
             };
             if derive {
-                pending.extend(record.dependencies.iter().cloned());
+                pending.extend(dependencies.iter().map(String::as_str));
             }
-            if records.insert(key.clone(), record).is_some() {
+            if records.insert(key.to_owned(), record).is_some() {
                 return Err(format!("context '{member}' lists '{key}' more than once"));
             }
         }
@@ -451,7 +478,7 @@ pub fn decode(text: &str) -> Result<BloomeryLock, String> {
         contexts.insert(member.clone(), records);
     }
 
-    Ok(BloomeryLock {
+    Ok(ResolvedLock {
         version: file.version,
         cargo_lock_hash: file.cargo_lock_hash,
         manifest_hashes: file.manifest_hashes,
@@ -461,10 +488,13 @@ pub fn decode(text: &str) -> Result<BloomeryLock, String> {
 }
 
 /// Distinct non-global context resolutions per package, in canonical order.
-pub fn package_variants(lock: &BloomeryLock) -> BTreeMap<&str, Vec<Resolution<'_>>> {
+pub fn package_variants(
+    lock: &ResolvedLock<impl Borrow<BloomeryContextPackage>>,
+) -> BTreeMap<&str, Vec<Resolution<'_>>> {
     let mut variants: BTreeMap<&str, BTreeSet<Resolution<'_>>> = BTreeMap::new();
     for context in lock.contexts.values() {
         for (key, record) in context {
+            let record = record.borrow();
             if !matches_global(lock, key, record) {
                 variants
                     .entry(key.as_str())
@@ -482,7 +512,7 @@ pub fn package_variants(lock: &BloomeryLock) -> BTreeMap<&str, Vec<Resolution<'_
 /// Count stored indexes once per distinct selection. The member budget
 /// covers references to shared selections and repeated single indexes.
 pub fn distinct_selection_indexes(
-    lock: &BloomeryLock,
+    lock: &ResolvedLock<impl Borrow<BloomeryContextPackage>>,
     variants: &BTreeMap<&str, Vec<Resolution<'_>>>,
 ) -> usize {
     let selections: BTreeSet<Vec<_>> = lock
@@ -492,7 +522,7 @@ pub fn distinct_selection_indexes(
             context
                 .iter()
                 .filter_map(|(key, record)| {
-                    variant_index(lock, variants, key, record).map(|index| (key, index))
+                    variant_index(lock, variants, key, record.borrow()).map(|index| (key, index))
                 })
                 .collect()
         })
@@ -501,7 +531,7 @@ pub fn distinct_selection_indexes(
 }
 
 fn variant_index(
-    lock: &BloomeryLock,
+    lock: &ResolvedLock<impl Borrow<BloomeryContextPackage>>,
     variants: &BTreeMap<&str, Vec<Resolution<'_>>>,
     key: &str,
     record: &BloomeryContextPackage,
@@ -515,7 +545,11 @@ fn variant_index(
         .position(|candidate| *candidate == resolution)
 }
 
-fn matches_global(lock: &BloomeryLock, key: &str, record: &BloomeryContextPackage) -> bool {
+fn matches_global(
+    lock: &ResolvedLock<impl Borrow<BloomeryContextPackage>>,
+    key: &str,
+    record: &BloomeryContextPackage,
+) -> bool {
     lock.packages.get(key).is_some_and(|global| {
         global.features == record.features && global.dependency_edges == record.dependency_edges
     })
@@ -525,7 +559,7 @@ fn insert_resolution(
     table: &mut Table,
     features: &[String],
     edges: &[BloomeryDependencyEdge],
-    lock: &BloomeryLock,
+    lock: &ResolvedLock<impl Borrow<BloomeryContextPackage>>,
 ) {
     if !features.is_empty() {
         table.insert(
@@ -549,7 +583,10 @@ fn insert_resolution(
     }
 }
 
-fn edge_table(edge: &BloomeryDependencyEdge, lock: &BloomeryLock) -> InlineTable {
+fn edge_table(
+    edge: &BloomeryDependencyEdge,
+    lock: &ResolvedLock<impl Borrow<BloomeryContextPackage>>,
+) -> InlineTable {
     let mut table = InlineTable::new();
     table.insert("package", Value::from(edge.package.as_str()));
     let default_name = lock

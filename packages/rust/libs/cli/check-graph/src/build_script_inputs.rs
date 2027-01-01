@@ -1,7 +1,7 @@
 //! `build.rs` dependency input hygiene checks over `bloomery.lock`.
 
-use crate::{load_lock, matches_any};
-use bloomery_lockfile::BloomeryLock;
+use crate::{WorkspaceLock, matches_any};
+use bloomery_lockfile::ResolvedLock;
 use bloomery_model::Diagnostic;
 use bloomery_model::build_script_inputs::BuildScriptInputsConfig;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -29,16 +29,22 @@ pub fn check_build_script_inputs(
     root: &Path,
     config: &BuildScriptInputsConfig,
 ) -> Result<(), Vec<Diagnostic>> {
+    check(&WorkspaceLock::new(root), config)
+}
+
+pub(super) fn check(
+    input: &WorkspaceLock<'_>,
+    config: &BuildScriptInputsConfig,
+) -> Result<(), Vec<Diagnostic>> {
     if config.deny.is_empty() && config.allow.is_empty() {
         return Ok(());
     }
-    let lock = load_lock(root).map_err(|d| vec![d])?;
-    let lock_path = root.join("bloomery.lock");
-    evaluate_build_script_inputs(&lock, config, &lock_path)
+    let lock_path = input.root().join("bloomery.lock");
+    evaluate_build_script_inputs(crate::load_lock(input)?, config, &lock_path)
 }
 
-pub fn evaluate_build_script_inputs(
-    lock: &BloomeryLock,
+pub fn evaluate_build_script_inputs<R>(
+    lock: &ResolvedLock<R>,
     config: &BuildScriptInputsConfig,
     lock_path: &Path,
 ) -> Result<(), Vec<Diagnostic>> {
@@ -94,8 +100,8 @@ fn check_allow(
         .collect()
 }
 
-fn check_deny(
-    lock: &BloomeryLock,
+fn check_deny<R>(
+    lock: &ResolvedLock<R>,
     crate_name: &str,
     build_deps: &[&str],
     deny: &[String],
@@ -146,7 +152,7 @@ fn check_deny(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bloomery_lockfile::{BloomeryDependencyEdge, BloomeryPackage, LOCK_VERSION};
+    use bloomery_lockfile::{BloomeryDependencyEdge, BloomeryLock, BloomeryPackage, LOCK_VERSION};
 
     fn make_pkg(build_script: Option<&str>, edges: Vec<(&str, &str)>) -> BloomeryPackage {
         BloomeryPackage {
