@@ -7,8 +7,8 @@
       judge = source:
         if builtins.isString source then scanner.mayHoldDoctest source
         else scanner.mayHaveDoctests {
-          crateDir = builtins.getEnv "TMPDIR";
-          libPath = source.folder + "/mod.rs";
+          crateDir = builtins.getEnv "TMPDIR" + "/" + (source.root or source.folder);
+          libPath = if source ? root then "src/mod.rs" else "./mod.rs";
         };
     in builtins.map judge sources
   '';
@@ -25,6 +25,7 @@ in
     mkdir -p "$NIX_CONF_DIR"
     nix-store --init
     export cases="$TMPDIR/cases.json"
+    rustc --edition=2021 --crate-type proc-macro --crate-name examples ${./doctest-macros.rs} -o libexamples.so
     python3 ${./doctest-scan.py} ${scan}
     touch "$out"
   ''

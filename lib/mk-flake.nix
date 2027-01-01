@@ -266,6 +266,7 @@ in
     bloomeryCatalog = eachSystem (system:
       checkCatalog.catalog {
         inherit system;
+        doctests = perSystemWorkspace.${system}.doctests or {};
         checks = composedOutputs.checks.${system};
         projectChecks = builtins.attrNames (builtins.removeAttrs
           ((extra.checks.${system} or {}) // (lib.optionalAttrs (billets != null) (billetChecks system)))

@@ -41,6 +41,11 @@ assignments. Scan Rust files beside and below the library entrypoint,
 including local module and include targets. Retain uncertain sources,
 computed documentation, escaping paths and dependencies on workspace
 procedural macros or exported macros that may supply examples.
+Match raw documentation delimiters including every hash. Treat visible
+macro arguments as possible documentation, including attribute and derive
+inputs. Judge literal included text within the crate as Markdown. Share
+file reads across the scans. Report the retention reason or null for each
+selected library in `bloomeryCatalog.<system>.doctests`.
 Macros from outside the workspace can generate unseen examples.
 `checks.alwaysDoctests` keeps all checks and `alwaysDoctest` keeps one.
 
@@ -57,8 +62,10 @@ expand to code behind `not(clippy)`), mentions that cfg, has a replaced source
 or has a source the scan cannot read. Known gap: macros from crates outside the
 workspace that expand to such code are not seen; `checks.alwaysCrateCheck` and
 the `alwaysCrateCheck` crate override always keep the check.
-The scans for macros and the clippy cfg judge each workspace crate once, however
-many crates depend on it. In members that declare a `testOnlyFileset`,
+The scans share each member’s outgoing edges and judge each crate once,
+however many crates depend on it. Share identical source selections and
+dependency bindings across checks. Include test and auxiliary inputs only
+for the checks that need them. In members that declare a `testOnlyFileset`,
 exclude exactly those files from production scans for doctests, exported
 macros and the clippy cfg. Preserve the full tree for Cargo target discovery.
 Package checks

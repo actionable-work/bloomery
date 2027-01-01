@@ -477,7 +477,7 @@ id = "NIXLIB-FLAKE-OUTPUTS-049"
 title = "Scan each workspace crate once"
 manual = false
 design = "design/output-contract.md#checks"
-ears = { type = "ubiquitous", system = "mkFlake", action = "judge the sources of each workspace crate once for macros and the clippy cfg, however many crates depend on it" }
+ears = { type = "ubiquitous", system = "mkFlake", action = "share one read per file across documentation, macro and clippy cfg scans, however many crates depend on it" }
 
 [[requirements]]
 id = "NIXLIB-FLAKE-OUTPUTS-050"
@@ -498,7 +498,7 @@ id = "NIXLIB-FLAKE-OUTPUTS-052"
 title = "Retain every example listed by rustdoc"
 manual = false
 design = "design/output-contract.md#checks"
-ears = { type = "event", trigger = "rustdoc lists a library's first documentation example, including an ignored example", system = "mkFlake", action = "generate its doctest check" }
+ears = { type = "event", trigger = "rustdoc lists a library's first documentation example, including ignored examples, quoted raw documentation and documentation passed through macro arguments", system = "mkFlake", action = "generate its doctest check" }
 
 [[requirements]]
 id = "NIXLIB-FLAKE-OUTPUTS-053"
@@ -506,3 +506,17 @@ title = "Distinguish ordinary source from documentation"
 manual = false
 design = "design/output-contract.md#checks"
 ears = { type = "ubiquitous", system = "the doctest scan", action = "disregard ordinary path assignments and references to Rust modules already covered by the scan" }
+
+[[requirements]]
+id = "NIXLIB-FLAKE-OUTPUTS-054"
+title = "Explain library doctest selection"
+manual = false
+design = "design/output-contract.md#checks"
+ears = { type = "ubiquitous", system = "mkFlake", action = "expose each selected library in bloomeryCatalog.<system>.doctests with a reason for retaining its check or null for omission" }
+
+[[requirements]]
+id = "NIXLIB-FLAKE-OUTPUTS-055"
+title = "Preserve check inputs when sharing source selections"
+manual = false
+design = "design/output-contract.md#checks"
+ears = { type = "ubiquitous", system = "mkWorkspace", action = "give production, test and whole-member checks the same source trees as resolving each selection independently" }

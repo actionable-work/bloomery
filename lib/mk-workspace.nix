@@ -253,12 +253,16 @@ in
         mergeOverrides (mergeOverrides defOvr colocOvr) userOvr
     );
 
-    getOverride = nameOrId: let
+    resolveOverride = nameOrId: let
       hyphenName = lib.replaceStrings ["_"] ["-"] nameOrId;
       underscoreName = lib.replaceStrings ["-"] ["_"] nameOrId;
       variants = lib.filter (key: (effectiveOverrides.${key} or {}) != {}) (lib.unique [nameOrId hyphenName underscoreName]);
     in
       lib.foldl' (acc: key: mergeOverrides acc effectiveOverrides.${key}) {} variants;
+
+    # Source scans and check builders share the same merged member override.
+    memberOverrides = builtins.mapAttrs (name: _: resolveOverride name) discoveredWorkspaceMembers;
+    getOverride = nameOrId: memberOverrides.${nameOrId} or (resolveOverride nameOrId);
 
     getCrateOverride = id: name: let
       byId = getOverride id;
@@ -282,40 +286,16 @@ in
 
     nestedMembers = workspace.sources.nestedMemberIndex discoveredWorkspaceMembers;
 
-    resolveMemberSource = cname: crateDir:
-      workspace.sources.resolve {
-        inherit crateDir;
-        override = getOverride cname;
-        excludeDirs = nestedMembers.${cname};
-      };
-
-    resolveTestMemberSource = cname: crateDir:
-      workspace.sources.resolve {
-        inherit crateDir;
-        override = getOverride cname;
-        includeTests = true;
-        testFileset = getTestFileset cname;
-        excludeDirs = nestedMembers.${cname};
-      };
-
-    # Resolved source plus library availability for every member. Library
-    # detection reads the authoritative effective selection so default and
-    # custom filesets, explicit local paths, and accepted path strings reflect
-    # the entrypoints that will compile. An opaque source derivation falls back
-    # to the raw member manifest.
-    # Every Cargo target, including examples and benchmarks, for whole-member
-    # analyses.
-    resolveAllTargetMemberSource = cname: crateDir:
-      workspace.sources.resolve {
-        inherit crateDir;
-        override = getOverride cname;
-        includeAllTargets = true;
-        testFileset = getTestFileset cname;
-        excludeDirs = nestedMembers.${cname};
-      };
-
-    memberSourceInfo = lib.mapAttrs resolveMemberSource discoveredWorkspaceMembers;
-    testMemberSourceInfo = lib.mapAttrs resolveTestMemberSource discoveredWorkspaceMembers;
+    memberSources =
+      builtins.mapAttrs (name: crateDir:
+        workspace.sources.memberSources {
+          inherit crateDir;
+          override = getOverride name;
+          excludeDirs = nestedMembers.${name};
+        } (getTestFileset name))
+      discoveredWorkspaceMembers;
+    memberSourceInfo = builtins.mapAttrs (_: info: info.production) memberSources;
+    testMemberSourceInfo = builtins.mapAttrs (_: info: info.test) memberSources;
     discoveredMembers = lib.mapAttrs (_: info: info.evalSrc) memberSourceInfo;
     # `src` is the build source; it may materialize symlinked entrypoint
     # targets, so evaluation keeps using `discovered*` (the `evalSrc` trees).
@@ -372,9 +352,9 @@ in
     # `alwaysDoctest` override keep the check for the workspace or one crate.
     workspaceIds = lib.listToAttrs (map (pkg: lib.nameValuePair pkg.id pkg) parsed.workspacePackages);
     # Judged once per crate: many crates share the same dependencies.
-    sourceDoctests =
+    sourceScans =
       lib.mapAttrs (_: pkg:
-        memberScans.${pkg.name}.mayHaveDoctests {
+        memberScans.${pkg.name}.scanCrate {
           crateDir = discoveredWorkspaceMembers.${pkg.name};
           libPath = memberMetadata.${pkg.name}.libPath;
         })
@@ -387,30 +367,48 @@ in
         || crateDir == null
         || lib.isDerivation crateDir
         || ((getOverride pkg.name).src or null) != null
-        || (sourceDoctests.${pkg.id} && memberScans.${pkg.name}.mentionsAny ["macro_export"] crateDir))
+        || (sourceScans.${pkg.id}.doctest != null && sourceScans.${pkg.id}.exports))
       workspaceIds;
-    workspaceEdgeTargets = id: builtins.filter (dep: workspaceIds ? ${dep}) (map (edge: edge.package) (edgesFor id id));
+    # Many library closures visit the same member. Resolve and filter
+    # its outgoing edges once, including when checking for macro providers.
+    workspaceEdgeTargets =
+      builtins.mapAttrs (id: _:
+        builtins.concatMap (
+          edge:
+            if workspaceIds ? ${edge.package}
+            then [{key = edge.package;}]
+            else []
+        ) (edgesFor id id))
+      workspaceIds;
     # The workspace crates `id` depends on, directly or not, besides itself.
     workspaceClosures =
       lib.mapAttrs (id: _:
         builtins.filter (key: key != id) (map (node: node.key) (builtins.genericClosure {
           startSet = [{key = id;}];
-          operator = node: map (dep: {key = dep;}) (workspaceEdgeTargets node.key);
+          operator = node: workspaceEdgeTargets.${node.key};
         })))
       workspaceIds;
     workspaceClosure = id: workspaceClosures.${id};
     dependsOnMacros = id: builtins.any (dep: carriesMacros.${dep}) (workspaceClosure id);
-    memberMayHaveDoctests = wpkg: let
+    doctestReason = wpkg: let
       name = wpkg.name;
-      crateDir = discoveredWorkspaceMembers.${name};
       override = getOverride name;
+      local = sourceScans.${wpkg.id}.doctest;
     in
-      cfg.checks.alwaysDoctests
-      || (override.alwaysDoctest or false)
-      || lib.isDerivation crateDir
-      || (override.src or null) != null
-      || sourceDoctests.${wpkg.id}
-      || dependsOnMacros wpkg.id;
+      if cfg.checks.alwaysDoctests
+      then "alwaysDoctests"
+      else if override.alwaysDoctest or false
+      then "alwaysDoctest"
+      else if lib.isDerivation discoveredWorkspaceMembers.${name} || (override.src or null) != null
+      then "replaced source"
+      else if local != null
+      then local
+      else if dependsOnMacros wpkg.id
+      then "workspace macro dependency"
+      else null;
+    doctestReasons =
+      lib.listToAttrs (map (wpkg: lib.nameValuePair wpkg.name (doctestReason wpkg))
+        (builtins.filter (wpkg: memberHasLib wpkg.name) selectedWorkspacePackages));
     builderLockCheck = import ./workspace/lock-check.nix {inherit pkgs lib;};
     builderManifestCheck = import ./workspace/manifest-check.nix {inherit pkgs lib;};
     dependencyPolicy = import ./workspace/dependency-policy.nix {inherit lib;};
@@ -1254,15 +1252,35 @@ in
       selectedWorkspacePackages;
     libPackages = lib.optionalAttrs createLibPackages libraryPackages;
 
+    # Share resolved inputs across checks. Doctests and tests include
+    # dev dependencies, while documentation and type checks do not.
+    checkInputs =
+      builtins.mapAttrs (id: _: let
+        crates = checkCratesFor id;
+        buildScriptBindings = scriptBindings id id;
+        inputs = kinds: let
+          dependencyBindings = unitBindings id id crates kinds;
+        in {
+          inherit dependencyBindings;
+          dependencies = bindingInputs dependencyBindings;
+        };
+      in {
+        inherit crates buildScriptBindings;
+        buildScriptDependencies = bindingInputs buildScriptBindings;
+        normal = inputs ["normal"];
+        test = inputs ["normal" "dev"];
+      })
+      workspaceIds;
+
     # Test checks for all workspace crates
     workspaceTests = lib.listToAttrs (
       map (
         wpkg: let
-          crates = checkCratesFor wpkg.id;
+          inputs = checkInputs.${wpkg.id};
+          inherit (inputs) crates buildScriptBindings;
+          inherit (inputs.test) dependencyBindings dependencies;
           cratePath = buildTestMembers.${wpkg.name};
-          dependencyBindings = unitBindings wpkg.id wpkg.id crates ["normal" "dev"];
-          buildScriptBindings = scriptBindings wpkg.id wpkg.id;
-          depDrvs = bindingInputs dependencyBindings;
+
           cOverride = testOverridesFor wpkg.name;
           hasLib = testMemberHasLib wpkg.name;
           crateDrv =
@@ -1278,8 +1296,7 @@ in
             pkg = wpkg;
             src = cratePath;
             inherit crateDrv;
-            dependencies = depDrvs;
-            inherit dependencyBindings buildScriptBindings;
+            inherit dependencies dependencyBindings buildScriptBindings;
             override = cOverride;
             defaultRustcFlags = testCrateRustcFlags ++ extraTestFlags;
           };
@@ -1292,11 +1309,11 @@ in
     workspaceClippy = lib.listToAttrs (
       map (
         wpkg: let
-          crates = checkCratesFor wpkg.id;
+          inputs = checkInputs.${wpkg.id};
+          inherit (inputs) crates buildScriptBindings buildScriptDependencies;
+          inherit (inputs.normal) dependencyBindings dependencies;
           cratePath = libraryMembers.${wpkg.name};
-          dependencyBindings = unitBindings wpkg.id wpkg.id crates ["normal"];
-          buildScriptBindings = scriptBindings wpkg.id wpkg.id;
-          depDrvs = bindingInputs dependencyBindings;
+
           hasBuildScript = memberHasBuildScript wpkg.name;
           cOverride = getOverride wpkg.name;
         in {
@@ -1305,9 +1322,7 @@ in
             features = crates.${wpkg.id}.bloomeryFeatures;
             pkg = wpkg;
             src = cratePath;
-            dependencies = depDrvs;
-            inherit dependencyBindings buildScriptBindings;
-            buildScriptDependencies = bindingInputs buildScriptBindings;
+            inherit dependencies dependencyBindings buildScriptBindings buildScriptDependencies;
             splitBuildScriptDeps = hasBuildScript;
             override = cOverride;
             defaultRustcFlags = testCrateRustcFlags ++ extraClippyFlags;
@@ -1338,7 +1353,7 @@ in
         == null
         || lib.isDerivation crateDir
         || ((getOverride pkg.name).src or null) != null
-        || memberScans.${pkg.name}.mentionsClippyCfg crateDir)
+        || sourceScans.${pkg.id}.clippy)
       workspaceIds;
     clippyCoversCheck = wpkg:
       !(cfg.checks.alwaysCrateCheck || ((getOverride wpkg.name).alwaysCrateCheck or false))
@@ -1349,11 +1364,11 @@ in
     workspaceChecks = lib.listToAttrs (
       map (
         wpkg: let
-          crates = checkCratesFor wpkg.id;
+          inputs = checkInputs.${wpkg.id};
+          inherit (inputs) crates buildScriptBindings buildScriptDependencies;
+          inherit (inputs.normal) dependencyBindings dependencies;
           cratePath = libraryMembers.${wpkg.name};
-          dependencyBindings = unitBindings wpkg.id wpkg.id crates ["normal"];
-          buildScriptBindings = scriptBindings wpkg.id wpkg.id;
-          depDrvs = bindingInputs dependencyBindings;
+
           hasBuildScript = memberHasBuildScript wpkg.name;
           cOverride = getOverride wpkg.name;
         in {
@@ -1362,9 +1377,7 @@ in
             features = crates.${wpkg.id}.bloomeryFeatures;
             pkg = wpkg;
             src = cratePath;
-            dependencies = depDrvs;
-            inherit dependencyBindings buildScriptBindings;
-            buildScriptDependencies = bindingInputs buildScriptBindings;
+            inherit dependencies dependencyBindings buildScriptBindings buildScriptDependencies;
             splitBuildScriptDeps = hasBuildScript;
             override = cOverride;
             defaultRustcFlags = testCrateRustcFlags;
@@ -1378,7 +1391,8 @@ in
     workspaceUnusedDependencies = lib.listToAttrs (
       map (
         wpkg: let
-          crates = checkCratesFor wpkg.id;
+          inputs = checkInputs.${wpkg.id};
+          inherit (inputs) crates buildScriptBindings buildScriptDependencies;
           crateDir = discoveredWorkspaceMembers.${wpkg.name};
           edges = edgesFor wpkg.id wpkg.id;
           selected = selectEdges targetPlatform ["normal" "dev"] edges ++ selectEdges hostPlatform ["build"] edges;
@@ -1401,8 +1415,7 @@ in
             externName = externNameOf edge;
             package = packageName edge;
           }) (builtins.filter (edge: !(builtins.elem (packageName edge) unusedDependencyExceptions)) selected);
-          dependencyBindings = unitBindings wpkg.id wpkg.id crates ["normal" "dev"];
-          buildScriptBindings = scriptBindings wpkg.id wpkg.id;
+          inherit (inputs.test) dependencyBindings dependencies;
           pkgLock =
             if lockManifest != null
             then (lockManifest.packages.${wpkg.id} or lockManifest.packages.${wpkg.name} or {})
@@ -1430,11 +1443,10 @@ in
           name = mkCheckName wpkg.name "unused-dependencies";
           value = builderUnusedDependencies {
             pkg = wpkg;
-            src = checkedSource (resolveAllTargetMemberSource wpkg.name crateDir).src;
+            src = checkedSource memberSources.${wpkg.name}.all.src;
             inherit crateDrv externs declarations features dependencyBindings buildScriptBindings;
             targets = cargoTargets.discover {inherit crateDir features;};
-            dependencies = bindingInputs dependencyBindings;
-            buildScriptDependencies = bindingInputs buildScriptBindings;
+            inherit dependencies buildScriptDependencies;
             override = testOverridesFor wpkg.name;
             defaultRustcFlags = testCrateRustcFlags ++ extraTestFlags;
           };
@@ -1447,11 +1459,11 @@ in
     workspaceDocs = lib.listToAttrs (
       map (
         wpkg: let
-          crates = checkCratesFor wpkg.id;
+          inputs = checkInputs.${wpkg.id};
+          inherit (inputs) crates buildScriptBindings buildScriptDependencies;
+          inherit (inputs.normal) dependencyBindings dependencies;
           cratePath = libraryMembers.${wpkg.name};
-          dependencyBindings = unitBindings wpkg.id wpkg.id crates ["normal"];
-          buildScriptBindings = scriptBindings wpkg.id wpkg.id;
-          depDrvs = bindingInputs dependencyBindings;
+
           hasBuildScript = memberHasBuildScript wpkg.name;
           cOverride = getOverride wpkg.name;
         in {
@@ -1461,9 +1473,7 @@ in
             defaultRustcFlags = testCrateRustcFlags;
             pkg = wpkg;
             src = cratePath;
-            dependencies = depDrvs;
-            inherit dependencyBindings buildScriptBindings;
-            buildScriptDependencies = bindingInputs buildScriptBindings;
+            inherit dependencies dependencyBindings buildScriptBindings buildScriptDependencies;
             splitBuildScriptDeps = hasBuildScript;
             override = cOverride;
             defaultRustdocFlags = docRustdocFlags;
@@ -1478,15 +1488,14 @@ in
       builtins.filter (x: x != null) (
         map (
           wpkg: let
-            crates = checkCratesFor wpkg.id;
+            inputs = checkInputs.${wpkg.id};
+            inherit (inputs) crates buildScriptBindings;
+            inherit (inputs.test) dependencyBindings dependencies;
             cratePath = libraryMembers.${wpkg.name};
-            hasLib = memberHasLib wpkg.name;
-            dependencyBindings = unitBindings wpkg.id wpkg.id crates ["normal" "dev"];
-            buildScriptBindings = scriptBindings wpkg.id wpkg.id;
-            depDrvs = bindingInputs dependencyBindings;
+
             cOverride = getOverride wpkg.name;
           in
-            if hasLib && memberMayHaveDoctests wpkg
+            if (doctestReasons.${wpkg.name} or null) != null
             then {
               name = mkCheckName wpkg.name "doctest";
               value = builderDocTest {
@@ -1495,8 +1504,7 @@ in
                 pkg = wpkg;
                 src = cratePath;
                 crateDrv = crates.${wpkg.id} or null;
-                dependencies = depDrvs;
-                inherit dependencyBindings buildScriptBindings;
+                inherit dependencies dependencyBindings buildScriptBindings;
                 override = cOverride;
                 defaultRustdocFlags = doctestRustdocFlags;
               };
@@ -1812,6 +1820,10 @@ in
     # Standardized CI checks (crate:check, crate:test, crate:clippy, crate:doc, crate:doctest, crate:bin, crate:lib, lock-check)
     inherit checks;
     inherit healthSources;
+    doctests =
+      if hasCargo && cfg.checks.enable
+      then doctestReasons
+      else {};
 
     # Explicit browser-test constructor; tools are loaded only by its results.
     playwrightTest = import ./playwright {inherit pkgs lib;};
