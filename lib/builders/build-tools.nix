@@ -1,6 +1,9 @@
 # Share one build-platform workspace across the builders. Tools depend only on
 # ordinary packages, so running their own tests never recurses into checks.
-{pkgs}: let
+{
+  pkgs,
+  analysisSource ? ./analysis_pool.rs,
+}: let
   # Scripts in tool dependencies (e.g. serde) must reuse this very
   # workspace to avoid recursively constructing the build tools.
   workspace = import ../mk-workspace.nix {
@@ -33,6 +36,14 @@
   # Selecting the bootstrap binary must not enumerate workspace packages.
   tools = {
     inherit artifacts;
+    analysisPool =
+      build.runCommandCC "bloomery-analysis-pool" {
+        nativeBuildInputs = [build.rustc];
+      } ''
+        # Distinct directory inodes survive store deduplication.
+        mkdir -p "$out/bin" "$out"/slots/{1..128}
+        rustc --crate-name analysis_pool --edition=2024 -O ${analysisSource} -o "$out/bin/analysis-pool"
+      '';
     inherit
       (packages)
       bloomery-build-script

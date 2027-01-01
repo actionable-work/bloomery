@@ -44,6 +44,7 @@ in
   // import ./report.nix shared
   // import ./targets.nix shared
   // import ./skipped.nix shared
+  // import ./pool.nix {inherit pkgs lib tools workspace root checks expectLog;}
   // {
     "core:unused-dependencies-units" = import ./units.nix {inherit pkgs lib tools;};
     "core:unused-dependencies-loading" = import ./loading.nix {inherit pkgs lib tools;};

@@ -172,7 +172,8 @@ in
         UNIT=0
         mkdir -p _unused
 
-        # Compile one unit with the lint and record every extern of `kind`
+        sources=()
+        # Queue one unit with the lint and record every extern of `kind`
         # (normal, dev, or build) that it uses.
         analyze() {
           local label="$1" kind="$2" names="$3"
@@ -182,11 +183,12 @@ in
           log="_unused/$UNIT.json"
           mkdir -p "_unused/$UNIT"
           echo "Analyzing $label..."
-          if ! "$@" --out-dir "_unused/$UNIT" ${lib.escapeShellArgs lintFlags} 2> "$log"; then
-            echo "Could not compile $label of $PKG_NAME:" >&2
-            "$@" --out-dir "_unused/$UNIT" --cap-lints=warn >&2
-            exit 1
+          # The script itself compiles without the OUT_DIR exported by consume.
+          if [[ "$kind" == build && ! -v OUT_DIR ]]; then
+            set -- env -u OUT_DIR "$@"
           fi
+          sources+=("$path")
+          printf '%s\0' "$label" "$CARGO_CRATE_NAME" "''${CARGO_BIN_NAME:-}" "$@" > "_unused/$UNIT.args"
           ANALYSIS+=(unit "$kind" "$log" "$names")
         }
 
@@ -257,6 +259,20 @@ in
           esac
         done <<< "$TARGETS"
 
+        compile_unit() {
+          set -eu
+          mapfile -d "" -t args < "_unused/$0.args"
+          export CARGO_CRATE_NAME="''${args[1]}"
+          if [[ -n "''${args[2]}" ]]; then export CARGO_BIN_NAME="''${args[2]}"; fi
+          set -- "''${args[@]:3}" --out-dir "_unused/$0"
+          if ! "$@" ${lib.escapeShellArgs lintFlags} 2> "_unused/$0.json"; then
+            echo "Could not compile ''${args[0]} of $PKG_NAME:" >&2
+            "$@" --cap-lints=warn >&2
+            exit 1
+          fi
+        }
+        ${tools.analysisPool}/bin/analysis-pool ${tools.analysisPool}/slots \
+          "$(declare -f compile_unit); compile_unit" "''${sources[@]}"
         ${analyzer}/bin/bloomery-unused-analyzer "''${ANALYSIS[@]}"
 
         runHook postBuild
