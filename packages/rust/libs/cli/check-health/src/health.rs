@@ -3,12 +3,13 @@ use crate::health_report::{
     HealthInputDigest, HealthPolicy, HealthPolicyError, health_policy_value, load_health_policy,
 };
 use bloomery_check_catalog::catalog::{NixBackend, SystemCatalog};
+use bloomery_check_output::context::HealthContext;
 use bloomery_check_output::output::{compact_json, display_score, health_page, health_page_text};
 use bloomery_check_output::render::{report_error, write_page};
 use bloomery_check_storage::decisions::{encode, retain_close_floors};
 use bloomery_check_storage::store::{RunStore, load_run};
 use bloomery_check_storage::store::{atomic_replace, validate_destination};
-use bloomery_check_support::context::{CheckError, HealthContext};
+use bloomery_check_support::context::CheckError;
 use bloomery_check_support::interrupt::CancellationToken;
 use bloomery_check_support::model::{Outcome, RunMode, RunRecord, RunStatus};
 use bloomery_cli_output::{ColorMode, Status, error_envelope, success_envelope};

@@ -11,6 +11,7 @@ mod backend;
 mod tests;
 
 pub use bloomery_check_command::RunStatus;
+use bloomery_check_presentation::RunStatusExt;
 use bloomery_cli_output::{
     ColorMode, OutcomeStatus, Status, Stream, color_enabled, error_envelope, heading,
     success_envelope,

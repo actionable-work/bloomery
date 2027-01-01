@@ -1,6 +1,9 @@
 [dependencies]
-bloomery-check-scheduler = { workspace = true }
-bloomery-cli-output = { workspace = true }
+bloomery-check-control = { workspace = true }
+bloomery-check-details = { workspace = true }
+bloomery-check-files = { workspace = true }
+bloomery-check-model = { workspace = true }
+bloomery-check-progress = { workspace = true }
 bloomery-cli-types = { workspace = true }
 bloomery-nix = { workspace = true }
 bloomery-summary-model = { workspace = true }

@@ -1,4 +1,4 @@
-use bloomery_check_support::{context::CheckError, model::truncate_utf8};
+use bloomery_check_model::{CheckError, truncate_utf8};
 use bloomery_cli_output as terminal_output;
 use bloomery_cli_output::{Status, success_envelope};
 use serde_json::{Value, json};

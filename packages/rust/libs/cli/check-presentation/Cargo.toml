@@ -1,0 +1,10 @@
+[dependencies]
+bloomery-check-model = { workspace = true }
+bloomery-check-progress = { workspace = true }
+bloomery-cli-output = { workspace = true }
+
+[package]
+edition = "2024"
+license.workspace = true
+name = "bloomery-check-presentation"
+version = "0.1.0"

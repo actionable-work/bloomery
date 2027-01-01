@@ -1,5 +1,6 @@
 [dependencies]
 bloomery-check-command = { workspace = true }
+bloomery-check-presentation = { workspace = true }
 bloomery-cli-output = { workspace = true }
 bloomery-cli-types = { workspace = true }
 bloomery-daemon-client = { workspace = true }

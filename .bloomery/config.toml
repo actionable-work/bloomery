@@ -144,6 +144,43 @@ from = ["bloomery-command-paths", "bloomery-docs-consistency"]
 message = "Documentation checks consume command paths independently of argument payloads."
 to = ["bloomery-cli-app", "bloomery-cli-parser", "bloomery-cli-types"]
 
+[[checks.layers.deny]]
+from = [
+  "bloomery-check-control",
+  "bloomery-check-files",
+  "bloomery-check-model",
+  "bloomery-check-progress",
+  "bloomery-check-storage",
+  "bloomery-nix-progress",
+]
+message = "Records, progress and storage must remain independent of scheduling, execution and rendering."
+to = [
+  "bloomery-check-presentation",
+  "bloomery-check-scheduler",
+  "bloomery-check-support",
+  "bloomery-cli-*",
+  "bloomery-nix",
+]
+
+[[checks.layers.deny]]
+from = ["bloomery-check-catalog", "bloomery-check-support"]
+message = "Check support and catalog discovery must stay independent of terminal output and worker scheduling."
+to = [
+  "bloomery-check-presentation",
+  "bloomery-check-scheduler",
+  "bloomery-cli-output",
+]
+
+[[checks.layers.deny]]
+from = ["bloomery-check-output", "bloomery-check-presentation"]
+message = "Rendering consumes run records and progress without loading storage or Nix execution."
+to = [
+  "bloomery-check-scheduler",
+  "bloomery-check-storage",
+  "bloomery-check-support",
+  "bloomery-nix",
+]
+
 [checks.licenses]
 allow = [
   "Apache-2.0",
@@ -282,7 +319,16 @@ features = ["CLI/CHECK"] # Feature identifiers owned by this crate.
 [checks.specifications.crates."packages/rust/libs/cli/check-command/Cargo.toml"]
 features = ["CLI/CHECK"] # Feature identifiers owned by this crate.
 
+[checks.specifications.crates."packages/rust/libs/cli/check-control/Cargo.toml"]
+features = ["CLI/CHECK"] # Feature identifiers owned by this crate.
+
+[checks.specifications.crates."packages/rust/libs/cli/check-details/Cargo.toml"]
+features = ["CLI/CHECK"] # Feature identifiers owned by this crate.
+
 [checks.specifications.crates."packages/rust/libs/cli/check-eval/Cargo.toml"]
+features = ["CLI/CHECK"] # Feature identifiers owned by this crate.
+
+[checks.specifications.crates."packages/rust/libs/cli/check-files/Cargo.toml"]
 features = ["CLI/CHECK"] # Feature identifiers owned by this crate.
 
 [checks.specifications.crates."packages/rust/libs/cli/check-graph/Cargo.toml"]
@@ -291,7 +337,16 @@ features = ["CLI/CHECK"] # Feature identifiers owned by this crate.
 [checks.specifications.crates."packages/rust/libs/cli/check-health/Cargo.toml"]
 features = ["CLI/CHECK"] # Feature identifiers owned by this crate.
 
+[checks.specifications.crates."packages/rust/libs/cli/check-model/Cargo.toml"]
+features = ["CLI/CHECK"] # Feature identifiers owned by this crate.
+
 [checks.specifications.crates."packages/rust/libs/cli/check-output/Cargo.toml"]
+features = ["CLI/CHECK"] # Feature identifiers owned by this crate.
+
+[checks.specifications.crates."packages/rust/libs/cli/check-presentation/Cargo.toml"]
+features = ["CLI/CHECK"] # Feature identifiers owned by this crate.
+
+[checks.specifications.crates."packages/rust/libs/cli/check-progress/Cargo.toml"]
 features = ["CLI/CHECK"] # Feature identifiers owned by this crate.
 
 [checks.specifications.crates."packages/rust/libs/cli/check-realization/Cargo.toml"]
@@ -411,6 +466,9 @@ features = ["CLI/INTERFACE"] # Feature identifiers owned by this crate.
 
 [checks.specifications.crates."packages/rust/libs/shared/diagnostics/Cargo.toml"]
 features = ["CLI/INTERFACE"] # Feature identifiers owned by this crate.
+
+[checks.specifications.crates."packages/rust/libs/shared/eval-cost/Cargo.toml"]
+features = ["CLI/CHECK"] # Feature identifiers owned by this crate.
 
 [checks.specifications.crates."packages/rust/libs/shared/glob/Cargo.toml"]
 features = [

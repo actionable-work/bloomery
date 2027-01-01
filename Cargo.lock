@@ -200,6 +200,7 @@ name = "bloomery-build-command"
 version = "0.1.0"
 dependencies = [
  "bloomery-check-command",
+ "bloomery-check-presentation",
  "bloomery-cli-output",
  "bloomery-cli-types",
  "bloomery-daemon-client",
@@ -259,8 +260,10 @@ dependencies = [
  "bloomery-check-graph",
  "bloomery-check-health",
  "bloomery-check-output",
+ "bloomery-check-presentation",
  "bloomery-check-realization",
  "bloomery-check-retrieval",
+ "bloomery-check-scheduler",
  "bloomery-check-selection",
  "bloomery-check-storage",
  "bloomery-check-support",
@@ -276,10 +279,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "bloomery-check-control"
+version = "0.1.0"
+
+[[package]]
+name = "bloomery-check-details"
+version = "0.1.0"
+dependencies = [
+ "bloomery-check-model",
+]
+
+[[package]]
 name = "bloomery-check-eval"
 version = "0.1.0"
 dependencies = [
  "bloomery-check-catalog",
+ "bloomery-check-scheduler",
  "bloomery-check-storage",
  "bloomery-check-support",
  "bloomery-cli-types",
@@ -287,6 +302,10 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
 ]
+
+[[package]]
+name = "bloomery-check-files"
+version = "0.1.0"
 
 [[package]]
 name = "bloomery-check-graph"
@@ -316,12 +335,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "bloomery-check-model"
+version = "0.1.0"
+
+[[package]]
 name = "bloomery-check-output"
 version = "0.1.0"
 dependencies = [
- "bloomery-check-support",
+ "bloomery-check-control",
+ "bloomery-check-details",
+ "bloomery-check-model",
+ "bloomery-check-presentation",
+ "bloomery-check-progress",
  "bloomery-cli-output",
+ "bloomery-cli-types",
  "serde_json",
+]
+
+[[package]]
+name = "bloomery-check-presentation"
+version = "0.1.0"
+dependencies = [
+ "bloomery-check-model",
+ "bloomery-check-progress",
+ "bloomery-cli-output",
+]
+
+[[package]]
+name = "bloomery-check-progress"
+version = "0.1.0"
+dependencies = [
+ "bloomery-check-model",
 ]
 
 [[package]]
@@ -329,6 +373,7 @@ name = "bloomery-check-realization"
 version = "0.1.0"
 dependencies = [
  "bloomery-check-catalog",
+ "bloomery-check-presentation",
  "bloomery-check-selection",
  "bloomery-check-storage",
  "bloomery-check-support",
@@ -351,6 +396,9 @@ dependencies = [
 [[package]]
 name = "bloomery-check-scheduler"
 version = "0.1.0"
+dependencies = [
+ "bloomery-check-control",
+]
 
 [[package]]
 name = "bloomery-check-selection"
@@ -372,7 +420,9 @@ dependencies = [
 name = "bloomery-check-storage"
 version = "0.1.0"
 dependencies = [
- "bloomery-check-support",
+ "bloomery-check-files",
+ "bloomery-check-model",
+ "bloomery-eval-cost",
  "bloomery-summary",
  "serde_json",
  "toml",
@@ -382,8 +432,11 @@ dependencies = [
 name = "bloomery-check-support"
 version = "0.1.0"
 dependencies = [
- "bloomery-check-scheduler",
- "bloomery-cli-output",
+ "bloomery-check-control",
+ "bloomery-check-details",
+ "bloomery-check-files",
+ "bloomery-check-model",
+ "bloomery-check-progress",
  "bloomery-cli-types",
  "bloomery-nix",
  "bloomery-summary-model",
@@ -580,6 +633,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bloomery-eval-cost"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "bloomery-glob"
 version = "0.1.0"
 
@@ -612,6 +672,7 @@ dependencies = [
 name = "bloomery-nix"
 version = "0.1.0"
 dependencies = [
+ "bloomery-eval-cost",
  "bloomery-system-name",
  "serde_json",
 ]
@@ -636,7 +697,7 @@ dependencies = [
 name = "bloomery-nix-progress"
 version = "0.1.0"
 dependencies = [
- "bloomery-check-support",
+ "bloomery-check-progress",
  "serde_json",
 ]
 

@@ -1,4 +1,5 @@
 use bloomery_check_catalog::catalog::{BuilderOutput, NixBackend, builder_output, log_messages};
+use bloomery_check_output::context::HealthContext;
 use bloomery_check_output::{
     output::{self, DetailPage},
     render::{report_error, write_page},
@@ -9,7 +10,7 @@ use bloomery_check_support::details::{
     diagnostic_detail_text, display_records, normalize_display_bytes,
 };
 use bloomery_check_support::{
-    context::{CheckError, HealthContext},
+    context::CheckError,
     interrupt::CancellationToken,
     model::{FailureRecord, RunRecord},
 };

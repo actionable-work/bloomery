@@ -2985,7 +2985,7 @@ fn unavailable_log_explains_error_and_interrupt_stops_expansion() {
         .unwrap()
         .latest()
         .unwrap();
-    let context = bloomery_check_support::context::HealthContext {
+    let context = bloomery_check_output::context::HealthContext {
         root: &root,
         backend: &backend as &dyn crate::check_command::catalog::NixBackend,
         json_mode: false,

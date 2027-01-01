@@ -1799,7 +1799,12 @@ fn execute_initial_schedule(
             publish_completion_events(id, task, selected, sink)
         }),
         on_stopped: Box::new(|queued: &[String]| publish_not_run_events(queued, sink)),
-        on_spawned: Box::new(|tracker| progress.watch(tracker, event_receiver)),
+        on_spawned: Box::new(|tracker| {
+            while !tracker.wait_timeout(std::time::Duration::from_millis(5)) {
+                progress.drain(event_receiver);
+            }
+            progress.drain(event_receiver);
+        }),
     })
 }
 

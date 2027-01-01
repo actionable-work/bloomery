@@ -1,8 +1,9 @@
 use bloomery_check_catalog::catalog::{HuntVariant, NixBackend};
+use bloomery_check_output::context::HealthContext;
 use bloomery_check_output::{hunt::Report, render::report_error};
 use bloomery_check_selection::selection::{discover_for_selection, select_ids};
 use bloomery_check_storage::store::RunStore;
-use bloomery_check_support::context::{CheckError, HealthContext};
+use bloomery_check_support::context::CheckError;
 use bloomery_check_support::interrupt::CancellationToken;
 use std::io::Write;
 use std::process::ExitCode;
