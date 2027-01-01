@@ -3,7 +3,7 @@ mod terminal;
 pub use terminal::{TerminalFacts, TransientLine};
 
 use bloomery_cli_types::{MISSING_FLAKE_CODE, MISSING_FLAKE_MESSAGE};
-use bloomery_model::Diagnostic;
+use bloomery_diagnostics::Diagnostic;
 use serde_json::{Map, Value, json};
 use std::io::{self, IsTerminal, Write};
 use std::path::Path;
@@ -488,7 +488,7 @@ mod tests {
         diagnostics_json, error_envelope, field, heading, join_sections, style, success_envelope,
         usage_error_json,
     };
-    use bloomery_model::Diagnostic;
+    use bloomery_diagnostics::Diagnostic;
     use std::path::Path;
 
     fn assert_no_ansi(value: &serde_json::Value) {

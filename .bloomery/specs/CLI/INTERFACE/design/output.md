@@ -137,3 +137,10 @@ them.
 - JSON is UTF-8, deterministic for the same retained result, and stable in field
   names and ordering.
 - The JSON option does not alter the command's exit-code contract.
+
+## Portable diagnostics
+
+A standard-library-only crate owns diagnostics, source locations, ordering and
+text rendering. CLI output consumes it directly and remains independent of the
+configuration schema and workspace model. Diagnostics sort by location, code,
+message and notes and display paths relative to the workspace root.

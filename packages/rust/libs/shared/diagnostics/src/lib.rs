@@ -114,3 +114,30 @@ impl fmt::Display for Diagnostic {
         write!(formatter, "{}: {}", self.code, self.message)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-INTERFACE-OUTPUT-023"))]
+    fn diagnostic_order_breaks_ties_by_code_message_and_notes() {
+        let diagnostic = |line, code, message, note| {
+            Diagnostic::new(code, message)
+                .at("/repo/src/lib.rs", Some(line))
+                .note(note)
+        };
+        let expected = [
+            diagnostic(1, "B", "b", "b"),
+            diagnostic(2, "A", "a", "a"),
+            diagnostic(2, "A", "a", "b"),
+            diagnostic(2, "A", "b", "a"),
+            diagnostic(2, "B", "a", "a"),
+        ];
+        let mut actual = expected.clone();
+        actual.reverse();
+        sort_diagnostics(&mut actual);
+        assert_eq!(actual, expected);
+        assert!(render_diagnostics(Path::new("/repo"), &actual).contains("--> src/lib.rs:1"));
+    }
+}

@@ -413,7 +413,7 @@ name = "bloomery-cli-output"
 version = "0.1.0"
 dependencies = [
  "bloomery-cli-types",
- "bloomery-model",
+ "bloomery-diagnostics",
  "serde_json",
 ]
 
@@ -491,6 +491,10 @@ dependencies = [
  "serde_json",
  "toml",
 ]
+
+[[package]]
+name = "bloomery-diagnostics"
+version = "0.1.0"
 
 [[package]]
 name = "bloomery-disk"
@@ -632,6 +636,7 @@ dependencies = [
 name = "bloomery-schema"
 version = "0.1.0"
 dependencies = [
+ "bloomery-diagnostics",
  "serde",
  "toml",
 ]

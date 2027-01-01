@@ -259,3 +259,10 @@ design = "design/output.md#machine-guarantees"
 type = "ubiquitous"
 system = "the bloomery CLI"
 action = "serialize identical retained results with stable field names and ordering"
+
+[[requirements]]
+id = "CLI-INTERFACE-OUTPUT-023"
+title = "Portable diagnostic ordering"
+manual = false
+design = "design/output.md#portable-diagnostics"
+ears = { type = "ubiquitous", system = "the diagnostic renderer", action = "support deterministic ordering by source location, code, message and notes" }
