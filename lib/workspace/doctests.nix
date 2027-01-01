@@ -12,53 +12,94 @@
   # excludes. Build the lookup once for all scans of an opted-in member.
   testOnly = lib.genAttrs (map toString (lib.fileset.toList testOnlyFileset)) (_: true);
 
-  # Markers of a possible doctest: fenced code, block doc comments, doc
-  # attributes (which may include files or generate text) and ways to pull in
-  # text from outside the scanned directory (including `path` attributes
-  # behind `cfg_attr`).
-  markers = [
-    "```"
-    "~~~"
-    "/**"
-    "/*!"
-    "#[doc"
-    "#![doc"
-    "doc ="
-    "doc="
-    "doc("
-    "include!"
-    "include_str!"
-    "#[path"
-    "#![path"
-    "path ="
-    "path="
-  ];
-
-  # One pass over the text: the list form of replaceStrings tries every
-  # marker at each position. Plain substring search, because a regular
-  # expression over a large source file overflows the evaluator stack.
+  # Use literal searches on files. Only inspect bounded snippets with regexes.
   containsAny = needles: text:
     builtins.replaceStrings needles (map (_: "") needles) text != text;
-
-  # How far past a doc comment marker the same line is searched for a tab or
-  # four spaces (indented code after a quote or list marker). A line that is
-  # longer than this is not judged.
+  after = marker: text: builtins.tail (lib.splitString marker text);
   window = 160;
+  prefix = builtins.substring 0 window;
 
-  indentedDocLine = text: let
-    segments = builtins.tail (lib.splitString "///" (builtins.replaceStrings ["//!"] ["///"] text));
-    unsure = segment: let
-      head = builtins.substring 0 window segment;
-      parts = builtins.split "\n" head;
-      line = builtins.head parts;
-      lineEnds = builtins.length parts > 1;
-    in
-      (!lineEnds && builtins.stringLength head >= window)
-      || containsAny ["\t" "    "] line;
+  # Ignore only an entire, unambiguous non-Rust block. Rustdoc lists
+  # ignore alongside runnable examples, so it must keep its check.
+  fences = containsAny ["```" "~~~"];
+  nonRust = body: let
+    block = fence:
+      builtins.match ("[ \r\n]*" + fence + "(text|toml|json|sh|bash|yaml|html|css|javascript|python)\r?\n.*\n[ ]*" + fence + "[ \r\n]*") body
+      != null
+      && builtins.length (after fence body) == 2;
   in
-    builtins.any unsure segments;
+    builtins.stringLength body < window && (block "```" || block "~~~");
 
-  mayHoldDoctest = text: containsAny markers text || indentedDocLine text;
+  # Tabs and four spaces count even after a quote or list marker. A long
+  # line, long block or nested comment is too ambiguous to dismiss.
+  indented = containsAny ["\t" "    "];
+  markdown = body: indented body || (fences body && !(nonRust body));
+  lineDocs = text: let
+    segments = after "///" (builtins.replaceStrings ["//!"] ["///"] text);
+    lines = map (segment: builtins.head (builtins.split "\n" (prefix segment))) segments;
+    unsure = line: builtins.stringLength line == window || indented line;
+    # Never pair a closing fence with an opener on a different item.
+    contiguous = segment:
+      builtins.stringLength segment < window && builtins.match "[^\n]*\n[ ]*" segment != null;
+  in
+    builtins.any unsure lines
+    || (fences text
+      && builtins.any fences lines
+      && (!(builtins.all contiguous (lib.init segments))
+        || !(nonRust (builtins.concatStringsSep "\n" lines))));
+
+  blockDocs = text: let
+    unsure = segment: let
+      body = builtins.head (lib.splitString "*/" (prefix segment));
+    in
+      builtins.stringLength body == window || markdown body || containsAny ["/*"] body;
+  in
+    builtins.any unsure (after "/**" (builtins.replaceStrings ["/**/" "/*!"] [" " "/**"] text));
+
+  # A relative Rust file below the including file's directory is already
+  # visited. Escapes, generated paths and other extensions remain uncertain.
+  external = segment: let
+    path = builtins.match ''"([a-zA-Z0-9_./-]+[.]rs)".*'' (prefix segment);
+  in
+    path == null || lib.hasPrefix "/" (builtins.head path) || builtins.elem ".." (lib.splitString "/" (builtins.head path));
+
+  # Keep the original text for doc literals: removing whitespace could
+  # disguise indented code. Escapes and computed values can supply Markdown.
+  uncertainDoc = segment: let
+    literal = builtins.match ''[[:space:]]*=[[:space:]]*(r#?"([^"]*)"#?|"([^"]*)").*'' (prefix segment);
+    body =
+      if builtins.elemAt literal 1 == null
+      then builtins.elemAt literal 2
+      else builtins.elemAt literal 1;
+  in
+    literal == null || markdown body || containsAny ["\\"] body;
+
+  directives = text: let
+    compact = builtins.replaceStrings [" " "\n" "\r" "\t" "r#"] ["" "" "" "" ""] text;
+    attr = name: containsAny ["[${name}"] compact || (containsAny ["cfg_attr"] compact && containsAny [",${name}"] compact);
+    includes = builtins.replaceStrings ["include!(" "include![" "include!{"] ["include!" "include!" "include!"] compact;
+    paths = builtins.replaceStrings [",path="] ["[path="] compact;
+  in
+    (containsAny ["include!"] compact && builtins.any external (after "include!" includes))
+    || (attr "path=" && builtins.any external (after "[path=" paths))
+    || (attr "doc=" && builtins.any uncertainDoc (after "doc" text))
+    || containsAny ["[path/" ",path/" "[doc/" ",doc/" "include/"] compact
+    # A metavariable can supply the attribute name itself.
+    || (containsAny ["macro_rules"] text
+      && (fences text || builtins.any (part: builtins.match "[[:alnum:]_]+=.*" (prefix part) != null) (after "[$" compact)))
+    || containsAny ["*/path=" "*/doc="] compact
+    || (containsAny ["path=" "doc="] compact
+      && containsAny ["[//" ",//"] compact
+      && containsAny ["\npath=" "\ndoc="] (builtins.replaceStrings [" " "\r" "\t"] ["" "" ""] text));
+
+  mayHoldDoctest = text: let
+    lines = containsAny ["///" "//!"] text;
+    blocks = containsAny ["/**" "/*!"] text;
+    attributes = containsAny ["doc" "path" "include" "macro_rules"] text;
+  in
+    (lines && lineDocs text)
+    || (blocks && blockDocs text)
+    || (attributes && directives text);
 
   # True when `predicate` holds for the text of any Rust file below `dir`. A
   # link or an entry of an unknown type is not followed, so it counts as a
@@ -71,9 +112,11 @@
     in
       if type == "directory"
       then anyRustSource predicate path
+      else if type == "symlink" || type == "unknown"
+      then true
       else if lib.hasSuffix ".rs" entry
       then (testOnlyFileset == null || !(testOnly ? ${toString path})) && predicate (builtins.readFile path)
-      else type == "symlink" || type == "unknown";
+      else false;
   in
     builtins.any judge (builtins.attrNames entries);
 

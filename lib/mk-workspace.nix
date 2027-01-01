@@ -367,11 +367,18 @@ in
     # source (`override.src`) is not the tree that is scanned, so it is never
     # judged. Macros of other workspace crates can generate examples, so a
     # crate that depends, directly or not, on a workspace procedural macro or
-    # on a crate exporting macros keeps the check. Macros of crates outside
-    # the workspace are the one known gap; `checks.alwaysDoctests` and the
+    # on an exported macro that may add examples keeps the check.
+    # Macros of crates outside the workspace are the one known gap; `checks.alwaysDoctests` and the
     # `alwaysDoctest` override keep the check for the workspace or one crate.
     workspaceIds = lib.listToAttrs (map (pkg: lib.nameValuePair pkg.id pkg) parsed.workspacePackages);
     # Judged once per crate: many crates share the same dependencies.
+    sourceDoctests =
+      lib.mapAttrs (_: pkg:
+        memberScans.${pkg.name}.mayHaveDoctests {
+          crateDir = discoveredWorkspaceMembers.${pkg.name};
+          libPath = memberMetadata.${pkg.name}.libPath;
+        })
+      workspaceIds;
     carriesMacros =
       lib.mapAttrs (_: pkg: let
         crateDir = discoveredWorkspaceMembers.${pkg.name} or null;
@@ -380,7 +387,7 @@ in
         || crateDir == null
         || lib.isDerivation crateDir
         || ((getOverride pkg.name).src or null) != null
-        || memberScans.${pkg.name}.mentionsAny ["macro_export"] crateDir)
+        || (sourceDoctests.${pkg.id} && memberScans.${pkg.name}.mentionsAny ["macro_export"] crateDir))
       workspaceIds;
     workspaceEdgeTargets = id: builtins.filter (dep: workspaceIds ? ${dep}) (map (edge: edge.package) (edgesFor id id));
     # The workspace crates `id` depends on, directly or not, besides itself.
@@ -402,10 +409,7 @@ in
       || (override.alwaysDoctest or false)
       || lib.isDerivation crateDir
       || (override.src or null) != null
-      || memberScans.${name}.mayHaveDoctests {
-        inherit crateDir;
-        libPath = memberMetadata.${name}.libPath;
-      }
+      || sourceDoctests.${wpkg.id}
       || dependsOnMacros wpkg.id;
     builderLockCheck = import ./workspace/lock-check.nix {inherit pkgs lib;};
     builderManifestCheck = import ./workspace/manifest-check.nix {inherit pkgs lib;};

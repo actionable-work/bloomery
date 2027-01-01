@@ -74,6 +74,7 @@ in
     "planning:snapshot-source" = withCli ./checks/source-snapshot/source.nix;
     "planning:snapshot-safety" = withCli ./checks/source-snapshot/safety.nix;
     "planning:scan-work" = import ./checks/scan-work.nix {inherit pkgs;};
+    "planning:doctest-scan" = import ./checks/doctest-scan.nix {inherit pkgs;};
     "planning:ifd" = withCli ./checks/ifd.nix;
     "benchmarks:quick" =
       (import ./checks/quick-benchmark.nix {

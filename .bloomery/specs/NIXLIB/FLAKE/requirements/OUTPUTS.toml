@@ -442,7 +442,7 @@ id = "NIXLIB-FLAKE-OUTPUTS-044"
 title = "Keep doctest checks of macro users"
 manual = false
 design = "design/output-contract.md#checks"
-ears = { type = "state", state = "a library crate depends, directly or through other workspace crates, on a workspace procedural macro or on a workspace crate that exports macros", system = "mkFlake", action = "generate its doctest check without scanning its sources" }
+ears = { type = "state", state = "a library crate depends, directly or through other workspace crates, on a workspace procedural macro or on a workspace crate exporting macros that may supply documentation examples", system = "mkFlake", action = "generate its doctest check" }
 
 [[requirements]]
 id = "NIXLIB-FLAKE-OUTPUTS-045"
@@ -492,3 +492,17 @@ title = "Expose development app packages"
 manual = false
 design = "design/output-contract.md#development-binaries"
 ears = { type = "ubiquitous", system = "the workspace", action = "expose each enabled development app binary derivation by name in devBinaries" }
+
+[[requirements]]
+id = "NIXLIB-FLAKE-OUTPUTS-052"
+title = "Retain every example listed by rustdoc"
+manual = false
+design = "design/output-contract.md#checks"
+ears = { type = "event", trigger = "rustdoc lists a library's first documentation example, including an ignored example", system = "mkFlake", action = "generate its doctest check" }
+
+[[requirements]]
+id = "NIXLIB-FLAKE-OUTPUTS-053"
+title = "Distinguish ordinary source from documentation"
+manual = false
+design = "design/output-contract.md#checks"
+ears = { type = "ubiquitous", system = "the doctest scan", action = "disregard ordinary path assignments and references to Rust modules already covered by the scan" }
