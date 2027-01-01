@@ -364,6 +364,7 @@ name = "bloomery-check-storage"
 version = "0.1.0"
 dependencies = [
  "bloomery-check-support",
+ "bloomery-summary",
  "serde_json",
  "toml",
 ]
@@ -376,6 +377,7 @@ dependencies = [
  "bloomery-cli-output",
  "bloomery-cli-types",
  "bloomery-nix",
+ "bloomery-summary-model",
 ]
 
 [[package]]
@@ -435,10 +437,10 @@ version = "0.1.0"
 name = "bloomery-config"
 version = "0.1.0"
 dependencies = [
- "bloomery-check-storage",
  "bloomery-cli-types",
  "bloomery-lockfile",
  "bloomery-model",
+ "bloomery-summary",
  "serde",
  "serde_json",
  "toml",
@@ -689,6 +691,19 @@ dependencies = [
  "serde",
  "toml_edit",
 ]
+
+[[package]]
+name = "bloomery-summary"
+version = "0.1.0"
+dependencies = [
+ "bloomery-summary-model",
+ "serde_json",
+ "toml",
+]
+
+[[package]]
+name = "bloomery-summary-model"
+version = "0.1.0"
 
 [[package]]
 name = "bloomery-sync"

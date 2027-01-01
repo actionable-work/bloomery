@@ -73,3 +73,9 @@ input files and the result in memory for this run. At finalization read the
 Bloomery and Cargo locks again. Reuse the result only if both match byte for
 byte. Otherwise check the current pair. Leave growth comparisons, generated
 summaries and reporting until the final audit.
+
+## Shared summary formats
+
+Configuration upgrades and check execution share the reviewed health,
+duration and evaluation codecs and repository file replacement logic.
+Reviewed summaries are independent of retained runs and sample caches.

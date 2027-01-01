@@ -3,6 +3,7 @@ bloomery-check-scheduler = { workspace = true }
 bloomery-cli-output = { workspace = true }
 bloomery-cli-types = { workspace = true }
 bloomery-nix = { workspace = true }
+bloomery-summary-model = { workspace = true }
 
 [package]
 edition = "2024"

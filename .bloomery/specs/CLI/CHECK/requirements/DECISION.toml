@@ -168,3 +168,10 @@ title = "Judge the final lock bytes"
 manual = false
 design = "design/decisions.md#generated-file-sizes"
 ears = { type = "unwanted_behavior", trigger = "the prepared audit is absent or either input differs at finalization", system = "Bloomery", action = "audit the current Bloomery and Cargo lock bytes without reusing a previous decision" }
+
+[[requirements]]
+id = "CLI-CHECK-DECISION-025"
+title = "Portable duration decisions"
+manual = false
+design = "design/decisions.md#shared-summary-formats"
+ears = { type = "ubiquitous", system = "the summary codec", action = "preserve accepted duration entries across an in-memory TOML round trip" }
