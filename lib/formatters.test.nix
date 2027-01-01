@@ -5,6 +5,9 @@
 }: let
   formatters = import ./formatters.nix {inherit pkgs lib treefmtNix;};
 
+  defaults = formatters.build {};
+  rustfmtBeforeAlejandra = formatters.build {config.rustfmt.before = ["alejandra"];};
+
   indexOf = order: name: let
     indexed =
       lib.imap0 (index: entry: {
@@ -30,28 +33,22 @@ in
   then {}
   else {
     testDefaultFormattersIncludeTomlSort = {
-      expr = builtins.elem "toml-sort" formatters.builtinNames && builtins.elem "toml-sort" (formatters.build {}).order;
+      expr = builtins.elem "toml-sort" formatters.builtinNames && builtins.elem "toml-sort" defaults.order;
       expected = true;
     };
 
     testTomlSortSortsAllKeys = {
-      expr = let
-        result = formatters.build {};
-      in
-        builtins.elem "--all" result.treefmt.settings.formatter.toml-sort.options;
+      expr = builtins.elem "--all" defaults.treefmt.settings.formatter.toml-sort.options;
       expected = true;
     };
 
     testTomlSortPreservesRequirementFieldOrder = {
-      expr = let
-        result = formatters.build {};
-      in
-        builtins.elem "**/requirements/*.toml" result.treefmt.settings.formatter.toml-sort.excludes;
+      expr = builtins.elem "**/requirements/*.toml" defaults.treefmt.settings.formatter.toml-sort.excludes;
       expected = true;
     };
 
     testAbsentFormatterConfigurationEnablesTheDefaultSet = {
-      expr = builtins.length (formatters.build {}).order == builtins.length formatters.builtinNames;
+      expr = builtins.length defaults.order == builtins.length formatters.builtinNames;
       expected = true;
     };
 
@@ -62,7 +59,7 @@ in
 
     testOrderingEdgesResolveToTotalOrder = {
       expr = let
-        order = (formatters.build {config.rustfmt.before = ["alejandra"];}).order;
+        order = rustfmtBeforeAlejandra.order;
       in
         indexOf order "rustfmt" < indexOf order "alejandra";
       expected = true;
@@ -70,7 +67,7 @@ in
 
     testResolvedOrderIsWiredIntoTreefmt = {
       expr = let
-        result = formatters.build {config.rustfmt.before = ["alejandra"];};
+        result = rustfmtBeforeAlejandra;
       in
         result.treefmt.settings.formatter.rustfmt.priority
         < result.treefmt.settings.formatter.alejandra.priority;

@@ -145,3 +145,10 @@ title = "Isolate private Rust test modules in the CLI"
 manual = false
 design = "design/repository-layout.md#private-rust-test-inputs"
 ears = { type = "ubiquitous", system = "the Bloomery root workspace", action = "include the separate private test modules of cli-app, check-command, scanning and unused-deps in test and unused-dependency sources while excluding them from production library sources" }
+
+[[requirements]]
+id = "REPOSITORY-LAYOUT-STRUCTURE-015"
+title = "Share library unit test evaluations"
+manual = false
+design = "design/repository-layout.md#library-unit-tests"
+ears = { type = "ubiquitous", system = "the root core:unit-tests check", action = "reuse the root flake outputs and identical fixture evaluations across colocated assertions" }

@@ -1003,22 +1003,25 @@ fn static_tasks<'a>(
     prepared: &'a PreparedCheckRun,
     no_write: bool,
 ) -> Vec<InitialWork<'a>> {
+    use bloomery_check::{clippy, slow_tests};
+    use bloomery_unused_deps as unused;
+
     let selected = &prepared.selected;
-    let policies = prepared.policies.clone();
+    let policies = &prepared.policies;
     let cargo = &prepared.cargo;
-    // Only Rust tasks keep the trees alive. Leave one owner for the
-    // traceability follow-up until structure completes.
+    // Keep one owner for traceability until structure completes.
     let mut owner = prepared.parsers.lock().unwrap();
     let mut tasks = Vec::new();
-    if let Some((policy, paths)) = policies.slow {
+    const IGNORED: &str = "static:ignored-tests";
+    if selected.contains(IGNORED) {
+        tasks.push(policy_task(IGNORED, move || {
+            slow_tests::check_ignored(root)
+        }));
+    }
+    if let Some((policy, paths)) = &policies.slow {
         let parsers = owner.clone();
         tasks.push(policy_task(SLOW_TESTS_ID, move || {
-            let scan = bloomery_check::slow_tests::check_with_discovery(
-                cargo,
-                &policy,
-                &paths,
-                parsers.session(),
-            )?;
+            let scan = slow_tests::check_with_discovery(cargo, policy, paths, parsers.session())?;
             // Health reports need the inventory even without fresh timings.
             if (!prepared.selection.partial || prepared.health_sources.is_some())
                 && let Some(duration) = &policies.duration
@@ -1028,25 +1031,22 @@ fn static_tasks<'a>(
             Ok(())
         }));
     }
-    if let Some(policy) = policies.clippy {
+    if let Some(policy) = &policies.clippy {
         let parsers = owner.clone();
         tasks.push(policy_task(CLIPPY_SUPPRESSIONS_ID, move || {
-            bloomery_check::clippy::check_with_discovery(cargo, &policy.allow, &parsers.session())
+            clippy::check_with_discovery(cargo, &policy.allow, &parsers.session())
         }));
     }
-    if let Some(policy) = policies.unused_dependencies {
+    if let Some(policy) = &policies.unused_dependencies {
         let parsers = owner.clone();
         tasks.push(policy_task(UNUSED_DEPENDENCIES_ID, move || {
-            bloomery_unused_deps::check_with_discovery(
-                cargo,
-                &policy.exceptions,
-                &parsers.session(),
-            )
+            unused::check_with_discovery(cargo, &policy.exceptions, &parsers.session())
         }));
     }
     let lock = bloomery_check_graph::WorkspaceLock::new(root);
     let graph = policies
         .graph
+        .clone()
         .tasks_with_directories(lock.clone(), || cargo.member_directories());
     for (id, run) in graph {
         tasks.push(policy_task(id, run));
@@ -1061,17 +1061,11 @@ fn static_tasks<'a>(
             }) as _,
         ));
     }
-    if selected.contains("static:code-health") && !selected.contains("static:traceability") {
-        tasks.push(analysis_task(
-            root,
-            None,
-            prepared,
-            no_write,
-            std::mem::take(&mut *owner),
-        ));
-    }
     if !selected.contains("static:traceability") {
-        *owner = RustWorkers::default();
+        let parsers = std::mem::take(&mut *owner);
+        if selected.contains("static:code-health") {
+            tasks.push(analysis_task(root, None, prepared, no_write, parsers));
+        }
     }
     if !prepared.selection.partial && prepared.jobs > 1 {
         tasks.push((

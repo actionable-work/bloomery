@@ -118,6 +118,8 @@
     checks = outputs.checks.${pkgs.system};
   };
 
+  baseSignature = signature base;
+  moduleBase = signature (moduleWorkspace "base");
   flakeBase = subsetSignature (flakeWorkspace "base");
   changedChecks = _: variant: let
     before = flakeBase.checks;
@@ -293,12 +295,12 @@ in {
   # NIX-SOURCES-IDENTITY-001 / 002 / 003 / 010
   testUnrelatedContentPreservesRustDerivationIdentity = {
     expr = {
-      workspaceStable = signature base == signature unselected;
-      explicitLocalStable = signature base == signature explicitLocal;
+      workspaceStable = baseSignature == signature unselected;
+      explicitLocalStable = baseSignature == signature explicitLocal;
       flakeStable = flakeBase == subsetSignature (flakeWorkspace "unselected");
-      moduleStable = signature (moduleWorkspace "base") == signature (moduleWorkspace "unselected");
+      moduleStable = moduleBase == signature (moduleWorkspace "unselected");
       flakeMatchesDirect = flakeBase == subsetSignature base;
-      moduleMatchesDirect = signature (moduleWorkspace "base") == signature base;
+      moduleMatchesDirect = moduleBase == baseSignature;
     };
     expected = {
       workspaceStable = true;

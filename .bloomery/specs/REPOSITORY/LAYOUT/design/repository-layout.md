@@ -110,3 +110,10 @@ fixtures maintained by `bloomery sync --update`. Tests comparing derivation
 identity hold the dependency resolution fixed while varying local sources.
 Offline index fallback tests pair a fixed Cargo resolution with the matching
 index snapshot.
+
+## Library unit tests
+
+The root `core:unit-tests` check inspects the root flake's own package and
+check names. Colocated cases share identical fixture outputs, formatter
+configurations and source signatures. Distinct inputs and entry points retain
+independent evaluations.

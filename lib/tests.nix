@@ -3,11 +3,12 @@
   lib ? pkgs.lib,
   treefmtNix ? null,
   flakeParts ? null,
+  repository ? null,
 }: let
   tools = import ./builders/build-tools.nix {inherit pkgs;};
   profile = import ./profile {inherit lib;};
   workspace = import ./workspace {inherit pkgs lib;};
-  mkFlakeTests = import ./mk-flake.test.nix {inherit pkgs lib tools treefmtNix flakeParts;};
+  mkFlakeTests = import ./mk-flake.test.nix {inherit pkgs lib tools treefmtNix flakeParts repository;};
   formatterTests = import ./formatters.test.nix {inherit pkgs lib treefmtNix;};
   buildConfigTests = import ./build-config.test.nix {inherit pkgs lib;};
   mkWorkspaceTests = import ./mk-workspace.test.nix {inherit pkgs lib tools treefmtNix;};
@@ -61,6 +62,7 @@ in {
           "REPOSITORY-LAYOUT-STRUCTURE-010"
           "REPOSITORY-LAYOUT-STRUCTURE-011"
           "REPOSITORY-LAYOUT-STRUCTURE-012"
+          "REPOSITORY-LAYOUT-STRUCTURE-015"
           "NIX-SOURCES-IDENTITY-001"
           "NIX-SOURCES-IDENTITY-002"
           "NIX-SOURCES-IDENTITY-003"

@@ -2,6 +2,7 @@
 bloomery-diagnostics = { workspace = true }
 bloomery-policy-model = { workspace = true }
 bloomery-test-syntax = { workspace = true }
+proc-macro2 = { workspace = true }
 serde = { workspace = true }
 syn = { workspace = true }
 

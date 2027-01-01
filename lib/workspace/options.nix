@@ -504,6 +504,11 @@
           default = false;
           description = "Compare workspace-selected combined programs with separate programs.";
         };
+        tests.forbidIgnored = lib.mkOption {
+          type = types.bool;
+          default = false;
+          description = "Reject ignored Rust tests and missing-variable skips.";
+        };
         soak = lib.mkOption {
           type = types.ints.unsigned;
           default = 0;

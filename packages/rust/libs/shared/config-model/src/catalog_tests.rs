@@ -34,6 +34,7 @@ fn catalog_enumerates_every_recognized_key() {
         "checks.tests.combineFrom",
         "checks.tests.separateRuns",
         "checks.tests.verify",
+        "checks.tests.forbidIgnored",
         "checks.failureDetailsLimit",
         "checks.failureDetailsLines",
         "checks.failureDetailsBytes",
@@ -508,7 +509,7 @@ fn nix_test_paths_are_catalogued() {
 #[test]
 #[cfg_attr(any(), bloomery("PARSER-CONFIGURATION-CATALOG-005"))]
 fn catalog_version_tracks_the_binary() {
-    assert_eq!(CATALOG_VERSION, 33);
+    assert_eq!(CATALOG_VERSION, 34);
     assert!(!CATALOG.is_empty());
 }
 
@@ -800,4 +801,19 @@ fn integration_controls_are_opt_in() {
         let raw = toml::from_str(&format!("[checks.tests]\n{settings}")).unwrap();
         assert_eq!(validate_raw(&raw).is_ok(), valid, "{settings}");
     }
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("PARSER-CONFIGURATION-CATALOG-031"))]
+fn forbid_ignored_is_opt_in() {
+    let settings = toml::from_str(
+        "[checks.tests]\nforbidIgnored=true\ncombineFrom=2\nseparateRuns=true\nverify=true",
+    )
+    .unwrap();
+    assert!(validate_raw(&settings).is_ok());
+    let key = &["checks", "tests", "forbidIgnored"];
+    assert_eq!(effective_default(key), Some(Value::Boolean(false)));
+    assert_eq!(lookup(key).unwrap().recommended, None);
+    let invalid = toml::from_str("checks.tests.forbidIgnored = 1").unwrap();
+    assert!(validate_raw(&invalid).is_err());
 }

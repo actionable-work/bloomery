@@ -293,3 +293,10 @@ title = "Integration program controls"
 manual = false
 design = "design/schema-catalog.md#checks"
 ears = { type = "ubiquitous", system = "the schema catalog", action = "accept a positive checks.tests.combineFrom and boolean checks.tests.verify and checks.tests.separateRuns without recommending these keys" }
+
+[[requirements]]
+id = "PARSER-CONFIGURATION-CATALOG-031"
+title = "Opt in to rejecting ignored tests"
+manual = false
+design = "design/schema-catalog.md#checks"
+ears = { type = "ubiquitous", system = "the schema catalog", action = "default checks.tests.forbidIgnored to false, leave it absent on upgrade and preserve recognized sibling test settings during evaluation" }

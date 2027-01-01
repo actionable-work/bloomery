@@ -472,6 +472,7 @@ dependencies = [
  "bloomery-review",
  "bloomery-spec",
  "bloomery-sync",
+ "bloomery-test-service",
  "serde_json",
  "toml",
  "tracing-subscriber",
@@ -716,6 +717,7 @@ dependencies = [
  "bloomery-diagnostics",
  "bloomery-policy-model",
  "bloomery-test-syntax",
+ "proc-macro2",
  "serde",
  "syn 2.0.119",
 ]
@@ -913,6 +915,14 @@ dependencies = [
  "proc-macro2",
  "serde_json",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "bloomery-test-service"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

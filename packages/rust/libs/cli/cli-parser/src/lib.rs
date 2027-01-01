@@ -98,6 +98,7 @@ fn command_from_arguments(arguments: &[OsString]) -> Option<&'static str> {
         .iter()
         .find_map(|argument| match argument.to_str()? {
             "skill" => Some("skill"),
+            "test-service" => Some("test-service"),
             "check" => Some("check"),
             "build" => Some("build"),
             "disk" => Some("disk"),
@@ -151,6 +152,15 @@ fn parse_color_choice(value: &str) -> Result<ColorChoice, String> {
 
 #[derive(Debug, Subcommand)]
 enum RawCommand {
+    /// Run a command with a service executable or a single-program package directory.
+    TestService {
+        package: PathBuf,
+        /// Maximum seconds to wait for readiness.
+        #[arg(long, default_value_t = 60)]
+        timeout: u64,
+        #[arg(last = true, required = true, num_args = 1..)]
+        command: Vec<OsString>,
+    },
     /// Share Bloomery workflows with coding agents.
     #[command(subcommand)]
     Skill(RawSkillOperation),
@@ -214,6 +224,15 @@ enum RawSkillOperation {
 impl From<RawCommand> for CliCommand {
     fn from(command: RawCommand) -> Self {
         match command {
+            RawCommand::TestService {
+                package,
+                timeout,
+                command,
+            } => Self::TestService {
+                package,
+                timeout,
+                command,
+            },
             RawCommand::Skill(RawSkillOperation::Export { out, force }) => {
                 Self::SkillExport { out, force }
             }
@@ -1072,5 +1091,22 @@ mod tests {
             }
         );
         assert!(super::command_paths().contains(&"daemon status".to_owned()));
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-INTERFACE-COMMANDS-038"))]
+    fn test_service_preserves_command_flags() {
+        let parsed =
+            parse_from(["bloomery", "test-service", "pkg", "--", "program", "--json"]).unwrap();
+        assert!(!parsed.json_mode);
+        assert_eq!(
+            parsed.command,
+            CliCommand::TestService {
+                package: "pkg".into(),
+                timeout: 60,
+                command: vec!["program".into(), "--json".into()]
+            }
+        );
+        assert!(parse_from(["bloomery", "test-service", "pkg"]).is_err());
     }
 }

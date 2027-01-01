@@ -762,3 +762,36 @@ lib-name='fixture'
         assert_eq!(backend.evaluations.load(Ordering::SeqCst), 0);
     }
 }
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-SERVICE-006"))]
+fn ignored_policy_checks_unreferenced_files() {
+    let (root, cache) = fixture_without_specs(
+        true,
+        "[specs]\nenable = false\n[checks.tests]\nforbidIgnored = true\n",
+    );
+    fs::create_dir_all(root.join("nested/vendor/lib")).unwrap();
+    fs::write(
+        root.join("nested/vendor/lib/test.rs"),
+        "#[ignore] #[test] fn foreign() {}",
+    )
+    .unwrap();
+    let mut vendor = request();
+    vendor.selectors = vec!["static:ignored-tests".into()];
+    assert_eq!(
+        invoke(vendor, &root, &cache, &FakeNix::default(), true).0,
+        std::process::ExitCode::SUCCESS
+    );
+    fs::write(
+        root.join("unused.rs"),
+        "#[cfg(any())] #[ignore] #[test] fn hidden() {}",
+    )
+    .unwrap();
+    let mut args = request();
+    args.selectors = vec!["static:ignored-tests".into()];
+    let (status, stdout, _) = invoke(args, &root, &cache, &FakeNix::default(), true);
+    assert_eq!(status, std::process::ExitCode::FAILURE);
+    assert!(String::from_utf8_lossy(&stdout).contains("unused.rs"));
+    fs::remove_dir_all(root).unwrap();
+    let _ = fs::remove_dir_all(cache);
+}

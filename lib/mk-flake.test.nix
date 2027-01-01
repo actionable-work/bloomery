@@ -4,6 +4,7 @@
   lib ? pkgs.lib,
   treefmtNix ? null,
   flakeParts ? null,
+  repository ? null,
 }: let
   bloomeryLib = args:
     assert lib.assertMsg (args.pkgs ? bloomeryTestTools) "Shared build tools require the test package set";
@@ -23,8 +24,7 @@
     defaultInputs = {bloomery = bloomeryApi;};
   };
 
-  # Main-flake `self` for tests that evaluate the repository root, whose config
-  # composes the test workspaces as configured sub-flakes.
+  # Standalone library tests supply the inputs needed by composed fixtures.
   compositionSelf = {
     inputs =
       {
@@ -38,12 +38,25 @@
       ${pkgs.system} = pkgs // {bloomeryTestTools = tools;};
     };
   };
-  repositoryOutputs = mkFlake {
-    nixpkgs = mockNixpkgs;
-    systems = [pkgs.system];
-    root = ../.;
-    self = compositionSelf;
-  };
+  repositoryOutputs =
+    if repository != null
+    then repository
+    else
+      mkFlake {
+        nixpkgs = mockNixpkgs;
+        systems = [pkgs.system];
+        root = ../.;
+        self = compositionSelf;
+      };
+  fixtureOutputs = root:
+    mkFlake {
+      nixpkgs = mockNixpkgs;
+      systems = [pkgs.system];
+      inherit root;
+    };
+  basicOutputs = fixtureOutputs ../tests/basic-workspace;
+  defaultBinOutputs = fixtureOutputs ../tests/default-bin;
+  compositionOutputs = fixtureOutputs ../tests/composition-fixture;
   mockNixpkgsTwoSystems = {
     inherit lib;
     legacyPackages = {
@@ -75,11 +88,7 @@
 
     testMkFlakeExposesFormatter = {
       expr = let
-        flakeOutputs = mkFlake {
-          nixpkgs = mockNixpkgs;
-          systems = [pkgs.system];
-          root = ../tests/basic-workspace;
-        };
+        flakeOutputs = basicOutputs;
       in
         builtins.hasAttr pkgs.system flakeOutputs.formatter
         && builtins.isAttrs flakeOutputs.formatter.${pkgs.system};
@@ -106,11 +115,7 @@ in
   {
     testMkFlakeBasicWorkspace = {
       expr = let
-        flakeOutputs = mkFlake {
-          nixpkgs = mockNixpkgs;
-          systems = [pkgs.system];
-          root = ../tests/basic-workspace;
-        };
+        flakeOutputs = basicOutputs;
       in {
         hasBinCalcPackage = builtins.hasAttr "bin-calc" flakeOutputs.packages.${pkgs.system};
         hasLibCalcLibPackage = builtins.hasAttr "lib-calc:lib" flakeOutputs.packages.${pkgs.system};
@@ -223,11 +228,7 @@ in
 
     testMkFlakeDisabledDevShell = {
       expr = let
-        flakeOutputs = mkFlake {
-          nixpkgs = mockNixpkgs;
-          systems = [pkgs.system];
-          root = ../tests/default-bin;
-        };
+        flakeOutputs = defaultBinOutputs;
       in {
         hasDefaultShell = builtins.hasAttr "default" flakeOutputs.devShells.${pkgs.system};
         keepsPackages = builtins.hasAttr "default" flakeOutputs.packages.${pkgs.system};
@@ -252,11 +253,7 @@ in
 
     testMkFlakeOmitsCliWithoutBuilder = {
       expr = let
-        flakeOutputs = mkFlake {
-          nixpkgs = mockNixpkgs;
-          systems = [pkgs.system];
-          root = ../tests/basic-workspace;
-        };
+        flakeOutputs = basicOutputs;
       in
         lib.any (p: (p.pname or "") == "bloomery")
         flakeOutputs.devShells.${pkgs.system}.default.nativeBuildInputs;
@@ -417,11 +414,7 @@ in
 
     testMkFlakeCompositionOffByDefault = {
       expr = let
-        flakeOutputs = mkFlake {
-          nixpkgs = mockNixpkgs;
-          systems = [pkgs.system];
-          root = ../tests/default-bin;
-        };
+        flakeOutputs = defaultBinOutputs;
       in {
         packages = builtins.attrNames flakeOutputs.packages.${pkgs.system};
         apps = builtins.attrNames flakeOutputs.apps.${pkgs.system};
@@ -434,11 +427,7 @@ in
 
     testMkFlakeElevatesPackagesAndApps = {
       expr = let
-        flakeOutputs = mkFlake {
-          nixpkgs = mockNixpkgs;
-          systems = [pkgs.system];
-          root = ../tests/composition-fixture;
-        };
+        flakeOutputs = compositionOutputs;
         packages = flakeOutputs.packages.${pkgs.system};
         apps = flakeOutputs.apps.${pkgs.system};
       in {
@@ -489,11 +478,7 @@ in
 
     testMkFlakeSkipsMissingSubFlakeFamilies = {
       expr = let
-        flakeOutputs = mkFlake {
-          nixpkgs = mockNixpkgs;
-          systems = [pkgs.system];
-          root = ../tests/composition-fixture;
-        };
+        flakeOutputs = compositionOutputs;
         apps = flakeOutputs.apps.${pkgs.system};
         checks = flakeOutputs.checks.${pkgs.system};
       in {
@@ -510,13 +495,7 @@ in
       expr =
         (builtins.tryEval (
           builtins.attrNames
-          (mkFlake {
-            nixpkgs = mockNixpkgs;
-            systems = [pkgs.system];
-            root = ../tests/composition-fixture;
-          }).checks.${
-            pkgs.system
-          }
+          compositionOutputs.checks.${pkgs.system}
         )).success;
       expected = true;
     };

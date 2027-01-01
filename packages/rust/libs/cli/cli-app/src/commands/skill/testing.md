@@ -58,3 +58,15 @@ large state once per sequence and carry it forward. Inspect changes at each
 step and check the full state at checkpoints and at the end. Split independent
 histories into separate tests so one serial loop cannot hold up the entire
 derivation. Preserve every case and verify the same faults still fail.
+
+## Tests that need a service
+
+Run `bloomery test-service ./service-package -- cargo test` with a built
+package containing one program in `bin`, or pass the executable directly.
+To extend the default 60-second readiness deadline, use
+`bloomery test-service ./service-package --timeout 90 -- cargo test`. The service prints one JSON line of string environment variables
+when ready and exits on stdin EOF. Keep values out of stderr. Give each test
+its own data prefix. Fail with the local command when a variable is missing.
+
+Set `forbidIgnored = true` in `checks.tests` to enable
+`static:ignored-tests`. It checks inactive code and macro bodies too.

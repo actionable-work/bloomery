@@ -4,6 +4,7 @@ The `bloomery` executable exposes the application commands and the CLI parser's
 built-in help command:
 
 ```text
+bloomery test-service PACKAGE [--timeout SECONDS] -- COMMAND [ARG]...
 bloomery skill export [--out DIR] [--force] [--json]
 bloomery init [DIRECTORY] [--template NAME] [--force] [--json]
 bloomery check [--check ID_OR_GLOB]... [--system SYSTEM]... [--jobs N] [--fail-fast] [--init-durations] [--init-eval-costs] [--json]

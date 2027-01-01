@@ -33,8 +33,19 @@
         flakeParts = flake-parts;
       };
 
-    bloomeryFor = system:
-      bloomeryLib {pkgs = nixpkgs.legacyPackages.${system};};
+    bloomeryFor = system: let
+      pkgs = nixpkgs.legacyPackages.${system};
+    in
+      (bloomeryLib {inherit pkgs;})
+      // {
+        # Repository assertions inspect the outputs already being checked.
+        tests = import ./lib/tests.nix {
+          inherit pkgs;
+          treefmtNix = treefmt-nix;
+          flakeParts = flake-parts;
+          repository = self;
+        };
+      };
 
     # The Bloomery API injectable into sub-flake inputs by default, so nested
     # `bloomery.mkFlake` calls inherit it without the caller threading `self`.

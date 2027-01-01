@@ -1,0 +1,128 @@
+schema_version = 1
+group = "SERVICE"
+
+[[requirements]]
+id = "CLI-CHECK-SERVICE-001"
+title = "Concurrent startup"
+manual = false
+design = "design/services.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "start services concurrently in separate empty directories and drain their output while awaiting readiness" }
+
+[[requirements]]
+id = "CLI-CHECK-SERVICE-002"
+title = "Private readiness"
+manual = false
+design = "design/services.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "accept only one complete JSON object of valid distinct string variables and keep their values out of diagnostics" }
+
+[[requirements]]
+id = "CLI-CHECK-SERVICE-003"
+title = "Bounded startup"
+manual = false
+design = "design/services.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "fail on early exit or a configurable readiness deadline of 60 seconds by default and show service stderr" }
+
+[[requirements]]
+id = "CLI-CHECK-SERVICE-004"
+title = "Runner death"
+manual = false
+design = "design/services.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "close service stdin on runner death and kill lingering group members after a ten second grace period" }
+
+[[requirements]]
+id = "CLI-CHECK-SERVICE-005"
+title = "Local command"
+manual = false
+design = "design/services.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "run the command following the separator with the service environment and return its exit code after cleanup" }
+
+[[requirements]]
+id = "CLI-CHECK-SERVICE-006"
+title = "Ignored tests"
+manual = false
+design = "design/services.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "offer static:ignored-tests only when checks.tests.forbidIgnored is true and exclude vendor directories and reject ignore attributes even in inactive code and macro bodies" }
+
+[[requirements]]
+id = "CLI-CHECK-SERVICE-007"
+title = "Missing variables"
+manual = false
+design = "design/services.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "reject bare returns and return Ok(()) after optional printing on missing environment variables in Rust tests under the ignored-test policy" }
+
+[[requirements]]
+id = "CLI-CHECK-SERVICE-008"
+title = "Group completion"
+manual = false
+design = "design/services.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "stop all started services after failure, cancellation or command completion and report each failure once" }
+
+[[requirements]]
+id = "CLI-CHECK-SERVICE-009"
+title = "Signal delivery"
+manual = false
+design = "design/services.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "cancel startup on a termination signal or forward it to the running command group and clean up services" }
+
+[[requirements]]
+id = "CLI-CHECK-SERVICE-010"
+title = "Log redaction"
+manual = false
+design = "design/services.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "replace raw, decoded and JSON-encoded values in failure logs even for nested or malformed readiness lines" }
+
+[[requirements]]
+id = "CLI-CHECK-SERVICE-011"
+title = "Stop failure"
+manual = false
+design = "design/services.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "fail and distinguish a missed stop deadline from an unsuccessful service exit" }
+
+[[requirements]]
+id = "CLI-CHECK-SERVICE-012"
+title = "Detached descendants"
+manual = false
+design = "design/services.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "kill and reap orphaned descendants on Linux even when they enter another session" }
+
+[[requirements]]
+id = "CLI-CHECK-SERVICE-013"
+title = "Supervisor death"
+manual = false
+design = "design/services.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "close the readiness channel on supervisor death and terminate its service on Linux" }
+
+[[requirements]]
+id = "CLI-CHECK-SERVICE-014"
+title = "Stopped commands"
+manual = false
+design = "design/services.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "terminate a stopped command group and explain the terminal input restriction" }
+
+[[requirements]]
+id = "CLI-CHECK-SERVICE-015"
+title = "Program selection"
+manual = false
+design = "design/services.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "ignore hidden package entries and preserve the selected program name through symlinks" }
+
+[[requirements]]
+id = "CLI-CHECK-SERVICE-016"
+title = "Process group identity"
+manual = false
+design = "design/services.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "retain each group leader until all signals to its process group have been sent" }
+
+[[requirements]]
+id = "CLI-CHECK-SERVICE-017"
+title = "Service changes process group"
+manual = false
+design = "design/services.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "kill and reap a foreground service that leaves its group and ignores stdin closure at the stop deadline" }
+
+[[requirements]]
+id = "CLI-CHECK-SERVICE-018"
+title = "Supported service platforms"
+manual = false
+design = "design/services.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "reject compilation of the test service crate outside Linux and macOS with a diagnostic naming both supported systems" }
