@@ -178,6 +178,7 @@ fn file_cache_hit_never_enters_program_realization() {
     planned.plans.insert(
         "run".into(),
         CheckPlan {
+            evidence: Default::default(),
             attribute: "run".into(),
             derivation: Some("/nix/store/run.drv".into()),
             cutoff: Some(vec!["/nix/store/test-programs.drv".into()]),

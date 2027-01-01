@@ -7,6 +7,7 @@ use std::path::Path;
 /// One discovered check attribute and the evaluation result for its derivation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CheckPlan {
+    pub evidence: Vec<String>,
     pub cutoff: Option<Vec<String>>,
     pub attribute: String,
     pub derivation: Option<String>,
@@ -82,6 +83,10 @@ fn check_yank_expiry(outputs: &[String]) -> Result<(), String> {
 pub fn plan_entry(attribute: &str, entry: &Value) -> CheckPlan {
     match evaluated_derivation(entry) {
         (true, Some(derivation)) => CheckPlan {
+            evidence: entry
+                .get("bloomery")
+                .and_then(|ids| serde_json::from_value(ids.clone()).ok())
+                .unwrap_or_default(),
             cutoff: entry
                 .get("cutoff")
                 .map(|v| serde_json::from_value(v.clone()).unwrap_or_default()),
@@ -91,6 +96,7 @@ pub fn plan_entry(attribute: &str, entry: &Value) -> CheckPlan {
             outputs: Vec::new(),
         },
         _ => CheckPlan {
+            evidence: Vec::new(),
             cutoff: None,
             attribute: attribute.to_owned(),
             derivation: None,

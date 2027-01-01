@@ -12,6 +12,7 @@ struct ParsedId<'a> {
 
 pub(crate) fn list(
     context: &Context,
+    planned: bool,
     area: Option<&str>,
     feature: Option<&str>,
     group: Option<&str>,
@@ -19,7 +20,8 @@ pub(crate) fn list(
     let mut records = context
         .requirements()
         .filter(|(area_node, feature_node, requirement)| {
-            matches(area, &area_node.id)
+            (!planned || requirement.entry.planned)
+                && matches(area, &area_node.id)
                 && matches(feature, &feature_node.id)
                 && matches(group, &requirement.group)
         })
@@ -46,6 +48,7 @@ pub(crate) fn show(context: &Context, id: &str) -> Result<RecordDetail, SpecErro
         id: summary.id,
         title: summary.title,
         manual: summary.manual,
+        planned: summary.planned,
         design_ref: summary.design_ref,
         statement: requirement.entry.ears.to_statement(),
     })
@@ -130,11 +133,11 @@ pub(crate) fn set(
     })?;
     match field {
         "title" => table["title"] = toml_edit::value(value),
-        "manual" => {
+        "manual" | "planned" => {
             let manual = value
                 .parse::<bool>()
-                .map_err(|_| SpecError::usage("manual must be 'true' or 'false'"))?;
-            table["manual"] = toml_edit::value(manual);
+                .map_err(|_| SpecError::usage(format!("{field} must be 'true' or 'false'")))?;
+            table[field] = toml_edit::value(manual);
         }
         "design" => {
             if value.is_empty() {
@@ -146,7 +149,7 @@ pub(crate) fn set(
         "ears" => table["ears"] = parse_ears(value)?,
         other => {
             return Err(SpecError::usage(format!(
-                "unknown field '{other}'; expected title, manual, design, or ears"
+                "unknown field '{other}'; expected title, manual, planned, design, or ears"
             )));
         }
     }
@@ -207,6 +210,7 @@ fn summary(area: &Area, feature: &Feature, requirement: &Requirement) -> RecordS
         id: requirement.entry.id.clone(),
         title: requirement.entry.title.clone(),
         manual: requirement.entry.manual,
+        planned: requirement.entry.planned,
         design_ref: requirement.design_ref(),
     }
 }

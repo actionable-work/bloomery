@@ -44,6 +44,11 @@
         success = true;
         drvPath = derivationReference attempt.value;
       }
+      // (
+        if value ? passthru.bloomery
+        then {bloomery = value.passthru.bloomery;}
+        else {}
+      )
     else {success = false;};
 
   record = {

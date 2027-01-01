@@ -1646,6 +1646,7 @@ mod tests {
         assert_eq!(
             parsed_spec(&["bloomery", "spec", "list"]),
             SpecOperation::List {
+                planned: false,
                 area: None,
                 feature: None,
                 group: None
@@ -1656,6 +1657,7 @@ mod tests {
                 "bloomery",
                 "spec",
                 "list",
+                "--planned",
                 "--area",
                 "A",
                 "--feature",
@@ -1664,6 +1666,7 @@ mod tests {
                 "G"
             ]),
             SpecOperation::List {
+                planned: true,
                 area: Some("A".into()),
                 feature: Some("F".into()),
                 group: Some("G".into())

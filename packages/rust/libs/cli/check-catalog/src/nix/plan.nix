@@ -43,6 +43,11 @@ selected: checks: let
             success = true;
             drvPath = attempt.value;
           }
+          // (
+            if value ? passthru.bloomery
+            then {bloomery = value.passthru.bloomery;}
+            else {}
+          )
         else {success = false;};
     in
       builtins.trace ("bloomery-selected " + builtins.toJSON {inherit name entry;}) entry)

@@ -73,6 +73,7 @@ pub struct SpecArgs {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SpecOperation {
     List {
+        planned: bool,
         area: Option<String>,
         feature: Option<String>,
         group: Option<String>,

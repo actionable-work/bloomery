@@ -19,7 +19,7 @@ enum AttributeScope {
     Harness,
 }
 
-pub(super) type Annotations = BTreeMap<bloomery_model::SourceLocation, ConditionRecord>;
+pub(crate) type Annotations = BTreeMap<bloomery_model::SourceLocation, ConditionRecord>;
 
 impl RustCfg {
     pub fn parse_json(source: &str) -> Result<Self, String> {
@@ -227,7 +227,7 @@ pub(super) fn annotations(context: &RustCfg, conditions: &[RustCondition]) -> An
     })
 }
 
-pub(super) fn harness_annotations(
+pub(crate) fn harness_annotations(
     context: Option<&RustCfg>,
     conditions: &[RustCondition],
 ) -> Annotations {

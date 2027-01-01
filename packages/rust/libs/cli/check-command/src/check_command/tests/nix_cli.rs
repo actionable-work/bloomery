@@ -959,6 +959,7 @@ fn fail_fast_batch_omits_keep_going_and_cancels_its_owned_process() {
     let (sender, _receiver) = std::sync::mpsc::channel();
     let progress = ProgressSink::new(sender, false).with_run_start(Instant::now());
     let plans = [CheckPlan {
+        evidence: Default::default(),
         cutoff: None,
         attribute: "one".into(),
         derivation: Some(SHARED.into()),
@@ -2450,6 +2451,7 @@ fn cutoff_adapter_realizes_inputs_and_reads_their_nar_hashes() {
             &json!({path:{"narHash":nar}}).to_string(),
         );
         let plan = CheckPlan {
+            evidence: Default::default(),
             attribute: "runtime".into(),
             derivation: Some(check),
             cutoff: Some(vec![package]),
@@ -3662,6 +3664,7 @@ fn check_cutoff_batch(n: usize, missing: usize, partial: bool, fail: bool) {
         tasks.push((
             format!("nix:x86_64-linux:{i}"),
             CheckPlan {
+                evidence: Default::default(),
                 attribute: check,
                 derivation: Some(drv),
                 cutoff: Some(vec![format!("{path}.drv")]),

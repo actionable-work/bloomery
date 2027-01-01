@@ -2038,6 +2038,7 @@ mod tests {
         let path = dir.join("yank-expiries.json");
         let output = dir.display().to_string();
         let plan = super::CheckPlan {
+            evidence: Default::default(),
             cutoff: None,
             attribute: "workspace:yanked".into(),
             eval_error: None,

@@ -27,6 +27,15 @@ pub(crate) fn parse(source: &str, path: &Path) -> Result<RequirementGroupFile, D
         )
         .at(path, Some(line_at(source, version.span().start))));
     }
+    for entry in &parsed.requirements {
+        if entry.manual && entry.planned {
+            return Err(Diagnostic::new(
+                "ConflictingRequirementModes",
+                format!("{} cannot be both manual and planned", entry.id),
+            )
+            .at(path, None));
+        }
+    }
     Ok(parsed)
 }
 

@@ -390,6 +390,9 @@ struct RawSpecArgs {
 enum RawSpecOperation {
     /// List requirement records.
     List {
+        /// Only requirements awaiting implementation.
+        #[arg(long)]
+        planned: bool,
         /// Restrict to one area identifier.
         #[arg(long, value_name = "AREA")]
         area: Option<String>,
@@ -464,10 +467,12 @@ impl From<RawSpecOperation> for SpecOperation {
     fn from(operation: RawSpecOperation) -> Self {
         match operation {
             RawSpecOperation::List {
+                planned,
                 area,
                 feature,
                 group,
             } => Self::List {
+                planned,
                 area,
                 feature,
                 group,

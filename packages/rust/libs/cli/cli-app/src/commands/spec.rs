@@ -57,7 +57,13 @@ fn render_spec_success(report: &SpecReport, color: output::ColorMode, stdout: &m
                 "{} {} {}",
                 record.area, record.feature, record.group
             );
-            let mode = if record.manual { "manual" } else { "automated" };
+            let mode = if record.planned {
+                "planned"
+            } else if record.manual {
+                "manual"
+            } else {
+                "automated"
+            };
             let _ = writeln!(stdout, "{}", mode);
             let _ = writeln!(stdout, "{}", record.statement);
             let _ = writeln!(stdout, "Design: {}", record.design_ref);

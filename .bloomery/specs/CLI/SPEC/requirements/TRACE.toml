@@ -202,3 +202,31 @@ title = "Trace accepts declared test entrypoint selectors"
 manual = false
 design = "design/trace.md#full-static-report"
 ears = { type = "ubiquitous", system = "static reporting", action = "accept a cargo_test selector through --rust-cfg and reject invalid selector shapes or paths as usage errors" }
+
+[[requirements]]
+id = "CLI-SPEC-TRACE-020"
+title = "Keep planned requirements separate from automated evidence"
+manual = false
+design = "design/trace.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "accept planned requirements without evidence and reject manual status or automated references for them" }
+
+[[requirements]]
+id = "CLI-SPEC-TRACE-021"
+title = "Identify outstanding planned requirements"
+manual = false
+design = "design/trace.md#planned-requirements"
+ears = { type = "ubiquitous", system = "Bloomery", action = "list planned requirements with spec list --planned and count them in specification checks" }
+
+[[requirements]]
+id = "CLI-SPEC-TRACE-022"
+title = "Report evidence absent from the evaluated plan"
+manual = false
+design = "design/trace.md"
+ears = { type = "ubiquitous", system = "Bloomery", action = "report each requirement with only inactive evidence in full checks without additional evaluations or derivations" }
+
+[[requirements]]
+id = "CLI-SPEC-TRACE-023"
+title = "Accept one eligible evidence site"
+manual = false
+design = "design/trace.md#running-evidence"
+ears = { type = "ubiquitous", system = "Bloomery", action = "credit evaluated Nix references and eligible Rust sites with a planned test run and enforce notRun only on selected systems" }

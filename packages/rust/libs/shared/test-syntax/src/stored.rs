@@ -60,8 +60,19 @@ struct Test {
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct Timing(#[serde(with = "Test")] pub TimedTest);
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CfgExpression {
+    Flag(String),
+    Value(String, String),
+    List(String, Vec<Self>),
+    Attributes(Vec<Self>),
+    All(Vec<Self>),
+    Unsupported(String),
+}
+
 #[derive(Serialize, Deserialize)]
 pub struct RustEvidence {
+    harness: Vec<(Site, Vec<Site>, CfgExpression)>,
     evidence: Vec<(String, Site)>,
     tests: Vec<(Option<String>, Site, Vec<String>)>,
     messages: Vec<Message>,
@@ -70,6 +81,7 @@ pub struct RustEvidence {
 impl RustEvidence {
     pub fn new(evidence: Vec<Evidence>, tests: Vec<TestSite>, messages: Vec<Diagnostic>) -> Self {
         Self {
+            harness: Vec::new(),
             evidence: evidence
                 .into_iter()
                 .map(|e| (e.id, Site(e.location)))
@@ -80,6 +92,30 @@ impl RustEvidence {
                 .collect(),
             messages: messages.into_iter().map(Into::into).collect(),
         }
+    }
+
+    pub fn add_harness(
+        &mut self,
+        test: SourceLocation,
+        refs: Vec<SourceLocation>,
+        attrs: CfgExpression,
+    ) {
+        self.harness
+            .push((Site(test), refs.into_iter().map(Site).collect(), attrs));
+    }
+
+    pub fn harness(
+        &self,
+        path: &Path,
+    ) -> Vec<(SourceLocation, Vec<SourceLocation>, CfgExpression)> {
+        let at = |site: &Site| SourceLocation {
+            path: path.to_owned(),
+            ..site.0
+        };
+        self.harness
+            .iter()
+            .map(|(test, refs, attrs)| (at(test), refs.iter().map(at).collect(), attrs.clone()))
+            .collect()
     }
 
     pub fn at_path(&self, path: &Path) -> (Vec<Evidence>, Vec<TestSite>, Vec<Diagnostic>) {

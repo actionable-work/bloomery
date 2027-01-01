@@ -62,6 +62,7 @@ fn every_record_field_and_typed_ears_form_affects_revision() {
         (ID, "DEMO-TESTS-BIND-002"),
         ("title = \"Binding\"", "title = \"Changed\""),
         ("manual = false", "manual = true"),
+        ("manual = false", "manual = false\nplanned = true"),
         ("design/main.md", "README.md"),
         ("design/main.md", "design/main.md#main"),
         ("system = \"example\"", "system = \"changed\""),

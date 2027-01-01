@@ -24,7 +24,9 @@ pub(super) fn requirements(context: &Context) -> Vec<RequirementRecord> {
             )),
             design_path: requirement.design.display.clone(),
             design_anchor: requirement.design.anchor.clone(),
-            coverage: if requirement.entry.manual {
+            coverage: if requirement.entry.planned {
+                Coverage::Planned
+            } else if requirement.entry.manual {
                 Coverage::Manual
             } else {
                 Coverage::Unresolved
@@ -106,7 +108,7 @@ pub(super) fn add_discovery(
             .map(|binding| binding.requirement_id.as_str())
             .collect();
         for requirement in &mut report.requirements {
-            if !requirement.manual {
+            if !requirement.manual && requirement.coverage != Coverage::Planned {
                 requirement.coverage = if observed.contains(requirement.id.as_str()) {
                     Coverage::Bound
                 } else if complete {
@@ -144,8 +146,12 @@ pub(super) fn add_discovery(
 fn credits_coverage(binding: &Binding, scoped: bool) -> bool {
     let satisfied =
         |condition: &super::ConditionRecord| condition.state == super::ConditionState::Satisfied;
-    binding.scanner != "rust"
-        || (binding.rust_harness.as_ref().is_some_and(satisfied)
+    crate::running::ineligible(
+        &binding.scanner,
+        binding.rust_harness.as_ref().is_some_and(satisfied)
             && (!scoped || binding.rust_cfg.as_ref().is_some_and(satisfied))
-            && binding.rust_target.as_ref().is_none_or(satisfied))
+            && binding.rust_target.as_ref().is_none_or(satisfied),
+        None,
+    )
+    .is_none()
 }

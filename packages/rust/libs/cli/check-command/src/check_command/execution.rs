@@ -1,3 +1,5 @@
+use bloomery_check_realization::outcomes::{NixOutcomeInputs, apply_nix_outcomes};
+mod evidence;
 use super::catalog::{
     BatchRealization, CheckPlan, NixBackend, NixTaskResult, RecordedFormatter,
     TREEFMT_CHECK_ATTRIBUTE, nix_check_id,
@@ -31,7 +33,7 @@ use bloomery_check_selection::selection::{host_catalog, prepare_selection, publi
 use bloomery_cli_types::EvalCosts;
 use bloomery_model::{Diagnostic, sort_diagnostics as sort_model_diagnostics};
 use serde_json::Value;
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
@@ -114,6 +116,8 @@ use bloomery_check_realization::edits::Edits;
 use bloomery_check_selection::cutoff::Cutoff;
 
 struct PreparedCheckRun {
+    evidence: evidence::EvidenceReview,
+    planned_ids: std::sync::OnceLock<Vec<String>>,
     cargo: bloomery_check::CargoDiscovery,
     parsers: std::sync::Mutex<RustWorkers>,
     lock_review: std::sync::OnceLock<Option<LockReview>>,
@@ -268,6 +272,8 @@ fn prepare_check_run(
     );
     let (jobs, parsers) = RustWorkers::planned(jobs, plan);
     Ok(PreparedCheckRun {
+        evidence: Default::default(),
+        planned_ids: Default::default(),
         cargo: bloomery_check::CargoDiscovery::new(context.root),
         parsers: parsers.into(),
         lock_review: Default::default(),
@@ -545,7 +551,7 @@ fn assemble_completed_record(
         health_report_available,
         operational_error.is_none(),
     );
-    notices.splice(0..0, results.budget_notices);
+    notices.extend(results.budget_notices);
     if results.incomplete_timings {
         notices.insert(
             0,
@@ -670,6 +676,17 @@ fn run_notices(
     operational: bool,
 ) -> Vec<super::model::Notice> {
     let mut notices = prepared.catalog.notices.clone();
+    if let Some(ids) = prepared.planned_ids.get() {
+        notices.insert(
+            0,
+            super::model::Notice {
+                code: "PlannedRequirements".into(),
+                message: format!("Planned requirements ({}) {}", ids.len(), ids.join(", "))
+                    .trim_end()
+                    .to_string(),
+            },
+        );
+    }
     if health_report_available && operational {
         notices.push(super::model::Notice {
             code: "HealthReportRetained".to_owned(),
@@ -1385,7 +1402,9 @@ fn plan_and_build(
             rebuild: prepared.policies.init_durations,
         },
     };
-    let result = run.execute(sink, refreshed, ready, cancellation);
+    let result = run.execute(sink, refreshed, ready, cancellation, |plan| {
+        prepared.record_plan(plan)
+    });
     InitialTask {
         result: InitialTaskResult::NixBatch(result),
     }
@@ -1540,7 +1559,7 @@ fn execute_selected(
     } = planned;
     let report = prepared.policies.eval_mode.background();
     let mut reduction = reduce_initial_report(initial_report, report);
-    let mut budget_notices = planned.notices.clone();
+    let mut budget_notices = prepared.evidence_notices(planned, &mut reduction);
     if let Some(cutoff) = prepared.cutoff.get() {
         budget_notices.extend(cutoff.warnings.iter().cloned());
         cutoff.apply(&mut nix_checks, &mut outcomes);
@@ -1811,6 +1830,15 @@ fn followup_work<'a>(
     let InitialTaskResult::Structure(result) = &mut task.result else {
         return Vec::new();
     };
+    if let Ok(Some(context)) = result {
+        prepared.planned_ids.get_or_init(|| {
+            context
+                .requirements()
+                .filter(|(_, _, r)| r.entry.planned)
+                .map(|(_, _, r)| r.entry.id.clone())
+                .collect()
+        });
+    }
     if !prepared.selected.contains("static:traceability") {
         return Vec::new();
     }
@@ -1866,8 +1894,16 @@ fn analysis_task<'a>(
         id.to_owned(),
         Box::new(move |cancellation: CancellationToken| {
             let analysis = parsers.session();
-            let traceability =
-                context.map(|context| bloomery_check::run_with_session(&context, &analysis));
+            let traceability = context.map(|context| {
+                if prepared.selection.partial {
+                    bloomery_check::run_with_session(&context, &analysis)
+                } else {
+                    bloomery_check::scan_for_plan(&context, &analysis).and_then(|facts| {
+                        let _ = prepared.evidence.source.set(facts);
+                        prepared.review_evidence()
+                    })
+                }
+            });
             let result = match traceability {
                 None if cancellation.is_canceled() => InitialTaskResult::HealthCanceled,
                 None => InitialTaskResult::Health(prepared.health_report(root, analysis, no_write)),
@@ -2163,180 +2199,6 @@ fn set_outcome(outcomes: &mut BTreeMap<String, CheckRecord>, id: &str, outcome: 
         .get_mut(id)
         .expect("selected check outcome")
         .outcome = outcome;
-}
-
-struct NixOutcomeInputs<'a> {
-    plans: &'a BTreeMap<String, CheckPlan>,
-    dependencies: &'a BTreeMap<String, Vec<String>>,
-    batch: &'a BatchRealization,
-    batch_log: &'a Option<String>,
-    batch_canceled: bool,
-    valid: &'a BTreeSet<String>,
-}
-
-fn apply_nix_outcomes(
-    nix_checks: &[String],
-    inputs: &NixOutcomeInputs<'_>,
-    outcomes: &mut BTreeMap<String, CheckRecord>,
-    failures: &mut Vec<FailureDraft>,
-) {
-    for id in nix_checks {
-        let Some(plan) = inputs.plans.get(id) else {
-            continue;
-        };
-        apply_nix_plan(id, plan, inputs, outcomes, failures);
-    }
-}
-
-fn apply_nix_plan(
-    id: &str,
-    plan: &CheckPlan,
-    inputs: &NixOutcomeInputs<'_>,
-    outcomes: &mut BTreeMap<String, CheckRecord>,
-    failures: &mut Vec<FailureDraft>,
-) {
-    let outcome = outcomes.get_mut(id).expect("selected Nix check");
-    if let Some(log) = inputs.batch_log {
-        outcome.logs.push(log.clone());
-    }
-    if let Some(error) = plan.output_error(inputs.valid) {
-        outcome.outcome = Outcome::Failed;
-        failures.push(nix_plan_failure(id, &error, failures.len()));
-        return;
-    }
-    let Some(derivation) = plan.derivation.as_ref() else {
-        outcome.outcome = Outcome::NotRun;
-        return;
-    };
-    let all_valid = !plan.outputs.is_empty()
-        && plan
-            .outputs
-            .iter()
-            .all(|output| inputs.valid.contains(output));
-    let own_block = inputs.batch.failures.get(derivation);
-    let dependency_cause = own_block
-        .is_none_or(|block| block.log_hint.is_none())
-        .then(|| causal_failure(derivation, &inputs.batch.failures, inputs.dependencies))
-        .flatten();
-    if let Some(cause) = dependency_cause {
-        outcome.outcome = Outcome::Failed;
-        failures.push(failure_from_block(
-            id,
-            &cause,
-            inputs.batch_log.clone(),
-            derivation,
-            failures.len(),
-        ));
-        return;
-    }
-    if let Some(block) = own_block {
-        outcome.outcome = Outcome::Failed;
-        failures.push(failure_from_block(
-            id,
-            block,
-            inputs.batch_log.clone(),
-            derivation,
-            failures.len(),
-        ));
-        return;
-    }
-    outcome.outcome = if all_valid {
-        Outcome::Passed
-    } else if inputs.batch_canceled {
-        Outcome::Canceled
-    } else if inputs.batch.stopped {
-        Outcome::NotRun
-    } else if inputs.batch.failures.is_empty() && inputs.batch.operational_error.is_none() {
-        let error = super::catalog::PlanError {
-            code: "MissingCheckOutput".into(),
-            message: match inputs.batch.successful_batches.get(derivation) {
-                Some(name) => format!(
-                    "Outputs of {derivation} are missing after {name} returned exit code 0. See logs/nix-batch.log."
-                ),
-                None => format!(
-                    "Outputs of {derivation} are missing. No successful Nix invocation was recorded for this derivation."
-                ),
-            },
-        };
-        failures.push(nix_plan_failure(id, &error, failures.len()));
-        Outcome::Failed
-    } else {
-        Outcome::NotRun
-    };
-}
-
-fn nix_plan_failure(
-    id: &str,
-    error: &super::catalog::PlanError,
-    occurrence: usize,
-) -> FailureDraft {
-    FailureDraft {
-        check: id.to_owned(),
-        code: error.code.clone(),
-        subject: None,
-        location: None,
-        message: error.message.clone(),
-        notes: Vec::new(),
-        log: None,
-        nix_log: None,
-        focus_tail: false,
-        occurrence,
-    }
-}
-
-fn failure_from_block(
-    check: &str,
-    block: &super::catalog::FailureBlock,
-    log: Option<String>,
-    check_derivation: &str,
-    occurrence: usize,
-) -> FailureDraft {
-    let drv = block.log_hint.as_ref().unwrap_or(&block.derivation);
-    FailureDraft {
-        check: check.to_owned(),
-        code: block.code.clone(),
-        subject: (drv != check_derivation).then(|| drv.clone()),
-        location: None,
-        message: if block.message.is_empty() {
-            "Nix check failed".to_owned()
-        } else {
-            block.message.clone()
-        },
-        notes: block.excerpt.clone(),
-        log,
-        nix_log: Some(drv.clone()),
-        focus_tail: true,
-        occurrence,
-    }
-}
-
-/// Walk a derivation's input closure for the first failed dependency so a
-/// dependency-only failure retains a useful derivation log. The starting
-/// derivation is excluded so a check's own failure is not mistaken for a cause.
-fn causal_failure(
-    derivation: &str,
-    failures: &BTreeMap<String, super::catalog::FailureBlock>,
-    dependencies: &BTreeMap<String, Vec<String>>,
-) -> Option<super::catalog::FailureBlock> {
-    let mut queue = VecDeque::new();
-    if let Some(inputs) = dependencies.get(derivation) {
-        queue.extend(inputs.iter().cloned());
-    }
-    let mut seen = BTreeSet::new();
-    while let Some(current) = queue.pop_front() {
-        if !seen.insert(current.clone()) {
-            continue;
-        }
-        if let Some(block) = failures.get(&current) {
-            return Some(block.clone());
-        }
-        if let Some(inputs) = dependencies.get(&current) {
-            for input in inputs {
-                queue.push_back(input.clone());
-            }
-        }
-    }
-    None
 }
 
 fn diagnostic_failures(

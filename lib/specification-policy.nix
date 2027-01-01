@@ -57,8 +57,10 @@
         && builtins.length entry.features == builtins.length (lib.unique entry.features)
     );
   valid =
-    known ["enable" "maxTestsPerRequirement" "maxRequirementsPerTest" "untiedTests" "maxUntiedTests" "requireCrateOwnership" "requirementExceptions" "testExceptions" "untiedExceptions" "crates"] value
+    known ["notRun" "notRunSystems" "enable" "maxTestsPerRequirement" "maxRequirementsPerTest" "untiedTests" "maxUntiedTests" "requireCrateOwnership" "requirementExceptions" "testExceptions" "untiedExceptions" "crates"] value
     && optional value "enable" builtins.isBool
+    && optional value "notRun" (mode: builtins.elem mode ["report" "deny"])
+    && optional value "notRunSystems" (systems: builtins.isList systems && builtins.all builtins.isString systems)
     && optional value "maxTestsPerRequirement" positive
     && optional value "maxRequirementsPerTest" positive
     && optional value "untiedTests" (mode: builtins.elem mode ["off" "report" "deny"])
