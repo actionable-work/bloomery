@@ -832,27 +832,37 @@ impl NixBackend for NixCli {
         }
         let canceled = || cancellation.is_canceled();
         let records = self.records(root);
-        if let Some(record) = records.cached_catalog(system, canceled) {
-            return parse_recorded_catalog(&record, false);
-        }
-        let _lease = self
-            .leases
-            .eval(EvalKind::Catalog, &canceled)
-            .ok_or("catalog canceled")?;
-        if !records.workspace {
-            bloomery_nix_evaluation::check_flake_config(&self.executable, root, catalog_failure)?;
-        }
-        let run = |args: &[OsString]| self.run_catalog_output(root, args, CATALOG_RECORD.operation);
-        if let Some((record, old)) = records.catalog(system, run, record_failure, canceled)? {
-            return parse_recorded_catalog(&record, old);
-        }
-        let output = self.run_catalog_command(root, &discover_args(system), "check discovery")?;
-        let value: Value = serde_json::from_slice(&output)
-            .map_err(|error| format!("Nix returned invalid check catalog JSON: {error}"))?;
-        Ok(SystemCatalog {
-            attributes: string_list(&value, "Nix check catalog")?,
-            recorded: None,
-        })
+        let lookup = || {
+            records
+                .cached_catalog(system, canceled)
+                .map(|record| parse_recorded_catalog(&record, false))
+        };
+        let key = || records.catalog_key(system, canceled);
+        let evaluate = || {
+            if !records.workspace {
+                bloomery_nix_evaluation::check_flake_config(
+                    &self.executable,
+                    root,
+                    catalog_failure,
+                )?;
+            }
+            let run =
+                |args: &[OsString]| self.run_catalog_output(root, args, CATALOG_RECORD.operation);
+            if let Some((record, old)) = records.catalog(system, run, record_failure, canceled)? {
+                return parse_recorded_catalog(&record, old);
+            }
+            let output =
+                self.run_catalog_command(root, &discover_args(system), "check discovery")?;
+            let value: Value = serde_json::from_slice(&output)
+                .map_err(|error| format!("Nix returned invalid check catalog JSON: {error}"))?;
+            Ok(SystemCatalog {
+                attributes: string_list(&value, "Nix check catalog")?,
+                recorded: None,
+            })
+        };
+        self.leases
+            .with_record(EvalKind::Catalog, &canceled, lookup, key, evaluate)
+            .ok_or("catalog canceled")?
     }
 
     fn health_sources(
@@ -921,21 +931,21 @@ impl NixBackend for NixCli {
                     .as_ref()
                     .is_some_and(|(_, cancel)| cancel.is_canceled())
             };
-            if operation == PLAN_RECORD.operation
-                && !allowed
-                && let Some(output) = self.records(root).cached_plan(args, canceled)
-            {
-                return Ok(output);
-            }
-            let _lease =
-                (self.leases.eval(EvalKind::Planner, &canceled)).ok_or("planning canceled")?;
-            let output =
-                self.evaluate_plan(root, system, request.attributes, args, operation, allowed)?;
-            if operation == PLAN_RECORD.operation && output.status.success() {
-                self.records(root)
-                    .keep_plan(args, allowed, &output.stdout, canceled);
-            }
-            Ok(output)
+            let records = self.records(root);
+            let strict = (operation == PLAN_RECORD.operation && !allowed).then_some(&records);
+            let lookup = || strict?.cached_plan(args, canceled).map(Ok);
+            let key = || strict?.record_key(args, canceled);
+            let run = || {
+                let output =
+                    self.evaluate_plan(root, system, request.attributes, args, operation, allowed)?;
+                if operation == PLAN_RECORD.operation && output.status.success() {
+                    records.keep_plan(args, allowed, &output.stdout, canceled);
+                }
+                Ok(output)
+            };
+            self.leases
+                .with_record(EvalKind::Planner, &canceled, lookup, key, run)
+                .ok_or("planning canceled")?
         };
         // The catalog shares the database a stale plan entry is dropped with.
         let forgot = std::cell::Cell::new(false);

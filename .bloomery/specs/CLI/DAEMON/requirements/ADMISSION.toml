@@ -153,3 +153,10 @@ title = "Planner latency"
 manual = false
 design = "design/admission.md#throughput"
 ears = { type = "ubiquitous", system = "the daemon", action = "admit planners immediately despite saturated builds when eval and total capacity remain" }
+
+[[requirements]]
+id = "CLI-DAEMON-ADMISSION-024"
+title = "Serialize matching record evaluations"
+manual = false
+design = "design/admission.md#fairness"
+ears = { type = "event", trigger = "an eligible request matches a held record key, peer uid and evaluation kind", system = "the daemon", action = "defer it without reserving capacity or blocking unrelated requests until the holder releases or disconnects" }

@@ -10,8 +10,8 @@
 //! it stays away.
 
 use crate::protocol::{
-    ClientMessage, EvalKind, FRAME_LIMIT, LeaseId, LeaseRequest, PROTOCOL, Priority, RequestId,
-    ServerMessage, decode, read_message, write_message,
+    ClientMessage, EvalKind, FRAME_LIMIT, LeaseId, LeaseRequest, PROTOCOL, Priority, RECORD_MINOR,
+    RequestId, ServerMessage, decode, read_message, write_message,
 };
 use std::collections::{BTreeSet, HashMap};
 use std::io::{self, Read};
@@ -177,6 +177,39 @@ impl Leases {
         request: LeaseRequest,
         canceled: &dyn Fn() -> bool,
     ) -> Option<Permit> {
+        self.acquire_keyed(request, None, canceled)
+    }
+
+    /// Check a strict record before admission and again after a possible
+    /// publisher releases the lease. Only the caller can validate a hit.
+    pub fn with_record<T>(
+        &self,
+        kind: EvalKind,
+        canceled: &dyn Fn() -> bool,
+        lookup: impl Fn() -> Option<T>,
+        key: impl FnOnce() -> Option<u64>,
+        evaluate: impl FnOnce() -> T,
+    ) -> Option<T> {
+        if let Some(hit) = lookup() {
+            return Some(hit);
+        }
+        let record_key = key();
+        let _permit =
+            self.acquire_keyed(LeaseRequest::Eval { eval: kind }, record_key, canceled)?;
+        if record_key.is_some()
+            && let Some(hit) = lookup()
+        {
+            return Some(hit);
+        }
+        Some(evaluate())
+    }
+
+    fn acquire_keyed(
+        &self,
+        request: LeaseRequest,
+        record_key: Option<u64>,
+        canceled: &dyn Fn() -> bool,
+    ) -> Option<Permit> {
         let kind = match request {
             LeaseRequest::Eval { eval } => match eval {
                 EvalKind::Planner => "planner",
@@ -187,7 +220,7 @@ impl Leases {
             LeaseRequest::Build { .. } => "build",
         };
         let start = Instant::now();
-        let permit = self.admission.acquire(request, canceled);
+        let permit = self.admission.acquire_keyed(request, record_key, canceled);
         self.note_wait(&format!("lease:{kind}"), start.elapsed());
         permit
     }
@@ -297,8 +330,17 @@ impl Admission {
     /// Wait for the daemon to admit `lease`. Returns local permission when the
     /// run is not coordinated, and `None` once `canceled` reports true.
     pub fn acquire(&self, lease: LeaseRequest, canceled: &dyn Fn() -> bool) -> Option<Permit> {
+        self.acquire_keyed(lease, None, canceled)
+    }
+
+    fn acquire_keyed(
+        &self,
+        lease: LeaseRequest,
+        record_key: Option<u64>,
+        canceled: &dyn Fn() -> bool,
+    ) -> Option<Permit> {
         match &self.inner {
-            Some(inner) => inner.acquire(lease, canceled),
+            Some(inner) => inner.acquire(lease, record_key, canceled),
             None => Some(Permit::local(lease)),
         }
     }
@@ -343,6 +385,7 @@ enum State {
 type Waiters = Arc<Mutex<HashMap<RequestId, Sender<Answer>>>>;
 
 struct Link {
+    minor: u32,
     generation: u64,
     writer: Arc<Mutex<UnixStream>>,
     waiters: Waiters,
@@ -485,11 +528,12 @@ impl Inner {
             priority: Some(self.options.priority),
         };
         write_message(&mut stream, &hello).map_err(unreachable)?;
-        let heartbeat = match read_message(&mut stream).map_err(unreachable)? {
+        let (heartbeat, minor) = match read_message(&mut stream).map_err(unreachable)? {
             ServerMessage::Welcome {
                 heartbeat_interval_ms,
+                version,
                 ..
-            } => Duration::from_millis(heartbeat_interval_ms),
+            } => (Duration::from_millis(heartbeat_interval_ms), version.minor),
             ServerMessage::Reject { message, .. } => return Err(ConnectError::Rejected(message)),
             other => return Err(ConnectError::Unreachable(format!("unexpected {other:?}"))),
         };
@@ -502,6 +546,7 @@ impl Inner {
             .map_err(unreachable)?;
         let reader = stream.try_clone().map_err(unreachable)?;
         let link = Link {
+            minor,
             generation: self.generations.fetch_add(1, Ordering::SeqCst) + 1,
             writer: Arc::new(Mutex::new(stream)),
             waiters: Waiters::default(),
@@ -526,6 +571,7 @@ impl Inner {
     fn acquire(
         self: &Arc<Self>,
         lease: LeaseRequest,
+        record_key: Option<u64>,
         canceled: &dyn Fn() -> bool,
     ) -> Option<Permit> {
         let mut busy_delay = self.options.backoff.initial;
@@ -533,7 +579,7 @@ impl Inner {
             if canceled() {
                 return None;
             }
-            match self.submit(lease) {
+            match self.submit(lease, record_key) {
                 Submission::Local => return Some(Permit::local(lease)),
                 Submission::Wait(until) => {
                     let pause = until.saturating_duration_since(Instant::now());
@@ -599,9 +645,9 @@ impl Inner {
 
     /// Send an acquire for `lease`, connecting or reconnecting first if needed.
     /// Connecting and writing happen outside the state lock.
-    fn submit(&self, lease: LeaseRequest) -> Submission {
+    fn submit(&self, lease: LeaseRequest, record_key: Option<u64>) -> Submission {
         loop {
-            match self.step(lease) {
+            match self.step(lease, record_key) {
                 Step::Done(submission) => return submission,
                 Step::ConnectFirst => self.start(),
                 Step::Reconnect(bound) => self.reconnect(bound),
@@ -611,7 +657,7 @@ impl Inner {
         }
     }
 
-    fn step(&self, lease: LeaseRequest) -> Step {
+    fn step(&self, lease: LeaseRequest, record_key: Option<u64>) -> Step {
         let mut state = self.lock();
         let now = Instant::now();
         match &mut *state {
@@ -654,7 +700,7 @@ impl Inner {
                 *state = self.loss_state(now);
                 Step::Retry
             }
-            State::Ready(link) => Step::Send(self.register_acquire(link, lease)),
+            State::Ready(link) => Step::Send(self.register_acquire(link, lease, record_key)),
         }
     }
 
@@ -712,7 +758,12 @@ impl Inner {
         }
     }
 
-    fn register_acquire(&self, link: &mut Link, lease: LeaseRequest) -> Outgoing {
+    fn register_acquire(
+        &self,
+        link: &mut Link,
+        lease: LeaseRequest,
+        record_key: Option<u64>,
+    ) -> Outgoing {
         let request_id = self.next_request.fetch_add(1, Ordering::SeqCst);
         let (sender, answer) = mpsc::channel();
         lock(&link.waiters).insert(request_id, sender);
@@ -722,6 +773,7 @@ impl Inner {
             message: ClientMessage::Acquire {
                 request_id,
                 lease,
+                record_key: record_key.filter(|_| link.minor >= RECORD_MINOR),
                 estimated_memory_bytes: None,
             },
             writer: Arc::clone(&link.writer),

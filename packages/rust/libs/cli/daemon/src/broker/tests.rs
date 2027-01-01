@@ -58,6 +58,7 @@ impl Harness {
             ClientMessage::Acquire {
                 request_id,
                 lease,
+                record_key: None,
                 estimated_memory_bytes: Some(1 << 30),
             },
         )
@@ -432,6 +433,7 @@ fn a_connection_without_hello_is_closed_at_the_hello_deadline() {
     let acquire = ClientMessage::Acquire {
         request_id: 1,
         lease: EVAL,
+        record_key: None,
         estimated_memory_bytes: None,
     };
     let later = start + Duration::from_millis(600);
@@ -487,6 +489,7 @@ fn connections_beyond_the_bound_and_a_full_queue_answer_busy() {
         Inbound::Message(ClientMessage::Acquire {
             request_id,
             lease: EVAL,
+            record_key: None,
             estimated_memory_bytes: None,
         })
     };
@@ -555,6 +558,7 @@ fn queued_requests_wait_for_job_slots_and_eval_units() {
                 Inbound::Message(ClientMessage::Acquire {
                     request_id,
                     lease,
+                    record_key: None,
                     estimated_memory_bytes: None,
                 }),
                 now,
@@ -813,6 +817,7 @@ fn the_snapshot_reports_daemon_rows_and_totals_exactly() {
         Inbound::Message(ClientMessage::Acquire {
             request_id: 1,
             lease: LeaseRequest::Build { slots: 4 },
+            record_key: None,
             estimated_memory_bytes: None,
         }),
         start,
@@ -822,6 +827,7 @@ fn the_snapshot_reports_daemon_rows_and_totals_exactly() {
         Inbound::Message(ClientMessage::Acquire {
             request_id: 1,
             lease: EVAL,
+            record_key: None,
             estimated_memory_bytes: None,
         }),
         start,
@@ -1001,6 +1007,7 @@ fn a_status_request_answers_one_snapshot_and_changes_no_admission_state() {
         Inbound::Message(ClientMessage::Acquire {
             request_id: 1,
             lease: EVAL,
+            record_key: None,
             estimated_memory_bytes: None,
         }),
         start,
@@ -1119,6 +1126,7 @@ fn a_refused_status_next_to_a_queued_waiter_changes_no_admission_state() {
         Inbound::Message(ClientMessage::Acquire {
             request_id: 1,
             lease: EVAL,
+            record_key: None,
             estimated_memory_bytes: None,
         }),
         start,
@@ -1128,6 +1136,7 @@ fn a_refused_status_next_to_a_queued_waiter_changes_no_admission_state() {
         Inbound::Message(ClientMessage::Acquire {
             request_id: 2,
             lease: EVAL,
+            record_key: None,
             estimated_memory_bytes: None,
         }),
         start,
@@ -1370,5 +1379,55 @@ fn a_queued_renewal_at_the_common_share_gets_the_spare_slot() {
     assert_eq!(
         h.send(1, ClientMessage::Release { lease_id: 1 }).sends,
         [(1, admitted(2, 3, Some(1))), (2, admitted(2, 4, Some(1)))],
+    );
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-ADMISSION-024"))]
+fn matching_records_wait_for_release_or_disconnect_without_blocking_other_work() {
+    let mut h = Harness::new(16, 16);
+    let request = |key| ClientMessage::Acquire {
+        request_id: 1,
+        lease: EVAL,
+        estimated_memory_bytes: None,
+        record_key: Some(key),
+    };
+    for id in 1..=8 {
+        let uid = match id {
+            5 => Some(11),
+            6 | 7 => None,
+            _ => Some(10),
+        };
+        h.broker.connect(id, uid, h.now);
+        h.send(
+            id,
+            ClientMessage::Hello {
+                version: if id == 8 {
+                    Version { major: 1, minor: 1 }
+                } else {
+                    PROTOCOL
+                },
+                identity: format!("check-{id}"),
+                priority: None,
+            },
+        );
+    }
+    assert_eq!(h.send(1, request(42)).sends, [(1, admitted(1, 1, None))]);
+    assert!(h.send(2, request(42)).sends.is_empty());
+    assert!(h.send(3, request(42)).sends.is_empty());
+    assert_eq!(h.send(4, request(43)).sends, [(4, admitted(1, 2, None))]);
+    for id in 5..=8 {
+        assert_eq!(
+            h.send(id, request(42)).sends,
+            [(id, admitted(1, id - 2, None))]
+        );
+    }
+    assert_eq!(
+        h.send(1, ClientMessage::Release { lease_id: 1 }).sends,
+        [(2, admitted(1, 7, None))]
+    );
+    assert_eq!(
+        h.broker.close(2, CloseCause::Disconnected, h.now).sends,
+        [(3, admitted(1, 8, None))]
     );
 }

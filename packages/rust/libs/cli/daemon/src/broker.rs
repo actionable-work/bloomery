@@ -10,8 +10,9 @@ use crate::leases::{Caps, Grant, Ledger};
 use crate::log::{ConnectionId, Decision, DecisionEvent, PressureSnapshot, Reason};
 use crate::pressure::{Sample, Strain};
 use crate::protocol::{
-    BusyReason, ClientMessage, GoodbyeReason, LeaseId, LeaseKind, LeaseRequest, MAX_IDENTITY_BYTES,
-    PROTOCOL, Priority, RejectReason, RequestId, STATUS_MINOR, ServerMessage, Version, negotiate,
+    BusyReason, ClientMessage, EvalKind, GoodbyeReason, LeaseId, LeaseKind, LeaseRequest,
+    MAX_IDENTITY_BYTES, PROTOCOL, Priority, RECORD_MINOR, RejectReason, RequestId, STATUS_MINOR,
+    ServerMessage, Version, negotiate,
 };
 use crate::status::{
     CapsReport, CheckRow, Cumulative, DaemonState, KindTotals, PressureState, Snapshot, Totals,
@@ -69,6 +70,7 @@ struct Connection {
 
 #[derive(Debug)]
 struct Pending {
+    record: Option<(u32, EvalKind, u64)>,
     connection: ConnectionId,
     request_id: RequestId,
     lease: LeaseRequest,
@@ -104,6 +106,7 @@ struct Row {
 
 #[derive(Debug)]
 struct Lease {
+    record: Option<(u32, EvalKind, u64)>,
     connection: ConnectionId,
     kind: LeaseKind,
     requested: LeaseRequest,
@@ -517,9 +520,12 @@ impl Broker {
             (
                 true,
                 ClientMessage::Acquire {
-                    request_id, lease, ..
+                    request_id,
+                    lease,
+                    record_key,
+                    ..
                 },
-            ) => self.acquire(id, request_id, lease, now),
+            ) => self.acquire(id, request_id, lease, record_key, now),
             (true, ClientMessage::Release { lease_id }) => self.release(id, lease_id, now),
             (true, ClientMessage::Status) => self.status(id, now),
             (false, _) => self.protocol_error(id, "the first message must be a hello", now),
@@ -567,6 +573,7 @@ impl Broker {
         id: ConnectionId,
         request_id: RequestId,
         lease: LeaseRequest,
+        record_key: Option<u64>,
         now: Instant,
     ) {
         if matches!(lease, LeaseRequest::Build { slots: 0 }) {
@@ -580,7 +587,20 @@ impl Broker {
         if duplicate {
             return self.protocol_error(id, "the request identifier is already in flight", now);
         }
+        let record = record_key.and_then(|key| {
+            let connection = &self.connections[&id];
+            let LeaseRequest::Eval {
+                eval: eval @ (EvalKind::Catalog | EvalKind::Planner),
+            } = lease
+            else {
+                return None;
+            };
+            let uid = connection.peer_uid?;
+            (connection.session.as_ref()?.negotiated.minor >= RECORD_MINOR)
+                .then_some((uid, eval, key))
+        });
         let pending = Pending {
+            record,
             connection: id,
             request_id,
             lease,
@@ -590,8 +610,11 @@ impl Broker {
         // for relief.
         let allowed = self.pressure_allows(id);
         let first = allowed
+            && !self.record_busy(&pending)
             && !self.queue.iter().any(|queued| {
-                queued.lease.kind() == lease.kind() && self.pressure_allows(queued.connection)
+                queued.lease.kind() == lease.kind()
+                    && self.pressure_allows(queued.connection)
+                    && !self.record_busy(queued)
             });
         if self.beyond_connection_bound(id) {
             self.busy(pending, BusyReason::ConnectionLimit, now);
@@ -692,6 +715,7 @@ impl Broker {
             let kind = pending.lease.kind();
             if (eval_blocked && kind == LeaseKind::Eval)
                 || !self.pressure_allows(pending.connection)
+                || self.record_busy(pending)
             {
                 index += 1;
                 continue;
@@ -705,6 +729,15 @@ impl Broker {
                 index += 1;
             }
         }
+    }
+
+    // A duplicate waits without taking capacity or blocking a different record.
+    fn record_busy(&self, pending: &Pending) -> bool {
+        pending.record.is_some()
+            && self
+                .leases
+                .values()
+                .any(|lease| lease.record == pending.record)
     }
 
     fn offer(&self, pending: &Pending) -> Option<Grant> {
@@ -802,6 +835,7 @@ impl Broker {
         self.leases.insert(
             lease_id,
             Lease {
+                record: pending.record,
                 connection: pending.connection,
                 kind: pending.lease.kind(),
                 requested: pending.lease,

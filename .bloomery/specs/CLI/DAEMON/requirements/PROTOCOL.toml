@@ -115,3 +115,10 @@ type = "unwanted_behavior"
 trigger = "a client stops reading and its outbound buffer exceeds the configured bound"
 system = "the daemon"
 action = "disconnect that client and reclaim its leases and queued requests without affecting other connections"
+
+[[requirements]]
+id = "CLI-DAEMON-PROTOCOL-011"
+title = "Negotiate record hints"
+manual = false
+design = "design/protocol.md"
+ears = { type = "event", trigger = "a client negotiates a protocol minor below 2", system = "the client", action = "omit the optional record key from acquire messages" }

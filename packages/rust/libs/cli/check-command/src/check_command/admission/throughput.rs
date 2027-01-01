@@ -223,6 +223,7 @@ impl Machine {
                 ClientMessage::Acquire {
                     request_id,
                     lease,
+                    record_key: None,
                     estimated_memory_bytes: None,
                 },
             );
