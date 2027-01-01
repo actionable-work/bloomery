@@ -7,6 +7,7 @@ pub mod plan;
 mod store;
 mod system;
 
+pub use bloomery_system_name::{deduplicate_systems, valid_system_name};
 pub use failures::{FailureBlock, build_errors, failure_blocks, log_hint_path, log_messages};
 pub use path_info::{PathEntry, PathInfo, parse_path_info, parse_valid_outputs};
 pub use store::{
@@ -15,7 +16,7 @@ pub use store::{
     is_store_path, metadata_args, parallelism_args, parse_cannot_build, record_args,
     store_path_batches, valid_derivation_path, valid_paths, validity_args,
 };
-pub use system::{deduplicate_systems, host_nix_system, valid_system_name};
+pub use system::host_nix_system;
 
 use std::{fs, path::Path};
 

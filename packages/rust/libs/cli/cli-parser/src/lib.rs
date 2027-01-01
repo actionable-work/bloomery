@@ -559,13 +559,13 @@ impl From<RawDiskArgs> for DiskArgs {
                 tree: true,
                 scope: tree.scope.into(),
                 derivation: tree.derivation,
-                systems: bloomery_nix::deduplicate_systems(&tree.systems),
+                systems: bloomery_system_name::deduplicate_systems(&tree.systems),
             },
             None => Self {
                 tree: false,
                 scope: args.scope.into(),
                 derivation: args.derivation,
-                systems: bloomery_nix::deduplicate_systems(&args.systems),
+                systems: bloomery_system_name::deduplicate_systems(&args.systems),
             },
         }
     }

@@ -142,3 +142,9 @@ usage error because `--system` only scopes full-tree measurements. `--scope`
 selects the `runtime` packages, the `build` checks, or `all`; it defaults to
 `all`, and a non-default scope with a `DERIVATION` is a usage error. See the
 [disk usage contract](../../DISK/design/usage.md#system-scope).
+
+## Explicit systems
+
+Explicit system selection preserves first-occurrence order. System name
+validation and deduplication are independent of Nix execution and host
+configuration. Host discovery belongs to the Nix adapter.

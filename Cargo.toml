@@ -53,6 +53,7 @@ bloomery-schema = { default-features = false, path = "packages/rust/libs/shared/
 bloomery-semver = { default-features = false, path = "packages/rust/libs/shared/semver" }
 bloomery-spec = { default-features = false, path = "packages/rust/libs/cli/spec" }
 bloomery-sync = { default-features = false, path = "packages/rust/libs/cli/sync" }
+bloomery-system-name = { default-features = false, path = "packages/rust/libs/shared/system-name" }
 bloomery-test-macros = { default-features = false, path = "packages/rust/libs/shared/test-macros" }
 bloomery-test-syntax = { default-features = false, path = "packages/rust/libs/shared/test-syntax" }
 bloomery-ui = { default-features = false, path = "packages/rust/libs/docs/ui" }

@@ -1,26 +1,8 @@
-//! Nix system names: validation and host system detection.
+//! Host Nix system detection.
 
+use bloomery_system_name::valid_system_name;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-
-/// Whether `value` is a safe Nix system name for attribute paths and arguments.
-/// Requested systems with repeats removed, keeping first-occurrence order.
-pub fn deduplicate_systems(systems: &[String]) -> Vec<String> {
-    let mut deduplicated = Vec::new();
-    for system in systems {
-        if !deduplicated.contains(system) {
-            deduplicated.push(system.clone());
-        }
-    }
-    deduplicated
-}
-
-pub fn valid_system_name(value: &str) -> bool {
-    !value.is_empty()
-        && value
-            .chars()
-            .all(|character| character.is_ascii_alphanumeric() || matches!(character, '-' | '_'))
-}
 
 /// Resolve the host Nix system without evaluating Nix.
 ///
@@ -123,12 +105,5 @@ mod tests {
         );
         assert!(target_nix_system("mips", "linux").is_none());
         assert!(valid_system_name(&host_nix_system().expect("host system")));
-    }
-
-    #[test]
-    fn system_names_reject_path_syntax() {
-        assert!(valid_system_name("x86_64-linux"));
-        assert!(!valid_system_name("../x86_64-linux"));
-        assert!(!valid_system_name(""));
     }
 }

@@ -373,3 +373,10 @@ title = "No-write preserves help and version output"
 manual = false
 design = "design/no-write.md#workspace-write-policy"
 ears = { type = "ubiquitous", system = "the bloomery CLI", action = "serve parser-generated help and version output without rejecting --no-write or running command preflights" }
+
+[[requirements]]
+id = "CLI-INTERFACE-FLAGS-037"
+title = "Stable explicit system order"
+manual = false
+design = "design/flags.md#explicit-systems"
+ears = { type = "ubiquitous", system = "the explicit system selector", action = "retain the first occurrence of each requested Nix system in input order" }
