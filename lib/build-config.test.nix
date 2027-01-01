@@ -30,10 +30,13 @@ in {
         combineFrom = 4;
         verify = true;
         separateRuns = true;
+        forbidIgnored = true;
       })
       (fails (settings {combineFrom = 0;}))
       (fails (settings {verify = 1;}))
       (fails (settings {separateRuns = 1;}))
+      (fails (settings {forbidIgnored = 1;}))
+      (fails (settings {exceptions = [];}))
       (fails (settings {typo = true;}))
     ];
     expected = [
@@ -41,12 +44,16 @@ in {
         combineFrom = null;
         verify = false;
         separateRuns = false;
+        forbidIgnored = false;
       }
       {
         combineFrom = 4;
         verify = true;
         separateRuns = true;
+        forbidIgnored = true;
       }
+      true
+      true
       true
       true
       true
