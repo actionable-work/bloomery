@@ -1,6 +1,6 @@
 // Compiled as a child of single only for the two-stage runner.
 use super::{BINARY, Program, complete, with_log};
-use crate::{Run, compile, compiled, integration_name, ordered, process, replay_suite, report};
+use crate::{Run, compile, compiled, integration_name, ordered, process, replay_suite};
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fs::{self, File};
@@ -126,16 +126,8 @@ fn run(
     }
     let runs = ordered(&names, jobs, |&name| {
         let result = program.run(name, limit, verify)?;
-        if result.success() {
-            if let Some(shared) = program.listed.get(name) {
-                let listed: Vec<_> = shared
-                    .iter()
-                    .map(|test| test[name.len() + 2..].to_owned())
-                    .collect();
-                validate(&result, &listed)?;
-            } else {
-                validate(&result, &separate[name])?;
-            }
+        if result.success() && !program.contains(name) {
+            validate(&result, &separate[name])?;
         }
         Ok(result)
     });
@@ -146,42 +138,26 @@ fn run(
     Ok(result)
 }
 
-// Restoring module names changes byte offsets. Delimit restored passes by
-// their summaries and require each one to report every listed result.
+// A nested libtest invocation can inherit stdout. Preserve every result
+// line for membership checks, but only the parent's final summary counts.
 fn validate(run: &Run, listed: &[String]) -> io::Result<()> {
-    let mut seen = BTreeSet::new();
-    let expected: BTreeSet<_> = listed.iter().map(String::as_str).collect();
     let mismatch = || with_log(io::Error::other("test inventory mismatch"), run);
-    let log = String::from_utf8_lossy(&run.log);
-    let mut passes = 0;
-    let mut start = 0;
-    let mut end = 0;
-    for line in log.split_inclusive('\n') {
-        end += line.len();
-        if let Some((name, _)) = report::result(line.trim_end())
-            && !seen.insert(name)
-        {
-            return Err(mismatch());
-        }
-        if line.starts_with("test result: ") {
-            if seen != expected || seen.len() != listed.len() {
-                return Err(mismatch());
-            }
-            complete::results(
-                std::iter::once(&log.as_bytes()[start..end]),
-                listed,
-                listed,
-                0,
-                "",
-            )
-            .map_err(|_| mismatch())?;
-            seen.clear();
-            passes += 1;
-            start = end;
-        }
-    }
-    if passes != run.pass_ends.len() || !seen.is_empty() {
+    if run.pass_ends.is_empty() {
         return Err(mismatch());
+    }
+    for pass in run.passes() {
+        let mut log = Vec::new();
+        let mut summary = None;
+        for line in pass.split_inclusive(|&byte| byte == b'\n') {
+            if line.starts_with(b"test result: ") {
+                summary = Some(line);
+            } else if line.starts_with(b"test ") && line.ends_with(b"\n") {
+                log.extend_from_slice(line);
+            }
+        }
+        log.extend_from_slice(summary.ok_or_else(mismatch)?);
+        complete::results(std::iter::once(log.as_slice()), listed, listed, 0, "")
+            .map_err(|_| mismatch())?;
     }
     Ok(())
 }

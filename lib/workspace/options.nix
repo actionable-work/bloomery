@@ -10,6 +10,16 @@
   # packaging.
   testOverrideOptionModule = {
     options = {
+      runTools = lib.mkOption {
+        type = types.listOf (types.enum ["cargo" "rustc" "cc"]);
+        default = [];
+        description = "Commands required by test programs at run time.";
+      };
+      runEnv = lib.mkOption {
+        type = types.attrsOf types.str;
+        default = {};
+        description = "Test environment omitted from the separate programs build.";
+      };
       separateRuns = lib.mkOption {
         type = types.nullOr types.bool;
         default = null;

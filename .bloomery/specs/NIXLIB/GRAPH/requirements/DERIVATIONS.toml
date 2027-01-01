@@ -893,3 +893,24 @@ title = "Verification coverage"
 manual = false
 design = "design/derivations.md#shared-integration-program"
 ears = { type = "event", trigger = "verification skips separate-only targets", system = "Bloomery", action = "list those targets in the final run summary" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-105"
+title = "Inherited test output"
+manual = false
+design = "design/derivations.md#separate-test-runs"
+ears = { type = "event", trigger = "a unit or standalone program writes child output", system = "Bloomery", action = "use the last summary in each original pass to check the listed total and reject duplicate or unknown parsed names while accepting interrupted result lines" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-106"
+title = "Test run tools"
+manual = false
+design = "design/derivations.md#separate-test-runs"
+ears = { type = "event", trigger = "a member requests test.runTools", system = "Bloomery", action = "provide the requested commands during separate execution or fail with the missing tool" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-107"
+title = "Test run identity"
+manual = false
+design = "design/derivations.md#separate-test-runs"
+ears = { type = "event", trigger = "only timeout, parallelism or test.runEnv changes", system = "Bloomery", action = "reuse compiled programs and rerun tests while retaining test.env as a compilation input" }

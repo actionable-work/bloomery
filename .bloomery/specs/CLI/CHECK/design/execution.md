@@ -318,7 +318,8 @@ mutable history on publication.
 ## Output cutoff
 
 The check plan carries optional `passthru.bloomeryCutoff.inputs` derivations.
-Probe the selected checks' own outputs in bulk. When every named output of a
+Probe the selected checks' own outputs in bulk. Try substitution of missing
+concrete outputs from configured caches before realizing cutoff inputs. When every named output of a
 check is known and locally valid, use ordinary admission and final verification
 for that check. An output collected before admission needs a build. A missing
 output at final verification fails the check. Count only actual cutoff hits as

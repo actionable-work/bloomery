@@ -260,3 +260,15 @@ use their contents for output cutoff. Require matching manifest directories.
 Preserve the writable source, test environment, core share, selectors and
 timing records. Check every selected file and every test exactly once per
 pass, including ignored results. Keep overrideAttrs on the ordinary form.
+
+Validate combined programs before restoring names. For units and standalone
+programs use original pass boundaries and the last summary per pass. Require
+the listed total and reject unknown or duplicate parsed names. Child output
+can split a result line or include its own summary.
+
+Keep timeout, parallelism and test.runEnv in the run. Keep test.env in both
+stages because env! and procedural macros can read arbitrary variables and
+Nix needs the build inputs before compilation. Supply requested test.runTools
+(cargo, rustc, cc) and diagnose missing commands before running tests.
+Apply patches, configure and build hooks to compilation, check and install
+hooks to execution and unpack hooks to both source copies.

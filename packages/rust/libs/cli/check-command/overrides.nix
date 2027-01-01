@@ -11,6 +11,7 @@
       ${pkgs.rustc}/bin/rustc --edition=2024 ${./test-fixtures/nix-cli.rs} -o "$out/bin/nix-cli-fixture"
     '';
 in {
+  test.runTools = ["cargo" "rustc"];
   testOnlyFileset = lib.fileset.unions [
     ./src/check_command/admission/tests.rs
     ./src/check_command/admission/throughput.rs

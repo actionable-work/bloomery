@@ -336,6 +336,9 @@ pub trait NixBackend: Send + Sync {
         Ok(BTreeMap::new())
     }
 
+    /// Backends without a substituter use local validity alone.
+    fn substitute_outputs(&self, _paths: &[String], _cancel: &CancellationToken) {}
+
     fn poll_outputs(
         &self,
         root: &Path,
@@ -374,15 +377,7 @@ pub struct NixCli {
 
 impl Default for NixCli {
     fn default() -> Self {
-        Self {
-            stream: None,
-            executable: OsString::from("nix"),
-            store_executable: OsString::from("nix-store"),
-            leases: Leases::default(),
-            ifd: Default::default(),
-            cores: Default::default(),
-            source: Default::default(),
-        }
+        Self::with_executables("nix", "nix-store")
     }
 }
 
@@ -976,6 +971,10 @@ impl NixBackend for NixCli {
             self.catalog(root, system, cancel)?;
         }
         self.with_metadata(root, system, planned)
+    }
+
+    fn substitute_outputs(&self, paths: &[String], cancel: &CancellationToken) {
+        bloomery_nix::cutoff::substitute(&self.store_executable, paths, || cancel.is_canceled());
     }
 
     fn validate_outputs(

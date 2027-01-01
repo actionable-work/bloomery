@@ -32,7 +32,7 @@
     for test in $reported; do
       echo "test $test ... ok <0.000s>"
     done
-    echo "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; done"
+    echo "test result: ok. $total passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; done"
   '';
   metadata = {passthru.bloomery = ["NIXLIB-GRAPH-DERIVATIONS-100" "NIXLIB-GRAPH-DERIVATIONS-101"];};
 in
@@ -56,20 +56,23 @@ in
       export BLOOMERY_REPLAY=unit:parallel
       run tests/receive.rs tests/send.rs
       # Enumerate all reports of length zero through two over a known and
-      # an unknown name. Keep the summary correct even for corrupt reports.
+      # an unknown name. Vary totals independently of readable names.
       ln -sf ${fake} _unit_test_runner
-      for first in "" unit unknown; do
-        for second in "" unit unknown; do
-          export reported="$first $second"
-          if run tests/receive.rs tests/send.rs >log 2>&1; then
-            actual=ok
-          else
-            grep 'test inventory mismatch' log
-            actual=bad
-          fi
-          expected=bad
-          if [[ "$reported" == ' unit' || "$reported" == 'unit ' ]]; then expected=ok; fi
-          test "$actual" = "$expected"
+      for total in 0 1 2; do
+        export total
+        for first in "" unit unknown; do
+          for second in "" unit unknown; do
+            export reported="$first $second"
+            if run tests/receive.rs tests/send.rs >log 2>&1; then
+              actual=ok
+            else
+              grep 'test inventory mismatch' log
+              actual=bad
+            fi
+            expected=bad
+            if [[ $total == 1 && ( "$reported" == ' ' || "$reported" == ' unit' || "$reported" == 'unit ' ) ]]; then expected=ok; fi
+            test "$actual" = "$expected"
+          done
         done
       done
       touch "$out"

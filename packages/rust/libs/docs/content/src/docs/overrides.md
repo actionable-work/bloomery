@@ -135,6 +135,22 @@ check exposes `programs` and `testManifest`. Runs use a writable source copy.
 Executable symlinks resolve to the read-only programs in the Nix store.
 Keep separate runs disabled on hosts without sandboxing.
 
+Declare commands a test invokes with `test.runTools = [ "cargo" "rustc" "cc" ];`.
+Select only the commands you need. Cargo metadata also needs rustc.
+Requesting rustc sets `RUSTC`. A missing requested command fails the check.
+Separate runs omit the compiler toolchain by default.
+
+Changes to `test.timeoutSeconds`, `test.parallelIntegrationTests` and
+`test.runEnv` reuse the separate programs. Use `test.runEnv.MODE = "fast";`
+for a value read only at runtime. Keep values used by `env!` in `test.env`,
+which affects compilation and execution. In ordinary mode the two stages
+share both environments. Values in `test.runEnv` take precedence at runtime.
+
+Both derivations unpack fresh source and run the unpack hooks. Patches,
+configure hooks and build hooks apply only to the programs build.
+`preCheck` runs after all programs have compiled, in the run's source copy.
+`postCheck` and the install hooks also run only there.
+
 Before enabling this for a crate, set `test.singleProgram = "verify";` in its
 `overrides.nix` and run the crate's test check once. This runs eligible tests
 twice, comparing names and statuses with separate programs. A missing, extra

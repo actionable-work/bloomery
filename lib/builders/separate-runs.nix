@@ -3,6 +3,10 @@
   lib,
   stdenv,
   tools,
+  rustc,
+  runTools,
+  runEnv,
+  checkTools,
   override,
   userEnv,
   script,
@@ -28,7 +32,8 @@
         '';
     });
   plain = runner tools.bloomery-test-runner;
-  original = attrs {};
+  original = attrs {programsRunner = plain;};
+  requested = tool: builtins.elem tool runTools;
   programs = stdenv.mkDerivation (builtins.removeAttrs original ["BLOOMERY_SCHEDULE" "preCheck" "postCheck" "preInstall" "postInstall" "passthru"]
     // {
       name = "${original.name}-bloomery-test-programs";
@@ -43,7 +48,6 @@
       '';
       NIX_NO_SELF_RPATH = "1";
       dontFixup = true;
-      checkPhase = (attrs {programsRunner = plain;}).checkPhase;
       installPhase = ":";
     });
   manifest = "${programs}/tests.json";
@@ -56,7 +60,11 @@ in
   in
     {
       inherit (original) name pname version src CRATE_NAME CARGO_CRATE_NAME PKG_NAME CARGO_PKG_NAME CARGO_PKG_VERSION PKG_VERSION unpackPhase installPhase;
-      nativeBuildInputs = override.nativeBuildInputs or [];
+      nativeBuildInputs =
+        (override.nativeBuildInputs or [])
+        ++ lib.optional (requested "cargo") pkgs.cargo
+        ++ lib.optional (requested "rustc") rustc
+        ++ lib.optional (requested "cc") stdenv.cc;
       buildInputs = override.buildInputs or [];
       phases = ["unpackPhase" "checkPhase" "installPhase"];
       doCheck = true;
@@ -82,7 +90,7 @@ in
           if [ -f "$program" ]; then ln -s "$program" .; fi
         done
         runHook preCheck
-        tests=()
+        ${checkTools}tests=()
         for file in tests/*.rs tests/*/main.rs; do
           if [ -f "$file" ]; then tests+=("$file"); fi
         done
@@ -91,4 +99,5 @@ in
         runHook postCheck
       '';
     }
-    // userEnv // lib.optionalAttrs (original ? BLOOMERY_SCHEDULE) {inherit (original) BLOOMERY_SCHEDULE;})
+    // lib.optionalAttrs (requested "rustc") {inherit (original) RUSTC;}
+    // userEnv // runEnv // lib.optionalAttrs (original ? BLOOMERY_SCHEDULE) {inherit (original) BLOOMERY_SCHEDULE;})

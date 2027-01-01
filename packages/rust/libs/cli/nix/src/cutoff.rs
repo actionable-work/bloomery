@@ -10,6 +10,30 @@ use std::{
 type Outputs = BTreeMap<String, BTreeMap<String, String>>;
 type Check<'a> = (&'a str, &'a [String]);
 
+/// Ask configured substituters for concrete outputs only. Passing a
+/// derivation here could start a build outside ordinary admission.
+pub fn substitute(store: &OsStr, paths: &[String], canceled: impl Fn() -> bool) {
+    let outputs = paths
+        .iter()
+        .filter(|path| {
+            crate::is_store_path(path) && !path.ends_with(".drv") && !path.contains(['!', '^'])
+        })
+        .collect::<Vec<_>>();
+    for batch in crate::store_path_batches(&outputs, |path| path.as_str()) {
+        if canceled() {
+            break;
+        }
+        // Mixed hits and misses return nonzero. The caller always checks
+        // local validity after substitution, even on success.
+        let _ = crate::cancellable_output(
+            Command::new(store)
+                .args(["--realise", "--keep-going"])
+                .args(batch),
+            &canceled,
+        );
+    }
+}
+
 pub struct Resolver<'a> {
     pub root: &'a Path,
     pub links: &'a Path,

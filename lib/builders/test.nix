@@ -87,10 +87,20 @@
     if defaultLinker != null
     then ["-Clink-arg=-fuse-ld=${defaultLinker}"]
     else [];
-  nativeBuildInputs =
+  runTools = override.test.runTools or [];
+  runEnv = override.test.runEnv or {};
+  checkTools =
+    lib.concatMapStrings (tool: ''
+      command -v ${lib.escapeShellArg tool} >/dev/null || {
+        echo "bloomery: missing required test.runTools command" ${lib.escapeShellArg tool} >&2
+        exit 1
+      }
+    '')
+    runTools;
+  nativeBuildInputs = buildingPrograms:
     (override.nativeBuildInputs or [])
     ++ [rustc pkgs.stdenv.cc pkgs.zstd]
-    ++ lib.optional (builtins.elem pname ["bloomery-check-command" "bloomery-sync" "bloomery-unused-deps"]) pkgs.cargo
+    ++ lib.optional (!buildingPrograms && builtins.elem "cargo" runTools) pkgs.cargo
     ++ lib.optional (linkerPackage != null) linkerPackage ++ tailwind.nativeBuildInputs;
   buildInputs = override.buildInputs or [];
   extraRustcFlags = (override.rustcFlags or []) ++ defaultRustcFlags ++ linkerFlags;
@@ -132,18 +142,23 @@
       if separateRuns && stdenv.hostPlatform.isLinux && !(builtins.elem (userEnv.__noChroot or false) [true "1" "true"])
       then
         import ./separate-runs.nix {
-          inherit pkgs lib stdenv tools override userEnv script singleProgram timeoutSeconds mode pkg src edition isProcMacro;
-          attrs = attrs singleProgram.flag;
+          inherit pkgs lib stdenv tools rustc runEnv runTools checkTools override userEnv script singleProgram timeoutSeconds mode pkg src edition isProcMacro;
+          attrs = attrs singleProgram.flag true;
         }
-      else stdenv.mkDerivation (attrs singleProgram.flag)
+      else stdenv.mkDerivation (attrs singleProgram.flag false)
     )
     // {
-      overrideAttrs = (stdenv.mkDerivation (attrs "")).overrideAttrs;
+      overrideAttrs = (stdenv.mkDerivation (attrs "" false)).overrideAttrs;
     };
 in
-  mkTest (flag: finalAttrs: let
+  mkTest (flag: buildingPrograms: finalAttrs: let
+    # Only --list runs while building programs.
+    settings =
+      if buildingPrograms
+      then "900 parallel"
+      else "${toString timeoutSeconds} ${mode}";
     runner =
-      if finalAttrs ? programsRunner
+      if buildingPrograms
       then finalAttrs.programsRunner
       else if finalAttrs ? BLOOMERY_SCHEDULE
       then tools.seededRunner
@@ -155,7 +170,7 @@ in
       name = "${pname}-${version}-test";
       inherit pname version src crateDrv;
 
-      nativeBuildInputs = nativeBuildInputs;
+      nativeBuildInputs = nativeBuildInputs buildingPrograms;
       buildInputs = buildInputs;
       passthru.buildScript = script.drv;
       inherit dependencies buildScriptDependencies;
@@ -255,12 +270,12 @@ in
       checkPhase = ''
         runHook preCheck
 
-        tests=()
+        ${lib.optionalString (!buildingPrograms) checkTools}tests=()
         for file in tests/*.rs tests/*/main.rs; do
           if [ -f "$file" ]; then tests+=("$file"); fi
         done
         ${lib.optionalString (flag == "") singleProgram.notice}${script.environment}${runner}/bin/bloomery-test-runner \
-          ${toString timeoutSeconds} ${mode}${flag} \
+          ${settings}${flag} \
           "''${tests[@]}" -- "$EDITION_FLAG" -L dependency=_deps \
           "''${EXTERN_FLAGS[@]}" "''${BUILD_SCRIPT_FLAGS[@]}" "''${EXTRA_LINK_FLAGS[@]}" \
           ${lib.escapeShellArgs (script.featureFlags ++ extraRustcFlags ++ compilerFlags.target)}
@@ -276,4 +291,5 @@ in
       '';
     }
     // userEnv
+    // lib.optionalAttrs (!buildingPrograms) runEnv
     // lib.optionalAttrs (soak > 0) {BLOOMERY_SCHEDULE = "soak:${toString soak}";})
