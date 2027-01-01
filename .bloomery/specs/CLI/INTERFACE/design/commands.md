@@ -149,3 +149,9 @@ working directory.
 
 The Bloomery executable selects mimalloc as its Rust global allocator.
 Libraries leave allocator selection to the embedding executable.
+
+## Command vocabulary
+
+CLI operation matches select names from a shared command vocabulary.
+Documentation checks use those paths without constructing argument payloads.
+The vocabulary covers every parser command and subcommand, including help.

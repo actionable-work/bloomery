@@ -1,4 +1,3 @@
-use crate::cli_catalog;
 use crate::manifest::Manifest;
 use bloomery_model::Diagnostic;
 use std::fs;
@@ -124,7 +123,6 @@ fn collect_leaves(value: &toml::Value, prefix: &mut Vec<String>, out: &mut Vec<V
 }
 
 fn validate_cli(path: &Path, fence: &Fence, diagnostics: &mut Vec<Diagnostic>) {
-    let catalog = cli_catalog::command_paths();
     for (offset, line) in fence.content.lines().enumerate() {
         let trimmed = line.trim();
         if trimmed.is_empty() || trimmed.starts_with('#') {
@@ -149,9 +147,10 @@ fn validate_cli(path: &Path, fence: &Fence, diagnostics: &mut Vec<Diagnostic>) {
             continue;
         }
 
-        let known = (1..=command_path.len())
-            .rev()
-            .any(|length| catalog.contains(&command_path[..length].join(" ")));
+        let known = (1..=command_path.len()).rev().any(|length| {
+            bloomery_command_paths::COMMAND_PATHS
+                .contains(&command_path[..length].join(" ").as_str())
+        });
         if !known {
             diagnostics.push(
                 Diagnostic::new(

@@ -396,3 +396,10 @@ title = "Select mimalloc in the CLI"
 manual = false
 design = "design/commands.md#allocation"
 ears = { type = "ubiquitous", system = "the Bloomery executable", action = "use mimalloc as its Rust global allocator" }
+
+[[requirements]]
+id = "CLI-INTERFACE-COMMANDS-037"
+title = "Documentation command coverage"
+manual = false
+design = "design/commands.md#command-vocabulary"
+ears = { type = "ubiquitous", system = "the CLI command catalog", action = "contain exactly the command paths exposed by the parser including help" }
