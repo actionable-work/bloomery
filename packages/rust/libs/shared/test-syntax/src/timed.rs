@@ -1,4 +1,5 @@
 //! Extract test names relative to one file. A target adds its module prefix.
+use crate::stored::Timing;
 use crate::{AnalysisPlan, AnalysisSession, analysis::ParsedRustFile, module_tree::prepare_facts};
 use bloomery_model::slow_tests::TimedTest;
 use std::{
@@ -6,14 +7,14 @@ use std::{
     path::{Path, PathBuf},
 };
 
-type FileTests = Result<Vec<TimedTest>, &'static str>;
+type FileTests = Result<Vec<Timing>, String>;
 
 pub fn finish_tests(session: &AnalysisSession) {
     session.release_modules::<FileTests>();
 }
 
 pub fn plan_tests(plan: &mut AnalysisPlan, root: PathBuf) {
-    plan.modules(|_| false, tests_in_file(root));
+    plan.cacheable_modules((), |_| false, tests_in_file(root));
 }
 
 fn tests_in_file(root: PathBuf) -> impl Fn(&ParsedRustFile) -> FileTests + Clone {
@@ -30,7 +31,7 @@ fn tests_in_file(root: PathBuf) -> impl Fn(&ParsedRustFile) -> FileTests + Clone
             &crate::positions::SourceMap::new(&parsed.source),
             &mut found,
         );
-        Ok(found)
+        Ok(found.into_iter().map(Timing).collect())
     }
 }
 
@@ -45,11 +46,17 @@ pub fn prepare_timed_tests<'a>(
         |_| false,
         tests_in_file(root.to_owned()),
         |facts, _, prefix| {
-            let mut found = facts.clone()?;
-            for test in &mut found {
-                test.name.insert_str(0, prefix);
-            }
-            Ok::<_, &str>(found)
+            let found = facts.as_ref().map_err(Clone::clone)?;
+            Ok::<_, String>(
+                found
+                    .iter()
+                    .map(|item| {
+                        let mut test = item.0.clone();
+                        test.name.insert_str(0, prefix);
+                        test
+                    })
+                    .collect::<Vec<_>>(),
+            )
         },
     );
     move || {

@@ -1,5 +1,8 @@
 schema_version = 1
 
+[crates."bloomery-analysis-cache"]
+rdeps = 15
+
 [crates."bloomery-build-command"]
 rdeps = 2
 

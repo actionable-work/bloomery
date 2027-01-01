@@ -267,6 +267,7 @@ fn evaluation_failures_are_check_failures_and_store_failures_are_operational() {
     let status = run_at_with(
         request(),
         CheckContext {
+            analysis_runtime: None,
             root: &root2,
             json_mode: true,
             color: bloomery_cli_output::ColorMode::Auto,
@@ -2736,6 +2737,7 @@ fn expanded_details_follow_ci_and_flags() {
         let status = run_at_with(
             args,
             CheckContext {
+                analysis_runtime: None,
                 root: &root,
                 json_mode: false,
                 color: bloomery_cli_output::ColorMode::Auto,
@@ -2949,6 +2951,7 @@ fn forced_color_reaches_expanded_log_lines() {
     run_at_with(
         args,
         CheckContext {
+            analysis_runtime: None,
             root: &root,
             backend: &backend,
             json_mode: false,

@@ -44,13 +44,14 @@ pub use bloomery_test_syntax::AnalysisPlan;
 pub use clippy::find_clippy_suppressions;
 pub use health::{
     CompactHealthCrateMetrics, HealthCallable, HealthCrateMetrics, HealthMetrics,
-    HealthSourceCrate, HealthTarget, HealthToken, OpaqueSource, analyze_code_health,
-    analyze_compact_code_health,
+    HealthSourceCrate, HealthTarget, HealthToken, IndexedHealthCrateMetrics, OpaqueSource,
+    analyze_code_health, analyze_compact_code_health, analyze_indexed_code_health,
 };
 pub use module_tree::{ModuleSourceError, prepare_facts, prepare_modules, project_modules};
 
 pub use clippy::plan as plan_clippy;
 pub use health::plan as plan_health;
+pub use health::plan_indexed as plan_indexed_health;
 pub use rust::plan as plan_evidence;
 pub use slow_tests::{plan_tests, plan_waits};
 
@@ -436,6 +437,100 @@ in builtins.seq (builtins.abort "scanner must not evaluate Nix") {
         assert_eq!(output.tests.len(), 1);
         assert_eq!(output.evidence.len(), 1);
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("PARSER-SCANNING-PARSING-024"))]
+    fn warm_projections_match_local_analysis_and_follow_policy_changes() {
+        use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+        let _guard = scan_lock();
+        let root = root("warm-rust");
+        fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
+        let root = root.canonicalize().unwrap();
+        let uid = root.metadata().unwrap().uid();
+        let entry = root.join("lib.rs");
+        fs::write(&entry, "mod inner;\npub fn value() -> usize { 1 }").unwrap();
+        fs::write(
+            root.join("inner.rs"),
+            r#"
+            #[allow(clippy::unwrap_used)]
+            #[cfg_attr(any(), bloomery("EXAMPLE-001"))]
+            #[test]
+            fn case() { std::thread::sleep(Duration::from_millis(50)); }
+        "#,
+        )
+        .unwrap();
+        let run = |cache, relaxed| {
+            let mut policy = bloomery_model::slow_tests::SlowTests::from_raw(None);
+            policy.threshold_ms = if relaxed { 100 } else { 10 };
+            let allowed = if relaxed {
+                vec!["clippy::unwrap_used".to_owned()]
+            } else {
+                vec![]
+            };
+            let mut plan = crate::AnalysisPlan::coordinated(&root, cache);
+            crate::plan_indexed_health(&mut plan, root.clone());
+            crate::plan_evidence(&mut plan);
+            crate::plan_clippy(&mut plan, root.clone(), &allowed);
+            crate::plan_waits(&mut plan, root.clone(), policy.clone());
+            crate::plan_tests(&mut plan, root.clone());
+            let session = crate::RustWorkers::planned(8, plan).1.session();
+            let health = crate::analyze_indexed_code_health(
+                &root,
+                &[HealthSourceCrate {
+                    name: "demo".into(),
+                    manifest_path: "Cargo.toml".into(),
+                    targets: vec![HealthTarget {
+                        kind: "library".into(),
+                        path: "lib.rs".into(),
+                    }],
+                }],
+                16,
+                &session,
+            )
+            .unwrap();
+            let evidence =
+                scan_all_with_session(&context(&root, &["*.rs"], &[], &[], &[]), &session).unwrap();
+            let clippy = crate::find_clippy_suppressions(
+                &root,
+                std::slice::from_ref(&entry),
+                &allowed,
+                &session,
+            );
+            let waits = crate::slow_tests::rust_targets(
+                &root,
+                &[(entry.clone(), false)],
+                &policy,
+                &session,
+            );
+            let tests = crate::slow_tests::prepare_timed_tests(&root, &entry, &session)().unwrap();
+            let tests = tests
+                .into_iter()
+                .map(|t| (t.name, t.location, t.exempt))
+                .collect::<Vec<_>>();
+            (
+                session.parse_count(),
+                (health, evidence, clippy, waits, tests),
+            )
+        };
+        let runtime = || Some((root.clone(), uid));
+        let (count, local) = run(None, false);
+        assert_eq!(count, 2);
+        assert_eq!(local.1.evidence.len(), 1);
+        assert!(local.2.is_err());
+        assert_eq!(local.3.len(), 1);
+        assert_eq!(local.4[0].0, "inner::case");
+        let (cold, first) = run(runtime(), false);
+        assert_eq!(cold, 2);
+        assert_eq!(first, local);
+        let (warm, second) = run(runtime(), false);
+        assert_eq!(warm, 0);
+        assert_eq!(second, local);
+        let (changed, relaxed) = run(runtime(), true);
+        assert_eq!(changed, 2);
+        assert!(relaxed.2.is_ok() && relaxed.3.is_empty());
+        assert_eq!(run(runtime(), true), (0, relaxed));
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

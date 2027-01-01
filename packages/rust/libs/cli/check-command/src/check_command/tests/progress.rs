@@ -509,6 +509,7 @@ fn completed_check_outputs_advance_progress_before_the_batch_returns() {
         run_at_with(
             args,
             CheckContext {
+                analysis_runtime: None,
                 root: &root_for_run,
                 json_mode: false,
                 color: bloomery_cli_output::ColorMode::Auto,
@@ -642,6 +643,7 @@ fn blocked_dependents_finalize_before_a_slow_worker_joins() {
         run_at_with(
             request(),
             CheckContext {
+                analysis_runtime: None,
                 root: &root_for_run,
                 json_mode: false,
                 color: bloomery_cli_output::ColorMode::Auto,
@@ -863,6 +865,7 @@ fn structure_completes_while_write_mode_planning_is_blocked() {
     let status = run_at_with(
         args,
         CheckContext {
+            analysis_runtime: None,
             root: &root,
             json_mode: false,
             color: bloomery_cli_output::ColorMode::Auto,

@@ -34,7 +34,14 @@ pub fn find_clippy_suppressions(
             session,
             |_| false,
             scan.clone(),
-            |facts, _, _| facts.0.clone(),
+            |facts, _, _| {
+                facts
+                    .0
+                    .iter()
+                    .cloned()
+                    .map(Diagnostic::from)
+                    .collect::<Vec<_>>()
+            },
         )
     });
     for finish in session.prefetch(roots) {
@@ -55,10 +62,11 @@ pub fn find_clippy_suppressions(
     }
 }
 
-struct Suppressions(Vec<Diagnostic>);
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Suppressions(Vec<bloomery_test_syntax::stored::Message>);
 
 pub fn plan(plan: &mut crate::AnalysisPlan, root: PathBuf, allowed: &[String]) {
-    plan.modules(|_| false, suppressions(root, allowed));
+    plan.cacheable_modules(allowed, |_| false, suppressions(root, allowed));
 }
 
 fn suppressions(
@@ -69,7 +77,7 @@ fn suppressions(
     move |parsed| {
         let mut diagnostics = Vec::new();
         scan_source_file(&root, parsed, &allowed, &mut diagnostics);
-        Suppressions(diagnostics)
+        Suppressions(diagnostics.into_iter().map(Into::into).collect())
     }
 }
 

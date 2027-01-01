@@ -95,16 +95,27 @@ impl AnalysisSession {
     }
 
     pub(crate) fn read(&self, canonical: &Path) -> Result<Rc<ParsedRustFile>, String> {
-        self.rust_source_file(canonical, || {
-            fs::read_to_string(canonical)
-                .map_err(|error| format!("Unable to read Rust source: {error}"))
-        })
+        self.shared_source(canonical, || Self::read_text(canonical))
+    }
+
+    pub(crate) fn read_text(path: &Path) -> Result<Arc<str>, String> {
+        fs::read_to_string(path)
+            .map(Into::into)
+            .map_err(|error| format!("Unable to read Rust source: {error}"))
     }
 
     pub fn rust_source_file(
         &self,
         path: &Path,
         read: impl FnOnce() -> Result<String, String>,
+    ) -> Result<Rc<ParsedRustFile>, String> {
+        self.shared_source(path, || read().map(Into::into))
+    }
+
+    pub(crate) fn shared_source(
+        &self,
+        path: &Path,
+        read: impl FnOnce() -> Result<Arc<str>, String>,
     ) -> Result<Rc<ParsedRustFile>, String> {
         let mut files = self.files.borrow_mut();
         if let Some(cached) = files.get(path) {
@@ -119,7 +130,7 @@ impl AnalysisSession {
                 .map_err(|error| format!("Unable to parse Rust source: {error}"))?;
             Ok(Rc::new(ParsedRustFile {
                 path: path.to_path_buf(),
-                source: source.into(),
+                source,
                 tokens,
                 syntax,
             }))

@@ -260,7 +260,12 @@ fn prepare_check_run(
         store::RunStore::open(context.root, context.cache_base).map_err(CheckError::operational)?;
     let allocation = store.allocate().map_err(CheckError::operational)?;
     let jobs = args.jobs.unwrap_or_else(default_jobs).max(1);
-    let plan = policies.analysis_plan(context.root, &selected, selection.partial);
+    let plan = policies.analysis_plan(
+        context.root,
+        &selected,
+        selection.partial,
+        context.analysis_runtime.clone(),
+    );
     let (jobs, parsers) = RustWorkers::planned(jobs, plan);
     Ok(PreparedCheckRun {
         cargo: bloomery_check::CargoDiscovery::new(context.root),
@@ -904,12 +909,13 @@ impl StaticPolicies {
         root: &Path,
         selected: &BTreeSet<String>,
         partial: bool,
+        runtime: Option<(std::path::PathBuf, u32)>,
     ) -> bloomery_check::AnalysisPlan {
-        let mut plan = bloomery_check::AnalysisPlan::default();
+        let mut plan = bloomery_check::AnalysisPlan::coordinated(root, runtime);
         let root = root.canonicalize().unwrap_or_else(|_| root.to_owned());
         let health = selected.contains("static:code-health");
         if health {
-            bloomery_check::plan_health(&mut plan, root.clone());
+            bloomery_check::plan_indexed_health(&mut plan, root.clone());
         }
         if selected.contains("static:traceability") {
             bloomery_check::plan_evidence(&mut plan);
@@ -1073,6 +1079,7 @@ fn static_tasks<'a>(
 #[cfg_attr(any(), bloomery("CLI-CHECK-RUN-023"))]
 #[cfg_attr(any(), bloomery("CLI-CHECK-RUN-024"))]
 #[cfg_attr(any(), bloomery("PARSER-SCANNING-PARSING-015"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-RUN-025"))]
 fn static_policies_share_one_lazy_cargo_result_per_run() {
     use super::test_support::{FakeNix, fixture_without_specs, request};
     use std::fs;
@@ -1080,6 +1087,8 @@ fn static_policies_share_one_lazy_cargo_result_per_run() {
         true,
         "specs.enable = false\nchecks.slowTests.enable = true\nchecks.clippySuppressions.enable = true\nchecks.unusedDependencies.enable = true\n",
     );
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+    fs::DirBuilder::new().mode(0o700).create(&cache).unwrap();
     let manifest = root.join("Cargo.toml");
     let valid = "[package]\nname='demo'\nversion='0.1.0'\nedition='2024'\n";
     fs::write(&manifest, valid).unwrap();
@@ -1090,6 +1099,7 @@ fn static_policies_share_one_lazy_cargo_result_per_run() {
         ..Default::default()
     };
     let context = CheckContext {
+        analysis_runtime: Some((cache.clone(), cache.metadata().unwrap().uid())),
         root: &root,
         json_mode: true,
         color: bloomery_cli_output::ColorMode::Auto,
@@ -1107,7 +1117,7 @@ fn static_policies_share_one_lazy_cargo_result_per_run() {
     let mut args = request();
     args.selectors = policies.iter().map(|(id, _)| id.to_string()).collect();
     args.jobs = Some(4);
-    for fail in [true, false] {
+    for (fail, expected_parses) in [(true, 0), (false, 1), (false, 0)] {
         let prepared = prepare_check_run(&args, &context).unwrap();
         let observer = prepared.parsers.lock().unwrap().session();
         let tasks = static_tasks(&root, &prepared, true);
@@ -1132,7 +1142,8 @@ fn static_policies_share_one_lazy_cargo_result_per_run() {
             // A second query in this run would see the opposite result.
             fs::write(&manifest, if fail { valid } else { "invalid manifest" }).unwrap();
         }
-        assert_eq!(observer.parse_count(), usize::from(!fail));
+        assert_eq!(observer.parse_count(), expected_parses);
+        fs::write(&manifest, valid).unwrap();
     }
     fs::remove_dir_all(root).unwrap();
     fs::remove_dir_all(cache).unwrap();
@@ -1179,6 +1190,7 @@ fn only_health_selections_prepare_partial_duration_sources() {
         args.jobs = Some(8);
         args.selectors = selectors.iter().map(|s| s.to_string()).collect();
         let context = CheckContext {
+            analysis_runtime: None,
             root: &root,
             json_mode: true,
             color: bloomery_cli_output::ColorMode::Auto,
@@ -2369,6 +2381,7 @@ fn full_parallel_run_prepares_the_lock_before_finalization() {
             args.selectors = vec!["static:structure".into()];
         }
         let context = CheckContext {
+            analysis_runtime: None,
             root: &root,
             json_mode: true,
             color: bloomery_cli_output::ColorMode::Auto,

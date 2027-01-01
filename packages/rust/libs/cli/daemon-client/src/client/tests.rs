@@ -853,3 +853,23 @@ fn older_daemons_receive_plain_eval_requests() {
     );
     server.join().unwrap();
 }
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-CLIENT-028"))]
+fn only_a_registered_client_offers_its_user_runtime_for_fact_sharing() {
+    let path = socket_path();
+    let _daemon = Daemon::start(&path, 4);
+    let warnings = Warnings::default();
+    let admission = client(&path, &warnings);
+    let directory = || Some("/private/runtime".into());
+    assert!(Admission::disabled().runtime_for(directory()).is_none());
+    assert!(admission.runtime_for(directory()).is_none());
+    admission.register();
+    assert!(admission.runtime_for(None).is_none());
+    assert_eq!(
+        admission.runtime_for(directory()).unwrap().0,
+        Path::new("/private/runtime")
+    );
+    admission.close();
+    assert!(admission.runtime_for(directory()).is_none());
+}

@@ -4,6 +4,7 @@ use crate::analysis::{AnalysisSession, Projection};
 use crate::conditions::{self, CfgExpression, RustCondition};
 use crate::positions::SourceMap;
 use bloomery_model::{Diagnostic, Evidence, SourceLocation, TestSite};
+use bloomery_test_syntax::stored::RustEvidence;
 use std::path::Path;
 use syn::punctuated::Punctuated;
 use syn::visit::{self, Visit};
@@ -29,23 +30,17 @@ fn evidence(
 }
 
 pub fn plan(plan: &mut crate::AnalysisPlan) {
-    plan.register(|_, file| evidence(file, Path::new(""), false));
+    plan.cacheable((), |_, file| file_evidence(file));
 }
 
-fn at_path(facts: &EvidenceFacts, path: &Path) -> EvidenceFacts {
-    let (mut output, conditions, mut diagnostics) = facts.clone();
-    for item in &mut output.evidence {
-        item.location.path = path.to_owned();
-    }
-    for test in &mut output.tests {
-        test.location.path = path.to_owned();
-    }
-    for diagnostic in &mut diagnostics {
-        if let Some(location) = &mut diagnostic.location {
-            location.path = path.to_owned();
-        }
-    }
-    (output, conditions, diagnostics)
+fn file_evidence(file: &crate::ParsedRustFile) -> RustEvidence {
+    let (output, _, diagnostics) = evidence(file, Path::new(""), false);
+    RustEvidence::new(output.evidence, output.tests, diagnostics)
+}
+
+fn at_path(facts: &RustEvidence, path: &Path) -> EvidenceFacts {
+    let (evidence, tests, diagnostics) = facts.at_path(path);
+    (ScanOutput { evidence, tests }, Vec::new(), diagnostics)
 }
 
 pub fn scan(
@@ -63,7 +58,7 @@ pub fn scan(
         match filesystem_root {
             Some(root) if !collect_conditions => session.derive(
                 &root.join(path),
-                |_, file| evidence(file, Path::new(""), false),
+                |_, file| file_evidence(file),
                 move |facts| at_path(facts, &relative),
             ),
             Some(root) => session.project(&root.join(path), move |file| {
@@ -98,7 +93,7 @@ pub fn scan(
             }
         }
     }
-    session.release::<EvidenceFacts>();
+    session.release::<RustEvidence>();
     if diagnostics.is_empty() {
         Ok((output, conditions))
     } else {

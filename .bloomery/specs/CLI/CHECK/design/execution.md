@@ -166,6 +166,8 @@ derivations concurrently within it. All tasks share admission and cancellation.
 `--jobs N` is positive, defaults to the available logical CPU count, and has a
 minimum of one. Charge one slot for planning through batch completion,
 one per active static task and one per isolated profile.
+When connected, reuse eligible per-file Rust facts across runs. Always
+discover Cargo targets afresh on demand and apply the current policies.
 For selected Rust scans reserve two to six file workers if the limit permits,
 leaving at least six slots for ordinary tasks when reserving workers.
 Use the remaining slots for foreground tasks and evaluation profiles.

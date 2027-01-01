@@ -823,6 +823,7 @@ pub(super) fn invoke_with_terminal_and_mode(
     let code = run_at_with(
         args,
         CheckContext {
+            analysis_runtime: None,
             root,
             json_mode: json,
             color: bloomery_cli_output::ColorMode::Auto,

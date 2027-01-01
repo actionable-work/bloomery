@@ -17,7 +17,9 @@ pub use bloomery_scanning::{
 };
 pub use bloomery_scanning::{
     CompactHealthCrateMetrics, HealthCrateMetrics, HealthSourceCrate, HealthTarget,
-    analyze_code_health as analyze_health, analyze_compact_code_health as analyze_compact_health,
+    IndexedHealthCrateMetrics, analyze_code_health as analyze_health,
+    analyze_compact_code_health as analyze_compact_health,
+    analyze_indexed_code_health as analyze_indexed_health, plan_indexed_health,
 };
 
 pub fn run(context: &Context) -> Result<(), Vec<Diagnostic>> {

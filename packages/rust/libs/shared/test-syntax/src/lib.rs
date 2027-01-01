@@ -7,7 +7,9 @@ use crate::positions::SourceMap;
 pub use analysis::{AnalysisSession, RustWorkers};
 pub mod playwright;
 pub mod positions;
+pub mod stored;
 pub mod timed;
+pub mod tokens;
 use bloomery_model::Diagnostic;
 use bloomery_model::slow_tests::TimedTest;
 use std::path::{Path, PathBuf};
@@ -208,7 +210,7 @@ pub fn module_paths(
 }
 
 /// Resolve an out-of-line declaration only after its target directory is known.
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub enum ModuleCandidates {
     Explicit(Vec<PathBuf>),
     Conventional(PathBuf, PathBuf),

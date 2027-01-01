@@ -54,8 +54,9 @@ syntax tree and one traversal; later queries reuse derived facts rather than
 reparsing. Trees can be discarded after their reusable facts are extracted.
 
 The cache is created before admitting source-consuming tasks and discarded when
-the command finishes. It is never persisted, shared between command invocations, or
-used to skip source reads that the command must perform. A parse failure is
+the command finishes. Syntax, parse errors and source text stay command-local.
+A registered client may reuse [derived Rust facts](health-analysis.md#coordinated-checks)
+after reading the current source. A parse failure is
 retained once per file per command with affected consumer IDs; it contributes
 neither references, test sites, nor health facts. Consumers retain independent
 outcomes and never publish partial health scores.

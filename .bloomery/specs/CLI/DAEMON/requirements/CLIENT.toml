@@ -244,3 +244,10 @@ title = "Reuse a concurrent strict record"
 manual = false
 design = "design/client.md#admission-points"
 ears = { type = "event", trigger = "a client gains admission after a keyed strict record miss", system = "the client", action = "repeat the validated lookup and skip evaluation on a hit" }
+
+[[requirements]]
+id = "CLI-DAEMON-CLIENT-028"
+title = "Gate shared analysis on registration"
+manual = false
+design = "design/client.md#rust-analysis"
+ears = { type = "event", trigger = "a check prepares Rust analysis", system = "the client", action = "offer a user runtime directory only for a registered live connection" }
