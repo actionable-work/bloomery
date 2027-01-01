@@ -146,6 +146,11 @@ with valid empty check sets are distinct from missing system outputs.
 
 ## Scheduler
 
+Share a single lazy lockfile read and decode among blast radius, layer
+boundaries and build script input checks. Reuse failures for this task set.
+Skip the read when no rule needs it. Release the snapshot after the last
+graph task and start each new run from the workspace.
+
 Share one lazy offline Cargo metadata query across Clippy suppressions,
 unused dependencies, slow tests and their test inventory. The first consumer
 starts the query after formatting. Concurrent consumers wait for that same

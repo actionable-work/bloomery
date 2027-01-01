@@ -27,3 +27,10 @@ title = "Dependency kind filters control matching"
 manual = false
 design = "design/layer-boundaries.md#rule-evaluation"
 ears = { type = "ubiquitous", system = "static:layer-boundaries", action = "ignore dependency edges whose kind is absent from the rule kinds list" }
+
+[[requirements]]
+id = "CLI-CHECK-LAYERS-005"
+title = "Reuse the layer search across targets"
+manual = false
+design = "design/layer-boundaries.md#rule-evaluation"
+ears = { type = "event", trigger = "a transitive layer rule selects several targets", system = "static:layer-boundaries", action = "search at most once per source and report each reachable distinct target with its first shortest path in target name order" }

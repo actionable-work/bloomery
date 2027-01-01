@@ -4,7 +4,8 @@ pub mod build_script_inputs;
 pub mod layers;
 
 use bloomery_glob::matches as glob_matches;
-use bloomery_lockfile::{BloomeryDependencyEdge, BloomeryLock, decode};
+pub use bloomery_lockfile::WorkspaceLock;
+use bloomery_lockfile::{BloomeryDependencyEdge, ResolvedLock, SharedLock};
 use bloomery_model::Diagnostic;
 use bloomery_model::blast_radius::BlastRadiusConfig;
 use bloomery_model::build_script_inputs::BuildScriptInputsConfig;
@@ -56,26 +57,30 @@ impl GraphPolicies {
 
     /// Return `(check_id, runner)` tasks for each selected graph policy.
     pub fn tasks<'a>(self, root: &'a Path) -> Vec<GraphTask<'a>> {
-        let mut out = Vec::new();
+        self.tasks_with_lock(WorkspaceLock::new(root))
+    }
+
+    /// Share the same input with the full-run lock audit when scheduled.
+    pub fn tasks_with_lock<'a>(self, input: WorkspaceLock<'a>) -> Vec<GraphTask<'a>> {
+        let mut out: Vec<GraphTask<'a>> = Vec::new();
         if let Some(policy) = self.blast_radius {
+            let input = input.clone();
             out.push((
                 BLAST_RADIUS_ID,
-                Box::new(move || check_blast_radius(root, &policy))
-                    as Box<dyn FnOnce() -> Result<(), Vec<Diagnostic>> + Send + 'a>,
+                Box::new(move || blast_radius(&input, &policy)),
             ));
         }
         if let Some(policy) = self.layers {
+            let input = input.clone();
             out.push((
                 layers::LAYERS_ID,
-                Box::new(move || layers::check_layer_boundaries(root, &policy))
-                    as Box<dyn FnOnce() -> Result<(), Vec<Diagnostic>> + Send + 'a>,
+                Box::new(move || layers::check(&input, &policy)),
             ));
         }
         if let Some(policy) = self.build_script_inputs {
             out.push((
                 build_script_inputs::BUILD_SCRIPT_INPUTS_ID,
-                Box::new(move || build_script_inputs::check_build_script_inputs(root, &policy))
-                    as Box<dyn FnOnce() -> Result<(), Vec<Diagnostic>> + Send + 'a>,
+                Box::new(move || build_script_inputs::check(&input, &policy)),
             ));
         }
         out
@@ -95,7 +100,7 @@ pub struct WorkspaceGraph {
 
 impl WorkspaceGraph {
     /// Build a workspace-internal dependency graph from a decoded `bloomery.lock`.
-    pub fn from_lock(lock: &BloomeryLock, include_dev: bool) -> Self {
+    pub fn from_lock<R>(lock: &ResolvedLock<R>, include_dev: bool) -> Self {
         let members: BTreeSet<String> = lock.manifest_hashes.keys().cloned().collect();
         let pkg_to_member = map_packages_to_members(lock, &members);
         let mut forward: BTreeMap<String, BTreeMap<String, BTreeSet<String>>> = members
@@ -222,15 +227,15 @@ fn record_edge(
         .insert(from.to_owned());
 }
 
-pub(crate) fn reconstruct_path(
+pub(crate) fn reconstruct_path<K: Ord + std::borrow::Borrow<str>, V: AsRef<str>>(
     from: &str,
     to: &str,
-    parent: &BTreeMap<String, String>,
+    parent: &BTreeMap<K, V>,
 ) -> Vec<String> {
     let mut path = vec![to.to_owned()];
     let mut cursor = to;
     while cursor != from {
-        cursor = parent[cursor].as_str();
+        cursor = parent[cursor].as_ref();
         path.push(cursor.to_owned());
     }
     path.reverse();
@@ -238,9 +243,9 @@ pub(crate) fn reconstruct_path(
 }
 
 pub(crate) fn matches_any(name: &str, patterns: &[String]) -> bool {
-    patterns
-        .iter()
-        .any(|pattern| pattern == name || glob_matches(pattern, name))
+    patterns.iter().any(|pattern| {
+        pattern == name || (pattern.contains(['*', '?']) && glob_matches(pattern, name))
+    })
 }
 
 fn is_versioned_member(pkg_key: &str, name: &str) -> bool {
@@ -251,8 +256,8 @@ fn is_versioned_member(pkg_key: &str, name: &str) -> bool {
 }
 
 /// Map `lock.packages` keys (`"<name>-<version>"`) back to workspace member names.
-fn map_packages_to_members(
-    lock: &BloomeryLock,
+fn map_packages_to_members<R>(
+    lock: &ResolvedLock<R>,
     members: &BTreeSet<String>,
 ) -> BTreeMap<String, String> {
     // Sort longest names first so `check-command` matches before `check`.
@@ -339,22 +344,19 @@ fn parse_crates_section(
     Ok(crates)
 }
 
-pub(crate) fn load_lock(root: &Path) -> Result<BloomeryLock, Diagnostic> {
-    let lock_path = root.join("bloomery.lock");
-    let lock_text = fs::read_to_string(&lock_path).map_err(|error| {
-        Diagnostic::new(
-            "BlastRadiusLockError",
-            format!("unable to read bloomery.lock: {error}"),
-        )
-        .at(lock_path.clone(), None)
-    })?;
-    decode(&lock_text).map_err(|error| {
-        Diagnostic::new(
-            "BlastRadiusLockError",
-            format!("invalid bloomery.lock: {error}"),
-        )
-        .at(lock_path, None)
-    })
+fn load_lock<'a>(input: &'a WorkspaceLock<'_>) -> Result<&'a SharedLock, Vec<Diagnostic>> {
+    let failure = |message: String| {
+        vec![
+            Diagnostic::new("BlastRadiusLockError", message)
+                .at(input.root().join("bloomery.lock"), None),
+        ]
+    };
+    input
+        .read()
+        .map_err(|error| failure(format!("unable to read bloomery.lock: {error}")))?
+        .model
+        .as_ref()
+        .map_err(|error| failure(format!("invalid bloomery.lock: {error}")))
 }
 
 fn load_baseline(
@@ -396,9 +398,15 @@ fn load_baseline(
 
 /// Evaluate `static:blast-radius` against `bloomery.lock` and the committed baseline.
 pub fn check_blast_radius(root: &Path, config: &BlastRadiusConfig) -> Result<(), Vec<Diagnostic>> {
-    let lock = load_lock(root).map_err(|d| vec![d])?;
-    let graph = WorkspaceGraph::from_lock(&lock, config.include_dev_dependencies);
-    let baseline_path = root.join(&config.baseline);
+    blast_radius(&WorkspaceLock::new(root), config)
+}
+
+fn blast_radius(
+    input: &WorkspaceLock<'_>,
+    config: &BlastRadiusConfig,
+) -> Result<(), Vec<Diagnostic>> {
+    let graph = WorkspaceGraph::from_lock(load_lock(input)?, config.include_dev_dependencies);
+    let baseline_path = input.root().join(&config.baseline);
     let baseline = load_baseline(&graph, config, &baseline_path).map_err(|d| vec![d])?;
     evaluate_blast_radius(&graph, &baseline, config, &baseline_path)
 }
@@ -511,7 +519,61 @@ fn stale_entries(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bloomery_lockfile::{BloomeryDependencyEdge, BloomeryPackage, LOCK_VERSION};
+    use bloomery_lockfile::{BloomeryDependencyEdge, BloomeryLock, BloomeryPackage, LOCK_VERSION};
+
+    fn policies() -> GraphPolicies {
+        GraphPolicies {
+            blast_radius: Some(BlastRadiusConfig::default()),
+            layers: Some(LayersConfig {
+                enabled: true,
+                deny: vec![bloomery_model::layers::LayerRule {
+                    from: vec!["a".into()],
+                    to: vec!["b".into()],
+                    kinds: vec!["normal".into()],
+                    transitive: true,
+                    message: None,
+                }],
+            }),
+            build_script_inputs: Some(BuildScriptInputsConfig {
+                enabled: true,
+                deny: vec!["b".into()],
+                allow: BTreeMap::new(),
+            }),
+        }
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-RUN-026"))]
+    fn graph_tasks_share_one_lazy_snapshot_and_retry_on_the_next_run() {
+        let root = std::env::temp_dir().join(format!("bloomery-graph-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let path = root.join("bloomery.lock");
+        let mut tasks = policies().tasks(&root).into_iter();
+        let lock = "version=7\ncargo-lock-hash='x'\n";
+        fs::write(&path, lock).unwrap();
+        let (id, blast) = tasks.next().unwrap();
+        assert_eq!(id, BLAST_RADIUS_ID);
+        // The missing baseline proves the lock could be decoded.
+        assert_eq!(blast().unwrap_err()[0].code, "BlastRadiusBaselineMissing");
+
+        fs::write(&path, "not valid TOML").unwrap();
+        let remaining: Vec<_> = tasks.map(|(_, run)| run()).collect();
+        let mut retry = policies().tasks(&root).into_iter();
+        let first_error = retry.next().unwrap().1().unwrap_err().remove(0);
+        fs::write(&path, lock).unwrap();
+        let errors: Vec<_> = retry.map(|(_, run)| run()).collect();
+        fs::remove_file(path).unwrap();
+        fs::remove_dir(root).unwrap();
+
+        assert_eq!(remaining.len(), 2);
+        for result in remaining {
+            result.unwrap();
+        }
+        assert_eq!(first_error.code, "BlastRadiusLockError");
+        for result in errors {
+            assert_eq!(result.unwrap_err()[0].message, first_error.message);
+        }
+    }
 
     fn make_pkg(edges: Vec<(&str, &str)>) -> BloomeryPackage {
         BloomeryPackage {

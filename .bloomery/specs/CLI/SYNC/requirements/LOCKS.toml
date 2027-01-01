@@ -673,3 +673,10 @@ title = "Guard manifest location"
 manual = false
 design = "design/sync.md#execution-pipeline"
 ears = { type = "ubiquitous", system = "bloomery sync", action = "reject non-root build.cargoToml paths in visited flakes before mutation" }
+
+[[requirements]]
+id = "CLI-SYNC-LOCKS-070"
+title = "Share repeated resolutions during read-only decoding"
+manual = false
+design = "design/sync.md#bloomery-lock-format-and-publication"
+ears = { type = "event", trigger = "several member contexts use the same global resolution or variant", system = "the read-only lock decoder", action = "share its features and dependency edges across those contexts while preserving their membership and canonical bytes" }

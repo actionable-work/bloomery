@@ -138,6 +138,11 @@ Records omit an empty `features` or `dependency-edges` list. No record stores a
 `dependencies` list; readers derive it as the sorted, deduplicated package
 projection of the edges.
 
+Read-only lock consumers share one immutable record for each global resolution
+and each selected variant across member contexts. Each context retains its own
+membership. Validate every context and preserve the same canonical encoding
+as the mutable model.
+
 ### Library names and dependency edges
 
 `lib-name` is the library target's `targets[].name` from the final locked Cargo
