@@ -1,10 +1,13 @@
 //! Rust source ingestion, target traversal and syntax-only test policies.
 pub mod analysis;
+mod facts;
+pub use facts::AnalysisPlan;
 pub mod module_tree;
 use crate::positions::SourceMap;
 pub use analysis::{AnalysisSession, RustWorkers};
 pub mod playwright;
 pub mod positions;
+pub mod timed;
 use bloomery_model::Diagnostic;
 use bloomery_model::slow_tests::TimedTest;
 use std::path::{Path, PathBuf};
@@ -22,10 +25,23 @@ pub fn rust(
     test_scope: bool,
     threshold: u64,
 ) -> Vec<Diagnostic> {
+    scoped_waits(path, source, syntax, threshold)
+        .into_iter()
+        .filter_map(|(local, diagnostic)| (test_scope || local).then_some(diagnostic))
+        .collect()
+}
+
+/// Classify local scopes once. Integration targets can promote the entire file.
+pub fn scoped_waits(
+    path: &Path,
+    source: &str,
+    syntax: &syn::File,
+    threshold: u64,
+) -> Vec<(bool, Diagnostic)> {
     let mut visitor = RustWaits {
         path,
         positions: SourceMap::new(source),
-        test_scope,
+        test_scope: false,
         threshold,
         diagnostics: Vec::new(),
     };
@@ -38,7 +54,7 @@ struct RustWaits<'a> {
     positions: SourceMap<'a>,
     test_scope: bool,
     threshold: u64,
-    diagnostics: Vec<Diagnostic>,
+    diagnostics: Vec<(bool, Diagnostic)>,
 }
 
 pub fn test_predicate(tokens: &proc_macro2::TokenStream) -> bool {
@@ -88,11 +104,11 @@ impl<'ast> Visit<'ast> for RustWaits<'_> {
     }
 
     fn visit_expr_call(&mut self, call: &'ast syn::ExprCall) {
-        if self.test_scope
-            && let Some((name, ms)) = sleep(call)
+        if let Some((name, ms)) = sleep(call)
             && ms >= self.threshold
         {
-            self.diagnostics.push(
+            self.diagnostics.push((
+                self.test_scope,
                 Diagnostic::new(
                     "SlowTest",
                     format!("{name} waits {ms} ms. Inject or pause a clock instead."),
@@ -101,7 +117,7 @@ impl<'ast> Visit<'ast> for RustWaits<'_> {
                     self.positions
                         .location(self.path, call.func.span().byte_range()),
                 ),
-            );
+            ));
         }
         visit::visit_expr_call(self, call);
     }
@@ -188,6 +204,38 @@ pub fn module_paths(
     module_dir: &Path,
     exists: impl Fn(&Path) -> bool,
 ) -> Vec<PathBuf> {
+    module_candidates(module, module_dir).resolve(Path::new(""), exists)
+}
+
+/// Resolve an out-of-line declaration only after its target directory is known.
+#[derive(Clone)]
+pub enum ModuleCandidates {
+    Explicit(Vec<PathBuf>),
+    Conventional(PathBuf, PathBuf),
+}
+
+impl ModuleCandidates {
+    pub fn resolve(&self, dir: &Path, exists: impl Fn(&Path) -> bool) -> Vec<PathBuf> {
+        match self {
+            Self::Explicit(paths) => paths.iter().map(|path| dir.join(path)).collect(),
+            Self::Conventional(first, second) => {
+                let first = dir.join(first);
+                let second = dir.join(second);
+                if exists(&second) {
+                    if exists(&first) {
+                        vec![first, second]
+                    } else {
+                        vec![second]
+                    }
+                } else {
+                    vec![first]
+                }
+            }
+        }
+    }
+}
+
+pub fn module_candidates(module: &syn::ItemMod, module_dir: &Path) -> ModuleCandidates {
     let explicit = module
         .attrs
         .iter()
@@ -205,16 +253,13 @@ pub fn module_paths(
         .map(|path| module_dir.join(path))
         .collect::<Vec<_>>();
     if !explicit.is_empty() {
-        return explicit;
+        return ModuleCandidates::Explicit(explicit);
     }
     let name = module.ident.to_string();
-    let first = module_dir.join(format!("{name}.rs"));
-    let second = module_dir.join(name).join("mod.rs");
-    let paths = [first.clone(), second]
-        .into_iter()
-        .filter(|path| exists(path))
-        .collect::<Vec<_>>();
-    if paths.is_empty() { vec![first] } else { paths }
+    ModuleCandidates::Conventional(
+        module_dir.join(format!("{name}.rs")),
+        module_dir.join(name).join("mod.rs"),
+    )
 }
 
 /// Directory holding child module files of the module loaded from `path`.

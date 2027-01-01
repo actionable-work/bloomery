@@ -1,6 +1,6 @@
 use crate::AnalysisSession;
 use crate::analysis::ParsedRustFile;
-use crate::module_tree::prepare_modules;
+use crate::module_tree::prepare_facts;
 use bloomery_model::{Diagnostic, sort_diagnostics};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -22,20 +22,21 @@ pub fn find_clippy_suppressions(
             format!("Unable to resolve repository root: {error}"),
         )]
     })?;
-    let allowed = std::sync::Arc::new(allowed.iter().cloned().collect::<BTreeSet<_>>());
-    let scan = move |parsed: &ParsedRustFile, _, _prefix: &str| {
-        let mut diagnostics = Vec::new();
-        scan_source_file(&root, parsed, &allowed, &mut diagnostics);
-        diagnostics
-    };
+    let scan = suppressions(root, allowed);
     let mut diagnostics = Vec::new();
     let mut paths = source_paths.to_vec();
     paths.sort();
     paths.dedup();
     let mut visited = BTreeSet::new();
-    let roots = paths
-        .iter()
-        .map(|path| prepare_modules(path, session, |_| false, scan.clone()));
+    let roots = paths.iter().map(|path| {
+        prepare_facts(
+            path,
+            session,
+            |_| false,
+            scan.clone(),
+            |facts, _, _| facts.0.clone(),
+        )
+    });
     for finish in session.prefetch(roots) {
         for file in finish(&mut visited) {
             match file {
@@ -45,11 +46,30 @@ pub fn find_clippy_suppressions(
             }
         }
     }
+    session.release_modules::<Suppressions>();
     if diagnostics.is_empty() {
         Ok(())
     } else {
         sort_diagnostics(&mut diagnostics);
         Err(diagnostics)
+    }
+}
+
+struct Suppressions(Vec<Diagnostic>);
+
+pub fn plan(plan: &mut crate::AnalysisPlan, root: PathBuf, allowed: &[String]) {
+    plan.modules(|_| false, suppressions(root, allowed));
+}
+
+fn suppressions(
+    root: PathBuf,
+    allowed: &[String],
+) -> impl Fn(&ParsedRustFile) -> Suppressions + Clone + use<> {
+    let allowed = std::sync::Arc::new(allowed.iter().cloned().collect::<BTreeSet<_>>());
+    move |parsed| {
+        let mut diagnostics = Vec::new();
+        scan_source_file(&root, parsed, &allowed, &mut diagnostics);
+        Suppressions(diagnostics)
     }
 }
 

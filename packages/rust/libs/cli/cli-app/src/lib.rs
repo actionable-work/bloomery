@@ -444,12 +444,17 @@ mod tests {
 
     #[test]
     #[cfg_attr(any(), bloomery("REPOSITORY-LAYOUT-STRUCTURE-007"))]
+    #[cfg_attr(any(), bloomery("CLI-INTERFACE-COMMANDS-036"))]
     fn rust_binary_entrypoints_only_delegate_to_library_crates() {
         let repository_root = repository_root();
         for (path, expected) in [
             (
                 "packages/rust/bins/cli/src/main.rs",
-                "fn main() -> std::process::ExitCode {\n    bloomery_cli_app::run(env!(\"CARGO_PKG_VERSION\"))\n}\n",
+                concat!(
+                    "#[global_allocator]\n",
+                    "static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;\n\n",
+                    "fn main() -> std::process::ExitCode {\n    bloomery_cli_app::run(env!(\"CARGO_PKG_VERSION\"))\n}\n",
+                ),
             ),
             (
                 "packages/rust/bins/docs/src/main.rs",

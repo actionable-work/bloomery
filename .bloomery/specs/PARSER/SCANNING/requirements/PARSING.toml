@@ -60,7 +60,7 @@ id = "PARSER-SCANNING-PARSING-007"
 title = "Bound concurrent file analysis"
 manual = false
 design = "design/health-analysis.md#shared-pass"
-ears = { type = "ubiquitous", system = "the scanner", action = "use only reserved job slots for file workers and return projections in request order regardless of worker completion order" }
+ears = { type = "ubiquitous", system = "the scanner", action = "use at most six reserved job slots for file workers and return projections in request order regardless of worker completion order" }
 
 [[requirements]]
 id = "PARSER-SCANNING-PARSING-008"
@@ -96,3 +96,31 @@ title = "Resolve each module traversal independently"
 manual = false
 design = "design/health-analysis.md#shared-pass"
 ears = { type = "event", trigger = "a consumer traverses shared declarations", system = "the scanner", action = "apply that consumer's confinement predicate, inherited scope, module prefix and directory, and check candidate existence at traversal time" }
+
+[[requirements]]
+id = "PARSER-SCANNING-PARSING-013"
+title = "Share Rust facts without dedicated workers"
+manual = false
+design = "design/health-analysis.md#shared-pass"
+ears = { type = "event", trigger = "concurrent or serial check tasks request one canonical file with no spare parser threads", system = "the scanner", action = "share the first parse result or failure across all requesting tasks" }
+
+[[requirements]]
+id = "PARSER-SCANNING-PARSING-014"
+title = "Release syntax before returning file results"
+manual = false
+design = "design/health-analysis.md#shared-pass"
+ears = { type = "event", trigger = "a check finishes extracting the selected facts from a Rust file", system = "the scanner", action = "drop the parsed file before serving cached facts even while other files are pending" }
+
+[[requirements]]
+id = "PARSER-SCANNING-PARSING-015"
+title = "Share policy scans independently of health and evidence"
+manual = false
+design = "design/health-analysis.md#shared-pass"
+ears = { type = "event", trigger = "a check selects overlapping Rust policies without health or traceability", system = "the scanner", action = "share their ingestion and preserve each policy's module scope and diagnostics" }
+
+[[requirements]]
+id = "PARSER-SCANNING-PARSING-016"
+title = "Release completed Rust projections"
+manual = false
+design = "design/health-analysis.md#shared-pass"
+ears = { type = "event", trigger = "a check finishes consuming a Rust projection", system = "the scanner", action = "release that projection and skip it for later files while preserving the other checks' facts" }

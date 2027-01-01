@@ -139,6 +139,7 @@ impl TestScan {
         for (package, name, integration, finish) in self.session.prefetch(targets) {
             index.add(package, name, integration, finish()?, exceptions);
         }
+        slow_tests::finish_tests(&self.session);
         Ok(index)
     }
 }

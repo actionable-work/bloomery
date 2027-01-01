@@ -43,6 +43,13 @@ adds it later. Cache failures as well as successes. Provide synchronized
 per-file initialization without holding a scheduler slot while waiting for a
 different check task to start. Discard all cached state when the command ends.
 
+Before scheduling static checks, select projections for the requested policies,
+including runs without health or traceability. Initialize one shared result
+per canonical file at every job count. Release syntax and lexical tokens
+before publishing the result. Retain original source bytes only for sorted
+health input hashing. Release each completed projection independently and
+skip it on later files. Bound lookahead for each batch of roots and siblings.
+
 With spare slots, assign each canonical file to one command-local Rust
 worker. Keep its syntax, tokens and spans on that thread. Only send owned
 results back to checks. Queue independent paths before collecting results in
@@ -68,6 +75,8 @@ metrics, and production token streams from each tree. Reuse attribute
 classification, source spans, and module discovery facts across projections.
 Discard trees after deriving reusable facts to bound memory by source facts
 and active file parses. A later consumer uses cached facts, never reparses.
+Transfer measured callable token buffers to the owning crate. Copy only
+when several crates need independent metrics for the same source.
 Clone matching is a workspace-wide pass over derived token windows; it neither
 reads source nor builds another syntax tree.
 

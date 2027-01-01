@@ -8,6 +8,46 @@ use std::path::Path;
 use syn::punctuated::Punctuated;
 use syn::visit::{self, Visit};
 
+type EvidenceFacts = (ScanOutput, Vec<RustCondition>, Vec<Diagnostic>);
+
+fn evidence(
+    parsed: &crate::ParsedRustFile,
+    path: &Path,
+    collect_conditions: bool,
+) -> EvidenceFacts {
+    let mut visitor = Visitor {
+        path,
+        collect_conditions,
+        inherited: conditions::attributes(&parsed.syntax.attrs),
+        conditions: Vec::new(),
+        positions: SourceMap::new(&parsed.source),
+        output: ScanOutput::default(),
+        diagnostics: Vec::new(),
+    };
+    visitor.visit_file(&parsed.syntax);
+    (visitor.output, visitor.conditions, visitor.diagnostics)
+}
+
+pub fn plan(plan: &mut crate::AnalysisPlan) {
+    plan.register(|_, file| evidence(file, Path::new(""), false));
+}
+
+fn at_path(facts: &EvidenceFacts, path: &Path) -> EvidenceFacts {
+    let (mut output, conditions, mut diagnostics) = facts.clone();
+    for item in &mut output.evidence {
+        item.location.path = path.to_owned();
+    }
+    for test in &mut output.tests {
+        test.location.path = path.to_owned();
+    }
+    for diagnostic in &mut diagnostics {
+        if let Some(location) = &mut diagnostic.location {
+            location.path = path.to_owned();
+        }
+    }
+    (output, conditions, diagnostics)
+}
+
 pub fn scan(
     tree: &dyn SourceTree,
     paths: &[std::path::PathBuf],
@@ -18,37 +58,28 @@ pub fn scan(
     let mut output = ScanOutput::default();
     let mut diagnostics = Vec::new();
     let mut conditions = Vec::new();
-    let pending = paths
-        .iter()
-        .map(|path| {
-            let relative = path.clone();
-            let scan = move |parsed: &crate::ParsedRustFile| {
-                let mut visitor = Visitor {
-                    path: &relative,
-                    collect_conditions,
-                    inherited: conditions::attributes(&parsed.syntax.attrs),
-                    conditions: Vec::new(),
-                    positions: SourceMap::new(&parsed.source),
-                    output: ScanOutput::default(),
-                    diagnostics: Vec::new(),
-                };
-                visitor.visit_file(&parsed.syntax);
-                (visitor.output, visitor.conditions, visitor.diagnostics)
-            };
-            match filesystem_root {
-                Some(root) => session.project(&root.join(path), scan),
-                None => Projection::Ready(
-                    session
-                        .rust_source_file(path, || {
-                            tree.read(path.to_str().expect("validated path"))
-                                .map_err(|error| format!("Unable to read Rust source: {error}"))
-                        })
-                        .map(|file| scan(&file)),
-                ),
-            }
-        })
-        .collect::<Vec<_>>();
-    for (path, task) in paths.iter().zip(pending) {
+    let pending = paths.iter().map(|path| {
+        let relative = path.clone();
+        match filesystem_root {
+            Some(root) if !collect_conditions => session.derive(
+                &root.join(path),
+                |_, file| evidence(file, Path::new(""), false),
+                move |facts| at_path(facts, &relative),
+            ),
+            Some(root) => session.project(&root.join(path), move |file| {
+                evidence(file, &relative, true)
+            }),
+            None => Projection::Ready(
+                session
+                    .rust_source_file(path, || {
+                        tree.read(path.to_str().expect("validated path"))
+                            .map_err(|error| format!("Unable to read Rust source: {error}"))
+                    })
+                    .map(|file| evidence(&file, path, collect_conditions)),
+            ),
+        }
+    });
+    for (path, task) in paths.iter().zip(session.prefetch(pending)) {
         match task.finish() {
             Ok((found, cfg, messages)) => {
                 output.absorb(found);
@@ -67,6 +98,7 @@ pub fn scan(
             }
         }
     }
+    session.release::<EvidenceFacts>();
     if diagnostics.is_empty() {
         Ok((output, conditions))
     } else {
