@@ -11,7 +11,7 @@ Nix tracks the selected files before Rust evaluates `#[cfg(test)]`. Editing an i
 | Access to private items | `src/tests.rs` | `testOnlyFileset` |
 | Extra test data outside the selected tree | `fixtures/` | `test.fileset` |
 
-Integration tests use the public API. With Cargo's default discovery, each top-level `tests/*.rs` file becomes a separate binary. Group related cases in one file and import shared helpers with `mod common;`. A file named `tests/common.rs` would create an extra test binary.
+Integration tests use the public API. With Cargo's default discovery, each top-level `tests/*.rs` file becomes a separate binary. For a larger suite, declare case and helper modules once in `tests/behavior/main.rs` to avoid compiling helpers and linking a program for each file. Isolate tests that capture process-wide logs in a separate binary. A file named `tests/common.rs` would create an extra test binary.
 
 ### Test private code
 

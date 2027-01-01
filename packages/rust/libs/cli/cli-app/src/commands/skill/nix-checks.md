@@ -11,6 +11,10 @@ other check. For a service contract, start with a Billet definition in the
 `billets` callback. Its validationCheck already supplies a check. Test the
 definition directly when deployment wiring is irrelevant.
 
+Give independent system scenarios separate derivations so they can run
+concurrently and reuse cached results separately. Reserve a VM for behavior
+that requires a real kernel or host interaction.
+
 ## Limit each check's inputs
 
 Pass the check only the files or built packages it reads. Referencing a

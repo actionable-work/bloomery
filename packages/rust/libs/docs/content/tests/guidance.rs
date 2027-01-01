@@ -29,3 +29,24 @@ fn quickstart_separates_admission_lookup_and_delivery() {
         );
     }
 }
+
+#[test]
+#[cfg_attr(any(), bloomery("DOCS-CONTENT-CATALOG-010"))]
+fn quickstart_teaches_test_design() {
+    let guide = get_page("quickstart").unwrap().markdown;
+    for topic in [
+        "✓ passed",
+        "separate derivations",
+        "fixed seed",
+        "independent model",
+        "Plant a fault",
+    ] {
+        assert!(guide.contains(topic), "missing {topic}");
+    }
+    assert!(
+        get_page("overrides")
+            .unwrap()
+            .markdown
+            .contains("tests/behavior/main.rs")
+    );
+}

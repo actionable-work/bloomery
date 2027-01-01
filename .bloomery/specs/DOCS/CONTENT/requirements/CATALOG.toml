@@ -90,3 +90,10 @@ title = "Interpret warm check timings"
 manual = false
 design = "design/catalog.md"
 ears = { type = "ubiquitous", system = "the Bloomery documentation content catalog", action = "show how to interpret warm check waits and locate background upload results in the quickstart" }
+
+[[requirements]]
+id = "DOCS-CONTENT-CATALOG-010"
+title = "Design focused tests"
+manual = false
+design = "design/catalog.md"
+ears = { type = "ubiquitous", system = "the documentation content catalog", action = "guide readers through test isolation, model comparisons, planted faults and batch verification" }

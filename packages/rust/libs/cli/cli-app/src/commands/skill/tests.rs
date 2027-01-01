@@ -37,14 +37,20 @@ fn preview_without_workspace_and_reject_read_only_writes() {
 #[test]
 #[cfg_attr(any(), bloomery("CLI-SKILL-EXPORT-006"))]
 fn documents_identify_their_workflow() {
+    let path = std::env::var_os("BLOOMERY_SKILL_INDEX")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| {
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../docs/content/src/docs/architecture.md")
+        });
+    let index = fs::read_to_string(path).unwrap();
+    let documented = index.lines().filter_map(|line| {
+        let name = line.strip_prefix("- `")?.split_once('`')?.0;
+        name.starts_with("bloomery-").then_some(name)
+    });
     assert_eq!(
         SKILLS.iter().map(|(name, _)| *name).collect::<Vec<_>>(),
-        [
-            "bloomery-checks",
-            "bloomery-nix-checks",
-            "bloomery-specs",
-            "bloomery-workspace"
-        ]
+        documented.collect::<Vec<_>>()
     );
     for (name, text) in SKILLS {
         let (description, body) = text
@@ -87,6 +93,80 @@ fn checks_guide_locates_waits_and_upload_results() {
     ] {
         assert!(guide.contains(&format!("`{example}`")), "missing {example}");
     }
+}
+
+fn expect_topics(name: &str, topics: &[&str]) {
+    let text = skill_text(name)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    for topic in topics {
+        assert!(text.contains(topic), "{name} missing {topic}");
+    }
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-SKILL-EXPORT-013"))]
+fn guide_limits_rebuilds() {
+    expect_topics(
+        "bloomery-workspace",
+        &[
+            "one responsibility",
+            "binaries thin",
+            "private crate",
+            "intended new dependency edge",
+        ],
+    );
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-SKILL-EXPORT-014"))]
+fn guide_selects_test_boundaries() {
+    expect_topics(
+        "bloomery-testing",
+        &[
+            "unit test",
+            "two hosts",
+            "tests/behavior/main.rs",
+            "process-wide",
+            "global logs",
+            "readiness event",
+            "clock",
+        ],
+    );
+    expect_topics("bloomery-nix-checks", &["separate derivations"]);
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-SKILL-EXPORT-015"))]
+fn guide_proves_invariants() {
+    expect_topics(
+        "bloomery-testing",
+        &[
+            "by name",
+            "fixed seed",
+            "independent model",
+            "refused operations",
+            "shrinking",
+            "named regression",
+            "Plant the fault",
+        ],
+    );
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-SKILL-EXPORT-016"))]
+fn guide_targets_and_diagnoses_checks() {
+    expect_topics(
+        "bloomery-checks",
+        &[
+            "one full",
+            "✓ passed",
+            "slowest fresh build",
+            "Force the failing order",
+        ],
+    );
+    expect_topics("bloomery-testing", &["large state once", "separate tests"]);
 }
 
 fn skill_text(name: &str) -> &'static str {

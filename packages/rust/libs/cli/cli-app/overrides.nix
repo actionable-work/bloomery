@@ -20,6 +20,7 @@ in {
     ./src/commands/skill/tests.rs
   ];
   test = {
+    env.BLOOMERY_SKILL_INDEX = "${../../docs/content/src/docs/architecture.md}";
     env.BLOOMERY_REPOSITORY_ROOT = "${layoutTestSources}";
   };
 }
