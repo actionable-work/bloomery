@@ -92,7 +92,7 @@ pub struct RecordedCatalog {
     /// The evaluated native formatter check, when the catalog has one.
     pub format_check: Option<CheckPlan>,
     pub formatter: Option<RecordedFormatter>,
-    pub health_sources: Option<Vec<bloomery_check::HealthSourceCrate>>,
+    pub health_sources: Option<Vec<HealthSourceCrate>>,
 }
 
 /// One system's check catalog, read once before formatting or planning.
@@ -356,7 +356,7 @@ pub trait NixBackend: Send + Sync {
         &self,
         _root: &Path,
         _system: &str,
-    ) -> Result<Vec<bloomery_check::HealthSourceCrate>, String> {
+    ) -> Result<Vec<HealthSourceCrate>, String> {
         Err("this Nix backend does not provide Rust health source discovery".to_owned())
     }
 }
@@ -865,11 +865,7 @@ impl NixBackend for NixCli {
             .ok_or("catalog canceled")?
     }
 
-    fn health_sources(
-        &self,
-        root: &Path,
-        system: &str,
-    ) -> Result<Vec<bloomery_check::HealthSourceCrate>, String> {
+    fn health_sources(&self, root: &Path, system: &str) -> Result<Vec<HealthSourceCrate>, String> {
         if !valid_system_name(system) {
             return Err(format!("invalid Nix system name '{system}'"));
         }
@@ -1351,7 +1347,7 @@ fn parse_recorded_catalog(value: &Value, uncached: bool) -> Result<SystemCatalog
 }
 
 /// Decode the Rust health source projection.
-fn parse_health_sources(value: &Value) -> Result<Vec<bloomery_check::HealthSourceCrate>, String> {
+fn parse_health_sources(value: &Value) -> Result<Vec<HealthSourceCrate>, String> {
     let object = value
         .as_object()
         .ok_or_else(|| "Nix Rust health source projection is not an object".to_owned())?;
@@ -1363,7 +1359,7 @@ fn parse_health_sources(value: &Value) -> Result<Vec<bloomery_check::HealthSourc
     Ok(crates)
 }
 
-fn health_source(name: &str, entry: &Value) -> Result<bloomery_check::HealthSourceCrate, String> {
+fn health_source(name: &str, entry: &Value) -> Result<HealthSourceCrate, String> {
     let manifest_path = entry
         .get("manifest_path")
         .and_then(Value::as_str)
@@ -1375,7 +1371,7 @@ fn health_source(name: &str, entry: &Value) -> Result<bloomery_check::HealthSour
         .iter()
         .map(|target| health_target(name, manifest_path, target))
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(bloomery_check::HealthSourceCrate {
+    Ok(HealthSourceCrate {
         name: entry
             .get("name")
             .and_then(Value::as_str)
@@ -1386,11 +1382,7 @@ fn health_source(name: &str, entry: &Value) -> Result<bloomery_check::HealthSour
     })
 }
 
-fn health_target(
-    name: &str,
-    manifest_path: &str,
-    target: &Value,
-) -> Result<bloomery_check::HealthTarget, String> {
+fn health_target(name: &str, manifest_path: &str, target: &Value) -> Result<HealthTarget, String> {
     let field = |key: &str| {
         target
             .get(key)
@@ -1404,7 +1396,7 @@ fn health_target(
             "health crate '{name}' contains an absolute source path"
         ));
     }
-    Ok(bloomery_check::HealthTarget {
+    Ok(HealthTarget {
         kind: kind.to_owned(),
         path: path.to_owned(),
     })
@@ -1417,7 +1409,7 @@ pub fn catalog_health_sources(
     backend: &dyn NixBackend,
     system: &str,
     catalog: &SystemCatalog,
-) -> Result<Vec<bloomery_check::HealthSourceCrate>, String> {
+) -> Result<Vec<HealthSourceCrate>, String> {
     match catalog
         .recorded
         .as_ref()
@@ -1532,11 +1524,33 @@ pub fn plan_expression(attributes: &[String]) -> String {
 
 #[cfg(test)]
 use bloomery_nix::nix_string_literal;
+use bloomery_source_model::{HealthSourceCrate, HealthTarget};
 
 use bloomery_check_support::details::bounded_process_error;
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-HEALTH-057"))]
+    fn health_projection_orders_crates_by_manifest_and_keeps_targets() {
+        let crates = super::parse_health_sources(&serde_json::json!({
+            "alpha": {"manifest_path": "z/Cargo.toml", "targets": []},
+            "beta": {"manifest_path": "a/Cargo.toml", "targets": [
+                {"kind": "lib", "path": "a/src/lib.rs"}
+            ]}
+        }))
+        .unwrap();
+        assert_eq!(crates[0].name, "beta");
+        assert_eq!(
+            crates[0].targets,
+            [bloomery_source_model::HealthTarget {
+                kind: "lib".into(),
+                path: "a/src/lib.rs".into()
+            }]
+        );
+        assert_eq!(crates[1].name, "alpha");
+    }
+
     use super::{
         DiscoveredCatalog, LEGACY_CHECK_ATTRIBUTE, NixBackend, NixCli, NixTaskResult, PlanRequest,
         PlannedSystem, RecordedCatalog, RecordedFormatter, SystemCatalog, TREEFMT_CHECK_ATTRIBUTE,

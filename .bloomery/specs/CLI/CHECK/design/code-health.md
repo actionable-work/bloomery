@@ -192,3 +192,9 @@ configuration using the retained module graph without parsing, formatting
 or building. Reject stale input. Require users to resolve invalid files
 before replacement. Report path, changed status and scores in bounded output.
 Invalid requests exit 2. Stale inputs and write failures exit 1.
+
+## Catalog source contract
+
+Catalog discovery supplies manifest-ordered source descriptions and their
+target kinds and paths. Discovery and derivation cutoff calculation are
+independent of Rust source analysis. Scanners consume the same source types.

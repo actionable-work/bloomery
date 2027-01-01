@@ -1,7 +1,7 @@
 use super::{CancellationToken, CheckPlan, NixCli};
-use bloomery_check::cutoff;
 use bloomery_daemon_client::protocol::EvalKind;
 use bloomery_nix::cutoff::Resolver;
+use bloomery_nix_cutoff::cutoff;
 use std::path::Path;
 
 impl NixCli {

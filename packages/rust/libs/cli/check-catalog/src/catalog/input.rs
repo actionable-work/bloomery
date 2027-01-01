@@ -58,7 +58,7 @@ pub(super) fn projection(args: &mut [OsString]) -> Result<Option<Input>, String>
     }
     let expr = args.last_mut().expect("final --apply expression");
     let bytes = expr.as_encoded_bytes();
-    let hash = bloomery_check::report::digest(bytes);
+    let hash = bloomery_nix_cutoff::digest(bytes);
     let (guard, _) = create(bytes).map_err(|e| format!("writing Nix projection: {e}"))?;
     let mut url = String::from("file://");
     for &byte in guard.0.as_os_str().as_encoded_bytes() {

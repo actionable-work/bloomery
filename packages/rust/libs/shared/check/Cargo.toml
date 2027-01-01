@@ -2,11 +2,11 @@
 bloomery-cargo-metadata = { workspace = true }
 bloomery-glob = { workspace = true }
 bloomery-model = { workspace = true }
+bloomery-nix-cutoff = { workspace = true }
 bloomery-scanning = { workspace = true }
 bloomery-workspace = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-sha2 = { workspace = true }
 
 [package]
 edition = "2024"

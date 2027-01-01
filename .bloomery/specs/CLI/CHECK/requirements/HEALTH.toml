@@ -335,3 +335,10 @@ title = "Assemble a single health report"
 manual = false
 design = "design/code-health.md#retained-reports"
 ears = { type = "event", trigger = "a health measurement is ready for baseline comparison", system = "Bloomery", action = "move the owned policy, input digest and nested metric rows into one report and attach comparisons in place without duplicating the snapshot" }
+
+[[requirements]]
+id = "CLI-CHECK-HEALTH-057"
+title = "Catalog source order"
+manual = false
+design = "design/code-health.md#catalog-source-contract"
+ears = { type = "ubiquitous", system = "the health catalog", action = "deliver crate descriptions in manifest path order with their target kinds and paths" }

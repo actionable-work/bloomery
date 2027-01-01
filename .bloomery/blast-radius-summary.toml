@@ -7,10 +7,10 @@ rdeps = 2
 rdeps = 0
 
 [crates."bloomery-cargo-metadata"]
-rdeps = 13
+rdeps = 8
 
 [crates."bloomery-check"]
-rdeps = 11
+rdeps = 6
 
 [crates."bloomery-check-catalog"]
 rdeps = 9
@@ -109,7 +109,7 @@ rdeps = 1
 rdeps = 1
 
 [crates."bloomery-glob"]
-rdeps = 19
+rdeps = 17
 
 [crates."bloomery-init"]
 rdeps = 2
@@ -122,6 +122,9 @@ rdeps = 24
 
 [crates."bloomery-nix"]
 rdeps = 17
+
+[crates."bloomery-nix-cutoff"]
+rdeps = 12
 
 [crates."bloomery-nix-evaluation"]
 rdeps = 10
@@ -136,13 +139,16 @@ rdeps = 4
 rdeps = 2
 
 [crates."bloomery-scanning"]
-rdeps = 13
+rdeps = 8
 
 [crates."bloomery-schema"]
 rdeps = 25
 
 [crates."bloomery-semver"]
 rdeps = 6
+
+[crates."bloomery-source-model"]
+rdeps = 14
 
 [crates."bloomery-spec"]
 rdeps = 2
@@ -160,7 +166,7 @@ rdeps = 0
 rdeps = 0
 
 [crates."bloomery-test-syntax"]
-rdeps = 14
+rdeps = 9
 
 [crates."bloomery-topcoat-bundler"]
 rdeps = 0
@@ -175,6 +181,6 @@ rdeps = 0
 rdeps = 4
 
 [crates."bloomery-workspace"]
-rdeps = 17
+rdeps = 12
 
 # end

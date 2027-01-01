@@ -1,0 +1,9 @@
+[dependencies]
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+
+[package]
+edition = "2024"
+license.workspace = true
+name = "bloomery-nix-cutoff"
+version = "0.1.0"

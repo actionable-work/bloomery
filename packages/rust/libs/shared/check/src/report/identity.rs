@@ -1,11 +1,7 @@
 use bloomery_model::Diagnostic;
+pub use bloomery_nix_cutoff::digest;
 use bloomery_workspace::source::{MemoryTree, SourceTree, TreeIndex};
 use serde::Serialize;
-use sha2::{Digest, Sha256};
-
-pub fn digest(bytes: &[u8]) -> String {
-    format!("sha256:{:x}", Sha256::digest(bytes))
-}
 
 /// Explicit sorting also supports consumers enabling serde_json's preserve_order.
 pub(super) fn identity(value: &impl Serialize) -> String {

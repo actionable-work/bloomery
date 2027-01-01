@@ -125,6 +125,15 @@ from = ["bloomery-cli-parser", "bloomery-system-name"]
 message = "System argument parsing must stay independent of Nix execution."
 to = ["bloomery-nix", "bloomery-nix-*"]
 
+[[checks.layers.deny]]
+from = [
+  "bloomery-check-catalog",
+  "bloomery-nix-cutoff",
+  "bloomery-source-model",
+]
+message = "Catalog construction must not depend on source analysis."
+to = ["bloomery-check", "bloomery-scanning", "bloomery-test-syntax"]
+
 [checks.licenses]
 allow = [
   "Apache-2.0",
@@ -399,6 +408,9 @@ features = [
   "PARSER/REQUIREMENTS",
 ] # Feature identifiers owned by this crate.
 
+[checks.specifications.crates."packages/rust/libs/shared/nix-cutoff/Cargo.toml"]
+features = ["CLI/CHECK"] # Feature identifiers owned by this crate.
+
 [checks.specifications.crates."packages/rust/libs/shared/scanning/Cargo.toml"]
 features = ["PARSER/SCANNING"] # Feature identifiers owned by this crate.
 
@@ -410,6 +422,9 @@ features = [
 
 [checks.specifications.crates."packages/rust/libs/shared/semver/Cargo.toml"]
 features = ["CLI/SYNC", "NIXLIB/GRAPH"]
+
+[checks.specifications.crates."packages/rust/libs/shared/source-model/Cargo.toml"]
+features = ["CLI/CHECK"] # Feature identifiers owned by this crate.
 
 [checks.specifications.crates."packages/rust/libs/shared/system-name/Cargo.toml"]
 features = ["CLI/INTERFACE"] # Feature identifiers owned by this crate.
