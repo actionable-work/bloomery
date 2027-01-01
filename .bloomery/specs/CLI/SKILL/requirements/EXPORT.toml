@@ -41,7 +41,7 @@ id = "CLI-SKILL-EXPORT-006"
 title = "Identify workflows to agents"
 manual = false
 design = "design/export.md"
-ears = { type = "event", trigger = "skills are exported", system = "bloomery", action = "provide checks, Nix check design, specifications and workspace maintenance documents with YAML name and use-case description fields" }
+ears = { type = "event", trigger = "skills are exported", system = "bloomery", action = "provide checks, testing, Nix check design, specifications and workspace maintenance documents with YAML name and use-case description fields" }
 
 [[requirements]]
 id = "CLI-SKILL-EXPORT-007"
@@ -84,3 +84,31 @@ title = "Diagnose a warm check"
 manual = false
 design = "design/export.md"
 ears = { type = "event", trigger = "the checks skill is exported", system = "bloomery", action = "show how to distinguish daemon admission from store lookups and inspect background upload results" }
+
+[[requirements]]
+id = "CLI-SKILL-EXPORT-013"
+title = "Limit rebuilds"
+manual = false
+design = "design/export.md"
+ears = { type = "event", trigger = "skills are exported", system = "bloomery", action = "explain thin binaries and crate boundaries for health and reverse dependency limits" }
+
+[[requirements]]
+id = "CLI-SKILL-EXPORT-014"
+title = "Choose test boundaries"
+manual = false
+design = "design/export.md"
+ears = { type = "event", trigger = "skills are exported", system = "bloomery", action = "guide test placement by required isolation, from unit cases to separate system derivations" }
+
+[[requirements]]
+id = "CLI-SKILL-EXPORT-015"
+title = "Demonstrate test sensitivity"
+manual = false
+design = "design/export.md"
+ears = { type = "event", trigger = "skills are exported", system = "bloomery", action = "teach named comparisons, generated operations against an independent model, shrinking and planted faults" }
+
+[[requirements]]
+id = "CLI-SKILL-EXPORT-016"
+title = "Keep verification focused"
+manual = false
+design = "design/export.md"
+ears = { type = "event", trigger = "skills are exported", system = "bloomery", action = "teach targeted iteration, full batch verification and how to isolate slow or intermittent tests" }

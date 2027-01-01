@@ -1,6 +1,10 @@
 # Skill export
 
-Embed four independent workflows so agents load only relevant instructions.
+Match exported names to the architecture guide in export order.
+Explain how crate boundaries limit rebuilds and how to review dependency edges.
+Teach test isolation, model comparisons, fault injection and parallel cases.
+Pair focused checks with full verification and teach how to locate slow cases.
+Embed independent workflows so agents load only relevant instructions.
 Checks cover selection, timings, flake investigation and baseline review.
 Show how to isolate concurrent tests and distinguish admission waits,
 store lookups and background uploads when measuring a warm check.

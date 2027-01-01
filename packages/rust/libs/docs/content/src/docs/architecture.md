@@ -211,7 +211,8 @@ workflow has its own skill so an agent can load just the instructions it needs.
 - `bloomery-checks` covers verification, failure logs, timings, budgets and flakes.
 - `bloomery-nix-checks` covers module isolation, Billet validation and profiling.
 - `bloomery-specs` covers requirements and test traceability.
-- `bloomery-workspace` covers dependencies, locks and configuration upgrades.
+- `bloomery-testing` covers test design, isolation, property tests and parallel cases.
+- `bloomery-workspace` covers crate boundaries, dependencies, locks and configuration upgrades.
 
 Choose your agent's skills directory explicitly, for example
 `bloomery skill export --out .agents/skills`. This writes one

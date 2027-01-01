@@ -176,7 +176,10 @@ Review local pass/fail pairs with `bloomery check flakes`. Try
 `bloomery check flakes --repeat 8 --check '*:my-crate:test'` and replay
 a failure with `--repeat 1 --seed 3` and the same selector, substituting
 the reported seed. Set `checks.soak` for extra passes of freshly built
-Rust binaries (default zero). Preview all four agent guides with
+Rust binaries (default zero).
+
+Preview the agent guides, including `bloomery-testing` for deterministic
+tests and `bloomery-workspace` for crate boundaries, with
 `bloomery skill export` or install with `bloomery skill export --out .agents/skills`.
 
 ## Adopting test duration budgets

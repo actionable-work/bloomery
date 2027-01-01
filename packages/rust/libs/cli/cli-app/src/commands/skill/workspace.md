@@ -8,6 +8,20 @@ description: Use when isolating Rust test inputs or changing Bloomery dependenci
 Work from the flake root. Review `.bloomery/config.toml` and any configured
 sub-flakes before making changes.
 
+## Limit rebuilds
+
+Give each small crate one responsibility so edits rebuild fewer consumers.
+Keep binaries thin. Pass arguments to a library and return its exit status
+so tests can exercise behavior without starting a process.
+
+Near a code health limit, extract a cohesive responsibility with its tests
+into a private crate. Near a blast radius limit, follow the dependency path
+reported by `static:blast-radius`. Move specialized code out of widely used
+libraries and let only its callers depend on it. For example, keep a printer out
+of the library defining the data it prints. Raise the blast radius
+baseline only for an intended new dependency edge after reviewing its
+transitive consumers.
+
 ## Reconcile locks
 
 After editing Cargo manifests, dependencies, features or workspace members,
@@ -102,8 +116,7 @@ Take the baseline after installing the override. Compare the Nix `drvPath` of
 `<crate>:test` and a consuming production package before and after editing
 just one test. The test should change and the package should stay identical.
 The crate's `:unused-dependencies` check can also change. Run
-`bloomery check --check '*:my-crate:test'` with the real crate name, then
-`bloomery check`.
+`bloomery check --check '*:my-crate:test'` with the real crate name.
 
 ## Change configuration
 
@@ -119,7 +132,7 @@ newly enabled checks and other defaults, then run `bloomery check`.
 
 ## Start and inspect a project
 
-Use `bloomery help init` for options and `bloomery init my-app` for a new workspace. Preview the four guides
+Use `bloomery help init` for options and `bloomery init my-app` for a new workspace. Preview the guides
 with `bloomery skill export` anywhere. Install with
 `bloomery skill export --out .agents/skills`. Review local changes before
 `bloomery skill export --out .agents/skills --force` replaces skill files.

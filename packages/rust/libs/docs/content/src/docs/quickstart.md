@@ -148,6 +148,30 @@ Or drop into an isolated shell with preconfigured `rustc`, `cargo`, and dev tool
 nix develop
 ```
 
+Use `bloomery check list` to pick IDs and iterate with a selector such as
+`bloomery check --check '*:test'`. Finish a related batch with one full
+`bloomery check`. Verify the final `✓ passed` summary even if a wrapper
+returns success.
+
+### Design for short checks
+
+Keep binaries thin and unit test decisions in small libraries. If a crate
+approaches a health limit, extract one responsibility with its tests. To
+limit rebuilds, keep specialized dependencies out of shared libraries.
+Review the new consumers before accepting an intentional increase in blast
+radius.
+
+Use a process for signals and a VM for kernel behavior. Put independent
+system scenarios in separate derivations so each can run and cache separately.
+In unit tests, control time and wait for events. Force the order behind a
+flake and fix the cause even if a replay passes.
+
+For invariants, generate sequences with a fixed seed. Check each step,
+including refusals, against an independent model. Keep each shrunk failure
+as a regression case. For growing lists, compare names with the authoritative
+list so substitutions cannot hide behind an unchanged count. Plant a fault
+and watch the new test fail for that reason before restoring the fix.
+
 ### Diagnose a slow warm check
 
 Enter the development shell once. Run `bloomery check` on unchanged sources twice and time the second command separately from shell startup. Compare runs with the same selectors and machine load. Check the built count first. With zero builds, static policies, source discovery and store lookups still take time.
@@ -245,8 +269,11 @@ and evaluation costs. The other views show Rust and Playwright cases, or
 Rust binaries and browser suites. Cache hits have no fresh execution times.
 Use the reported failure ID in place of `f1`.
 
-For duration findings, shrink fixtures, split independent cases and share
-expensive setup. For evaluation findings, isolate modules with
+Inspect the slowest derivation, then its programs and individual cases.
+Remove waits first. Carry large fixtures forward between steps, then split
+independent cases into tests that can run concurrently.
+
+For evaluation findings, isolate modules with
 `lib.evalModules`, reuse evaluations and move assertions into the builder.
 See `bloomery skill export` for the Nix checks guide.
 

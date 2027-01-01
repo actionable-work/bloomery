@@ -1,6 +1,6 @@
 ---
 name: bloomery-checks
-description: Use when writing isolated tests, verifying a Bloomery workspace, diagnosing slow or failed checks or reviewing code health changes.
+description: Use when verifying a Bloomery workspace, diagnosing slow or failed checks or reviewing code health changes.
 ---
 
 # Verify a change
@@ -8,8 +8,10 @@ description: Use when writing isolated tests, verifying a Bloomery workspace, di
 Run from the directory containing `flake.nix` and `.bloomery/config.toml`.
 Use `bloomery check list` to find check IDs. For a focused run, copy an ID or
 quote a glob as in `bloomery check --check '*:test'`. Repeat the selector to
-include more checks. Finish with `bloomery check`. Cargo tests alone miss
-Bloomery's static validation and Nix checks.
+include more checks while iterating. Run one full `bloomery check` for each
+batch of related changes to catch interactions outside those selectors.
+Confirm the final `✓ passed` line in text output. A wrapper can exit
+successfully even when the check failed.
 
 Failure logs now appear in CI job output by default. In public CI, use
 `bloomery check --no-failure-details` to avoid publishing sensitive logs.
@@ -80,8 +82,11 @@ compare each with elapsed time separately. Static policies still run on hits.
 Use `bloomery check timings --run RUN --limit 10` for builds and evaluation,
 `bloomery check timings --tests --run RUN` for Rust and Playwright cases or
 `bloomery check timings --binaries --run RUN` for Rust binaries and browser
-suites. Store hits have no fresh build times. Look for expensive setup when
-the binary is slow but its tests are fast.
+suites. Store hits have no fresh build times. Start with the slowest fresh build,
+then inspect its binaries and cases. If cases are fast, look for repeated
+startup work. If one case dominates, remove waits, reuse expensive fixtures
+and then split independent work as described in `bloomery-testing`. If a
+crate still dominates, split it along a responsibility boundary.
 
 Local checks enforce valid fresh and cached evaluation measurements. They
 stop unfinished profiles at completion and only note missing measurements. Nonempty `CI` except `0` or `false` (case-insensitive) enforces enabled budgets. Override with
@@ -104,21 +109,10 @@ wall base is 15000 ms and its CPU budget starts at four times that.
 `checks.testDuration.wallMultiplier` defaults to 3. Apply it to the accepted
 wall time or, for unlisted subjects, the base plus margin (50 percent or 2000 ms,
 whichever is larger). Build duration is advisory. Confirm Rust wall excesses
-serially up to `checks.testDuration.maxReplays` (default 3). Control time,
-shrink fixtures, split independent cases and
-share setup before recording a justified exception. Aggregate limits
+serially up to `checks.testDuration.maxReplays` (default 3). Review any remaining
+excess before recording an exception. Aggregate limits
 still apply. Check `bloomery check health` for Rust exception counts
 (default maximum five per crate).
-
-## Write independent tests
-
-Use `tests/` for public behavior. Group related cases in one integration
-binary and put shared helpers in `tests/common/mod.rs`. For private tests,
-see `testOnlyFileset` in the workspace skill. Give each case its own scratch
-directory and data. For local services, bind to port zero and keep the
-listener open. Set the environment and working directory on the child
-process. Keep the test runner's global state stable. Wait for readiness
-with a deadline.
 
 ## Remove waits and reproduce flakes
 
@@ -136,6 +130,8 @@ same derivation. Hunt separately with
 `bloomery check flakes --repeat 8 --check '*:my-crate:test'`. Replay a
 reported seed with `bloomery check flakes --repeat 1 --check '*:my-crate:test' --seed 3`.
 The seed controls shuffle and thread count. Scheduling can still vary.
+Force the failing order in a regression test and fix its cause. Never retry
+until green or loosen the assertion.
 For routine coverage set `checks.soak` to the number of extra whole-binary
 passes after success (default zero). Cache hits skip execution.
 
