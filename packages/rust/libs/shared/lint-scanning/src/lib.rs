@@ -1,5 +1,6 @@
 //! Source projections for Clippy suppressions and waits.
 mod clippy;
+pub mod ignored;
 pub mod slow_tests;
 use analysis::ParsedRustFile;
 pub use bloomery_test_syntax::{AnalysisPlan, AnalysisSession};

@@ -228,6 +228,9 @@ rdeps = 22
 [crates."bloomery-test-runner"]
 rdeps = 0
 
+[crates."bloomery-test-service"]
+rdeps = 2
+
 [crates."bloomery-test-syntax"]
 rdeps = 16
 

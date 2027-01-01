@@ -134,6 +134,7 @@ recommended default because omission delegates to `Cargo.toml` and the
 | `checks.tests.combineFrom` | positive integer | none |
 | `checks.tests.verify` | boolean (default false) | none |
 | `checks.tests.separateRuns` | boolean (default false) | none |
+| `checks.tests.forbidIgnored` | boolean (default false) | none |
 | `checks.profile` | `"dev"`, `"cargo"`, or `"release"` | `"dev"` |
 | `checks.crates.enable` | boolean | `true` |
 | `checks.packages.enable` | boolean | `true` |

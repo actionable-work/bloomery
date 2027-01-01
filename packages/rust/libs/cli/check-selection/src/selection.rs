@@ -197,6 +197,15 @@ fn static_check_ids(root: &Path) -> Result<Vec<String>, CheckError> {
     if has_cargo && health.enabled {
         checks.push("static:code-health".to_owned());
     }
+    if bloomery_config_model::catalog::effective_value(
+        loaded.raw.as_ref(),
+        &["checks", "tests", "forbidIgnored"],
+    )
+    .and_then(|v| v.as_bool())
+        == Some(true)
+    {
+        checks.push("static:ignored-tests".to_owned());
+    }
     if bloomery_policy_model::slow_tests::SlowTests::from_raw(loaded.raw.as_ref()).enabled {
         checks.push("static:slow-tests".to_owned());
     }

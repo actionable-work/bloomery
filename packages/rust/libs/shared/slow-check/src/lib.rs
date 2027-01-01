@@ -148,3 +148,28 @@ impl TestScan {
         Ok(index)
     }
 }
+
+/// Include unreferenced modules and inactive targets, independently of Cargo features.
+pub fn check_ignored(root: &Path) -> Result<(), Vec<Diagnostic>> {
+    let tree = FilesystemTree::new(root);
+    let error = |message| Diagnostic::new("IgnoredTestSourceError", message);
+    let mut findings = Vec::new();
+    for name in tree.paths().map_err(|e| vec![error(e)])? {
+        if !name.ends_with(".rs") || name.split('/').any(|part| part == "vendor") {
+            continue;
+        }
+        match tree.read(&name) {
+            Ok(source) => findings.extend(bloomery_lint_scanning::ignored::scan(
+                Path::new(&name),
+                &source,
+            )),
+            Err(e) => findings.push(error(e).at(name, None)),
+        }
+    }
+    sort_diagnostics(&mut findings);
+    if findings.is_empty() {
+        Ok(())
+    } else {
+        Err(findings)
+    }
+}

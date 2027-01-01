@@ -594,6 +594,9 @@ reason = "Test attribute support; this crate provides no production behavior." #
 [checks.specifications.crates."packages/rust/libs/shared/test-model/Cargo.toml"]
 features = ["PARSER/SCANNING"] # Feature identifiers owned by this crate.
 
+[checks.specifications.crates."packages/rust/libs/shared/test-service/Cargo.toml"]
+features = ["CLI/CHECK"]
+
 [checks.specifications.crates."packages/rust/libs/shared/test-syntax/Cargo.toml"]
 features = ["CLI/CHECK", "PARSER/SCANNING"]
 
@@ -853,6 +856,9 @@ playwrightTestMs = 10000
 regressionMs = 2000
 regressionPercent = 50
 rustTestMs = 5000
+
+[checks.tests]
+forbidIgnored = true
 
 [checks.unusedDependencies]
 compiler = true # Generate per-crate Nix checks that confirm dependency use with rustc.

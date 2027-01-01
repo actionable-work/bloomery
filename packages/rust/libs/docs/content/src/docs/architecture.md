@@ -244,3 +244,43 @@ Choose your agent's skills directory explicitly, for example
 with `bloomery skill export --out .agents/skills --force`. Existing documents
 block the entire export by default. Use `--json` for preview content or
 written paths.
+
+## Tests that need a service
+
+Use `bloomery test-service ./service-package -- cargo test` with a built
+package containing a single executable under `bin` or pass the executable
+itself. Hidden wrapper files are ignored and symlink names are preserved.
+Use a noninteractive command. If terminal input stops its process group,
+Bloomery terminates the command and reports the reason. The command keeps its working directory and exit status. Bloomery
+cancels startup on HUP, INT, QUIT or TERM and forwards those signals to a running command. Use `--timeout 90` before the separator
+to change the readiness deadline in seconds (default 60).
+
+The foreground program starts in an empty directory. Bind an available
+port, keep the listener open and flush a single JSON line such as
+`{"TEST_PORT":"12345"}` to stdout when ready. Names must match
+`[A-Za-z_][A-Za-z0-9_]*`. Use unique names, string values without NUL and
+a line of at most 1 MiB. Write diagnostics to stderr and keep values private.
+On failure, Bloomery shows stderr with announced values replaced by
+`[redacted]`, including strings in malformed announcements. Exit successfully
+on stdin EOF. A nonzero exit or a stop taking more than ten seconds fails
+the run. A failing command keeps its own exit code.
+
+Test services require Linux or macOS. A supervisor closes stdin even if the
+runner dies. Within ten seconds it kills the remaining group members and
+the foreground service, even if the service changed groups. On Linux the
+supervisor also adopts and reaps children that start another session.
+On macOS keep every child in the service group.
+
+If the supervisor is killed with SIGKILL, the runner closes its socket and
+fails the run immediately. Service children can survive on either platform.
+The foreground service dies on Linux and can survive on macOS.
+
+If the runner is killed with SIGKILL, the test command keeps running.
+Have the command clean up its own background processes. They survive a
+normal end of the run.
+
+Enable `checks.tests.forbidIgnored` to reject Rust ignore attributes,
+including those inside macros and conditional attributes. This opt-in
+source check skips `vendor` directories and flags missing-variable guards
+that return directly or print before a bare return or `return Ok(())`.
+It has no exception list.

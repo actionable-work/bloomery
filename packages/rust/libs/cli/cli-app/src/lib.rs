@@ -30,10 +30,14 @@ use std::process::ExitCode;
 
 /// Parse and execute the CLI request using the current process environment.
 pub fn run(version: &'static str) -> ExitCode {
-    if std::env::args_os().nth(1).as_deref()
-        == Some(std::ffi::OsStr::new(check_command::WORKER_ARG))
+    match std::env::args_os()
+        .nth(1)
+        .as_deref()
+        .and_then(std::ffi::OsStr::to_str)
     {
-        return check_command::run_worker();
+        Some(bloomery_test_service::WORKER) => return bloomery_test_service::supervise(),
+        Some(check_command::WORKER_ARG) => return check_command::run_worker(),
+        _ => {}
     }
     bloomery_sync::set_cli_version(version);
     let _ = tracing_subscriber::fmt()
@@ -100,6 +104,11 @@ fn run_invocation_at(
         );
     }
     match invocation.command {
+        CliCommand::TestService {
+            package,
+            timeout,
+            command,
+        } => bloomery_test_service::run_package(&root.join(package), timeout, &command, stderr),
         CliCommand::SkillExport { out, force } => commands::skill::run(
             root,
             out.as_deref(),
@@ -364,13 +373,7 @@ fn run_workspace_command_at_with_mode(
         CliCommand::Disk(args) => run_disk_at(args, json_mode, color, root, stdout, stderr),
         CliCommand::Review => run_review_at(root, json_mode, color, stdout, stderr),
         CliCommand::Spec(args) => run_spec_at(args, json_mode, color, root, stdout, stderr),
-        CliCommand::SkillExport { .. } => unreachable!("skill export needs no workspace"),
-        CliCommand::Init(_) => unreachable!("init is dispatched before workspace loading"),
-        CliCommand::Sync { .. } => unreachable!("sync is dispatched before workspace loading"),
-        CliCommand::Config(_) => unreachable!("config is dispatched before workspace loading"),
-        CliCommand::BenchDaemon { .. } | CliCommand::Daemon(_) => {
-            unreachable!("daemon is dispatched before workspace loading")
-        }
+        _ => unreachable!("local commands are dispatched before workspace loading"),
     }
 }
 

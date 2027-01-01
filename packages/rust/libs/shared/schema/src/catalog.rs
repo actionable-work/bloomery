@@ -103,7 +103,7 @@ impl KeySpec {
 }
 
 /// Increment when the catalog changes.
-pub const CATALOG_VERSION: u32 = 33;
+pub const CATALOG_VERSION: u32 = 34;
 
 fn is_check_control(path: &[&str]) -> bool {
     matches!(
@@ -111,7 +111,11 @@ fn is_check_control(path: &[&str]) -> bool {
         ["checks", "enable"]
             | ["checks", _, "enable"]
             | ["checks", "unusedDependencies", "compiler"]
-            | ["checks", "tests", "verify" | "separateRuns"]
+            | [
+                "checks",
+                "tests",
+                "verify" | "separateRuns" | "forbidIgnored"
+            ]
     )
 }
 
@@ -806,6 +810,12 @@ pub const CATALOG: &[CatalogEntry] = &[
         value_type: ValueType::PositiveInteger,
         recommended: None,
         documentation: "Maximum bytes per expanded failure (default 65536).",
+    },
+    CatalogEntry {
+        path: &["checks", "tests", "forbidIgnored"],
+        value_type: ValueType::Bool,
+        recommended: None,
+        documentation: "Reject ignored Rust tests and direct environment guards that skip a test.",
     },
     recommended_check!("slowTests", "Fail on long literal waits in tests."),
     CatalogEntry {

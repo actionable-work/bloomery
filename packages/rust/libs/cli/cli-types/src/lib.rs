@@ -35,6 +35,11 @@ pub enum ColorChoice {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CliCommand {
+    TestService {
+        package: PathBuf,
+        timeout: u64,
+        command: Vec<std::ffi::OsString>,
+    },
     SkillExport {
         out: Option<PathBuf>,
         force: bool,
@@ -372,9 +377,11 @@ pub fn write_required_operation(command: &CliCommand) -> Option<String> {
             Some(operation @ CheckOperation::HealthUpdate(_)) => Some(operation.path()),
             _ => None,
         },
-        CliCommand::Build(_) | CliCommand::Disk(_) | CliCommand::Review | CliCommand::Daemon(_) => {
-            None
-        }
+        CliCommand::TestService { .. }
+        | CliCommand::Build(_)
+        | CliCommand::Disk(_)
+        | CliCommand::Review
+        | CliCommand::Daemon(_) => None,
     };
     writes.map(|path| format!("bloomery {path}"))
 }
@@ -383,6 +390,7 @@ impl CliCommand {
     /// Top-level command name as typed after `bloomery`.
     pub fn name(&self) -> &'static str {
         match self {
+            Self::TestService { .. } => paths::TEST_SERVICE,
             Self::SkillExport { .. } => paths::SKILL,
             Self::Init(_) => paths::INIT,
             Self::Check(_) => paths::CHECK,

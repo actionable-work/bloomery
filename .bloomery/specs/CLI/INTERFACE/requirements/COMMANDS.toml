@@ -403,3 +403,10 @@ title = "Documentation command coverage"
 manual = false
 design = "design/commands.md#command-vocabulary"
 ears = { type = "ubiquitous", system = "the CLI command catalog", action = "contain exactly the command paths exposed by the parser including help" }
+
+[[requirements]]
+id = "CLI-INTERFACE-COMMANDS-038"
+title = "Run a local command with a service"
+manual = false
+design = "design/commands.md"
+ears = { type = "ubiquitous", system = "the CLI", action = "accept a test-service program or single-program package and preserve all command arguments after the separator" }

@@ -125,6 +125,9 @@ profile = "dev"                 # check graph: "dev", "cargo", or "release"
 
 soak = 0                        # extra seeded runs per successful Rust binary
 
+[checks.tests]
+forbidIgnored = false           # opt in to static:ignored-tests
+
 [checks.slowTests]
 enable = true
 thresholdMs = 1000

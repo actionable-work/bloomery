@@ -44,6 +44,7 @@ command_paths! {
     SPEC_SHOW = "spec show",
     SPEC_TRACE = "spec trace",
     SYNC = "sync",
+    TEST_SERVICE = "test-service",
 }
 
 #[cfg(test)]
