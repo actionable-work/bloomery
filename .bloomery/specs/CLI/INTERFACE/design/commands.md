@@ -144,3 +144,8 @@ utilization, CPU and I/O pressure and sampled queue delay in TOML.
 Warm shared inputs before paired runs. Include the revision, Nix version,
 UTC date and starting load. Resolve packaged fixtures independently of the
 working directory.
+
+## Allocation
+
+The Bloomery executable selects mimalloc as its Rust global allocator.
+Libraries leave allocator selection to the embedding executable.

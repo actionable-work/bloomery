@@ -389,3 +389,10 @@ title = "The CLI exposes the daemon benchmark"
 manual = false
 design = "design/commands.md#daemon-benchmark"
 ears = { type = "ubiquitous", system = "bloomery bench daemon", action = "accept a positive check count, a native, daemon or both mode, a new output directory and an optional force override" }
+
+[[requirements]]
+id = "CLI-INTERFACE-COMMANDS-036"
+title = "Select mimalloc in the CLI"
+manual = false
+design = "design/commands.md#allocation"
+ears = { type = "ubiquitous", system = "the Bloomery executable", action = "use mimalloc as its Rust global allocator" }
