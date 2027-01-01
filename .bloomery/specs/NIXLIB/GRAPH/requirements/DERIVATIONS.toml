@@ -661,7 +661,7 @@ id = "NIXLIB-GRAPH-DERIVATIONS-071"
 title = "Separate integration programs by default"
 manual = false
 design = "design/derivations.md#shared-integration-program"
-ears = { type = "event", trigger = "a member omits test.singleProgram", system = "Bloomery", action = "produce the same derivation paths as explicit false" }
+ears = { type = "event", trigger = "a member omits test.singleProgram and the workspace has no threshold", system = "Bloomery", action = "produce the same derivation paths as explicit false" }
 
 [[requirements]]
 id = "NIXLIB-GRAPH-DERIVATIONS-072"
@@ -795,3 +795,122 @@ title = "Ordinary integration identifiers"
 manual = false
 design = "design/derivations.md#shared-integration-program"
 ears = { type = "event", trigger = "args denotes a field, method, definition or visible local binding unaffected by glob imports or macro input containing use", system = "Bloomery", action = "keep the target eligible when no other fallback applies" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-091"
+title = "Override test checks"
+manual = false
+design = "design/derivations.md#shared-integration-program"
+ears = { type = "event", trigger = "a caller applies overrideAttrs to a crate test check", system = "Bloomery", action = "provide one derivation with separate programs, original compiler steps, names and hooks" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-092"
+title = "Reproduce test checks"
+manual = false
+design = "design/derivations.md#shared-integration-program"
+ears = { type = "event", trigger = "a test is replayed or hunted", system = "Bloomery", action = "retain the selected mode and all combined compilation inputs" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-093"
+title = "Combine threshold"
+manual = false
+design = "design/derivations.md#shared-integration-program"
+ears = { type = "event", trigger = "checks.tests.combineFrom is set", system = "Bloomery", action = "count visible integration files including fileset selections and give unset, disabled and below-threshold settings equal derivation paths" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-094"
+title = "Member program policy"
+manual = false
+design = "design/derivations.md#shared-integration-program"
+ears = { type = "event", trigger = "a member specifies test.singleProgram", system = "Bloomery", action = "prefer its boolean, positive file threshold or verify mode over workspace settings" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-095"
+title = "Workspace verification"
+manual = false
+design = "design/derivations.md#shared-integration-program"
+ears = { type = "event", trigger = "checks.tests.verify is enabled", system = "Bloomery", action = "verify every crate selected by the workspace threshold unless overridden" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-096"
+title = "Independent test listing"
+manual = false
+design = "design/derivations.md#shared-integration-program"
+ears = { type = "event", trigger = "an unconditional function with an attribute ending in test is absent from the combined listing", system = "Bloomery", action = "report the omission and compile its file separately" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-097"
+title = "Integration identity"
+manual = false
+design = "design/derivations.md#shared-integration-program"
+ears = { type = "event", trigger = "the file count crosses the combination threshold", system = "Bloomery", action = "preserve check names, test names and duration keys" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-098"
+title = "Separate run policy"
+manual = false
+design = "design/derivations.md#separate-test-runs"
+ears = { type = "event", trigger = "selecting test derivations", system = "Bloomery", action = "honor member test.separateRuns over checks.tests.separateRuns and preserve ordinary paths by default" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-099"
+title = "Reusable test programs"
+manual = false
+design = "design/derivations.md#separate-test-runs"
+ears = { type = "event", trigger = "separate runs are enabled", system = "Bloomery", action = "expose one programs build and its inventory across replay and hunt seeds" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-100"
+title = "Complete test runs"
+manual = false
+design = "design/derivations.md#separate-test-runs"
+ears = { type = "event", trigger = "running built programs", system = "Bloomery", action = "reject missing, duplicate or unknown files and tests in each selected pass" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-101"
+title = "Concurrent test runs"
+manual = false
+design = "design/derivations.md#separate-test-runs"
+ears = { type = "event", trigger = "running separate integration programs", system = "Bloomery", action = "preserve concurrent execution within the core share and the test environment" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-102"
+title = "Program output cutoff"
+manual = false
+design = "design/derivations.md#separate-test-runs"
+ears = { type = "event", trigger = "only irrelevant compilation inputs change", system = "Bloomery", action = "produce identical programs for output cutoff" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-103"
+title = "Unavailable integration count"
+manual = false
+design = "design/derivations.md#shared-integration-program"
+ears = { type = "event", trigger = "evaluation cannot count a source and the build finds at least the configured number of targets", system = "Bloomery", action = "log why the check uses separate programs" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-104"
+title = "Verification coverage"
+manual = false
+design = "design/derivations.md#shared-integration-program"
+ears = { type = "event", trigger = "verification skips separate-only targets", system = "Bloomery", action = "list those targets in the final run summary" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-105"
+title = "Inherited test output"
+manual = false
+design = "design/derivations.md#separate-test-runs"
+ears = { type = "event", trigger = "a unit or standalone program writes child output", system = "Bloomery", action = "use the last summary in each original pass to check the listed total and reject duplicate or unknown parsed names while accepting interrupted result lines" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-106"
+title = "Test run tools"
+manual = false
+design = "design/derivations.md#separate-test-runs"
+ears = { type = "event", trigger = "a member requests test.runTools", system = "Bloomery", action = "provide the requested commands during separate execution or fail with the missing tool" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-107"
+title = "Test run identity"
+manual = false
+design = "design/derivations.md#separate-test-runs"
+ears = { type = "event", trigger = "only timeout, parallelism or test.runEnv changes", system = "Bloomery", action = "reuse compiled programs and rerun tests while retaining test.env as a compilation input" }

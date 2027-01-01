@@ -21,6 +21,39 @@
 
   fails = value: !(builtins.tryEval (builtins.deepSeq value true)).success;
 in {
+  testIntegrationProgramControls = {
+    expr = let
+      settings = tests: (eval {checks = {inherit tests;};}).checks.tests;
+    in [
+      (settings {})
+      (settings {
+        combineFrom = 4;
+        verify = true;
+        separateRuns = true;
+      })
+      (fails (settings {combineFrom = 0;}))
+      (fails (settings {verify = 1;}))
+      (fails (settings {separateRuns = 1;}))
+      (fails (settings {typo = true;}))
+    ];
+    expected = [
+      {
+        combineFrom = null;
+        verify = false;
+        separateRuns = false;
+      }
+      {
+        combineFrom = 4;
+        verify = true;
+        separateRuns = true;
+      }
+      true
+      true
+      true
+      true
+    ];
+  };
+
   testBuildConfigDefaults = {
     expr = let
       cfg = eval {};

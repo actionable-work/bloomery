@@ -9,7 +9,7 @@ in
     pkgs.runCommand "single-verify" {
       passthru.bloomery = ["NIXLIB-GRAPH-DERIVATIONS-085" "NIXLIB-GRAPH-DERIVATIONS-088"];
     } ''
-      test "${lib.boolToString (builtins.tryEval (build {singleProgram = 1;}).checkPhase).success}" = false
+      test "${lib.boolToString (builtins.tryEval (build {singleProgram = 0;}).checkPhase).success}" = false
       grep -F 'tests passed' ${verified}/test-summary.txt
       touch "$out"
     ''

@@ -19,7 +19,7 @@ value has ceiling wallMultiplier times that value. Warn on checkMs (180000) with
 
 After the parallel batch, select successful binaries marked by the plain Rust runner with only wall
 excesses. Veto on any CPU failure across aliases. In stable order run the
-same runner serially with only the chosen binary. Seeded and unmarked binaries receive one attempt.
+same runner serially with only the chosen binary. Preserve the selected integration program mode. Seeded and unmarked binaries receive one attempt.
 Use a fresh nonce input per confirmation. Keep both attempts in run logs
 only. Require matching case coverage and successful execution. Fail repeated
 wall excesses and any CPU excess. Newly high waits are diagnostic. Fail all

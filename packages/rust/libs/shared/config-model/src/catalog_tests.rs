@@ -31,6 +31,9 @@ fn catalog_enumerates_every_recognized_key() {
         "checks.enable",
         "checks.profile",
         "checks.soak",
+        "checks.tests.combineFrom",
+        "checks.tests.separateRuns",
+        "checks.tests.verify",
         "checks.failureDetailsLimit",
         "checks.failureDetailsLines",
         "checks.failureDetailsBytes",
@@ -505,7 +508,7 @@ fn nix_test_paths_are_catalogued() {
 #[test]
 #[cfg_attr(any(), bloomery("PARSER-CONFIGURATION-CATALOG-005"))]
 fn catalog_version_tracks_the_binary() {
-    assert_eq!(CATALOG_VERSION, 32);
+    assert_eq!(CATALOG_VERSION, 33);
     assert!(!CATALOG.is_empty());
 }
 
@@ -774,5 +777,27 @@ fn yank_exception_tables_validate_calendar_dates_and_reasons() {
         ))
         .unwrap();
         assert_eq!(validate_raw(&raw).is_ok(), ok, "{entry}");
+    }
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("PARSER-CONFIGURATION-CATALOG-030"))]
+fn integration_controls_are_opt_in() {
+    for key in ["combineFrom", "verify", "separateRuns"] {
+        assert_eq!(lookup(&["checks", "tests", key]).unwrap().recommended, None);
+    }
+    assert_eq!(
+        effective_default(&["checks", "tests", "verify"]),
+        Some(Value::Boolean(false))
+    );
+    for (settings, valid) in [
+        ("combineFrom = 4\nverify = true", true),
+        ("combineFrom = 0", false),
+        ("verify = 4", false),
+        ("separateRuns = true", true),
+        ("separateRuns = 1", false),
+    ] {
+        let raw = toml::from_str(&format!("[checks.tests]\n{settings}")).unwrap();
+        assert_eq!(validate_raw(&raw).is_ok(), valid, "{settings}");
     }
 }

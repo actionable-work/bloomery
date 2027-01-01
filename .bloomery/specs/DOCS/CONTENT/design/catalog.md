@@ -14,6 +14,9 @@ with a derivation comparison on a test edit. The quickstart explains how to
 measure warm checks, interpret wait categories and follow background uploads.
 Explain how to choose test boundaries, prove invariants and verify a batch
 of related changes. Show how integration modules share one program.
+Explain shared allocator and startup effects, when to repeat verification
+and which targets skipped comparison. Distinguish equivalent combination
+settings from the one-time test rerun after a runner update.
 Exercise the override example and its exported workspace counterpart on a
 common fixture. Require identical derivations and verify that module and
 fixture edits change only the test and unused-dependency checks.

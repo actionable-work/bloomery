@@ -135,6 +135,14 @@ until green or loosen the assertion.
 For routine coverage set `checks.soak` to the number of extra whole-binary
 passes after success (default zero). Cache hits skip execution.
 
+In `checks.tests`, set `combineFrom = 4` and `verify = true` to compare combined
+and separate programs for crates with at least four integration files. Remove
+`verify` after comparison or remove `combineFrom` to disable the workspace
+threshold. A crate’s `test.singleProgram` override takes precedence.
+
+Set `checks.tests.separateRuns = true` in Linux sandboxes to share compiled
+programs across replay and hunt seeds. Use `test.separateRuns` for one member.
+
 Rust integration binaries run concurrently. If sharing a resource is
 unavoidable, `test.parallelIntegrationTests = false;` in `overrides.nix`
 serializes binaries in that crate. Cases within a binary can still overlap.

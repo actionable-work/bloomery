@@ -78,8 +78,19 @@ impl Cutoff {
             .flat_map(|(_, plan)| plan.outputs.iter().cloned())
             .collect();
         if !own.is_empty()
-            && let Ok(valid) = backend.poll_outputs(store.root(), &own, cancel)
+            && let Ok(mut valid) = backend.poll_outputs(store.root(), &own, cancel)
         {
+            let missing = own
+                .into_iter()
+                .filter(|p| !valid.contains(p))
+                .collect::<BTreeSet<_>>();
+            if !missing.is_empty() {
+                let paths = Vec::from_iter(missing);
+                backend.substitute_outputs(&paths, cancel);
+                if let Ok(found) = backend.poll_outputs(store.root(), &paths, cancel) {
+                    valid.extend(found);
+                }
+            }
             tasks.retain(|(_, plan)| {
                 plan.outputs.is_empty() || plan.outputs.iter().any(|path| !valid.contains(path))
             });
@@ -146,4 +157,50 @@ fn hit_emits_completion_before_build() {
     assert!(
         matches!(rx.try_recv(),Ok(ProgressEvent::CheckFinalized{id,outcome:Outcome::CachedByOutput}) if id=="runtime")
     );
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-CUTOFF-031"))]
+fn file_cache_hit_never_enters_program_realization() {
+    use bloomery_check_catalog::catalog::NixCli;
+    let root = std::env::temp_dir().join("file-cache-hit");
+    std::fs::create_dir(&root).unwrap();
+    let store = RunStore::open(&root, Some(&root)).unwrap();
+    let backend = NixCli::default();
+    let outputs = vec![std::env::var("BLOOMERY_CACHED_RUN").unwrap()];
+    assert!(
+        backend
+            .validate_outputs(&root, &outputs)
+            .unwrap()
+            .is_empty()
+    );
+    let mut planned = PlannedCatalog::default();
+    planned.plans.insert(
+        "run".into(),
+        CheckPlan {
+            attribute: "run".into(),
+            derivation: Some("/nix/store/run.drv".into()),
+            cutoff: Some(vec!["/nix/store/test-programs.drv".into()]),
+            outputs: outputs.clone(),
+            eval_error: None,
+        },
+    );
+    let roots = root.join("program-roots");
+    let result = Cutoff::lookup(
+        &backend,
+        &store,
+        &planned,
+        &["run".into()].into(),
+        &roots,
+        &CancellationToken::new(Default::default()),
+    );
+    assert!(!roots.exists(), "entered program realization");
+    assert!(result.hits.is_empty() && result.warnings.is_empty());
+    assert!(
+        backend
+            .validate_outputs(&root, &outputs)
+            .unwrap()
+            .contains(&outputs[0])
+    );
+    std::fs::remove_dir_all(root).unwrap();
 }

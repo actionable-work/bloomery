@@ -51,7 +51,7 @@
   '';
 in
   pkgs.runCommand "single-listing" {
-    passthru.bloomery = ["NIXLIB-GRAPH-DERIVATIONS-073" "NIXLIB-GRAPH-DERIVATIONS-084" "NIXLIB-GRAPH-DERIVATIONS-085"];
+    passthru.bloomery = ["NIXLIB-GRAPH-DERIVATIONS-073" "NIXLIB-GRAPH-DERIVATIONS-084" "NIXLIB-GRAPH-DERIVATIONS-085" "NIXLIB-GRAPH-DERIVATIONS-104"];
   } ''
     mkdir tests
     touch tests/a.rs tests/b.rs
@@ -66,7 +66,8 @@ in
     retry failed 'could not list combined tests'
     retry unexpected 'unexpected test listing'
     retry helper 'shared helper contains tests'
-    scenario=failed RUSTC=${compiler} ${runner} 30 serial --verify-single-program tests/a.rs -- > log
+    scenario=failed RUSTC=${compiler} ${runner} 30 serial --verify-single-program tests/*.rs -- > log
+    tail -n 1 log | grep -Fx 'Verification summary: skipped a, b' || echo summary >> errors
     grep -F 'Verification skipped for a' log || echo skipped >> errors
     for case in zero wrong status extra filtered missing late; do
       binary=${runner}

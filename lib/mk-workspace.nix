@@ -159,6 +159,12 @@ in
     colocatedOverrides = lib.mapAttrs (_cname: crateDir: loadColocatedOverride crateDir) discoveredWorkspaceMembers;
 
     mergeTestOverrides = a: b: {
+      runTools = lib.unique ((a.runTools or []) ++ (b.runTools or []));
+      runEnv = (a.runEnv or {}) // (b.runEnv or {});
+      separateRuns =
+        if b.separateRuns or null != null
+        then b.separateRuns
+        else a.separateRuns or null;
       singleProgram =
         if b.singleProgram or null != null
         then b.singleProgram
@@ -1262,7 +1268,8 @@ in
         in {
           name = mkCheckName wpkg.name "test";
           value = builderTest {
-            inherit (cfg.checks) soak;
+            inherit (cfg.checks) soak tests;
+            evalSrc = testMemberSourceInfo.${wpkg.name}.evalSrc;
             features = crates.${wpkg.id}.bloomeryFeatures;
             pkg = wpkg;
             src = cratePath;

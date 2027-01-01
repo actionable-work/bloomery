@@ -10,10 +10,25 @@
   # packaging.
   testOverrideOptionModule = {
     options = {
-      singleProgram = lib.mkOption {
-        type = types.nullOr (types.either types.bool (types.enum ["verify"]));
+      runTools = lib.mkOption {
+        type = types.listOf (types.enum ["cargo" "rustc" "cc"]);
+        default = [];
+        description = "Commands required by test programs at run time.";
+      };
+      runEnv = lib.mkOption {
+        type = types.attrsOf types.str;
+        default = {};
+        description = "Test environment omitted from the separate programs build.";
+      };
+      separateRuns = lib.mkOption {
+        type = types.nullOr types.bool;
         default = null;
-        description = "Compile compatible integration files together and run each in its own process. Use verify to compare with separate programs (default false).";
+        description = "Override checks.tests.separateRuns for this member.";
+      };
+      singleProgram = lib.mkOption {
+        type = types.nullOr (types.oneOf [types.bool types.ints.positive (types.enum ["verify"])]);
+        default = null;
+        description = "Compile compatible integration files together and run each in its own process. Use a positive file threshold or verify to compare with separate programs. Overrides workspace settings.";
       };
       parallelIntegrationTests = lib.mkOption {
         type = types.nullOr types.bool;
@@ -474,6 +489,21 @@
 
       # ── Checks & CI ──────────────────────────────────────────────────────────
       checks = {
+        tests.combineFrom = lib.mkOption {
+          type = types.nullOr types.ints.positive;
+          default = null;
+          description = "Combine integration tests from this many files per crate.";
+        };
+        tests.separateRuns = lib.mkOption {
+          type = types.bool;
+          default = false;
+          description = "Build test programs once for separate runs on sandboxed Linux.";
+        };
+        tests.verify = lib.mkOption {
+          type = types.bool;
+          default = false;
+          description = "Compare workspace-selected combined programs with separate programs.";
+        };
         soak = lib.mkOption {
           type = types.ints.unsigned;
           default = 0;

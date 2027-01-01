@@ -101,22 +101,77 @@ Rust integration binaries can run concurrently. If an external resource must be 
 
 ## Compile integration tests together
 
+Combining is off by default. To verify every crate with at least four
+integration files, add this table to `.bloomery/config.toml` and run
+`bloomery check`.
+
+```toml
+[checks.tests]
+combineFrom = 4
+separateRuns = true
+verify = true
+```
+
+Remove `verify` after comparison to run only the selected programs. Remove
+`combineFrom` to turn off workspace combining. Bloomery counts visible
+`tests/*.rs` and `tests/*/main.rs` in each crate's selected test source.
+This includes files selected by a crate's fileset. If Bloomery cannot count
+the files without building the source, it logs this and runs them separately.
+
+With other inputs fixed, leaving combining unset, turning it off and staying
+below the threshold give the same derivation path. This update changes the
+shared test runner, so every crate’s tests run once after the update.
+
+A crate’s `test.singleProgram` takes precedence over `combineFrom` and `verify`. Use
+`test.singleProgram = 4;` for a local threshold or `test.singleProgram = false;`
+to opt out. Check names, test names and duration keys stay the same.
+Calling `overrideAttrs` on a crate test check always gives the wrapper
+separate programs with the usual compile hooks and `_test_*` names.
+
+Set `checks.tests.separateRuns = true` to reuse compiled tests during replay
+and hunting in Linux sandboxes. The default is false. A member can override
+it with `test.separateRuns = true;` or `test.separateRuns = false;`. The test
+check exposes `programs` and `testManifest`. Runs use a writable source copy.
+Executable symlinks resolve to the read-only programs in the Nix store.
+Keep separate runs disabled on hosts without sandboxing.
+
+Declare commands a test invokes with `test.runTools = [ "cargo" "rustc" "cc" ];`.
+Select only the commands you need. Cargo metadata also needs rustc.
+Requesting rustc sets `RUSTC`. A missing requested command fails the check.
+Separate runs omit the compiler toolchain by default.
+
+Changes to `test.timeoutSeconds`, `test.parallelIntegrationTests` and
+`test.runEnv` reuse the separate programs. Use `test.runEnv.MODE = "fast";`
+for a value read only at runtime. Keep values used by `env!` in `test.env`,
+which affects compilation and execution. In ordinary mode the two stages
+share both environments. Values in `test.runEnv` take precedence at runtime.
+
+Both derivations unpack fresh source and run the unpack hooks. Patches,
+configure hooks and build hooks apply only to the programs build.
+`preCheck` runs after all programs have compiled, in the run's source copy.
+`postCheck` and the install hooks also run only there.
+
 Before enabling this for a crate, set `test.singleProgram = "verify";` in its
 `overrides.nix` and run the crate's test check once. This runs eligible tests
 twice, comparing names and statuses with separate programs. A missing, extra
-or changed result fails the check. Review fallback messages to see which
-files actually shared a program. Every combined run checks its own listing
+or changed result fails the check. Check the `Verification summary: skipped` line
+before removing `verify`. A passing run only proves that the listed files
+passed separately. They skipped comparison. Every combined run checks its own listing
 against the selected tests and their results.
 
 For a crate with many integration files that import the same helpers, add
 `{ test.singleProgram = true; }` to the member's `overrides.nix`, or set
-`overrides.my-crate.test.singleProgram = true;` in the workspace. The default
-is `false`. Bloomery compiles compatible files together and shares modules
+`overrides.my-crate.test.singleProgram = true;` in the workspace.
+Bloomery compiles compatible files together and shares modules
 such as `tests/common/mod.rs`. Each file still runs in a fresh process with
 its own timeout, test names and results, including during soak and hunt runs.
 
 Bloomery logs a file and reason when it needs a separate program, for example
 when a file has crate-level attributes or uses `crate::` outside shared helpers.
+For unconditional functions, Bloomery checks any attribute ending in the
+path segment `test`, including `#[test]` and `#[tokio::test]`. If a macro
+renames a test or the combined listing omits it, Bloomery logs the missing
+name and compiles that file separately.
 If the shared build fails, Bloomery retries the original files individually
 so compiler errors identify the affected target.
 
@@ -124,6 +179,10 @@ Bloomery keeps files separate for visible uses of `module_path!()`, crate
 aliases, process arguments, executable lookup, startup attributes and known
 registration macros such as `inventory::submit!`. It remaps generated paths
 so dependency macros using `file!()` can find saved failures beside the source.
+
+A dependency used by one file can install a global allocator or run startup code
+that affects every file in the combined program. Run `verify` again after adding
+such a dependency or crossing the file threshold.
 
 The planner reads source before macro expansion. Dependencies, renamed
 crates and generated code can hide startup hooks, self-invocation or tracing

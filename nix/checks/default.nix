@@ -15,6 +15,8 @@
 // (import ./builder-linking.nix {inherit pkgs lib;})
 // (import ./seeded-tests.nix {inherit pkgs lib;})
 // (import ./build-script.nix {inherit pkgs lib;})
+// (import ./separate-output.nix {inherit pkgs lib;})
+// (import ./separate-settings.nix {inherit pkgs lib;})
 // (import ./single-program.nix {inherit pkgs lib;})
 // (import ./test-execution.nix {inherit pkgs lib;})
 // (import ./unused-dependencies {inherit pkgs lib;})

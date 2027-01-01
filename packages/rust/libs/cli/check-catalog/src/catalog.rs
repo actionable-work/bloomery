@@ -336,6 +336,9 @@ pub trait NixBackend: Send + Sync {
         Ok(BTreeMap::new())
     }
 
+    /// Backends without a substituter use local validity alone.
+    fn substitute_outputs(&self, _paths: &[String], _cancel: &CancellationToken) {}
+
     fn poll_outputs(
         &self,
         root: &Path,
@@ -374,15 +377,7 @@ pub struct NixCli {
 
 impl Default for NixCli {
     fn default() -> Self {
-        Self {
-            stream: None,
-            executable: OsString::from("nix"),
-            store_executable: OsString::from("nix-store"),
-            leases: Leases::default(),
-            ifd: Default::default(),
-            cores: Default::default(),
-            source: Default::default(),
-        }
+        Self::with_executables("nix", "nix-store")
     }
 }
 
@@ -566,12 +561,14 @@ pub use bloomery_nix_evaluation::confirmation_expression;
 pub use bloomery_nix_evaluation::hunt_expression;
 #[test]
 #[cfg_attr(any(), bloomery("CLI-CHECK-DURATION-059"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DURATION-041"))]
 fn confirmation_inputs_are_unique() {
     let first = confirmation_expression("demo:test", "integration:one", "r1");
     assert_ne!(
         first,
         confirmation_expression("demo:test", "integration:one", "r2")
     );
+    assert!(first.contains("check.replay or check.overrideAttrs"));
     assert!(first.contains("allowSubstitutes = false"));
     assert!(first.contains("integration:one"));
 }
@@ -623,7 +620,11 @@ impl NixBackend for NixCli {
         budget: &PushBudget,
     ) -> Result<BTreeSet<String>, String> {
         let (outputs, _) = self.recursive_metadata(root, derivations, Some(budget))?;
-        let paths = outputs.into_values().flatten().collect::<Vec<_>>();
+        let paths = outputs
+            .into_iter()
+            .filter(|(drv, _)| !drv.ends_with("-bloomery-test-programs.drv"))
+            .flat_map(|(_, paths)| paths)
+            .collect::<Vec<_>>();
         budget.check()?;
         if paths.is_empty() {
             return Ok(BTreeSet::new());
@@ -970,6 +971,10 @@ impl NixBackend for NixCli {
             self.catalog(root, system, cancel)?;
         }
         self.with_metadata(root, system, planned)
+    }
+
+    fn substitute_outputs(&self, paths: &[String], cancel: &CancellationToken) {
+        bloomery_nix::cutoff::substitute(&self.store_executable, paths, || cancel.is_canceled());
     }
 
     fn validate_outputs(

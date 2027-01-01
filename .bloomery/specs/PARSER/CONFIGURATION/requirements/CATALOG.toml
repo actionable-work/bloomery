@@ -286,3 +286,10 @@ title = "Vulnerability checks are not enabled by config upgrade"
 manual = false
 design = "design/schema-catalog.md#checks"
 ears = { type = "ubiquitous", system = "the schema catalog", action = "omit an upgrade recommendation for checks.vulnerabilities.enable because it requires the rustsecAdvisoryDb Nix input" }
+
+[[requirements]]
+id = "PARSER-CONFIGURATION-CATALOG-030"
+title = "Integration program controls"
+manual = false
+design = "design/schema-catalog.md#checks"
+ears = { type = "ubiquitous", system = "the schema catalog", action = "accept a positive checks.tests.combineFrom and boolean checks.tests.verify and checks.tests.separateRuns without recommending these keys" }

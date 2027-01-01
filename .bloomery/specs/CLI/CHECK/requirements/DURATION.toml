@@ -209,7 +209,7 @@ id = "CLI-CHECK-DURATION-041"
 title = "Preserve replay inputs"
 manual = false
 design = "design/duration.md"
-ears = { type = "event", trigger = "Bloomery selects confirmation candidates", system = "Bloomery", action = "replay only binaries marked by the plain Rust runner, preserving the original executable, selection and runtime inputs" }
+ears = { type = "event", trigger = "Bloomery selects confirmation candidates", system = "Bloomery", action = "replay only binaries marked by the plain Rust runner, preserving the original executable, program mode, selection and runtime inputs" }
 
 [[requirements]]
 id = "CLI-CHECK-DURATION-043"

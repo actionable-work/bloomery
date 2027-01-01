@@ -1,11 +1,41 @@
 use bloomery_content::{get_page, render_markdown};
 
 #[test]
+#[cfg_attr(any(), bloomery("DOCS-CONTENT-CATALOG-011"))]
+fn shared_dependencies_need_another_comparison() {
+    let guide = get_page("overrides").unwrap().markdown;
+    for phrase in [
+        "global allocator",
+        "startup code",
+        "Run `verify` again",
+        "Verification summary: skipped",
+    ] {
+        assert!(guide.contains(phrase), "{phrase}");
+    }
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("DOCS-CONTENT-CATALOG-012"))]
+fn runner_updates_invalidate_equivalent_paths() {
+    let guide = get_page("overrides").unwrap().markdown;
+    assert!(guide.contains("same derivation path"));
+    assert!(guide.contains("every crate’s tests run once"));
+}
+
+#[test]
 #[cfg_attr(any(), bloomery("DOCS-CONTENT-CATALOG-008"))]
 fn overrides_show_how_to_check_the_test_boundary() {
     let guide = get_page("overrides").unwrap().markdown;
     for example in [
         "tests/common/mod.rs",
+        "[checks.tests]",
+        "combineFrom = 4",
+        "separateRuns = true",
+        "test.separateRuns = false;",
+        "verify = true",
+        "test.singleProgram = 4;",
+        "test.singleProgram = false;",
+        "overrideAttrs",
         r#"test.singleProgram = "verify";"#,
         "test.singleProgram = true;",
         "module_path!()",

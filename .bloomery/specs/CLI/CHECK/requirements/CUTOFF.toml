@@ -301,3 +301,10 @@ title = "Declare runtime package inputs"
 manual = false
 design = "design/execution.md#repository-executable-checks"
 ears = { type = "ubiquitous", system = "the repository check suite", action = "declare the executed development CLI as a cutoff for snapshot, IFD and CLI-driven isolation checks" }
+
+[[requirements]]
+id = "CLI-CHECK-CUTOFF-031"
+title = "Substitute run outputs before building programs"
+manual = false
+design = "design/execution.md#output-cutoff"
+ears = { type = "event", trigger = "a selected cutoff check has a cached output absent locally", system = "Bloomery", action = "substitute the output before realizing cutoff inputs and retain ordinary final verification" }

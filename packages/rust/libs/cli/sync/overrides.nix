@@ -19,6 +19,7 @@
   };
 in {
   test = {
+    runTools = ["cargo" "rustc"];
     env.BLOOMERY_SOURCE_ROOT = "${migrationSources}";
   };
 }

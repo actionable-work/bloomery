@@ -213,9 +213,21 @@ filtered counts. Preserve the existing deadlines, ordering and records.
 Code that requires stable `module_path!` or tracing targets leaves the
 option disabled.
 
-Accept booleans and the string `"verify"`. Reject other non-null settings.
+Accept booleans, positive file thresholds and the string `"verify"`.
+Member settings take precedence over `checks.tests.combineFrom` (off by
+default) and `checks.tests.verify`. Count visible `tests/*.rs` and
+`tests/*/main.rs` in the evaluated test source, including fileset
+outPaths. Keep unset, disabled and below-threshold derivation paths equal.
+Never build a source to count it. If counting is unavailable, run separately
+and log the reason when the build finds enough files to combine. Keep check names,
+test names and duration keys stable across the threshold.
+Give overrideAttrs one derivation with separate programs and ordinary
+compiler steps, names and hooks. Replay and hunt retain the selected mode
+and combined compilation inputs. Replay executes only the selected target.
+Compare unconditional functions bearing any attribute whose final path
+segment is `test` with the combined listing. Report missing names and compile affected files separately.
 In verify mode build and run separate references for combined targets.
-Report skipped targets. Compare original listings, totals and identifiable
+List skipped targets in the final summary of both run modes. Compare original listings, totals and identifiable
 statuses in each pass. Match exact filters to the listing. Require a complete
 libtest summary for each invocation including every soak seed. Check the
 selected and filtered counts even when child output splits result lines.
@@ -236,3 +248,27 @@ Reject imports and qualified uses of args. Reject macro path substitutions
 adjacent to std, env or args and bare crate or super passed to any macro.
 Recognize procfs executable literals. Reject unreadable syntax and report
 each reason.
+
+## Separate test runs
+
+Enable one programs build and one test run with `checks.tests.separateRuns`
+(default false). Prefer a member's boolean `test.separateRuns`. Keep ordinary
+paths when disabled and ordinary execution outside Linux sandboxes.
+Expose the programs and their file and test inventory on the check. Reuse
+the build across seeds and replay. Keep programs out of cache uploads and
+use their contents for output cutoff. Require matching manifest directories.
+Preserve the writable source, test environment, core share, selectors and
+timing records. Check every selected file and every test exactly once per
+pass, including ignored results. Keep overrideAttrs on the ordinary form.
+
+Validate combined programs before restoring names. For units and standalone
+programs use original pass boundaries and the last summary per pass. Require
+the listed total and reject unknown or duplicate parsed names. Child output
+can split a result line or include its own summary.
+
+Keep timeout, parallelism and test.runEnv in the run. Keep test.env in both
+stages because env! and procedural macros can read arbitrary variables and
+Nix needs the build inputs before compilation. Supply requested test.runTools
+(cargo, rustc, cc) and diagnose missing commands before running tests.
+Apply patches, configure and build hooks to compilation, check and install
+hooks to execution and unpack hooks to both source copies.

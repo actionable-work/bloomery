@@ -338,7 +338,8 @@ pub fn hunt_expression(attributes: &[&str], first: u64, repeat: u32) -> String {
 
 pub fn confirmation_expression(name: &str, selector: &str, nonce: &str) -> String {
     format!(
-        r#"checks: let name = {}; in builtins.addErrorContext "Bloomery check ${{builtins.toJSON name}}" ((checks.${{name}}.overrideAttrs {{ BLOOMERY_REPLAY = {}; BLOOMERY_NONCE = {}; allowSubstitutes = false; }}).drvPath)"#,
+        r#"checks: let name = {}; check = checks.${{name}}; replay = check.replay or check.overrideAttrs;
+            in builtins.addErrorContext "Bloomery check ${{builtins.toJSON name}}" ((replay {{ BLOOMERY_REPLAY = {}; BLOOMERY_NONCE = {}; allowSubstitutes = false; }}).drvPath)"#,
         nix_string_literal(name),
         nix_string_literal(selector),
         nix_string_literal(nonce)

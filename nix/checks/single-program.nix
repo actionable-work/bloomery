@@ -40,6 +40,7 @@
   count = pkgs.writeShellScript "count-compiler" ''
     echo call >> calls
     if [[ $2 == _bloomery_shared.rs ]] && [[ -f tests/common/mod.rs ]]; then
+      if [[ -n $BLOOMERY_REPLAY ]]; then cp "$2" replay-source; fi
       test "$(grep -c "mod common;" "$2")" -eq 1 || exit 1
       test "$(grep -c "mod values;" "$2")" -eq 1 || exit 1
     fi
@@ -78,30 +79,7 @@ in {
         touch "$out"
       '';
 
-  "core:single-program-seeds" =
-    pkgs.runCommand "single-program-seeds" {
-      inherit nativeBuildInputs;
-      passthru.bloomery = ["NIXLIB-GRAPH-DERIVATIONS-075"];
-    } ''
-      cp -r ${fixture}/tests .
-      chmod -R u+w tests
-      export RUSTC=${count}
-      for schedule in soak:1 hunt:2; do
-        BLOOMERY_SCHEDULE=$schedule ${seeded} 30 serial --single-program tests/*.rs tests/empty/main.rs -- --edition=2021 > log
-        repeats=1
-        if [[ $schedule == soak:* ]]; then repeats=2; fi
-        test "$(grep -c 'running 0 tests' log)" -eq "$repeats"
-        test "$(grep -c '^@bloomery-test ' log)" -eq "$((4 * repeats))"
-        test "$(grep -c '^Bloomery .* seed' log)" -eq 3
-        test "$(grep -c '"plain_runner":false' log)" -eq 3
-      done
-      test "$(wc -l < calls)" -eq 2
-      BLOOMERY_REPLAY=integration:a ${runner} 30 serial --single-program tests/*.rs -- --edition=2021 > replay
-      test "$(grep -c '^@bloomery-test ' replay)" -eq 2
-      grep -F 'Running integration test a...' replay
-      grep -F 'tests passed' ${enabled.hunt 2}/test-summary.txt
-      touch "$out"
-    '';
+  "core:single-program-seeds" = import ./single-seeds.nix {inherit pkgs lib enabled nativeBuildInputs fixture count seeded runner;};
 
   "core:single-program-output" = import ./single-output.nix {inherit pkgs count runner seeded nativeBuildInputs;};
 
@@ -124,6 +102,19 @@ in {
       touch "$out"
     '';
 
+  "core:single-program-missing" = import ./single-missing.nix {inherit pkgs runner nativeBuildInputs;};
+  "core:single-program-count" = import ./single-count.nix {inherit pkgs builders;};
+  "core:single-program-threshold" = import ./single-threshold.nix {inherit pkgs lib builders fixture;};
+  "core:single-program-override" = import ./single-override.nix {inherit pkgs enabled;};
+  "core:separate-runs" = import ./separate-runs.nix {inherit pkgs lib builders fixture;};
+  "core:separate-results" = import ./separate-results.nix {inherit pkgs builders;};
+  "core:separate-override" = import ./single-override.nix {
+    inherit pkgs;
+    enabled = build {
+      singleProgram = true;
+      separateRuns = true;
+    };
+  };
   "core:single-program-verify" = import ./single-verify.nix {inherit pkgs lib build;};
   "core:single-program-listing" = import ./single-listing.nix {inherit pkgs runner seeded;};
   "core:single-program-selection" = import ./single-selection.nix {inherit pkgs runner count nativeBuildInputs;};

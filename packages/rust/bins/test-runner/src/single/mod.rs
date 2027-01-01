@@ -4,7 +4,7 @@ mod output;
 mod plan;
 
 use crate::{Run, process};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::io::{self, Write};
 use std::process::Command;
@@ -51,11 +51,39 @@ impl Program {
             filters.push(test);
             program.total += 1;
         }
+        for (name, file) in &plan.files {
+            let listed: BTreeSet<_> = program.listed[name].iter().collect();
+            if let Some(missing) = file.expected.iter().find(|test| !listed.contains(test)) {
+                writeln!(
+                    out,
+                    "Own test program for {}: missing combined test {missing}",
+                    file.path
+                )?;
+                // Its remaining tests still contribute to libtest's filtered count.
+                program.listed.remove(name);
+            }
+        }
         Ok(program)
     }
 
     pub(super) fn contains(&self, name: &str) -> bool {
         self.listed.contains_key(name)
+    }
+
+    pub(super) fn verification_summary(
+        &self,
+        out: &mut impl Write,
+        names: &[&str],
+    ) -> io::Result<()> {
+        let skipped: Vec<_> = names
+            .iter()
+            .copied()
+            .filter(|name| !self.contains(name))
+            .collect();
+        if !skipped.is_empty() {
+            writeln!(out, "Verification summary: skipped {}", skipped.join(", "))?;
+        }
+        Ok(())
     }
 
     pub(super) fn run(&self, name: &str, limit: Duration, verify: bool) -> io::Result<Run> {

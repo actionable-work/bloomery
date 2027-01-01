@@ -318,7 +318,8 @@ mutable history on publication.
 ## Output cutoff
 
 The check plan carries optional `passthru.bloomeryCutoff.inputs` derivations.
-Probe the selected checks' own outputs in bulk. When every named output of a
+Probe the selected checks' own outputs in bulk. Try substitution of missing
+concrete outputs from configured caches before realizing cutoff inputs. When every named output of a
 check is known and locally valid, use ordinary admission and final verification
 for that check. An output collected before admission needs a build. A missing
 output at final verification fails the check. Count only actual cutoff hits as
@@ -366,6 +367,7 @@ on stderr. The worker discovers paths and runs the optional `cache.push` argv
 directly in the workspace. `BLOOMERY_PUSH` replaces argv with a JSON string
 array or disables the step with `0`. Send sorted unique locally valid outputs
 of batch derivations and recursive dependencies, if marked `ultimate` or unsigned.
+Exclude outputs of derivations with the reserved `-bloomery-test-programs` suffix.
 Exclude all paths signed by a key in `trusted-public-keys`. Skip empty root
 sets silently. Warn on configuration errors with an override.
 `cache.paths` selects newline-delimited `stdin` by default or appended
