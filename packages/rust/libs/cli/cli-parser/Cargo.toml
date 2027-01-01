@@ -3,6 +3,9 @@ bloomery-cli-types = { workspace = true }
 bloomery-system-name = { workspace = true }
 clap = { workspace = true }
 
+[dev-dependencies]
+bloomery-command-paths = { workspace = true }
+
 [package]
 edition = "2024"
 license.workspace = true

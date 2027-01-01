@@ -1,3 +1,4 @@
+use bloomery_command_paths as paths;
 use std::path::{Path, PathBuf};
 
 /// Message for the root `flake.nix` preflight required by every command.
@@ -135,8 +136,8 @@ impl DaemonOperation {
     /// Command path of this operation, such as `daemon serve`.
     pub fn path(&self) -> &'static str {
         match self {
-            Self::Serve { .. } => "daemon serve",
-            Self::Status { .. } => "daemon status",
+            Self::Serve { .. } => paths::DAEMON_SERVE,
+            Self::Status { .. } => paths::DAEMON_STATUS,
         }
     }
 
@@ -382,17 +383,17 @@ impl CliCommand {
     /// Top-level command name as typed after `bloomery`.
     pub fn name(&self) -> &'static str {
         match self {
-            Self::SkillExport { .. } => "skill",
-            Self::Init(_) => "init",
-            Self::Check(_) => "check",
-            Self::Build(_) => "build",
-            Self::Disk(_) => "disk",
-            Self::Review => "review",
-            Self::Sync { .. } => "sync",
-            Self::Config(_) => "config",
-            Self::Spec(_) => "spec",
-            Self::BenchDaemon { .. } => "bench",
-            Self::Daemon(_) => "daemon",
+            Self::SkillExport { .. } => paths::SKILL,
+            Self::Init(_) => paths::INIT,
+            Self::Check(_) => paths::CHECK,
+            Self::Build(_) => paths::BUILD,
+            Self::Disk(_) => paths::DISK,
+            Self::Review => paths::REVIEW,
+            Self::Sync { .. } => paths::SYNC,
+            Self::Config(_) => paths::CONFIG,
+            Self::Spec(_) => paths::SPEC,
+            Self::BenchDaemon { .. } => paths::BENCH,
+            Self::Daemon(_) => paths::DAEMON,
         }
     }
 }
@@ -401,13 +402,13 @@ impl CheckOperation {
     /// Command path of this operation, such as `check health update`.
     pub fn path(&self) -> &'static str {
         match self {
-            Self::List(_) => "check list",
-            Self::Failures(_) => "check failures",
-            Self::Details(_) => "check details",
-            Self::Hunt { .. } | Self::Flakes { .. } => "check flakes",
-            Self::Timings(_) => "check timings",
-            Self::Health(_) => "check health",
-            Self::HealthUpdate(_) => "check health update",
+            Self::List(_) => paths::CHECK_LIST,
+            Self::Failures(_) => paths::CHECK_FAILURES,
+            Self::Details(_) => paths::CHECK_DETAILS,
+            Self::Hunt { .. } | Self::Flakes { .. } => paths::CHECK_FLAKES,
+            Self::Timings(_) => paths::CHECK_TIMINGS,
+            Self::Health(_) => paths::CHECK_HEALTH,
+            Self::HealthUpdate(_) => paths::CHECK_HEALTH_UPDATE,
         }
     }
 }
@@ -416,12 +417,12 @@ impl ConfigOperation {
     /// Command path of this operation, such as `config set`.
     pub fn path(&self) -> &'static str {
         match self {
-            Self::Get { .. } => "config get",
-            Self::Set { .. } => "config set",
-            Self::Unset { .. } => "config unset",
-            Self::List { .. } => "config list",
-            Self::Upgrade { .. } => "config upgrade",
-            Self::Document => "config document",
+            Self::Get { .. } => paths::CONFIG_GET,
+            Self::Set { .. } => paths::CONFIG_SET,
+            Self::Unset { .. } => paths::CONFIG_UNSET,
+            Self::List { .. } => paths::CONFIG_LIST,
+            Self::Upgrade { .. } => paths::CONFIG_UPGRADE,
+            Self::Document => paths::CONFIG_DOCUMENT,
         }
     }
 }
@@ -430,13 +431,13 @@ impl SpecOperation {
     /// Command path of this operation; trace reports share `spec trace`.
     pub fn path(&self) -> &'static str {
         match self {
-            Self::List { .. } => "spec list",
-            Self::Show { .. } => "spec show",
-            Self::Add { .. } => "spec add",
-            Self::Set { .. } => "spec set",
-            Self::Remove { .. } => "spec remove",
-            Self::Trace { .. } | Self::TraceReport { .. } => "spec trace",
-            Self::Candidates => "spec candidates",
+            Self::List { .. } => paths::SPEC_LIST,
+            Self::Show { .. } => paths::SPEC_SHOW,
+            Self::Add { .. } => paths::SPEC_ADD,
+            Self::Set { .. } => paths::SPEC_SET,
+            Self::Remove { .. } => paths::SPEC_REMOVE,
+            Self::Trace { .. } | Self::TraceReport { .. } => paths::SPEC_TRACE,
+            Self::Candidates => paths::SPEC_CANDIDATES,
         }
     }
 }

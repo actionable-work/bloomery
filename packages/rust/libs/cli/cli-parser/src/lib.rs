@@ -920,6 +920,16 @@ mod tests {
     use super::{CheckOperation, CliCommand, parse_from};
 
     #[test]
+    #[cfg_attr(any(), bloomery("CLI-INTERFACE-COMMANDS-037"))]
+    fn documentation_catalog_matches_parser_paths() {
+        let mut parsed = super::command_paths();
+        let mut catalog = bloomery_command_paths::COMMAND_PATHS.to_vec();
+        parsed.sort();
+        catalog.sort();
+        assert_eq!(parsed, catalog);
+    }
+
+    #[test]
     #[cfg_attr(any(), bloomery("CLI-INTERFACE-COMMANDS-035"))]
     fn daemon_benchmark_requires_positive_count_and_known_policy() {
         let parse = |count, mode| {

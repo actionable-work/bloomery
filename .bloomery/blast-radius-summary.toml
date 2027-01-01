@@ -64,7 +64,10 @@ rdeps = 15
 rdeps = 2
 
 [crates."bloomery-cli-types"]
-rdeps = 24
+rdeps = 22
+
+[crates."bloomery-command-paths"]
+rdeps = 25
 
 [crates."bloomery-config"]
 rdeps = 2

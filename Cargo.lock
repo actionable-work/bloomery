@@ -434,12 +434,20 @@ name = "bloomery-cli-parser"
 version = "0.1.0"
 dependencies = [
  "bloomery-cli-types",
+ "bloomery-command-paths",
  "bloomery-system-name",
  "clap",
 ]
 
 [[package]]
 name = "bloomery-cli-types"
+version = "0.1.0"
+dependencies = [
+ "bloomery-command-paths",
+]
+
+[[package]]
+name = "bloomery-command-paths"
 version = "0.1.0"
 
 [[package]]
@@ -554,7 +562,7 @@ dependencies = [
 name = "bloomery-docs-consistency"
 version = "0.1.0"
 dependencies = [
- "bloomery-cli-types",
+ "bloomery-command-paths",
  "bloomery-glob",
  "bloomery-model",
  "bloomery-workspace",

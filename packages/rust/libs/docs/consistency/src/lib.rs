@@ -1,4 +1,3 @@
-mod cli_catalog;
 mod coverage;
 mod excerpts;
 mod glob;

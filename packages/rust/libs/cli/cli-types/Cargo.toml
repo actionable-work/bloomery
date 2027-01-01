@@ -1,4 +1,5 @@
 [dependencies]
+bloomery-command-paths = { workspace = true }
 
 [package]
 edition = "2024"

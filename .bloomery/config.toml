@@ -139,6 +139,11 @@ from = ["bloomery-config", "bloomery-summary", "bloomery-summary-model"]
 message = "Configuration upgrades and reviewed summaries must remain independent of check execution."
 to = ["bloomery-check-*", "bloomery-cli-output", "bloomery-nix"]
 
+[[checks.layers.deny]]
+from = ["bloomery-command-paths", "bloomery-docs-consistency"]
+message = "Documentation checks consume command paths independently of argument payloads."
+to = ["bloomery-cli-app", "bloomery-cli-parser", "bloomery-cli-types"]
+
 [checks.licenses]
 allow = [
   "Apache-2.0",
@@ -400,6 +405,9 @@ features = [
   "CLI/CHECK",
   "PARSER/WORKSPACE",
 ] # Feature identifiers owned by this crate.
+
+[checks.specifications.crates."packages/rust/libs/shared/command-paths/Cargo.toml"]
+features = ["CLI/INTERFACE"] # Feature identifiers owned by this crate.
 
 [checks.specifications.crates."packages/rust/libs/shared/diagnostics/Cargo.toml"]
 features = ["CLI/INTERFACE"] # Feature identifiers owned by this crate.
