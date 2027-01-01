@@ -258,3 +258,10 @@ title = "Reuse Rust facts across coordinated policy runs"
 manual = false
 design = "design/execution.md#scheduler"
 ears = { type = "event", trigger = "a coordinated run repeats the same Rust policy scans", system = "bloomery check", action = "reuse valid file projections while discovering the current Cargo targets independently for each run" }
+
+[[requirements]]
+id = "CLI-CHECK-RUN-026"
+title = "Share one lockfile snapshot among graph policies"
+manual = false
+design = "design/execution.md#scheduler"
+ears = { type = "event", trigger = "selected graph policies need the workspace lock", system = "bloomery check", action = "read and decode it once on demand and share the result or failure among those tasks for this run only" }

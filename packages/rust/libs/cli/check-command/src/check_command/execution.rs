@@ -1047,7 +1047,8 @@ fn static_tasks<'a>(
             )
         }));
     }
-    for (id, run) in policies.graph.tasks(root) {
+    let lock = bloomery_check_graph::WorkspaceLock::new(root);
+    for (id, run) in policies.graph.tasks_with_lock(lock.clone()) {
         tasks.push(policy_task(id, run));
     }
     if selected.contains("static:structure") {
@@ -1072,7 +1073,73 @@ fn static_tasks<'a>(
     if !selected.contains("static:traceability") {
         *owner = RustWorkers::default();
     }
+    if !prepared.selection.partial && prepared.jobs > 1 {
+        tasks.push((
+            LOCK_REVIEW.into(),
+            Box::new(move |_| {
+                prepared
+                    .lock_review
+                    .get_or_init(|| LockReview::prepare_with_lock(&lock));
+                InitialTask {
+                    result: InitialTaskResult::LockReview,
+                }
+            }),
+        ));
+    }
     tasks
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-DECISION-026"))]
+fn foreground_lock_review_supplies_the_graph_snapshot() {
+    use super::test_support::{FakeNix, fixture_without_specs, request};
+    use std::fs;
+    let (root, cache) = fixture_without_specs(
+        true,
+        "specs.enable = false\nchecks.enable = false\nchecks.blastRadius.enable = true\n",
+    );
+    let backend = FakeNix {
+        names: vec![TREEFMT_CHECK_ATTRIBUTE.into()],
+        ..Default::default()
+    };
+    let context = CheckContext {
+        analysis_runtime: None,
+        root: &root,
+        json_mode: true,
+        color: bloomery_cli_output::ColorMode::Auto,
+        no_write: true,
+        backend: &backend,
+        interrupt: InterruptFlag::new(),
+        cache_base: Some(&cache),
+        terminal: Default::default(),
+    };
+    fs::write(
+        root.join("Cargo.toml"),
+        "[package]\nname='graph'\nversion='1.0.0'\n",
+    )
+    .unwrap();
+    let mut args = request();
+    args.jobs = Some(2);
+    let prepared = prepare_check_run(&args, &context).unwrap();
+    let mut tasks: std::collections::BTreeMap<_, _> =
+        static_tasks(&root, &prepared, true).into_iter().collect();
+    let lock = root.join("bloomery.lock");
+    fs::write(&lock, "version=7\ncargo-lock-hash='x'\n").unwrap();
+    fs::write(root.join("Cargo.lock"), "package=[]\n").unwrap();
+    let mut run = |id: &str| {
+        let task = tasks
+            .remove(id)
+            .unwrap_or_else(|| panic!("missing task {id}"));
+        task(CancellationToken::new(context.interrupt.clone())).result
+    };
+    assert!(matches!(run(LOCK_REVIEW), InitialTaskResult::LockReview));
+    assert!(prepared.lock_review.get().unwrap().is_some());
+    fs::remove_file(lock).unwrap();
+    let InitialTaskResult::Policy(Err(errors)) = run("static:blast-radius") else {
+        panic!("expected missing baseline");
+    };
+    fs::remove_dir_all(&root).unwrap();
+    assert_eq!(errors[0].code, "BlastRadiusBaselineMissing");
 }
 
 #[test]
@@ -1707,19 +1774,6 @@ fn execute_initial_schedule(
     let selected = &prepared.selected;
     let fail_fast = args.fail_fast;
     let mut tasks = static_tasks(root, prepared, no_write);
-    if !prepared.selection.partial && prepared.jobs > 1 {
-        tasks.push((
-            LOCK_REVIEW.into(),
-            Box::new(move |_| {
-                prepared
-                    .lock_review
-                    .get_or_init(|| LockReview::prepare(root));
-                InitialTask {
-                    result: InitialTaskResult::LockReview,
-                }
-            }),
-        ));
-    }
     let tracker = WorkerTracker::default();
     add_nix_tasks(
         &mut tasks,

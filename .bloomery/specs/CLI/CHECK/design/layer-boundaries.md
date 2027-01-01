@@ -15,5 +15,9 @@ name or glob lists. Optional `kinds` defaults to `["normal", "build"]`
 (excluding `dev`). Optional `transitive` defaults to `true`. Optional
 `message` attaches actionable guidance to violations.
 
+Search once per source crate and rule. Share the first shortest paths across
+all target matches and report them in source and target name order.
+Compare literal names directly and expand patterns only for wildcards.
+
 Every matching forbidden dependency reports `LayerBoundaryViolation` with the
 exact dependency path.
