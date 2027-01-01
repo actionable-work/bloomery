@@ -7,7 +7,9 @@ bloomery-check-storage = { workspace = true }
 bloomery-check-support = { workspace = true }
 bloomery-cli-output = { workspace = true }
 bloomery-cli-types = { workspace = true }
-bloomery-model = { workspace = true }
+bloomery-config-model = { workspace = true }
+bloomery-policy-model = { workspace = true }
+bloomery-test-model = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
 

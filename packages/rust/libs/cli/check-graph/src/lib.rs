@@ -6,10 +6,10 @@ pub mod layers;
 use bloomery_glob::matches as glob_matches;
 pub use bloomery_lockfile::WorkspaceLock;
 use bloomery_lockfile::{BloomeryDependencyEdge, ResolvedLock, SharedLock};
-use bloomery_model::Diagnostic;
-use bloomery_model::blast_radius::BlastRadiusConfig;
-use bloomery_model::build_script_inputs::BuildScriptInputsConfig;
-use bloomery_model::layers::LayersConfig;
+use bloomery_policy_model::Diagnostic;
+use bloomery_policy_model::blast_radius::BlastRadiusConfig;
+use bloomery_policy_model::build_script_inputs::BuildScriptInputsConfig;
+use bloomery_policy_model::layers::LayersConfig;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs;
 use std::path::Path;
@@ -526,7 +526,7 @@ mod tests {
             blast_radius: Some(BlastRadiusConfig::default()),
             layers: Some(LayersConfig {
                 enabled: true,
-                deny: vec![bloomery_model::layers::LayerRule {
+                deny: vec![bloomery_policy_model::layers::LayerRule {
                     from: vec!["a".into()],
                     to: vec!["b".into()],
                     kinds: vec!["normal".into()],

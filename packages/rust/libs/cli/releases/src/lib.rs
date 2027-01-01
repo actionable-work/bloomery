@@ -2,7 +2,7 @@
 mod registry;
 mod yank;
 use bloomery_lockfile::BloomeryLock;
-use bloomery_model::catalog::effective_value;
+use bloomery_schema::catalog::effective_value;
 use bloomery_semver::Version;
 pub use registry::{CratesIo, Lookup, Registry, Release, set_cli_version};
 use serde::{Deserialize, Serialize};

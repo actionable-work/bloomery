@@ -1,6 +1,6 @@
 [dependencies]
 bloomery-lockfile = { workspace = true }
-bloomery-model = { workspace = true }
+bloomery-schema = { workspace = true }
 bloomery-semver = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

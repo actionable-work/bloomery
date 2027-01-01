@@ -95,12 +95,16 @@ enable = true # Enable declarative layer-boundary dependency checks.
 
 [[checks.layers.deny]]
 from = [
+  "bloomery-config-model",
   "bloomery-diagnostics",
   "bloomery-glob",
   "bloomery-lockfile",
   "bloomery-model",
+  "bloomery-policy-model",
   "bloomery-schema",
   "bloomery-semver",
+  "bloomery-spec-model",
+  "bloomery-test-model",
 ]
 message = "Foundation crates must not depend on CLI or check crates."
 to = ["bloomery-check-*", "bloomery-cli-*"]
@@ -180,6 +184,21 @@ to = [
   "bloomery-check-support",
   "bloomery-nix",
 ]
+
+[[checks.layers.deny]]
+from = ["bloomery-spec-model", "bloomery-test-model", "bloomery-test-syntax"]
+message = "Requirement records and syntax facts must stay independent of workspace configuration."
+to = [
+  "bloomery-config-model",
+  "bloomery-model",
+  "bloomery-policy-model",
+  "bloomery-schema",
+]
+
+[[checks.layers.deny]]
+from = ["bloomery-config-model", "bloomery-policy-model"]
+message = "Configuration loading must not pull in resolved specification records or test facts."
+to = ["bloomery-model", "bloomery-spec-model", "bloomery-test-model"]
 
 [checks.licenses]
 allow = [
@@ -464,6 +483,9 @@ features = [
 [checks.specifications.crates."packages/rust/libs/shared/command-paths/Cargo.toml"]
 features = ["CLI/INTERFACE"] # Feature identifiers owned by this crate.
 
+[checks.specifications.crates."packages/rust/libs/shared/config-model/Cargo.toml"]
+features = ["PARSER/CONFIGURATION"] # Feature identifiers owned by this crate.
+
 [checks.specifications.crates."packages/rust/libs/shared/diagnostics/Cargo.toml"]
 features = ["CLI/INTERFACE"] # Feature identifiers owned by this crate.
 
@@ -485,6 +507,9 @@ features = [
 [checks.specifications.crates."packages/rust/libs/shared/nix-cutoff/Cargo.toml"]
 features = ["CLI/CHECK"] # Feature identifiers owned by this crate.
 
+[checks.specifications.crates."packages/rust/libs/shared/policy-model/Cargo.toml"]
+features = ["PARSER/CONFIGURATION"] # Feature identifiers owned by this crate.
+
 [checks.specifications.crates."packages/rust/libs/shared/scanning/Cargo.toml"]
 features = ["PARSER/SCANNING"] # Feature identifiers owned by this crate.
 
@@ -500,6 +525,9 @@ features = ["CLI/SYNC", "NIXLIB/GRAPH"]
 [checks.specifications.crates."packages/rust/libs/shared/source-model/Cargo.toml"]
 features = ["CLI/CHECK"] # Feature identifiers owned by this crate.
 
+[checks.specifications.crates."packages/rust/libs/shared/spec-model/Cargo.toml"]
+features = ["PARSER/REQUIREMENTS"] # Feature identifiers owned by this crate.
+
 [checks.specifications.crates."packages/rust/libs/shared/summary-model/Cargo.toml"]
 features = ["CLI/CHECK"] # Feature identifiers owned by this crate.
 
@@ -512,6 +540,9 @@ features = ["CLI/INTERFACE"] # Feature identifiers owned by this crate.
 [checks.specifications.crates."packages/rust/libs/shared/test-macros/Cargo.toml"]
 exclude = true                                                                 # Exclude this crate from ownership gates with a reason.
 reason = "Test attribute support; this crate provides no production behavior." # Reason for this specification policy exception or ownership.
+
+[checks.specifications.crates."packages/rust/libs/shared/test-model/Cargo.toml"]
+features = ["PARSER/SCANNING"] # Feature identifiers owned by this crate.
 
 [checks.specifications.crates."packages/rust/libs/shared/test-syntax/Cargo.toml"]
 features = ["CLI/CHECK", "PARSER/SCANNING"]

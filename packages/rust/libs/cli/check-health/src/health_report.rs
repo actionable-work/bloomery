@@ -3,7 +3,8 @@ use bloomery_check::{
     AnalysisSession, HealthSourceCrate, IndexedHealthCrateMetrics, analyze_indexed_health,
 };
 use bloomery_check_support::model::{FailureDraft, FailureLocation};
-use bloomery_model::{Diagnostic, health::HealthConfig};
+use bloomery_config_model::Diagnostic;
+use bloomery_policy_model::health::HealthConfig;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -45,7 +46,8 @@ impl HealthPolicyError {
 
 /// Load the workspace health configuration and its raw source-selection policy.
 pub fn load_health_policy(root: &Path) -> Result<HealthPolicy, HealthPolicyError> {
-    let loaded = bloomery_model::config::load_with_raw(root).map_err(HealthPolicyError::Config)?;
+    let loaded =
+        bloomery_config_model::config::load_with_raw(root).map_err(HealthPolicyError::Config)?;
     let config = HealthConfig::from_raw(loaded.raw.as_ref()).map_err(HealthPolicyError::Config)?;
     let raw = loaded
         .raw

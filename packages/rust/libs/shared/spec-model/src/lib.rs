@@ -1,5 +1,4 @@
-use crate::config::Config;
-use crate::diagnostics::SourceLocation;
+//! Requirement records and canonical EARS statements.
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -168,52 +167,65 @@ pub struct Area {
     pub features: Vec<Feature>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Evidence {
-    pub id: String,
-    pub location: SourceLocation,
-    pub scanner: &'static str,
-}
+#[cfg(test)]
+mod tests {
+    use super::EarsStatement;
 
-/// A statically discovered test declaration with the requirement references it
-/// carries. An empty `references` vector marks an untied graduation candidate.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TestSite {
-    pub scanner: &'static str,
-    pub name: Option<String>,
-    pub location: SourceLocation,
-    pub references: Vec<String>,
-}
-
-#[derive(Debug, Clone)]
-pub struct Context {
-    pub root: PathBuf,
-    pub config: Config,
-    /// Specification enablement resolved against the analyzed tree.
-    pub specs_enabled: bool,
-    pub areas: Vec<Area>,
-}
-
-/// Guidance shown when a command needs specification management but it is off.
-pub const SPEC_MANAGEMENT_DISABLED_MESSAGE: &str =
-    "specification management is disabled; set specs.enable = true or add .bloomery/specs";
-
-impl Context {
-    /// Whether specification management is active for this workspace.
-    pub fn spec_management_enabled(&self) -> bool {
-        self.specs_enabled
-    }
-
-    pub fn requirements(&self) -> impl Iterator<Item = (&Area, &Feature, &Requirement)> {
-        self.areas.iter().flat_map(|area| {
-            area.features.iter().flat_map(move |feature| {
-                feature.groups.iter().flat_map(move |group| {
-                    group
-                        .requirements
-                        .iter()
-                        .map(move |requirement| (area, feature, requirement))
-                })
-            })
-        })
+    #[test]
+    #[cfg_attr(any(), bloomery("PARSER-REQUIREMENTS-FORMAT-005"))]
+    fn renders_all_ears_forms() {
+        let cases = [
+            (
+                EarsStatement::Ubiquitous {
+                    system: "system".into(),
+                    action: "act".into(),
+                },
+                "The system shall act.",
+            ),
+            (
+                EarsStatement::Event {
+                    trigger: "event".into(),
+                    system: "system".into(),
+                    action: "act".into(),
+                },
+                "When event, the system shall act.",
+            ),
+            (
+                EarsStatement::State {
+                    state: "state".into(),
+                    system: "system".into(),
+                    action: "act".into(),
+                },
+                "While state, the system shall act.",
+            ),
+            (
+                EarsStatement::UnwantedBehavior {
+                    trigger: "failure".into(),
+                    system: "system".into(),
+                    action: "recover".into(),
+                },
+                "If failure, then the system shall recover.",
+            ),
+            (
+                EarsStatement::Optional {
+                    feature: "feature".into(),
+                    system: "system".into(),
+                    action: "act".into(),
+                },
+                "Where feature, the system shall act.",
+            ),
+            (
+                EarsStatement::Complex {
+                    state: "state".into(),
+                    trigger: "event".into(),
+                    system: "system".into(),
+                    action: "act".into(),
+                },
+                "While state, when event, the system shall act.",
+            ),
+        ];
+        for (ears, expected) in cases {
+            assert_eq!(ears.to_statement(), expected);
+        }
     }
 }

@@ -6,8 +6,8 @@ use bloomery_summary::legacy_summary;
 pub use error::{ConfigError, ConfigErrorKind};
 
 use bloomery_cli_types::ConfigOperation;
-use bloomery_model::catalog::{self, KeySpec};
-use bloomery_model::config::parse_contents;
+use bloomery_config_model::catalog::{self, KeySpec};
+use bloomery_config_model::config::parse_contents;
 use serde::Serialize;
 use std::fs;
 use std::path::Path;
@@ -1238,8 +1238,8 @@ mod tests {
             },
         )
         .expect("restore default");
-        let policy = bloomery_model::specifications::from_config(
-            &bloomery_model::config::load(&root).unwrap(),
+        let policy = bloomery_config_model::specifications::from_config(
+            &bloomery_config_model::config::load(&root).unwrap(),
         )
         .unwrap();
         assert_eq!(policy.max_requirements_per_test, 5);
@@ -1286,7 +1286,7 @@ mod tests {
         )
         .expect("upgrade");
         // The upgraded candidate must itself be a valid configuration.
-        let parsed = bloomery_model::config::load(&root).expect("upgraded config validates");
+        let parsed = bloomery_config_model::config::load(&root).expect("upgraded config validates");
         assert_eq!(parsed.specs.dir, "specs");
         let _ = fs::remove_dir_all(root);
     }
@@ -1471,7 +1471,7 @@ mod tests {
         );
         assert_eq!(dev["codegenUnits"].as_integer(), Some(4));
         assert_eq!(dev["debuginfo"].as_integer(), Some(2));
-        bloomery_model::config::load(&root).expect("migrated config validates");
+        bloomery_config_model::config::load(&root).expect("migrated config validates");
         let _ = fs::remove_dir_all(root);
     }
 

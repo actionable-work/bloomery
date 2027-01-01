@@ -1,5 +1,5 @@
 use crate::catalog::{effective_value, raw_at};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use toml::Value;
 
@@ -122,69 +122,6 @@ impl DurationPolicy {
             cap: number("maxExceptionsPerCrate"),
             exceptions: SlowTests::from_raw(raw).exceptions,
         })
-    }
-}
-#[derive(Clone)]
-pub struct TimedTest {
-    pub name: String,
-    pub location: crate::SourceLocation,
-    pub exempt: bool,
-}
-
-#[derive(Default)]
-pub struct DurationSources {
-    pub reasons: BTreeMap<String, BTreeSet<crate::SourceLocation>>,
-    tests: BTreeMap<(String, String, String, bool), TimedTest>,
-}
-
-impl DurationSources {
-    pub fn count(&self, package: &str) -> usize {
-        self.reasons.get(package).map_or(0, BTreeSet::len)
-    }
-
-    pub fn get(
-        &self,
-        package: &str,
-        binary: &str,
-        name: &str,
-        integration: bool,
-    ) -> Option<&TimedTest> {
-        self.tests
-            .get(&(package.into(), binary.into(), name.into(), integration))
-    }
-
-    pub fn add(
-        &mut self,
-        package: &str,
-        target: &str,
-        integration: bool,
-        tests: Vec<TimedTest>,
-        exceptions: &BTreeSet<PathBuf>,
-    ) {
-        let binary = if integration {
-            target.to_owned()
-        } else {
-            target.replace('-', "_")
-        };
-        let reasons = self.reasons.entry(package.into()).or_default();
-        for mut test in tests {
-            let location = &test.location;
-            if exceptions.contains(&location.path) {
-                reasons.insert(location.clone());
-                test.exempt = true;
-            } else if test.exempt {
-                reasons.insert(location.clone());
-            }
-            self.tests.insert(
-                (
-                    package.into(),
-                    binary.clone(),
-                    test.name.clone(),
-                    integration,
-                ),
-                test,
-            );
-        }
     }
 }
 

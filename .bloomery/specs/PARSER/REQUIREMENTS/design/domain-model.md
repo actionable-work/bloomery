@@ -49,3 +49,10 @@ requirement identity.
 
 All IDs and paths retain their original spelling. Natural numeric ordering is a
 presentation concern and must not mutate stored identifiers.
+
+## Independent records
+
+Requirement records and canonical EARS rendering live in `bloomery-spec-model`.
+`bloomery-test-model` describes evidence, test sites and timed tests.
+These records are independent of the configuration loader and check policies.
+The workspace context joins configuration with the resolved requirement tree.

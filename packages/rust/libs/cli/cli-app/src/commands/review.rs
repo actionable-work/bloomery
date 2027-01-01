@@ -55,7 +55,7 @@ fn report_review_diagnostics(
     root: &Path,
     json_mode: bool,
     color: output::ColorMode,
-    diagnostics: &[bloomery_model::Diagnostic],
+    diagnostics: &[bloomery_config_model::Diagnostic],
     stdout: &mut impl Write,
     stderr: &mut impl Write,
 ) -> ExitCode {

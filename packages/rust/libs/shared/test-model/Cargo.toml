@@ -1,0 +1,8 @@
+[dependencies]
+bloomery-diagnostics = { workspace = true }
+
+[package]
+edition = "2024"
+license.workspace = true
+name = "bloomery-test-model"
+version = "0.1.0"

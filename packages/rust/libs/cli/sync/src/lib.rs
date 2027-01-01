@@ -17,8 +17,8 @@ pub use selection::{
     parse_update_list,
 };
 
+use bloomery_config_model::config::{LoadedConfig, load_with_raw};
 use bloomery_lockfile::{PublicationOutcome, publish_candidate, serialize_candidate};
-use bloomery_model::config::{LoadedConfig, load_with_raw};
 use recommendations::{missing_recommendations, recommendation_key};
 use serde::Serialize;
 use std::ffi::{OsStr, OsString};
@@ -499,7 +499,7 @@ fn preflight(
     Ok((plan, loaded_config, flakes))
 }
 
-fn format_diagnostic(root: &Path, diagnostic: &bloomery_model::Diagnostic) -> String {
+fn format_diagnostic(root: &Path, diagnostic: &bloomery_config_model::Diagnostic) -> String {
     let mut message = diagnostic.to_string();
     if let Some(location) = &diagnostic.location {
         let path = location.path.strip_prefix(root).unwrap_or(&location.path);

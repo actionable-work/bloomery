@@ -90,6 +90,9 @@ rdeps = 24
 [crates."bloomery-config"]
 rdeps = 2
 
+[crates."bloomery-config-model"]
+rdeps = 22
+
 [crates."bloomery-content"]
 rdeps = 3
 
@@ -115,7 +118,7 @@ rdeps = 13
 rdeps = 0
 
 [crates."bloomery-diagnostics"]
-rdeps = 30
+rdeps = 33
 
 [crates."bloomery-disk"]
 rdeps = 2
@@ -145,7 +148,7 @@ rdeps = 2
 rdeps = 13
 
 [crates."bloomery-model"]
-rdeps = 24
+rdeps = 13
 
 [crates."bloomery-nix"]
 rdeps = 13
@@ -159,6 +162,9 @@ rdeps = 10
 [crates."bloomery-nix-progress"]
 rdeps = 10
 
+[crates."bloomery-policy-model"]
+rdeps = 24
+
 [crates."bloomery-releases"]
 rdeps = 4
 
@@ -169,7 +175,7 @@ rdeps = 2
 rdeps = 8
 
 [crates."bloomery-schema"]
-rdeps = 25
+rdeps = 26
 
 [crates."bloomery-semver"]
 rdeps = 6
@@ -179,6 +185,9 @@ rdeps = 14
 
 [crates."bloomery-spec"]
 rdeps = 2
+
+[crates."bloomery-spec-model"]
+rdeps = 14
 
 [crates."bloomery-summary"]
 rdeps = 11
@@ -194,6 +203,9 @@ rdeps = 15
 
 [crates."bloomery-test-macros"]
 rdeps = 0
+
+[crates."bloomery-test-model"]
+rdeps = 15
 
 [crates."bloomery-test-runner"]
 rdeps = 0

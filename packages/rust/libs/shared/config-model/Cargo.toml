@@ -1,0 +1,11 @@
+[dependencies]
+bloomery-policy-model = { workspace = true }
+bloomery-schema = { workspace = true }
+serde = { workspace = true }
+toml = { workspace = true }
+
+[package]
+edition = "2024"
+license.workspace = true
+name = "bloomery-config-model"
+version = "0.1.0"

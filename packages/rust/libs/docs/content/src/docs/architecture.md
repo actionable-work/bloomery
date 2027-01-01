@@ -212,8 +212,8 @@ The Bloomery repository is itself a Rust workspace, a reusable Nix library, and 
 | `CLI/CONFIG` | `packages/rust/libs/cli/config` |
 | `CLI/DAEMON` | `packages/rust/libs/cli/daemon`, `daemon-client`, `daemon-config`, `daemon-status` |
 | `CLI/SYNC` | `packages/rust/libs/cli/sync` |
-| `PARSER/CONFIGURATION` | `packages/rust/libs/shared/model` configuration loading and `packages/rust/libs/shared/schema` catalog and policy types |
-| `PARSER/REQUIREMENTS` | `packages/rust/libs/shared/model` requirement records and identifiers |
+| `PARSER/CONFIGURATION` | `packages/rust/libs/shared/config-model` configuration loading, `packages/rust/libs/shared/policy-model` check policies and `packages/rust/libs/shared/schema` catalog and policy types |
+| `PARSER/REQUIREMENTS` | `packages/rust/libs/shared/spec-model` requirement records and `packages/rust/libs/shared/model` workspace context |
 | `PARSER/SCANNING` | `packages/rust/libs/shared/scanning` |
 | `PARSER/WORKSPACE` | `packages/rust/libs/shared/workspace`, `glob` |
 | `NIX/SOURCES` | `lib/workspace/sources.nix` and the builder filesets |

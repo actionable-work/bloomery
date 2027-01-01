@@ -28,7 +28,7 @@ manages specifications. Other projects depend on it.
   breaking change a migration path or an actionable error.
 - Renaming, moving, or changing the meaning or representation of an existing
   `.bloomery/config.toml` key requires a config format version bump
-  (`CURRENT_CONFIG_VERSION` in `packages/rust/libs/shared/model/src/config.rs`
+  (`CURRENT_CONFIG_VERSION` in `packages/rust/libs/shared/config-model/src/config.rs`
   and `currentConfigVersion` in `lib/build-config.nix`), a migration step in
   `packages/rust/libs/cli/config/src/upgrade.rs`, and updated version specs.
   Update every `version =` in templates, fixtures, docs, and test strings.

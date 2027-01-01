@@ -1,6 +1,6 @@
 use crate::glob;
 use crate::manifest::{MANIFEST_RELATIVE_PATH, Manifest};
-use bloomery_model::Diagnostic;
+use bloomery_config_model::Diagnostic;
 use std::collections::BTreeSet;
 use std::path::Path;
 

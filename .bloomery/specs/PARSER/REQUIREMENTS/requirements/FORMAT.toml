@@ -39,3 +39,10 @@ title = "Grouped schema versions are enforced"
 manual = false
 design = "design/format.md#source-schema-version"
 ears = { type = "ubiquitous", system = "requirement loading", action = "accept implicit or explicit grouped schema version 1 and reject unsupported, malformed or misplaced source version declarations with identical located diagnostics across tree adapters" }
+
+[[requirements]]
+id = "PARSER-REQUIREMENTS-FORMAT-005"
+title = "Canonical EARS rendering"
+manual = false
+design = "design/domain-model.md#independent-records"
+ears = { type = "ubiquitous", system = "the requirement model", action = "render each of the six EARS forms as a canonical statement without loading workspace configuration" }

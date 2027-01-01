@@ -1,7 +1,7 @@
 //! Extract test names relative to one file. A target adds its module prefix.
 use crate::stored::Timing;
 use crate::{AnalysisPlan, AnalysisSession, analysis::ParsedRustFile, module_tree::prepare_facts};
-use bloomery_model::slow_tests::TimedTest;
+use bloomery_test_model::TimedTest;
 use std::{
     collections::BTreeSet,
     path::{Path, PathBuf},

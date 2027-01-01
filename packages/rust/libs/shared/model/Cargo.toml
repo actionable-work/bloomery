@@ -1,9 +1,9 @@
 [dependencies]
+bloomery-config-model = { workspace = true }
+bloomery-policy-model = { workspace = true }
 bloomery-schema = { workspace = true }
-serde = { workspace = true }
-toml = { workspace = true }
-
-[dev-dependencies]
+bloomery-spec-model = { workspace = true }
+bloomery-test-model = { workspace = true }
 
 [package]
 edition = "2024"

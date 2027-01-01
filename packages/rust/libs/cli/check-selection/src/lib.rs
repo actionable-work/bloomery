@@ -876,7 +876,7 @@ pub mod push {
     use crate::client::ClientOutcome;
     use bloomery_check_catalog::catalog::NixBackend;
     use bloomery_check_support::{client::PushBudget, interrupt::CancellationToken, model::Notice};
-    use bloomery_model::config::{self, CacheConfig, CachePaths};
+    use bloomery_config_model::config::{self, CacheConfig, CachePaths};
     use std::path::Path;
     use std::process::Command;
     use std::time::Duration;
@@ -1107,7 +1107,7 @@ pub mod push {
     mod tests {
         use super::*;
 
-        fn parse(body: &str) -> Result<CacheConfig, bloomery_model::Diagnostic> {
+        fn parse(body: &str) -> Result<CacheConfig, bloomery_config_model::Diagnostic> {
             config::parse_contents(
                 &format!("version = 4\n[cache]\n{body}"),
                 Path::new("config.toml"),

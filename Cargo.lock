@@ -240,8 +240,8 @@ name = "bloomery-check-catalog"
 version = "0.1.0"
 dependencies = [
  "bloomery-check-support",
+ "bloomery-config-model",
  "bloomery-daemon-client",
- "bloomery-model",
  "bloomery-nix",
  "bloomery-nix-cutoff",
  "bloomery-nix-evaluation",
@@ -298,7 +298,7 @@ dependencies = [
  "bloomery-check-storage",
  "bloomery-check-support",
  "bloomery-cli-types",
- "bloomery-model",
+ "bloomery-policy-model",
  "serde_json",
  "sha2 0.10.9",
 ]
@@ -313,7 +313,7 @@ version = "0.1.0"
 dependencies = [
  "bloomery-glob",
  "bloomery-lockfile",
- "bloomery-model",
+ "bloomery-policy-model",
  "toml",
 ]
 
@@ -329,7 +329,9 @@ dependencies = [
  "bloomery-check-support",
  "bloomery-cli-output",
  "bloomery-cli-types",
- "bloomery-model",
+ "bloomery-config-model",
+ "bloomery-policy-model",
+ "bloomery-test-model",
  "serde_json",
  "sha2 0.10.9",
 ]
@@ -408,9 +410,10 @@ dependencies = [
  "bloomery-check-storage",
  "bloomery-check-support",
  "bloomery-cli-types",
+ "bloomery-config-model",
  "bloomery-glob",
  "bloomery-lockfile",
- "bloomery-model",
+ "bloomery-policy-model",
  "serde_json",
  "toml",
  "tracing",
@@ -460,11 +463,11 @@ dependencies = [
  "bloomery-cli-parser",
  "bloomery-cli-types",
  "bloomery-config",
+ "bloomery-config-model",
  "bloomery-daemon",
  "bloomery-daemon-status",
  "bloomery-disk",
  "bloomery-init",
- "bloomery-model",
  "bloomery-review",
  "bloomery-spec",
  "bloomery-sync",
@@ -508,13 +511,23 @@ name = "bloomery-config"
 version = "0.1.0"
 dependencies = [
  "bloomery-cli-types",
+ "bloomery-config-model",
  "bloomery-lockfile",
- "bloomery-model",
  "bloomery-summary",
  "serde",
  "serde_json",
  "toml",
  "toml_edit",
+]
+
+[[package]]
+name = "bloomery-config-model"
+version = "0.1.0"
+dependencies = [
+ "bloomery-policy-model",
+ "bloomery-schema",
+ "serde",
+ "toml",
 ]
 
 [[package]]
@@ -607,8 +620,8 @@ dependencies = [
 name = "bloomery-docs-check"
 version = "0.1.0"
 dependencies = [
+ "bloomery-diagnostics",
  "bloomery-docs-consistency",
- "bloomery-model",
 ]
 
 [[package]]
@@ -616,8 +629,8 @@ name = "bloomery-docs-consistency"
 version = "0.1.0"
 dependencies = [
  "bloomery-command-paths",
+ "bloomery-config-model",
  "bloomery-glob",
- "bloomery-model",
  "bloomery-workspace",
  "serde",
  "toml",
@@ -663,9 +676,11 @@ dependencies = [
 name = "bloomery-model"
 version = "0.1.0"
 dependencies = [
+ "bloomery-config-model",
+ "bloomery-policy-model",
  "bloomery-schema",
- "serde",
- "toml",
+ "bloomery-spec-model",
+ "bloomery-test-model",
 ]
 
 [[package]]
@@ -702,11 +717,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "bloomery-policy-model"
+version = "0.1.0"
+dependencies = [
+ "bloomery-schema",
+ "toml",
+]
+
+[[package]]
 name = "bloomery-releases"
 version = "0.1.0"
 dependencies = [
  "bloomery-lockfile",
- "bloomery-model",
+ "bloomery-schema",
  "bloomery-semver",
  "serde",
  "serde_json",
@@ -772,6 +795,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bloomery-spec-model"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "toml",
+]
+
+[[package]]
 name = "bloomery-summary"
 version = "0.1.0"
 dependencies = [
@@ -789,8 +820,8 @@ name = "bloomery-sync"
 version = "0.1.0"
 dependencies = [
  "bloomery-cli-types",
+ "bloomery-config-model",
  "bloomery-lockfile",
- "bloomery-model",
  "bloomery-releases",
  "serde",
  "serde_json",
@@ -807,6 +838,13 @@ name = "bloomery-test-macros"
 version = "0.1.0"
 
 [[package]]
+name = "bloomery-test-model"
+version = "0.1.0"
+dependencies = [
+ "bloomery-diagnostics",
+]
+
+[[package]]
 name = "bloomery-test-runner"
 version = "0.1.0"
 dependencies = [
@@ -818,7 +856,8 @@ name = "bloomery-test-syntax"
 version = "0.1.0"
 dependencies = [
  "bloomery-analysis-cache",
- "bloomery-model",
+ "bloomery-diagnostics",
+ "bloomery-test-model",
  "oxc_allocator",
  "oxc_ast",
  "oxc_parser",
@@ -857,7 +896,7 @@ name = "bloomery-unused-deps"
 version = "0.1.0"
 dependencies = [
  "bloomery-cargo-metadata",
- "bloomery-model",
+ "bloomery-diagnostics",
  "bloomery-scanning",
  "proc-macro2",
  "serde",

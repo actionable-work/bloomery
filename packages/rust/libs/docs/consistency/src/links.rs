@@ -1,5 +1,5 @@
 use crate::manifest::Manifest;
-use bloomery_model::Diagnostic;
+use bloomery_config_model::Diagnostic;
 use std::fs;
 use std::path::Path;
 

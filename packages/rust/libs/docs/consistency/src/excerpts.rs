@@ -1,5 +1,5 @@
 use crate::manifest::Manifest;
-use bloomery_model::Diagnostic;
+use bloomery_config_model::Diagnostic;
 use std::fs;
 use std::path::Path;
 
@@ -95,7 +95,7 @@ fn validate_config(path: &Path, fence: &Fence, diagnostics: &mut Vec<Diagnostic>
             continue;
         }
         let segments: Vec<&str> = leaf.iter().map(String::as_str).collect();
-        if bloomery_model::catalog::resolve(&segments).is_none() {
+        if bloomery_config_model::catalog::resolve(&segments).is_none() {
             diagnostics.push(
                 Diagnostic::new(
                     "UnknownConfigKeyInDocumentation",

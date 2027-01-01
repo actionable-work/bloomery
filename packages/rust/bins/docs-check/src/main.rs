@@ -1,5 +1,5 @@
+use bloomery_diagnostics::render_diagnostics;
 use bloomery_docs_consistency::check;
-use bloomery_model::render_diagnostics;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
