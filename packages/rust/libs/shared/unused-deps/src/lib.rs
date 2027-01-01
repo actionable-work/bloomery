@@ -104,7 +104,7 @@ fn check_package(inputs: &PackageInputs<'_>) -> Vec<Diagnostic> {
 }
 
 pub fn plan_references(plan: &mut AnalysisPlan) {
-    plan.modules(cfg_test::predicate_requires_test, references);
+    plan.cacheable_modules((), cfg_test::predicate_requires_test, references);
 }
 
 fn references(file: &ParsedRustFile) -> References {

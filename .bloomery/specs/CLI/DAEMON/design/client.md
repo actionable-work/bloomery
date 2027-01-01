@@ -66,6 +66,14 @@ The client acquires before the run crosses the machine boundary:
 One connection multiplexes these concurrent acquirers with per-connection
 request identifiers, as the protocol requires.
 
+## Rust analysis
+
+A registered client can share [derived Rust facts](../../PARSER/SCANNING/design/health-analysis.md#coordinated-checks)
+with other checks by the same user. Offer the client runtime directory
+only while connected at analysis setup. Keep cache locks, source and
+analysis payloads local to clients. A local or disconnected run retains
+command-scoped parsing.
+
 ## Grants and explicit parallelism
 
 A confirmation requests one slot. Hunts count distinct variants with built

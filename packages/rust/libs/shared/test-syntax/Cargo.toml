@@ -1,10 +1,12 @@
 [dependencies]
+bloomery-analysis-cache = { workspace = true }
 bloomery-model = { workspace = true }
 oxc_allocator = { workspace = true }
 oxc_ast = { workspace = true }
 oxc_parser = { workspace = true }
 oxc_span = { workspace = true }
 proc-macro2 = { workspace = true }
+serde = { features = ["rc"], workspace = true }
 syn = { workspace = true }
 
 [package]

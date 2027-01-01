@@ -59,6 +59,7 @@ pub fn prepare_modules<'a, T: Send + 'static>(
 
 // Scope is computed from the original cfg tokens. Candidate paths remain
 // relative until the consuming target supplies its own module directory.
+#[derive(serde::Serialize, serde::Deserialize)]
 struct ModuleFacts<T> {
     path: PathBuf,
     confined: bool,
@@ -98,6 +99,19 @@ impl AnalysisSession {
 }
 
 impl crate::AnalysisPlan {
+    pub fn cacheable_modules<
+        T: serde::Serialize + serde::de::DeserializeOwned + Send + Sync + 'static,
+    >(
+        &mut self,
+        policy: impl serde::Serialize,
+        confines: fn(&TokenStream) -> bool,
+        extract: impl Fn(&ParsedRustFile) -> T + Send + Sync + 'static,
+    ) {
+        self.cacheable(policy, move |owner, file| {
+            extract_modules(owner, file, confines, extract(file))
+        });
+    }
+
     pub fn modules<T: Send + Sync + 'static>(
         &mut self,
         confines: fn(&TokenStream) -> bool,

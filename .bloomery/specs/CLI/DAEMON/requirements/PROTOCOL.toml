@@ -91,7 +91,7 @@ design = "design/protocol.md#messages"
 [requirements.ears]
 type = "ubiquitous"
 system = "the daemon protocol"
-action = "carry lease counters, identities, priorities, grants, and estimates only, and never carry build inputs, store paths, derivation content, or code"
+action = "carry lease counters, identities, priorities, grants, estimates and scheduling hints only, and never carry build inputs, store paths, derivation content, or code"
 
 [[requirements]]
 id = "CLI-DAEMON-PROTOCOL-009"

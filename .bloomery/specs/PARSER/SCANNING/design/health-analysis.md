@@ -41,7 +41,7 @@ and compact derived facts. A file is read and parsed at most once, including
 when health and traceability start at different times or module discovery
 adds it later. Cache failures as well as successes. Provide synchronized
 per-file initialization without holding a scheduler slot while waiting for a
-different check task to start. Discard all cached state when the command ends.
+different check task to start. Discard command-local state when the command ends.
 
 Before scheduling static checks, select projections for the requested policies,
 including runs without health or traceability. Initialize one shared result
@@ -88,6 +88,23 @@ prevents publication of a complete score or baseline for the workspace.
 Unused projections perform no analysis; health alone never scans Playwright,
 Nix evidence, or specifications. No analysis launches Cargo, rustc, Clippy,
 test binaries, external analyzers, or network requests.
+
+## Coordinated checks
+
+A registered check can share per-file facts in a private runtime directory.
+Read each canonical file once per command. Bind entries to the workspace,
+executable, canonical source path and exact contents using SHA-256. Bind each
+projection to its type and extraction policy. Read only selected projections.
+Parse once for any misses and preserve other valid projections. Resolve target
+paths, module scope, evidence paths and aggregate policy outcomes in the
+current command. Keep syntax, complete source buffers and parse errors local.
+
+Use one owner-only cache per user under `XDG_RUNTIME_DIR`. Limit each of
+256 shards to 64 entries and 512 KiB rounded to 4 KiB pages. Evict oldest
+publications first. Skip sources outside the workspace, sources over 128 KiB and entries over 256 KiB.
+Hold the shard lock from lookup through publication and bound contention
+waits to 100 ms. Verify each checksum against the expected key and body.
+On a miss, unavailable cache, timeout or invalid record, continue locally.
 
 ## Metrics
 
@@ -136,8 +153,11 @@ projection used for CLI reports drops those token ranges at selection time.
 Use the same walker, callable positions, duplicate matching and scoring for
 both projections. Their reports must agree on all counts.
 
-Intern each token kind and spelling once; windows reference interned token
-sequences instead of copying tokens. For each eligible body, roll the
+For CLI scoring, intern each exact token in a file-local dictionary and
+store one 32-bit index per body token. Translate indices in place into a
+common vocabulary before comparing files. Release both vocabularies before
+matching. Let windows borrow the translated buffers and release candidate
+groups as soon as their fingerprint has been processed. For each eligible body, roll the
 window fingerprint forward by adding the incoming token and removing the
 outgoing one. Read each token at most twice for candidate selection. Sort
 fingerprints with their window locations and group repeated fingerprints by

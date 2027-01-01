@@ -124,3 +124,59 @@ title = "Release completed Rust projections"
 manual = false
 design = "design/health-analysis.md#shared-pass"
 ears = { type = "event", trigger = "a check finishes consuming a Rust projection", system = "the scanner", action = "release that projection and skip it for later files while preserving the other checks' facts" }
+
+[[requirements]]
+id = "PARSER-SCANNING-PARSING-017"
+title = "Reuse warm Rust facts"
+manual = false
+design = "design/health-analysis.md#coordinated-checks"
+ears = { type = "event", trigger = "every selected Rust projection matches a shared entry", system = "the scanner", action = "serve those projections without parsing the source again" }
+
+[[requirements]]
+id = "PARSER-SCANNING-PARSING-018"
+title = "Identify reusable files"
+manual = false
+design = "design/health-analysis.md#coordinated-checks"
+ears = { type = "event", trigger = "a coordinated command reads a Rust file", system = "the scanner", action = "bind reuse to the executable, workspace, canonical file path and current source bytes" }
+
+[[requirements]]
+id = "PARSER-SCANNING-PARSING-019"
+title = "Invalidate projections independently"
+manual = false
+design = "design/health-analysis.md#coordinated-checks"
+ears = { type = "event", trigger = "the requested projections or extraction policies change", system = "the scanner", action = "reuse matching projections and compute missing projections in one parse" }
+
+[[requirements]]
+id = "PARSER-SCANNING-PARSING-020"
+title = "Share concurrent misses"
+manual = false
+design = "design/health-analysis.md#coordinated-checks"
+ears = { type = "event", trigger = "two checks request the same cold file", system = "the scanner", action = "serialize lookup and publication within a bounded wait before falling back to local analysis" }
+
+[[requirements]]
+id = "PARSER-SCANNING-PARSING-021"
+title = "Reject damaged entries"
+manual = false
+design = "design/health-analysis.md#coordinated-checks"
+ears = { type = "event", trigger = "a shared entry is corrupt, oversized or belongs to a different key", system = "the scanner", action = "discard the entry and allow local extraction" }
+
+[[requirements]]
+id = "PARSER-SCANNING-PARSING-022"
+title = "Bound shared fact storage"
+manual = false
+design = "design/health-analysis.md#coordinated-checks"
+ears = { type = "event", trigger = "publishing a shared entry would exceed the file count or byte budget", system = "the scanner", action = "evict oldest entries until the publication fits both shard limits" }
+
+[[requirements]]
+id = "PARSER-SCANNING-PARSING-023"
+title = "Restrict runtime storage"
+manual = false
+design = "design/health-analysis.md#coordinated-checks"
+ears = { type = "event", trigger = "a runtime or cache directory is shared, symlinked or owned by another user", system = "the scanner", action = "disable sharing through that directory" }
+
+[[requirements]]
+id = "PARSER-SCANNING-PARSING-024"
+title = "Preserve live scanner outcomes"
+manual = false
+design = "design/health-analysis.md#coordinated-checks"
+ears = { type = "event", trigger = "a coordinated check reuses stored projections", system = "the scanner", action = "produce the same metrics, evidence, test locations and diagnostics as a fresh scan under the current policies" }

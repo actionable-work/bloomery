@@ -209,3 +209,17 @@ title = "Transfer callable token buffers"
 manual = false
 design = "design/health-analysis.md#shared-pass"
 ears = { type = "event", trigger = "one crate owns a measured Rust source", system = "the health scanner", action = "transfer its original callable token buffers into the crate metrics without cloning them" }
+
+[[requirements]]
+id = "PARSER-SCANNING-HEALTH-031"
+title = "Share lexical identity across cached files"
+manual = false
+design = "design/health-analysis.md#metrics"
+ears = { type = "event", trigger = "the CLI combines per-file callable metrics", system = "the health scanner", action = "translate file-local token indices to common identities preserving exact cross-file duplication counts" }
+
+[[requirements]]
+id = "PARSER-SCANNING-HEALTH-032"
+title = "Borrow indexed body tokens"
+manual = false
+design = "design/health-analysis.md#metrics"
+ears = { type = "event", trigger = "the CLI matches duplicate windows", system = "the health scanner", action = "borrow each callable's original four-byte token indices without allocating a second index vector" }

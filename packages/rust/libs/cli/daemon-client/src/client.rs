@@ -298,6 +298,21 @@ impl std::fmt::Debug for Admission {
 }
 
 impl Admission {
+    /// Enable local fact sharing only for a live, registered check.
+    /// The daemon receives no source, cache paths or analysis results.
+    pub fn analysis_runtime(&self) -> Option<(PathBuf, u32)> {
+        self.runtime_for(std::env::var_os("XDG_RUNTIME_DIR"))
+    }
+
+    fn runtime_for(&self, directory: Option<std::ffi::OsString>) -> Option<(PathBuf, u32)> {
+        let inner = self.inner.as_ref()?;
+        if !matches!(&*inner.lock(), State::Ready(link) if link.alive.load(Ordering::SeqCst)) {
+            return None;
+        }
+        let runtime = directory?;
+        Some((runtime.into(), bloomery_daemon_transport::current_uid()))
+    }
+
     /// An admission handle that never opens a connection.
     pub fn disabled() -> Self {
         Self::default()

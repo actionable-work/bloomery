@@ -389,6 +389,9 @@ features = ["DOCS/SERVER"] # Feature identifiers owned by this crate.
 [checks.specifications.crates."packages/rust/libs/docs/ui/Cargo.toml"]
 features = ["DOCS/UI"] # Feature identifiers owned by this crate.
 
+[checks.specifications.crates."packages/rust/libs/shared/analysis-cache/Cargo.toml"]
+features = ["PARSER/SCANNING"] # Feature identifiers owned by this crate.
+
 [checks.specifications.crates."packages/rust/libs/shared/cargo-metadata/Cargo.toml"]
 features = ["CLI/CHECK"] # Feature identifiers owned by this crate.
 

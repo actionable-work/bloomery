@@ -30,10 +30,27 @@ pub(super) struct CheckContext<'a> {
     pub(super) json_mode: bool,
     pub(super) color: bloomery_cli_output::ColorMode,
     pub(super) no_write: bool,
+    pub(super) analysis_runtime: Option<(std::path::PathBuf, u32)>,
     pub(super) backend: &'a dyn NixBackend,
     pub(super) interrupt: InterruptFlag,
     pub(super) cache_base: Option<&'a Path>,
     pub(super) terminal: TerminalFacts,
+}
+
+impl<'a> CheckContext<'a> {
+    fn new(root: &'a Path, backend: &'a dyn NixBackend) -> Self {
+        Self {
+            root,
+            backend,
+            json_mode: false,
+            color: bloomery_cli_output::ColorMode::Auto,
+            no_write: false,
+            analysis_runtime: None,
+            interrupt: InterruptFlag::install(),
+            cache_base: None,
+            terminal: TerminalFacts::from_environment(),
+        }
+    }
 }
 
 /// Execute `bloomery check` with explicit color and write-mode selection.
@@ -52,14 +69,11 @@ pub fn run_at(
     run_at_with(
         args,
         CheckContext {
-            root,
             json_mode,
             color,
             no_write,
-            backend: &backend,
-            interrupt: InterruptFlag::install(),
-            cache_base: None,
-            terminal: TerminalFacts::from_environment(),
+            analysis_runtime: admission.handle().analysis_runtime(),
+            ..CheckContext::new(root, &backend)
         },
         stdout,
         stderr,
@@ -87,7 +101,13 @@ pub fn run_gate_at(
 ) -> GateOutcome {
     let admission = RunAdmission::from_environment(root, true);
     let backend = admitted_backend(&admission, &args);
-    run_gate_at_with_backend_mode(args, root, cache_base, &backend, no_write, stdout, stderr)
+    let context = CheckContext {
+        cache_base,
+        no_write,
+        analysis_runtime: admission.handle().analysis_runtime(),
+        ..CheckContext::new(root, &backend)
+    };
+    run_gate(args, context, stdout, stderr)
 }
 
 #[cfg(test)]
@@ -99,33 +119,21 @@ pub(super) fn run_gate_at_with_backend(
     stdout: &mut impl Write,
     stderr: &mut impl Write,
 ) -> GateOutcome {
-    run_gate_at_with_backend_mode(args, root, cache_base, backend, false, stdout, stderr)
+    let context = CheckContext {
+        cache_base,
+        ..CheckContext::new(root, backend)
+    };
+    run_gate(args, context, stdout, stderr)
 }
 
-pub(super) fn run_gate_at_with_backend_mode(
+fn run_gate(
     args: CheckArgs,
-    root: &Path,
-    cache_base: Option<&Path>,
-    backend: &dyn NixBackend,
-    no_write: bool,
+    context: CheckContext<'_>,
     stdout: &mut impl Write,
     stderr: &mut impl Write,
 ) -> GateOutcome {
-    run_at_with(
-        args,
-        CheckContext {
-            root,
-            json_mode: false,
-            color: bloomery_cli_output::ColorMode::Auto,
-            no_write,
-            backend,
-            interrupt: InterruptFlag::install(),
-            cache_base,
-            terminal: TerminalFacts::from_environment(),
-        },
-        stdout,
-        stderr,
-    );
+    let (root, cache_base) = (context.root, context.cache_base);
+    run_at_with(args, context, stdout, stderr);
     let (status, failed_checks) =
         match store::RunStore::open(root, cache_base).and_then(|store| store.latest()) {
             Ok((record, _)) => (
@@ -187,21 +195,11 @@ pub(super) fn run_at_with(
     if let Err(error) = validate_args(&args) {
         return report_error(context.json_mode, &error, None, stdout, stderr);
     }
-    let CheckContext {
-        root: requested_root,
-        json_mode,
-        color,
-        no_write,
-        backend,
-        interrupt,
-        cache_base,
-        terminal,
-    } = context;
-    let root = match fs::canonicalize(requested_root) {
+    let root = match fs::canonicalize(context.root) {
         Ok(root) => root,
         Err(error) => {
             return report_error(
-                json_mode,
+                context.json_mode,
                 &CheckError::operational(format!("unable to resolve workspace root: {error}")),
                 None,
                 stdout,
@@ -212,13 +210,7 @@ pub(super) fn run_at_with(
 
     let context = CheckContext {
         root: &root,
-        json_mode,
-        color,
-        no_write,
-        backend,
-        interrupt,
-        cache_base,
-        terminal,
+        ..context
     };
     match args.operation {
         Some(CheckOperation::List(list)) => {
@@ -227,8 +219,8 @@ pub(super) fn run_at_with(
         Some(CheckOperation::Failures(failures)) => run_failures(
             context.root,
             failures,
-            json_mode,
-            color,
+            context.json_mode,
+            context.color,
             stdout,
             stderr,
             context.cache_base,

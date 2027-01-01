@@ -1,6 +1,6 @@
 use bloomery_check::health::{policy_gates_for, score_crate_for, workspace_score_for};
 use bloomery_check::{
-    AnalysisSession, CompactHealthCrateMetrics, HealthSourceCrate, analyze_compact_health,
+    AnalysisSession, HealthSourceCrate, IndexedHealthCrateMetrics, analyze_indexed_health,
 };
 use bloomery_check_support::model::{FailureDraft, FailureLocation};
 use bloomery_model::{Diagnostic, health::HealthConfig};
@@ -78,7 +78,7 @@ pub fn collect_health_report(
     let sources = source_projection
         .as_ref()
         .map_err(|error| vec![Diagnostic::new("HealthDiscoveryError", error)])?;
-    let mut crates = analyze_compact_health(root, sources, config.duplicate_min_tokens, session)?;
+    let mut crates = analyze_indexed_health(root, sources, config.duplicate_min_tokens, session)?;
     if let Err(message) = validate_health_metrics_overlap(root, &config, &crates) {
         return Err(vec![Diagnostic::new("ConfigurationError", message)]);
     }
@@ -145,7 +145,7 @@ pub fn collect_health_report(
 struct HealthBaselineInputs<'a> {
     root: &'a Path,
     config: &'a HealthConfig,
-    crates: &'a [CompactHealthCrateMetrics],
+    crates: &'a [IndexedHealthCrateMetrics],
     scores: &'a [bloomery_check::health::CrateScore],
     workspace: Option<u16>,
     no_write: bool,
@@ -258,7 +258,7 @@ fn read_health_baseline(
 
 struct CompatibleBaselineInputs<'a> {
     config: &'a HealthConfig,
-    crates: &'a [CompactHealthCrateMetrics],
+    crates: &'a [IndexedHealthCrateMetrics],
     scores: &'a [bloomery_check::health::CrateScore],
     workspace: Option<u16>,
     baseline_workspace: Option<u16>,
@@ -314,7 +314,7 @@ fn compare_workspace_score(
 }
 
 fn compare_crate_membership(
-    crates: &[CompactHealthCrateMetrics],
+    crates: &[IndexedHealthCrateMetrics],
     baseline_crates: &BTreeMap<String, Option<u16>>,
     report: &mut Value,
 ) {
@@ -332,7 +332,7 @@ fn compare_crate_membership(
 
 fn compare_crate_scores(
     config: &HealthConfig,
-    crates: &[CompactHealthCrateMetrics],
+    crates: &[IndexedHealthCrateMetrics],
     scores: &[bloomery_check::health::CrateScore],
     baseline_crates: &BTreeMap<String, Option<u16>>,
     failures: &mut Vec<FailureDraft>,
@@ -444,7 +444,7 @@ pub fn validate_health_source_overlap(
 fn validate_health_metrics_overlap(
     root: &Path,
     config: &HealthConfig,
-    crates: &[CompactHealthCrateMetrics],
+    crates: &[IndexedHealthCrateMetrics],
 ) -> Result<(), String> {
     let root = std::fs::canonicalize(root)
         .map_err(|error| format!("unable to resolve repository root: {error}"))?;
@@ -594,7 +594,7 @@ impl HealthInputDigest {
 
 fn health_input_digest(
     root: &Path,
-    crates: &[CompactHealthCrateMetrics],
+    crates: &[IndexedHealthCrateMetrics],
     sources: &[HealthSourceCrate],
     policy: &Value,
     session: &AnalysisSession,
@@ -652,7 +652,7 @@ pub fn health_discovery_value(sources: &[HealthSourceCrate]) -> Value {
 }
 
 fn health_snapshot(
-    crates: &[CompactHealthCrateMetrics],
+    crates: &[IndexedHealthCrateMetrics],
     scores: &[bloomery_check::health::CrateScore],
     workspace: Option<u16>,
     policy: Value,

@@ -187,6 +187,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bloomery-analysis-cache"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "bloomery-build-command"
 version = "0.1.0"
 dependencies = [
@@ -659,6 +668,7 @@ dependencies = [
  "oxc_parser",
  "oxc_span",
  "proc-macro2",
+ "serde",
  "syn 2.0.119",
 ]
 
@@ -738,12 +748,14 @@ dependencies = [
 name = "bloomery-test-syntax"
 version = "0.1.0"
 dependencies = [
+ "bloomery-analysis-cache",
  "bloomery-model",
  "oxc_allocator",
  "oxc_ast",
  "oxc_parser",
  "oxc_span",
  "proc-macro2",
+ "serde",
  "syn 2.0.119",
 ]
 
@@ -779,6 +791,7 @@ dependencies = [
  "bloomery-model",
  "bloomery-scanning",
  "proc-macro2",
+ "serde",
  "toml_edit",
 ]
 

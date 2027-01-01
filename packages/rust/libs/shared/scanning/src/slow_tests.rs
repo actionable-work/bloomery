@@ -6,10 +6,15 @@ use std::{
     path::{Path, PathBuf},
 };
 
-struct Waits(Vec<(bool, Diagnostic)>);
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Waits(Vec<(bool, bloomery_test_syntax::stored::Message)>);
 
 pub fn plan_waits(plan: &mut AnalysisPlan, root: PathBuf, policy: SlowTests) {
-    plan.modules(bloomery_test_syntax::test_predicate, waits(root, policy));
+    plan.cacheable_modules(
+        (policy.threshold_ms, &policy.exceptions),
+        bloomery_test_syntax::test_predicate,
+        waits(root, policy.clone()),
+    );
 }
 
 fn waits(root: PathBuf, policy: SlowTests) -> impl Fn(&ParsedRustFile) -> Waits + Clone {
@@ -22,7 +27,8 @@ fn waits(root: PathBuf, policy: SlowTests) -> impl Fn(&ParsedRustFile) -> Waits 
                     "SlowTestSourceError",
                     "Rust source resolves outside the repository",
                 )
-                .at(&parsed.path, None),
+                .at(&parsed.path, None)
+                .into(),
             )]);
         };
         if policy.exceptions.contains(path) || !parsed.source.contains("sleep") {
@@ -30,12 +36,17 @@ fn waits(root: PathBuf, policy: SlowTests) -> impl Fn(&ParsedRustFile) -> Waits 
         }
         #[cfg(test)]
         crate::tree_tests::WAIT_WALKS.with(|count| count.set(count.get() + 1));
-        Waits(bloomery_test_syntax::scoped_waits(
-            path,
-            &parsed.source,
-            &parsed.syntax,
-            policy.threshold_ms,
-        ))
+        Waits(
+            bloomery_test_syntax::scoped_waits(
+                path,
+                &parsed.source,
+                &parsed.syntax,
+                policy.threshold_ms,
+            )
+            .into_iter()
+            .map(|(scope, d)| (scope, d.into()))
+            .collect(),
+        )
     }
 }
 
@@ -60,7 +71,7 @@ pub fn rust_targets(
                     .0
                     .iter()
                     .filter(|(local, _)| *local || integration || scoped)
-                    .map(|(_, d)| d.clone())
+                    .map(|(_, d)| Diagnostic::from(d.clone()))
                     .collect::<Vec<_>>()
             },
         )

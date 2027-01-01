@@ -3,6 +3,10 @@
 use crate::AnalysisSession;
 use crate::modules::{is_test_fn, module_child_dir};
 use bloomery_model::Diagnostic;
+pub use bloomery_test_syntax::tokens::HealthToken;
+use bloomery_test_syntax::tokens::{
+    CompactToken, LocatedToken, ReportTokens, SourceRange, TokenProjection, Vocabulary,
+};
 use bloomery_test_syntax::{ModuleCandidates, module_candidates};
 use proc_macro2::{Delimiter, Group, TokenStream, TokenTree};
 use std::collections::{BTreeSet, HashMap};
@@ -13,30 +17,13 @@ use syn::visit::{self, Visit};
 
 pub use bloomery_source_model::{HealthSourceCrate, HealthTarget};
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct HealthToken {
-    pub kind: String,
-    pub text: String,
-    pub start_line: usize,
-    pub start_column: usize,
-    pub end_line: usize,
-    pub end_column: usize,
-}
-
 pub type HealthCallable = CallableMetrics<HealthToken>;
 pub type HealthCrateMetrics = HealthMetrics<HealthToken>;
 pub type CompactHealthCrateMetrics = HealthMetrics<CompactToken>;
 
-/// Lexical identity for CLI scoring without per-token coordinates.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum CompactToken {
-    Ident(Arc<str>),
-    Literal(Arc<str>),
-    Punct { ch: char, joint: bool },
-    Delimiter(char),
-}
+pub type IndexedHealthCrateMetrics = HealthMetrics<u32>;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CallableMetrics<T> {
     pub identity: String,
     pub path: String,
@@ -50,7 +37,7 @@ pub struct CallableMetrics<T> {
     pub duplicate_token_count: usize,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct OpaqueSource {
     pub path: String,
     pub line: usize,
@@ -88,6 +75,17 @@ pub fn analyze_compact_code_health(
     duplicate_min_tokens: usize,
     session: &AnalysisSession,
 ) -> Result<Vec<CompactHealthCrateMetrics>, Vec<Diagnostic>> {
+    analyze(root, crates, duplicate_min_tokens, session)
+}
+
+/// CLI scoring needs exact matches and counts but no token spellings
+/// once coverage is known.
+pub fn analyze_indexed_code_health(
+    root: &Path,
+    crates: &[HealthSourceCrate],
+    duplicate_min_tokens: usize,
+    session: &AnalysisSession,
+) -> Result<Vec<IndexedHealthCrateMetrics>, Vec<Diagnostic>> {
     analyze(root, crates, duplicate_min_tokens, session)
 }
 
@@ -195,14 +193,22 @@ fn analyze<T: TokenProjection>(
     }
     // The cache has relinquished its references. Only files shared across
     // crates need a copy of the callable token vectors for clone matching.
+    let mut vocabulary = ReportTokens::default();
     for (index, file) in measured {
-        let file = Arc::unwrap_or_clone(file);
+        let mut file = Arc::unwrap_or_clone(file);
+        if !file.words.is_empty() {
+            let ids = vocabulary.translation(file.words);
+            for callable in &mut file.callables {
+                T::translate(&mut callable.body_tokens, &ids);
+            }
+        }
         let metrics = &mut output[index];
         metrics.sources.push(file.relative);
         metrics.sloc += file.sloc;
         metrics.callables.extend(file.callables);
         metrics.opaque_sources.extend(file.opaque_sources);
     }
+    drop(vocabulary);
     mark_duplicates(&mut output, duplicate_min_tokens);
     for crate_metrics in &mut output {
         crate_metrics.sources.sort();
@@ -243,8 +249,9 @@ fn analyze<T: TokenProjection>(
     Ok(output)
 }
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 struct FileMetrics<T> {
+    words: Vec<CompactToken>,
     relative: String,
     sloc: usize,
     callables: Vec<CallableMetrics<T>>,
@@ -295,16 +302,27 @@ fn submit<T: TokenProjection>(
 }
 
 pub fn plan(plan: &mut crate::AnalysisPlan, root: PathBuf) {
+    plan_metrics::<CompactToken>(plan, root);
+}
+
+pub fn plan_indexed(plan: &mut crate::AnalysisPlan, root: PathBuf) {
+    plan_metrics::<u32>(plan, root);
+}
+
+fn plan_metrics<T: TokenProjection + serde::Serialize + serde::de::DeserializeOwned>(
+    plan: &mut crate::AnalysisPlan,
+    root: PathBuf,
+) {
     // The report hashes original bytes in sorted path order.
-    plan.register(|_, file| file.source.clone());
-    plan.register(move |_, file| {
+    plan.register_source();
+    plan.cacheable((), move |_, file| {
         let relative = file
             .path
             .strip_prefix(&root)
             .unwrap_or(&file.path)
             .to_string_lossy()
             .replace('\\', "/");
-        Arc::new(measure::<CompactToken>(&root, file, relative))
+        Arc::new(measure::<T>(&root, file, relative))
     });
 }
 
@@ -314,6 +332,7 @@ fn measure<T: TokenProjection>(
     relative: String,
 ) -> FileMetrics<T> {
     let mut result = FileMetrics {
+        words: Vec::new(),
         relative: String::new(),
         sloc: 0,
         callables: Vec::new(),
@@ -334,20 +353,9 @@ fn measure<T: TokenProjection>(
     };
     walker.walk_items(&parsed.syntax.items);
     result.sloc = production_token_lines(&tokens.all, &walker.excluded_ranges).len();
+    result.words = tokens.words.into_inner().into_words();
     result.relative = relative;
     result
-}
-
-#[derive(Clone, Copy)]
-struct SourceRange {
-    start: (usize, usize),
-    end: (usize, usize),
-}
-
-impl SourceRange {
-    fn contains(&self, position: (usize, usize)) -> bool {
-        position >= self.start && position <= self.end
-    }
 }
 
 struct FileWalker<'a, T> {
@@ -806,78 +814,8 @@ fn is_test_only(attrs: &[syn::Attribute]) -> bool {
     })
 }
 
-// Keep selection and deduplication identical for both projections. Only
-// callers requesting detailed tokens pay to expand each spelling and span.
-trait TokenProjection: Clone + Send + Sync + 'static {
-    type Key<'a>: Eq + std::hash::Hash;
-    fn project(located: &LocatedToken) -> Self;
-    fn key(&self) -> Self::Key<'_>;
-}
-
-impl TokenProjection for CompactToken {
-    type Key<'a> = &'a Self;
-    fn project(located: &LocatedToken) -> Self {
-        located.token.clone()
-    }
-
-    fn key(&self) -> &Self {
-        self
-    }
-}
-
-impl TokenProjection for HealthToken {
-    type Key<'a> = (&'a str, &'a str);
-    fn project(located: &LocatedToken) -> Self {
-        let (kind, text) = match &located.token {
-            CompactToken::Ident(text) => ("ident".to_owned(), text.to_string()),
-            CompactToken::Literal(text) => ("literal".to_owned(), text.to_string()),
-            CompactToken::Punct { ch, joint } => {
-                let kind = if *joint { "punct:Joint" } else { "punct:Alone" };
-                (kind.to_owned(), ch.to_string())
-            }
-            CompactToken::Delimiter(ch) => delimiter_spelling(*ch),
-        };
-        let SourceRange { start, end } = located.range;
-        Self {
-            kind,
-            text,
-            start_line: start.0,
-            start_column: start.1,
-            end_line: end.0,
-            end_column: end.1,
-        }
-    }
-
-    fn key(&self) -> (&str, &str) {
-        (&self.kind, &self.text)
-    }
-}
-
-fn delimiter_spelling(ch: char) -> (String, String) {
-    let (side, shape) = match ch {
-        '(' => ("open", "paren"),
-        ')' => ("close", "paren"),
-        '[' => ("open", "bracket"),
-        ']' => ("close", "bracket"),
-        '{' => ("open", "brace"),
-        '}' => ("close", "brace"),
-        _ => unreachable!("only group delimiters have a spelling"),
-    };
-    (format!("{side}:{shape}"), format!("{shape}:{side}"))
-}
-
-struct LocatedToken {
-    token: CompactToken,
-    range: SourceRange,
-}
-
-impl LocatedToken {
-    fn within(&self, range: SourceRange) -> bool {
-        range.contains(self.range.start) && range.contains(self.range.end)
-    }
-}
-
 struct FileTokens {
+    words: std::cell::RefCell<Vocabulary>,
     all: Vec<LocatedToken>,
     ordered: bool,
 }
@@ -887,7 +825,11 @@ impl FileTokens {
         let mut all = Vec::new();
         flatten_tokens(stream, &mut all);
         let ordered = all.is_sorted_by_key(|token| token.range.start);
-        Self { all, ordered }
+        Self {
+            all,
+            ordered,
+            words: Default::default(),
+        }
     }
 
     fn candidates(&self, range: SourceRange) -> &[LocatedToken] {
@@ -920,11 +862,12 @@ fn tokens_in_range<T: TokenProjection>(
     range: SourceRange,
     excluded: &[SourceRange],
 ) -> Vec<T> {
+    let mut words = tokens.words.borrow_mut();
     tokens
         .candidates(range)
         .iter()
         .filter(|token| token.within(range) && !excluded.iter().any(|nested| token.within(*nested)))
-        .map(T::project)
+        .map(|token| T::project(token, &mut words))
         .collect()
 }
 
@@ -965,14 +908,14 @@ fn flatten_group(group: &Group, range: SourceRange, output: &mut Vec<LocatedToke
 
 /// Only bodies large enough for a window need interned tokens. Aliases
 /// keep their own owners but share a physical callable ID.
-struct Body {
+struct Body<'a> {
     crate_index: usize,
     callable_index: usize,
     physical: u32,
-    ids: Vec<u32>,
+    ids: std::borrow::Cow<'a, [u32]>,
 }
 
-fn intern_bodies<T: TokenProjection>(crates: &[HealthMetrics<T>], minimum: usize) -> Vec<Body> {
+fn intern_bodies<T: TokenProjection>(crates: &[HealthMetrics<T>], minimum: usize) -> Vec<Body<'_>> {
     let mut tokens = HashMap::new();
     let mut callables = HashMap::new();
     let mut bodies = Vec::new();
@@ -981,14 +924,7 @@ fn intern_bodies<T: TokenProjection>(crates: &[HealthMetrics<T>], minimum: usize
             if callable.body_tokens.len() < minimum {
                 continue;
             }
-            let ids = callable
-                .body_tokens
-                .iter()
-                .map(|token| {
-                    let next = tokens.len() as u32;
-                    *tokens.entry(token.key()).or_insert(next)
-                })
-                .collect();
+            let ids = T::ids(&callable.body_tokens, &mut tokens);
             let identity = (
                 callable.path.as_str(),
                 callable.start_line,
@@ -1036,7 +972,7 @@ struct WindowRef {
     start: usize,
 }
 
-fn window_index(bodies: &[Body], width: usize) -> Vec<(u64, WindowRef)> {
+fn window_index(bodies: &[Body<'_>], width: usize) -> Vec<(u64, WindowRef)> {
     let count = bodies.iter().map(|body| body.ids.len() - width + 1).sum();
     let mut index = Vec::with_capacity(count);
     for (body, item) in bodies.iter().enumerate() {
@@ -1049,7 +985,7 @@ fn window_index(bodies: &[Body], width: usize) -> Vec<(u64, WindowRef)> {
 }
 
 fn mark_matches(
-    bodies: &[Body],
+    bodies: &[Body<'_>],
     index: &[(u64, WindowRef)],
     width: usize,
     covered: &mut [Vec<Vec<bool>>],
@@ -1065,19 +1001,20 @@ fn mark_matches(
             let ids = &bodies[window.body].ids[window.start..window.start + width];
             exact.entry(ids).or_default().push(window);
         }
-    }
-    for windows in exact.values() {
-        let first = bodies[windows[0].body].physical;
-        if windows
-            .iter()
-            .all(|window| bodies[window.body].physical == first)
-        {
-            continue;
-        }
-        for window in windows {
-            let body = &bodies[window.body];
-            covered[body.crate_index][body.callable_index][window.start..window.start + width]
-                .fill(true);
+        // Windows from a later fingerprint cannot match this group.
+        for (_, windows) in exact.drain() {
+            let first = bodies[windows[0].body].physical;
+            if windows
+                .iter()
+                .all(|window| bodies[window.body].physical == first)
+            {
+                continue;
+            }
+            for window in windows {
+                let body = &bodies[window.body];
+                covered[body.crate_index][body.callable_index][window.start..window.start + width]
+                    .fill(true);
+            }
         }
     }
 }
@@ -1144,7 +1081,7 @@ mod tests {
         let body = |crate_index, physical, ids| Body {
             crate_index,
             physical,
-            ids,
+            ids: std::borrow::Cow::Owned(ids),
             callable_index: 0,
         };
         let bodies = [
@@ -1335,13 +1272,13 @@ mod tests {
         let path = root.join("lib.rs");
         fs::write(&path, "fn demo() { let _ = 42; }").unwrap();
         let mut plan = crate::AnalysisPlan::default();
-        super::plan(&mut plan, root.canonicalize().unwrap());
+        super::plan_indexed(&mut plan, root.canonicalize().unwrap());
         let session = crate::RustWorkers::planned(8, plan).1.session();
         let original = session
             .derive(
                 &path,
                 |_, _| unreachable!(),
-                |file: &std::sync::Arc<super::FileMetrics<super::CompactToken>>| {
+                |file: &std::sync::Arc<super::FileMetrics<u32>>| {
                     let body = &file.callables[0].body_tokens;
                     assert!(!body.is_empty());
                     body.as_ptr() as usize
@@ -1357,12 +1294,54 @@ mod tests {
                 path: "lib.rs".into(),
             }],
         }];
-        let metrics = super::analyze_compact_code_health(&root, &sources, 16, &session).unwrap();
+        let metrics = super::analyze_indexed_code_health(&root, &sources, 16, &session).unwrap();
         assert_eq!(
             metrics[0].callables[0].body_tokens.as_ptr() as usize,
             original
         );
         assert_eq!(session.parse_count(), 1);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("PARSER-SCANNING-HEALTH-031"))]
+    #[cfg_attr(any(), bloomery("PARSER-SCANNING-HEALTH-032"))]
+    fn file_local_symbols_are_remapped_before_matching_and_borrowed_for_windows() {
+        let root = temp_root();
+        fs::create_dir(&root).unwrap();
+        let mut sources = Vec::new();
+        for (name, code) in [
+            ("first", "fn one() { alpha(beta, 0xffu8); }"),
+            ("second", "fn two() { gamma(delta, 10); }"),
+            (
+                "third",
+                "fn preamble() { gamma(delta, 11); }\nfn three() { alpha(beta, 0xffu8); }",
+            ),
+        ] {
+            fs::write(root.join(format!("{name}.rs")), code).unwrap();
+            sources.push(HealthSourceCrate {
+                name: name.into(),
+                manifest_path: "Cargo.toml".into(),
+                targets: vec![HealthTarget {
+                    kind: "library".into(),
+                    path: format!("{name}.rs"),
+                }],
+            });
+        }
+        let session = AnalysisSession::new();
+        let expected = analyze_code_health(&root, &sources, 9, &session).unwrap();
+        let actual = super::analyze_indexed_code_health(&root, &sources, 9, &session).unwrap();
+        assert!(actual[0].duplicate_tokens > 0);
+        assert_eq!(actual[1].duplicate_tokens, 0);
+        for (left, right) in expected.iter().zip(&actual) {
+            assert_eq!(left.duplicate_tokens, right.duplicate_tokens);
+            assert_eq!(left.callable_tokens, right.callable_tokens);
+        }
+        for body in super::intern_bodies(&actual, 9) {
+            let tokens = &actual[body.crate_index].callables[body.callable_index].body_tokens;
+            assert_eq!(tokens.as_ptr(), body.ids.as_ptr());
+            assert_eq!(std::mem::size_of_val(tokens.as_slice()), tokens.len() * 4);
+        }
         fs::remove_dir_all(root).unwrap();
     }
 

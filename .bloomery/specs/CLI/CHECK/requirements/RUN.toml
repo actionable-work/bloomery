@@ -251,3 +251,10 @@ title = "Preserve policy-specific discovery errors"
 manual = false
 design = "design/execution.md#scheduler"
 ears = { type = "event", trigger = "Cargo discovery fails or the manifest is absent", system = "bloomery check", action = "reuse a discovery failure with each consumer's own diagnostic and keep a missing manifest an empty inventory for optional consumers" }
+
+[[requirements]]
+id = "CLI-CHECK-RUN-025"
+title = "Reuse Rust facts across coordinated policy runs"
+manual = false
+design = "design/execution.md#scheduler"
+ears = { type = "event", trigger = "a coordinated run repeats the same Rust policy scans", system = "bloomery check", action = "reuse valid file projections while discovering the current Cargo targets independently for each run" }

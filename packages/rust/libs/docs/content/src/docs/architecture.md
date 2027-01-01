@@ -167,7 +167,31 @@ client that loses the daemon reconnects with backoff rather than falling back
 permanently. A NixOS module packages the daemon as a socket-activated service
 with a socket group for containers that share the host Nix daemon.
 
-On a warm coordinated run, Bloomery can read a strict catalog or plan directly from its Nix derivation after verifying the locked flake identity, settings and requested attribute. A missing or mismatched record goes through admission and evaluation. Bloomery still checks store validity and runs the selected static policies. Rust checks can share parsed files, module discovery and Cargo metadata within one command.
+To opt in for one check, set the socket path for that command. For example,
+use the following command on a host with the socket at `/run/bloomery/daemon.sock`.
+
+```sh
+BLOOMERY_DAEMON_SOCKET=/run/bloomery/daemon.sock bloomery check
+```
+
+Bloomery can read a strict catalog or plan directly from its Nix derivation
+after verifying the locked flake identity, settings and requested attribute.
+With protocol 1.2 or later and verified peer credentials, concurrent misses
+for the same user and record wait for the first evaluation. Each client
+validates the record again after admission and evaluates if needed. Bloomery
+still checks store validity and runs the selected static policies.
+
+A connected check can also reuse Rust analysis from prior runs in the same
+workspace. Each run reads the current source bytes and checks each requested
+analysis against its policy. A change to a file invalidates that file's facts.
+A change to the Clippy allowlist leaves the health metrics reusable. Module
+resolution, Cargo discovery and final scores use the current workspace.
+
+Rust facts stay in the user's private `$XDG_RUNTIME_DIR/bloomery-rust-v1`
+directory. They can include token spellings, test names and source locations.
+The cache is bounded to 128 MiB of entries per user. The daemon receives
+neither code nor analysis results. Without a private runtime directory or a
+live connection at startup, checks share Rust work only within one command.
 
 ---
 
