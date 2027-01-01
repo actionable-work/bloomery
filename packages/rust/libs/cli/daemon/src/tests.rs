@@ -82,11 +82,13 @@ fn client_messages() -> Vec<ClientMessage> {
             lease: LeaseRequest::Eval {
                 eval: EvalKind::Planner,
             },
+            record_key: None,
             estimated_memory_bytes: Some(1),
         },
         ClientMessage::Acquire {
             request_id: 2,
             lease: LeaseRequest::Build { slots: 2 },
+            record_key: None,
             estimated_memory_bytes: None,
         },
         ClientMessage::Release { lease_id: 1 },
@@ -324,6 +326,7 @@ fn smuggled_payload_fields_never_reach_the_daemon() {
         ClientMessage::Acquire {
             request_id: 4,
             lease: LeaseRequest::Build { slots: 2 },
+            record_key: None,
             estimated_memory_bytes: None,
         }
     );
