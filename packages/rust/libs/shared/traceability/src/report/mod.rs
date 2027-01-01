@@ -13,7 +13,6 @@
 //! ```
 
 mod cfg;
-pub(crate) use cfg::harness_annotations;
 #[cfg(test)]
 mod cfg_tests;
 mod facts;

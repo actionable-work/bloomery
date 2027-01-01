@@ -106,3 +106,17 @@ split runs share the test attribute. Keep Playwright bindings in scope.
 Report each inactive requirement once with its locations and reasons.
 Apply denial only on configured systems. Partial selections leave running
 evidence unevaluated. Static reports describe bindings and harness eligibility.
+
+Preserve suite and component IDs through wrappers and aggregate checks.
+Read direct metadata first, then passthru. Isolate malformed evidence to its
+check. Scope nested Rust harnesses by flake and crate. Evaluate ignore
+guards with the plan system and Miri disabled. Report uncertain guards
+separately without denial. A service check can supply an ignored test's ID.
+
+Show budget warnings first and state how many notices were omitted.
+Show planned IDs only for a nonempty backlog. Link the inactive count to
+`bloomery check evidence --run RUN` with offset and limit paging.
+
+Resolve parent IDs first. For an unknown reference on an elevated check,
+consult the named child's specifications. Accept only automated, unplanned
+requirements there and keep them out of the parent coverage total.

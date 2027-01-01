@@ -216,6 +216,9 @@ pub(super) fn run_at_with(
         Some(CheckOperation::List(list)) => {
             run_list(list, &health_context(&context), stdout, stderr)
         }
+        Some(CheckOperation::Evidence(args)) => {
+            super::retrieval::run_evidence(args, &health_context(&context), stdout, stderr)
+        }
         Some(CheckOperation::Failures(failures)) => run_failures(
             context.root,
             failures,

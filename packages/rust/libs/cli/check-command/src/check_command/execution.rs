@@ -551,7 +551,7 @@ fn assemble_completed_record(
         health_report_available,
         operational_error.is_none(),
     );
-    notices.extend(results.budget_notices);
+
     if results.incomplete_timings {
         notices.insert(
             0,
@@ -562,6 +562,7 @@ fn assemble_completed_record(
             },
         );
     }
+    notices.splice(0..0, results.budget_notices);
     link_blocked_traceability(&mut results.outcomes, &failures);
     notices.extend(bloomery_check_realization::edits::snapshot_notice(
         context.backend,
@@ -676,14 +677,16 @@ fn run_notices(
     operational: bool,
 ) -> Vec<super::model::Notice> {
     let mut notices = prepared.catalog.notices.clone();
-    if let Some(ids) = prepared.planned_ids.get() {
+    if let Some(ids) = prepared.planned_ids.get().filter(|ids| !ids.is_empty()) {
         notices.insert(
             0,
             super::model::Notice {
                 code: "PlannedRequirements".into(),
-                message: format!("Planned requirements ({}) {}", ids.len(), ids.join(", "))
-                    .trim_end()
-                    .to_string(),
+                message: if ids.len() <= 4 {
+                    format!("Planned requirements ({}) {}", ids.len(), ids.join(", "))
+                } else {
+                    format!("Planned requirements ({}) {} and {} more. Run bloomery spec list --planned",ids.len(), ids[..4].join(", "), ids.len()-4)
+                },
             },
         );
     }
@@ -1559,7 +1562,8 @@ fn execute_selected(
     } = planned;
     let report = prepared.policies.eval_mode.background();
     let mut reduction = reduce_initial_report(initial_report, report);
-    let mut budget_notices = prepared.evidence_notices(planned, &mut reduction);
+    let evidence = prepared.evidence_notices(planned, &mut reduction);
+    let mut budget_notices = Vec::new();
     if let Some(cutoff) = prepared.cutoff.get() {
         budget_notices.extend(cutoff.warnings.iter().cloned());
         cutoff.apply(&mut nix_checks, &mut outcomes);
@@ -1680,6 +1684,7 @@ fn execute_selected(
     edits.discard(&mut outcomes, &mut operational_error);
     finalize_selected_outcomes(selected, &mut outcomes, &sink, &event_receiver, progress);
 
+    budget_notices.extend(evidence);
     let stored = allocation.retain_test_timings(&rows);
     Ok(ExecutionResults {
         budget_notices,

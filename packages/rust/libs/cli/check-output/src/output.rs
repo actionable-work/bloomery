@@ -534,6 +534,61 @@ fn list_page_document(
     document
 }
 
+fn evidence_notice(code: &str) -> bool {
+    matches!(code, "RequirementNotRun" | "EvidenceUncertain")
+}
+
+pub fn evidence_page(record: &RunRecord, offset: usize, limit: usize, json: bool) -> Vec<u8> {
+    let rows: Vec<_> = record
+        .notices
+        .iter()
+        .filter(|n| evidence_notice(&n.code) || n.code == "EvidenceNotEvaluated")
+        .collect();
+    let total = rows.len();
+    let window = page_window(total, offset, limit);
+    let start = window.offset;
+    let entries: Vec<_> = rows[start..window.end]
+        .iter()
+        .map(|n| {
+            let (message, truncated) = truncate_utf8(&n.message, 2048);
+            json!({"code":n.code,"message":message,"truncated":truncated})
+        })
+        .collect();
+    let (value, count) = largest_fitting_page(
+        "evidence",
+        Status::Succeeded,
+        entries.len(),
+        |count| json!({"run":record.id, "total":total,"offset":start,"next":total,"evidence":&entries[..count]}),
+    );
+    let page = finish_page("evidence", Status::Succeeded, value, start, count, total);
+    if json {
+        return page.bytes;
+    }
+    let mut text = page_range("evidence", start, count, total, offset);
+    append_next_offset(&mut text, page.next);
+    for row in &entries[..count] {
+        text.push('\n');
+        text.push_str(&safe_field(
+            row["message"].as_str().unwrap_or_default(),
+            2048,
+        ));
+        if row["truncated"] == true {
+            text.push_str(" … (truncated)");
+        }
+    }
+    text.push('\n');
+    text.into_bytes()
+}
+
+fn summary_notices(record: &RunRecord) -> impl Iterator<Item = &bloomery_check_model::Notice> {
+    record.notices.iter().filter(|n| !evidence_notice(&n.code))
+}
+
+fn evidence_counts(record: &RunRecord) -> (usize, usize) {
+    let count = |code| record.notices.iter().filter(|n| n.code == code).count();
+    (count("RequirementNotRun"), count("EvidenceUncertain"))
+}
+
 pub fn run_summary_json(record: &RunRecord) -> BoundedPage {
     let desired_count = record
         .failures
@@ -580,6 +635,9 @@ fn run_summary_document(record: &RunRecord, failure_count: usize) -> Value {
     });
     if record.reused() > 0 {
         value["cached_by_output"] = json!(record.reused());
+        if record.reused() > 4 {
+            value["reused_checks_omitted"] = json!(record.reused() - 4);
+        }
         value["reused_checks"] = json!(
             reused_checks(record)
                 .map(|id| truncate_utf8(id, 128).0)
@@ -594,53 +652,41 @@ fn run_summary_document(record: &RunRecord, failure_count: usize) -> Value {
     }
     if record.selection.partial {
         let mut scope = Map::new();
-        if !record.selection.selectors.is_empty() {
-            scope.insert(
-                "checks".to_owned(),
-                json!(
-                    record
-                        .selection
-                        .selectors
-                        .iter()
-                        .take(4)
-                        .map(|selector| truncate_utf8(selector, 256).0)
-                        .collect::<Vec<_>>()
-                ),
-            );
-            if record.selection.selectors.len() > 4 {
+        for (key, items, limit) in [
+            ("checks", &record.selection.selectors, 256),
+            ("systems", &record.selection.systems, 128),
+        ] {
+            if !items.is_empty() {
                 scope.insert(
-                    "checks_omitted".to_owned(),
-                    json!(record.selection.selectors.len() - 4),
+                    key.into(),
+                    json!(
+                        items
+                            .iter()
+                            .take(4)
+                            .map(|item| truncate_utf8(item, limit).0)
+                            .collect::<Vec<_>>()
+                    ),
                 );
             }
-        }
-        if !record.selection.systems.is_empty() {
-            scope.insert(
-                "systems".to_owned(),
-                json!(
-                    record
-                        .selection
-                        .systems
-                        .iter()
-                        .take(4)
-                        .map(|system| truncate_utf8(system, 128).0)
-                        .collect::<Vec<_>>()
-                ),
-            );
-            if record.selection.systems.len() > 4 {
-                scope.insert(
-                    "systems_omitted".to_owned(),
-                    json!(record.selection.systems.len() - 4),
-                );
+            if items.len() > 4 {
+                scope.insert(format!("{key}_omitted"), json!(items.len() - 4));
             }
         }
         value["scope"] = Value::Object(scope);
     }
-    if !record.notices.is_empty() {
+    let (missing, uncertain) = evidence_counts(record);
+    if missing + uncertain > 0 {
+        value["not_run"] = json!(missing);
+        value["may_be_ignored"] = json!(uncertain);
+        value["evidence_command"] = json!(format!("bloomery check evidence --run {}", record.id));
+    }
+    let total = summary_notices(record).count();
+    if total > 4 {
+        value["notices_omitted"] = json!(total - 4);
+    }
+    if total > 0 {
         value["notices"] = json!(
-            record
-                .notices
-                .iter()
+            summary_notices(record)
                 .take(4)
                 .map(|notice| {
                     json!({
@@ -712,69 +758,46 @@ fn run_summary_text_with_count(record: &RunRecord, shown: usize, metrics: Option
             .collect::<Vec<_>>()
             .join(", ");
         output.push_str(&format!(" · {} cached by output ({ids})", record.reused()));
+        if record.reused() > 4 {
+            output.push_str(&format!(" · {} more cached checks", record.reused() - 4));
+        }
     }
     if record.mode == bloomery_check_model::RunMode::NoWrite {
         output.push_str(" · no-write");
     }
     if record.selection.partial {
         output.push_str("\npartial selection");
-        if !record.selection.selectors.is_empty() {
-            output.push_str(": ");
-            output.push_str(
-                &record
-                    .selection
-                    .selectors
-                    .iter()
-                    .take(4)
-                    .map(|selector| safe_field(selector, 160))
-                    .collect::<Vec<_>>()
-                    .join(", "),
-            );
-            if record.selection.selectors.len() > 4 {
-                output.push_str(&format!(
-                    " · {} more selectors",
-                    record.selection.selectors.len() - 4
-                ));
+        for (prefix, label, items, limit) in [
+            (": ", "selectors", &record.selection.selectors, 160),
+            (" · systems ", "systems", &record.selection.systems, 80),
+        ] {
+            if items.is_empty() {
+                continue;
             }
-        }
-        if !record.selection.systems.is_empty() {
-            output.push_str(" · systems ");
+            output.push_str(prefix);
             output.push_str(
-                &record
-                    .selection
-                    .systems
+                &items
                     .iter()
                     .take(4)
-                    .map(|system| safe_field(system, 80))
+                    .map(|item| safe_field(item, limit))
                     .collect::<Vec<_>>()
                     .join(", "),
             );
-            if record.selection.systems.len() > 4 {
-                output.push_str(&format!(
-                    " · {} more systems",
-                    record.selection.systems.len() - 4
-                ));
+            if items.len() > 4 {
+                output.push_str(&format!(" · {} more {label}", items.len() - 4));
             }
         }
     }
+    append_run_notices(record, &mut output);
     if record
         .notices
         .iter()
-        .any(|notice| notice.code == "HealthReportRetained")
+        .any(|n| n.code == "HealthReportRetained")
     {
         output.push_str(&format!(
             "\nhealth report: bloomery check health --run {}",
             record.id
         ));
-    }
-    for notice in record
-        .notices
-        .iter()
-        .filter(|notice| notice.code != "HealthReportRetained")
-        .take(4)
-    {
-        output.push_str("\nnotice: ");
-        output.push_str(&safe_field(&notice.message, 512));
     }
     for failure in record.failures.iter().take(shown) {
         output.push('\n');
@@ -833,6 +856,34 @@ fn run_summary_text_with_count(record: &RunRecord, shown: usize, metrics: Option
         output.push_str(metrics);
     }
     output
+}
+
+fn append_run_notices(record: &RunRecord, output: &mut String) {
+    let mut notices = summary_notices(record).filter(|n| n.code != "HealthReportRetained");
+    for notice in notices.by_ref().take(4) {
+        output.push_str("\nnotice: ");
+        output.push_str(&safe_field(&notice.message, 512));
+    }
+    let more = notices.count();
+    if more > 0 {
+        output.push_str(&format!("\n{more} more notices"));
+    }
+    let (missing, uncertain) = evidence_counts(record);
+    if missing + uncertain > 0 {
+        let noun = if missing == 1 {
+            "requirement"
+        } else {
+            "requirements"
+        };
+        output.push_str(&format!("\n{missing} {noun} not run"));
+        if uncertain > 0 {
+            output.push_str(&format!(", {uncertain} may be ignored"));
+        }
+        output.push_str(&format!(
+            " · bloomery check evidence --run {}",
+            safe_field(&record.id, 128)
+        ));
+    }
 }
 
 fn count_summary(counts: &std::collections::BTreeMap<&'static str, usize>) -> String {
@@ -1131,6 +1182,9 @@ pub fn list_text(
                 output.push('\n');
             }
         }
+        if let Some(more) = page.value.get("notices_omitted") {
+            output.push_str(&format!("{more} more notices\n"));
+        }
         for check in checks.iter().take(count) {
             if let Some(id) = check.as_str() {
                 output.push_str(&safe_field(id, 4096));
@@ -1422,6 +1476,42 @@ mod tests {
             }],
             failures,
             notices: Vec::new(),
+        }
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-SPEC-TRACE-027"))]
+    fn large_evidence_report_preserves_warnings_and_counts_overflow() {
+        let mut run = record(0);
+        for i in 0..418 {
+            run.notices.push(Notice {
+                code: "RequirementNotRun".into(),
+                message: format!("ID-{i} not run"),
+            });
+        }
+        for i in 0..7 {
+            run.notices.push(Notice {
+                code: "Budget".into(),
+                message: format!("warning {i}"),
+            });
+        }
+        let text = run_summary_text(&run, None);
+        assert!(text.contains("418 requirements not run"));
+        assert!(text.contains("bloomery check evidence --run r123"));
+        assert!(text.find("warning 0").unwrap() < text.find("418 requirements").unwrap());
+        assert!(text.contains("3 more notices"));
+        let doc = run_summary_json(&run).value;
+        assert_eq!(doc["notices_omitted"], 3);
+        assert_eq!(doc["notices"][0]["message"], "warning 0");
+        assert_eq!(doc["not_run"], 418);
+        for offset in (0..418).step_by(10) {
+            let page: serde_json::Value =
+                serde_json::from_slice(&super::evidence_page(&run, offset, 10, true)).unwrap();
+            let rows = page["result"]["evidence"].as_array().unwrap();
+            assert_eq!(rows.len(), 10.min(418 - offset));
+            for (i, row) in rows.iter().enumerate() {
+                assert_eq!(row["message"], format!("ID-{} not run", i + offset));
+            }
         }
     }
 

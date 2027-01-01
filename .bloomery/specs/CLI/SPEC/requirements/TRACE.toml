@@ -230,3 +230,38 @@ title = "Accept one eligible evidence site"
 manual = false
 design = "design/trace.md#running-evidence"
 ears = { type = "ubiquitous", system = "Bloomery", action = "credit evaluated Nix references and eligible Rust sites with a planned test run and enforce notRun only on selected systems" }
+
+[[requirements]]
+id = "CLI-SPEC-TRACE-024"
+title = "Preserve composed evidence"
+manual = false
+design = "design/trace.md#running-evidence"
+ears = { type = "ubiquitous", system = "Bloomery", action = "include the union of wrapped and aggregated check IDs in the evaluated plan" }
+
+[[requirements]]
+id = "CLI-SPEC-TRACE-025"
+title = "Validate check metadata independently"
+manual = false
+design = "design/trace.md#running-evidence"
+ears = { type = "ubiquitous", system = "Bloomery", action = "read direct and passthru evidence and identify each check with throwing or malformed evidence without losing other entries" }
+
+[[requirements]]
+id = "CLI-SPEC-TRACE-026"
+title = "Resolve conditional ignores"
+manual = false
+design = "design/trace.md#running-evidence"
+ears = { type = "ubiquitous", system = "Bloomery", action = "deny ignored Rust evidence only for definite ignores on the checked system and explain unresolved guards and service checks" }
+
+[[requirements]]
+id = "CLI-SPEC-TRACE-027"
+title = "Summarize running evidence"
+manual = false
+design = "design/trace.md#running-evidence"
+ears = { type = "ubiquitous", system = "Bloomery", action = "prioritize budget warnings, count omitted notices, omit empty planned lists and link the inactive count to paged retained evidence" }
+
+[[requirements]]
+id = "CLI-SPEC-TRACE-028"
+title = "Scope child requirements to their own flake"
+manual = false
+design = "design/trace.md#running-evidence"
+ears = { type = "ubiquitous", system = "Bloomery", action = "accept a child-only automated ID on its elevated checks and reject the same unknown ID on unrelated checks" }

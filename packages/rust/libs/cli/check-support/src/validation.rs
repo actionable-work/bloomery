@@ -50,7 +50,7 @@ pub fn validate_args(args: &CheckArgs) -> Result<(), CheckError> {
                 }
             }
         }
-        Some(CheckOperation::Failures(failures)) => {
+        Some(CheckOperation::Failures(failures) | CheckOperation::Evidence(failures)) => {
             validate_page_values(failures.offset, failures.limit)?;
         }
         Some(CheckOperation::Details(details)) => {

@@ -5,7 +5,7 @@ use bloomery_check::RunningEvidence;
 use std::sync::OnceLock;
 
 type Plan = Vec<(String, Vec<String>)>;
-type Review = (Vec<String>, Vec<Diagnostic>);
+type Review = (Vec<Diagnostic>, Vec<Diagnostic>);
 
 #[derive(Default)]
 pub(super) struct EvidenceReview {
@@ -34,9 +34,9 @@ impl PreparedCheckRun {
         // A full selection can contain no Nix checks at all.
         self.record_plan(planned);
         if let Some((messages, errors)) = self.evidence.result.get() {
-            notices.extend(messages.iter().cloned().map(|message| Notice {
-                code: "RequirementNotRun".into(),
-                message,
+            notices.extend(messages.iter().map(|notice| Notice {
+                code: notice.code.clone(),
+                message: notice.message.clone(),
             }));
             if !errors.is_empty() {
                 reduction.states.insert(
@@ -57,7 +57,14 @@ impl PreparedCheckRun {
                 .plans
                 .values()
                 .filter(|p| p.derivation.is_some() && p.eval_error.is_none())
-                .map(|p| (p.attribute.clone(), p.evidence.clone()))
+                .flat_map(|p| {
+                    let prefix = p.attribute.strip_suffix(":checks").unwrap_or(&p.attribute);
+                    std::iter::once((p.attribute.clone(), p.evidence.clone())).chain(
+                        p.nested_tests
+                            .iter()
+                            .map(move |name| (format!("{prefix}:{name}"), Vec::new())),
+                    )
+                })
                 .collect()
         });
         self.review_evidence().is_err()

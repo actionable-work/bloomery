@@ -13,10 +13,11 @@
       };
     });
     checks = lib.genAttrs systems (system: {
-      "complete:check" = nixpkgs.legacyPackages.${system}.runCommand "complete-check" {} ''
+      "complete:check" = nixpkgs.legacyPackages.${system}.runCommand "complete-check" {passthru.bloomery = ["CLI-SPEC-TRACE-024"];} ''
         mkdir "$out"
         echo "ok" > "$out/ok"
       '';
+      "demo:test" = nixpkgs.legacyPackages.${system}.hello;
       "complete:other" = nixpkgs.legacyPackages.${system}.runCommand "complete-other" {} ''
         mkdir "$out"
         echo "ok" > "$out/ok"

@@ -1,5 +1,7 @@
 {bloomery}: let
   unitTests = bloomery.tests.check;
+  cases = builtins.attrValues (bloomery.tests.testCases or {});
+  caseIds = builtins.concatMap (case: case.passthru.bloomery or []) cases;
   passthru.bloomery = [
     "CLI-CHECK-NIX-004"
     "CLI-CHECK-NIX-005"
@@ -10,5 +12,5 @@
   ];
 in
   unitTests.overrideAttrs (old: {
-    passthru = (old.passthru or {}) // passthru;
+    passthru = (old.passthru or {}) // {bloomery = (old.passthru.bloomery or []) ++ caseIds ++ passthru.bloomery;};
   })
