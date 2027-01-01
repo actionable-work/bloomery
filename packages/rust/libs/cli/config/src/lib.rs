@@ -1,7 +1,7 @@
 mod document;
 mod error;
 mod upgrade;
-use bloomery_check_storage::decisions::legacy_summary;
+use bloomery_summary::legacy_summary;
 
 pub use error::{ConfigError, ConfigErrorKind};
 
@@ -1988,7 +1988,7 @@ mod tests {
             assert_eq!(config["checks"][key]["baseline"].as_str(), Some(path));
         }
         assert_eq!(
-            bloomery_check_storage::store::read_duration_baseline(&root.join("time.toml"))
+            bloomery_summary::read_duration_baseline(&root.join("time.toml"))
                 .unwrap()
                 .accepted["nix:s:id test"],
             42

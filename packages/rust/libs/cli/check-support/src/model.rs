@@ -442,7 +442,7 @@ pub fn normalize_notices(notices: &mut Vec<Notice>) {
     notices.dedup_by(|left, right| left.code == right.code && left.message == right.message);
 }
 
-pub const EVALUATION_SUMMARY: &str = ".bloomery/eval-cost-summary.toml";
+pub use bloomery_summary_model::EVALUATION_SUMMARY;
 
 pub fn finding(check: &str, code: &str, subject: &str, message: String) -> FailureDraft {
     FailureDraft {

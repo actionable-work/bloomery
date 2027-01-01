@@ -1,0 +1,10 @@
+[dependencies]
+bloomery-summary-model = { workspace = true }
+serde_json = { workspace = true }
+toml = { workspace = true }
+
+[package]
+edition = "2024"
+license.workspace = true
+name = "bloomery-summary"
+version = "0.1.0"

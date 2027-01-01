@@ -134,6 +134,11 @@ from = [
 message = "Catalog construction must not depend on source analysis."
 to = ["bloomery-check", "bloomery-scanning", "bloomery-test-syntax"]
 
+[[checks.layers.deny]]
+from = ["bloomery-config", "bloomery-summary", "bloomery-summary-model"]
+message = "Configuration upgrades and reviewed summaries must remain independent of check execution."
+to = ["bloomery-check-*", "bloomery-cli-output", "bloomery-nix"]
+
 [checks.licenses]
 allow = [
   "Apache-2.0",
@@ -424,6 +429,12 @@ features = [
 features = ["CLI/SYNC", "NIXLIB/GRAPH"]
 
 [checks.specifications.crates."packages/rust/libs/shared/source-model/Cargo.toml"]
+features = ["CLI/CHECK"] # Feature identifiers owned by this crate.
+
+[checks.specifications.crates."packages/rust/libs/shared/summary-model/Cargo.toml"]
+features = ["CLI/CHECK"] # Feature identifiers owned by this crate.
+
+[checks.specifications.crates."packages/rust/libs/shared/summary/Cargo.toml"]
 features = ["CLI/CHECK"] # Feature identifiers owned by this crate.
 
 [checks.specifications.crates."packages/rust/libs/shared/system-name/Cargo.toml"]

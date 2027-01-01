@@ -1,8 +1,7 @@
-use bloomery_check_storage::{
-    decisions::{
-        EVALUATION_SUMMARY, ValidatedHealthBaseline, duration, encode, evaluation, fields, parse,
-    },
-    store::{atomic_replace, validate_destination},
+use bloomery_summary::{
+    EVALUATION_SUMMARY, ValidatedHealthBaseline, duration, encode, evaluation, fields,
+    files::{atomic_replace, validate_destination},
+    parse,
 };
 use serde_json::Value;
 use std::path::Path;
@@ -354,10 +353,10 @@ pub(crate) fn diff(raw: Option<&toml::Value>) -> Vec<DiffRecord> {
 use std::collections::BTreeMap;
 fn health(value: &Value) -> Result<Value, String> {
     if value["schema_version"] != 4 {
-        return bloomery_check_storage::decisions::health(value);
+        return bloomery_summary::health(value);
     }
     let scores = validate_legacy_health(value)?;
-    bloomery_check_storage::decisions::health(&serde_json::json!({
+    bloomery_summary::health(&serde_json::json!({
         "schema_version":5,"algorithm_version":value["algorithm_version"],"policy":value["policy"],
         "crates":scores.crates,"workspace":scores.workspace_score_hundredths
     }))
@@ -712,7 +711,7 @@ pub(crate) fn summaries(
 #[cfg(test)]
 mod decision_tests {
     use super::*;
-    use bloomery_check_storage::{decisions::write, store};
+    use bloomery_summary::{read_summary, write};
     use serde_json::json;
     #[test]
     #[cfg_attr(any(), bloomery("CLI-CHECK-DECISION-001"))]
@@ -790,7 +789,7 @@ mod decision_tests {
                 [name]
             );
             assert_eq!(
-                store::read_summary(&path).unwrap(),
+                read_summary(&path).unwrap(),
                 Some(json!({"schema_version":1,"accepted_ms":{}}))
             );
             assert_eq!(std::fs::read_to_string(&sibling).unwrap(), "unrelated");
@@ -818,7 +817,7 @@ mod decision_tests {
         assert_eq!(run(true), ["duration.toml"]);
         assert!(!path.exists());
         assert_eq!(
-            store::read_summary(&path.with_extension("toml")).unwrap(),
+            read_summary(&path.with_extension("toml")).unwrap(),
             Some(value)
         );
         assert!(run(true).is_empty());
@@ -900,7 +899,7 @@ mod decision_tests {
                             let value = if legacy {
                                 deserialize(&fs::read(path).unwrap())
                             } else {
-                                store::read_summary(path).unwrap().unwrap()
+                                read_summary(path).unwrap().unwrap()
                             };
                             let projected = match index {
                                 0 => health(&value),
@@ -953,7 +952,7 @@ mod decision_tests {
         )
         .unwrap();
         assert_eq!(
-            store::read_summary(&path).unwrap_err(),
+            read_summary(&path).unwrap_err(),
             format!(
                 "legacy summary {} found. Run bloomery config upgrade",
                 old.display()
@@ -1004,14 +1003,14 @@ mod decision_tests {
         for path in [&health_path, &eval_path] {
             assert!(!path.with_extension("json").exists());
         }
-        let floors = store::read_summary(&health_path).unwrap().unwrap();
+        let floors = read_summary(&health_path).unwrap().unwrap();
         assert_eq!(
             floors["crates"],
             json!({"x/Cargo.toml":9750,"y/Cargo.toml":null})
         );
         assert_eq!(floors["policy"], baseline["policy"]);
         assert_eq!(
-            store::read_summary(&eval_path).unwrap().unwrap()["checks"],
+            read_summary(&eval_path).unwrap().unwrap()["checks"],
             json!({"nix:s:a":{"accepted":{"thunks":44}}})
         );
     }

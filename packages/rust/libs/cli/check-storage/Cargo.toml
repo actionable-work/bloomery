@@ -1,5 +1,6 @@
 [dependencies]
 bloomery-check-support = { workspace = true }
+bloomery-summary = { workspace = true }
 serde_json = { workspace = true }
 toml = { workspace = true }
 
