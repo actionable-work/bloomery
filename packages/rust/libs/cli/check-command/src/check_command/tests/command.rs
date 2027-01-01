@@ -708,3 +708,57 @@ fn check_rejects_non_root_manifest() {
     fs::remove_dir_all(root).unwrap();
     assert!(!cache.exists());
 }
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-CHECK-LAYERS-001"))]
+#[cfg_attr(any(), bloomery("CLI-CHECK-LAYERS-008"))]
+fn layer_rules_use_manifest_directories_without_nix_evaluations() {
+    for rule in [
+        "from=['app']\nto=['fixture']",
+        "from=['*']\nexcept=['path:**/testing/**']\nto=['path:**/testing/**']",
+    ] {
+        let config = format!(
+            "[specs]\nenable=false\n[checks]\nenable=false\n[checks.layers]\nenable=true\n[[checks.layers.deny]]\n{rule}\n"
+        );
+        let (root, cache) = fixture_without_specs(true, &config);
+        fs::write(
+            root.join("Cargo.toml"),
+            "[workspace]\nmembers=['bin','libs/testing/data']\n",
+        )
+        .unwrap();
+        for (path, name) in [("bin", "app"), ("libs/testing/data", "fixture")] {
+            let dir = root.join(path);
+            fs::create_dir_all(dir.join("src")).unwrap();
+            fs::write(dir.join("src/lib.rs"), "").unwrap();
+            fs::write(
+                dir.join("Cargo.toml"),
+                format!("[package]\nname='{name}'\nversion='0.1.0'\n"),
+            )
+            .unwrap();
+        }
+        let hash = "0".repeat(64);
+        let lock = format!(
+            "version=7
+cargo-lock-hash='{hash}'
+[manifest-hashes]
+app='{hash}'
+fixture='{hash}'
+[packages.'app-0.1.0']
+dependency-edges=['fixture-0.1.0']
+[packages.'fixture-0.1.0']
+lib-name='fixture'
+"
+        );
+        fs::write(root.join("bloomery.lock"), lock).unwrap();
+        let backend = FakeNix::default();
+        let mut args = request();
+        args.selectors = vec!["static:layer-boundaries".into()];
+        let (status, stdout, _) = invoke(args, &root, &cache, &backend, true);
+        let _ = fs::remove_dir_all(root);
+        let _ = fs::remove_dir_all(cache);
+        assert_eq!(status, std::process::ExitCode::FAILURE);
+        let output = String::from_utf8_lossy(&stdout);
+        assert!(output.contains("LayerBoundaryViolation"), "{output}");
+        assert_eq!(backend.evaluations.load(Ordering::SeqCst), 0);
+    }
+}

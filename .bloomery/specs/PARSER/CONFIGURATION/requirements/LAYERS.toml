@@ -27,3 +27,10 @@ title = "Invalid dependency kinds are rejected"
 manual = false
 design = "design/layer-boundaries.md"
 ears = { type = "unwanted_behavior", trigger = "a layer rule specifies an unrecognized dependency kind", system = "configuration loading", action = "reject the configuration with ConfigurationError" }
+
+[[requirements]]
+id = "PARSER-CONFIGURATION-LAYERS-005"
+title = "Layer source exceptions"
+manual = false
+design = "design/layer-boundaries.md"
+ears = { type = "ubiquitous", system = "configuration loading", action = "accept optional checks.layers.deny.except as a non-empty list of nonblank selectors and default to no exclusions" }

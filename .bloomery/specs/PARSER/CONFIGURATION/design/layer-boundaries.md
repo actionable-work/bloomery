@@ -7,3 +7,7 @@
   optional `kinds` (defaults to `["normal", "build"]`; valid values:
   `"normal"`, `"build"`, `"dev"`), optional `transitive` (defaults to `true`),
   and optional non-empty `message`.
+
+Optional `except` is a non-empty list of nonblank source selectors.
+Omission excludes nothing. Each entry of `from`, `to` and `except`
+selects a crate name glob or a directory glob prefixed with `path:`.

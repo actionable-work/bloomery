@@ -180,6 +180,41 @@ before = ["taplo"]              # formatters that must run after this one
 after = []                      # formatters that must run before this one
 ```
 
+### Keep test code out of production
+
+Enable `static:layer-boundaries` and add a `checks.layers.deny` rule.
+For a workspace with test helpers under `testing` directories and tools
+named `tools_*`, use the following in `.bloomery/config.toml`.
+
+```toml
+[checks.layers]
+enable = true
+
+[[checks.layers.deny]]
+from = ["*"]
+except = ["path:**/testing/**", "tools_*"]
+to = ["path:**/testing/**"]
+message = "Move test helpers to dev-dependencies."
+```
+
+New production crates are covered automatically. Exceptions remove sources
+only. A production dependency through a tool still counts. By default the
+check follows normal and build dependencies transitively, ignoring dev edges.
+Run `bloomery check --check static:layer-boundaries`. Warnings identify
+unmatched selectors by zero-based rule and list position.
+
+Each `[[checks.layers.deny]]` requires non-empty `from` and `to` lists.
+Optional `except` takes a non-empty list in the same syntax. Lists combine
+names and globs by union. Prefix a glob with `path:` to match the directory
+containing the crate manifest relative to the workspace root. In a path,
+`*` matches within a segment, `?` matches one character and a whole `**`
+segment matches zero or more directories. Only path rules require Cargo
+directory discovery. Missing directories for locked crates fail the check.
+
+Set `transitive = false` for direct edges only. Use `kinds` to choose a
+non-empty subset of `normal`, `build` and `dev`. A violation includes the
+rule index, shortest dependency chain and optional `message`.
+
 ---
 
 ## Upgrading reviewed summaries

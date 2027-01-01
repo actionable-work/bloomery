@@ -20,4 +20,10 @@ all target matches and report them in source and target name order.
 Compare literal names directly and expand patterns only for wildcards.
 
 Every matching forbidden dependency reports `LayerBoundaryViolation` with the
-exact dependency path.
+zero-based rule index and exact dependency path.
+
+Match each selector against all locked members. Subtract `except` from
+`from` only. Excluded sources remain eligible as dependencies and targets.
+Warn for each unmatched selector by zero-based rule, field and list position.
+Only `path:` selectors require directory discovery. Match their globs against
+workspace-relative Cargo member directories. Fail on incomplete discovery.
