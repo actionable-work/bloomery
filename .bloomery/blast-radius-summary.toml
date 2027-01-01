@@ -70,16 +70,22 @@ rdeps = 2
 rdeps = 3
 
 [crates."bloomery-daemon"]
-rdeps = 12
+rdeps = 2
 
 [crates."bloomery-daemon-client"]
 rdeps = 10
 
 [crates."bloomery-daemon-config"]
+rdeps = 3
+
+[crates."bloomery-daemon-protocol"]
 rdeps = 13
 
 [crates."bloomery-daemon-status"]
 rdeps = 2
+
+[crates."bloomery-daemon-transport"]
+rdeps = 13
 
 [crates."bloomery-dependency-policy"]
 rdeps = 0

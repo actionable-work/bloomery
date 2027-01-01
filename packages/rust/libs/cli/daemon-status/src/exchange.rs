@@ -6,12 +6,12 @@
 //! what remains of one shared budget.
 
 use crate::STATUS_IDENTITY;
-use bloomery_daemon::connect_bounded;
-use bloomery_daemon::protocol::{
+use bloomery_daemon_protocol::protocol::{
     ClientMessage, PROTOCOL, RejectReason, STATUS_MINOR, ServerMessage, Version, read_message,
     write_message,
 };
-use bloomery_daemon::status::Snapshot;
+use bloomery_daemon_protocol::status::Snapshot;
+use bloomery_daemon_transport::connect_bounded;
 use std::fmt;
 use std::io;
 use std::os::unix::net::UnixStream;

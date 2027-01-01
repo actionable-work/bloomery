@@ -453,6 +453,8 @@ name = "bloomery-daemon"
 version = "0.1.0"
 dependencies = [
  "bloomery-daemon-config",
+ "bloomery-daemon-protocol",
+ "bloomery-daemon-transport",
  "serde",
  "serde_json",
  "toml",
@@ -463,6 +465,8 @@ name = "bloomery-daemon-client"
 version = "0.1.0"
 dependencies = [
  "bloomery-daemon",
+ "bloomery-daemon-protocol",
+ "bloomery-daemon-transport",
  "tracing",
 ]
 
@@ -474,13 +478,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "bloomery-daemon-protocol"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "bloomery-daemon-status"
 version = "0.1.0"
 dependencies = [
  "bloomery-cli-output",
- "bloomery-daemon",
+ "bloomery-daemon-protocol",
+ "bloomery-daemon-transport",
  "serde_json",
 ]
+
+[[package]]
+name = "bloomery-daemon-transport"
+version = "0.1.0"
 
 [[package]]
 name = "bloomery-dependency-policy"

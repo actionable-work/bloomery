@@ -148,7 +148,7 @@ impl Listener {
             error,
         };
         if let Ok(metadata) = std::fs::symlink_metadata(path) {
-            if !metadata.file_type().is_socket() || metadata.uid() != os::current_uid() {
+            if !metadata.file_type().is_socket() || metadata.uid() != crate::current_uid() {
                 return Err(BindError::Occupied(path.to_path_buf()));
             }
             if UnixStream::connect(path).is_ok() {

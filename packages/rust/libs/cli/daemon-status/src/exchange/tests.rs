@@ -1,11 +1,11 @@
 //! The status exchange against scripted peers on real temp sockets.
 
 use super::{StatusError, exchange};
-use bloomery_daemon::protocol::{
+use bloomery_daemon_protocol::protocol::{
     ClientMessage, LeaseKind, PROTOCOL, Priority, RejectReason, ServerMessage, Version, decode,
     read_frame, write_message,
 };
-use bloomery_daemon::status::{
+use bloomery_daemon_protocol::status::{
     CapsReport, CheckRow, Cumulative, DaemonState, KindTotals, PressureState, Snapshot,
     ThresholdsReport, Totals,
 };

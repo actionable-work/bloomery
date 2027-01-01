@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Names the daemon socket; unset means the run does not coordinate.
-pub use bloomery_daemon::SOCKET_ENV;
+pub use bloomery_daemon_protocol::SOCKET_ENV;
 /// Selects the priority class: `interactive` or `normal`.
 pub const PRIORITY_ENV: &str = "BLOOMERY_DAEMON_PRIORITY";
 

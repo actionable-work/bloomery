@@ -21,6 +21,18 @@ use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+fn thresholds_of(limits: &PressureThresholds) -> crate::status::ThresholdsReport {
+    crate::status::ThresholdsReport {
+        memory_high: limits.memory_high,
+        memory_low: limits.memory_low,
+        io_high: limits.io_high,
+        io_low: limits.io_low,
+        available_low: limits.available_low,
+        available_high: limits.available_high,
+        hold_down_ms: limits.hold_down.as_millis() as u64,
+    }
+}
+
 /// The job slots a strain-floor build lease is granted.
 const STRAIN_FLOOR_SLOTS: u32 = 1;
 
@@ -478,7 +490,7 @@ impl Broker {
                 mem_available_percent: self.pressure.map(|pressure| pressure.mem_available_percent),
                 strained: self.strain.strained(),
                 strained_ms: self.strained_since(now).as_millis() as u64,
-                thresholds: PressureState::thresholds_of(&self.thresholds),
+                thresholds: thresholds_of(&self.thresholds),
             },
             checks,
             totals: Totals {

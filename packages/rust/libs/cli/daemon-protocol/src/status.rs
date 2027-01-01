@@ -3,7 +3,6 @@
 //! carries counters, identities, grants and pressure figures only — never
 //! work payloads.
 
-use crate::config::PressureThresholds;
 use crate::protocol::{Priority, Version};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -126,19 +125,4 @@ pub struct Totals {
     /// The longest wait among the currently queued requests, in ms.
     pub queue_wait_ms: u64,
     pub connections: usize,
-}
-
-impl PressureState {
-    /// The report of the configured thresholds.
-    pub fn thresholds_of(limits: &PressureThresholds) -> ThresholdsReport {
-        ThresholdsReport {
-            memory_high: limits.memory_high,
-            memory_low: limits.memory_low,
-            io_high: limits.io_high,
-            io_low: limits.io_low,
-            available_low: limits.available_low,
-            available_high: limits.available_high,
-            hold_down_ms: limits.hold_down.as_millis() as u64,
-        }
-    }
 }

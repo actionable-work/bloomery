@@ -18,11 +18,9 @@ const SOURCES: &[(&str, &str)] = &[
     ("config.rs", include_str!("config.rs")),
     ("log.rs", include_str!("log.rs")),
     ("os.rs", include_str!("os.rs")),
-    ("protocol.rs", include_str!("protocol.rs")),
     ("server.rs", include_str!("server.rs")),
     ("leases.rs", include_str!("leases.rs")),
     ("pressure.rs", include_str!("pressure.rs")),
-    ("status.rs", include_str!("status.rs")),
 ];
 
 fn dependencies(section: &str) -> BTreeSet<String> {
@@ -37,9 +35,15 @@ fn dependencies(section: &str) -> BTreeSet<String> {
 #[test]
 #[cfg_attr(any(), bloomery("CLI-DAEMON-DAEMON-001"))]
 fn the_daemon_depends_on_nothing_that_builds_evaluates_or_runs() {
-    let allowed: BTreeSet<String> = ["bloomery-daemon-config", "serde", "serde_json"]
-        .map(String::from)
-        .into();
+    let allowed: BTreeSet<String> = [
+        "bloomery-daemon-config",
+        "bloomery-daemon-protocol",
+        "bloomery-daemon-transport",
+        "serde",
+        "serde_json",
+    ]
+    .map(String::from)
+    .into();
     assert_eq!(dependencies("dependencies"), allowed);
     assert_eq!(dependencies("build-dependencies"), BTreeSet::new());
 

@@ -785,7 +785,7 @@ fn status_config() -> DaemonConfig {
 }
 
 fn default_thresholds() -> crate::status::ThresholdsReport {
-    crate::status::PressureState::thresholds_of(&crate::config::PressureThresholds::default())
+    super::thresholds_of(&crate::config::PressureThresholds::default())
 }
 
 #[test]
@@ -964,7 +964,7 @@ fn the_pressure_section_tracks_samples_and_time_strained() {
     assert_eq!(empty.pressure.memory_some_avg10, None);
     assert_eq!(empty.pressure.strained_ms, 0);
 
-    let thresholds = crate::status::PressureState::thresholds_of(&config.pressure);
+    let thresholds = super::thresholds_of(&config.pressure);
     let strained_at = start + Duration::from_secs(1);
     broker.observe(STRAINED, strained_at);
     let held = broker.snapshot(strained_at + Duration::from_millis(1500));
