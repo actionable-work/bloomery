@@ -103,7 +103,7 @@ impl KeySpec {
 }
 
 /// Increment when the catalog changes.
-pub const CATALOG_VERSION: u32 = 32;
+pub const CATALOG_VERSION: u32 = 33;
 
 fn is_check_control(path: &[&str]) -> bool {
     matches!(
@@ -111,7 +111,7 @@ fn is_check_control(path: &[&str]) -> bool {
         ["checks", "enable"]
             | ["checks", _, "enable"]
             | ["checks", "unusedDependencies", "compiler"]
-            | ["checks", "tests", "verify"]
+            | ["checks", "tests", "verify" | "separateRuns"]
     )
 }
 
@@ -813,6 +813,12 @@ pub const CATALOG: &[CatalogEntry] = &[
         value_type: ValueType::PositiveInteger,
         recommended: None,
         documentation: "Combine eligible integration tests from this many files per crate (off when omitted).",
+    },
+    CatalogEntry {
+        path: &["checks", "tests", "separateRuns"],
+        value_type: ValueType::Bool,
+        recommended: None,
+        documentation: "Build test programs separately for reuse across runs (default false).",
     },
     CatalogEntry {
         path: &["checks", "tests", "verify"],

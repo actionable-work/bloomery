@@ -2574,7 +2574,12 @@ fn cache_client_receives_built_graph_outputs_without_changing_check_status() {
         let mut script = NixFixture::new(&root);
         let dependency = "/nix/store/crate.drv";
         let local = "/nix/store/crate-out";
-        let graph = metadata(&[(SHARED, OUTPUT, &[dependency]), (dependency, local, &[])]);
+        let programs = "/nix/store/crate-bloomery-test-programs.drv";
+        let graph = metadata(&[
+            (SHARED, OUTPUT, &[dependency, programs]),
+            (dependency, local, &[]),
+            (programs, "/nix/store/programs", &[]),
+        ]);
         discover_calls(&mut script, "x86_64-linux", &["web"]);
         formatter(&mut script);
         plan_calls(

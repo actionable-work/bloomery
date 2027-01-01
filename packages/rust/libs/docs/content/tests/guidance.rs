@@ -8,6 +8,8 @@ fn overrides_show_how_to_check_the_test_boundary() {
         "tests/common/mod.rs",
         "[checks.tests]",
         "combineFrom = 4",
+        "separateRuns = true",
+        "test.separateRuns = false;",
         "verify = true",
         "test.singleProgram = 4;",
         "test.singleProgram = false;",

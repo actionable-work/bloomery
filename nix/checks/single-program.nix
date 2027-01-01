@@ -105,6 +105,15 @@ in {
   "core:single-program-missing" = import ./single-missing.nix {inherit pkgs runner nativeBuildInputs;};
   "core:single-program-threshold" = import ./single-threshold.nix {inherit pkgs lib builders fixture;};
   "core:single-program-override" = import ./single-override.nix {inherit pkgs enabled;};
+  "core:separate-runs" = import ./separate-runs.nix {inherit pkgs lib builders fixture;};
+  "core:separate-results" = import ./separate-results.nix {inherit pkgs builders;};
+  "core:separate-override" = import ./single-override.nix {
+    inherit pkgs;
+    enabled = build {
+      singleProgram = true;
+      separateRuns = true;
+    };
+  };
   "core:single-program-verify" = import ./single-verify.nix {inherit pkgs lib build;};
   "core:single-program-listing" = import ./single-listing.nix {inherit pkgs runner seeded;};
   "core:single-program-selection" = import ./single-selection.nix {inherit pkgs runner count nativeBuildInputs;};

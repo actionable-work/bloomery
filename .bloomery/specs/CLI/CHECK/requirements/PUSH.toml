@@ -20,7 +20,7 @@ id = "CLI-CHECK-PUSH-003"
 title = "Select local outputs"
 manual = false
 design = "design/execution.md#binary-cache-uploads"
-ears = { type = "ubiquitous", system = "the check runner", action = "select unique locally built or unsigned check and recursive dependency outputs excluding all paths signed by trusted cache keys after passing or failing checks" }
+ears = { type = "ubiquitous", system = "the check runner", action = "select unique locally built or unsigned check and recursive dependency outputs excluding reusable Bloomery test programs and all paths signed by trusted cache keys after passing or failing checks" }
 
 [[requirements]]
 id = "CLI-CHECK-PUSH-004"

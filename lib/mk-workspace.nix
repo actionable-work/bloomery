@@ -159,6 +159,10 @@ in
     colocatedOverrides = lib.mapAttrs (_cname: crateDir: loadColocatedOverride crateDir) discoveredWorkspaceMembers;
 
     mergeTestOverrides = a: b: {
+      separateRuns =
+        if b.separateRuns or null != null
+        then b.separateRuns
+        else a.separateRuns or null;
       singleProgram =
         if b.singleProgram or null != null
         then b.singleProgram

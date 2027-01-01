@@ -120,16 +120,32 @@
     else if builtins.isInt timeout && timeout > 0
     then timeout
     else throw "bloomery: ${pname} test.timeoutSeconds must be a positive integer";
+  separateRuns = let
+    member = override.test.separateRuns or null;
+  in
+    if member == null
+    then tests.separateRuns or false
+    else member;
   # External wrappers depend on the original compile hooks and _test_* files.
   mkTest = attrs:
-    (stdenv.mkDerivation (attrs singleProgram))
+    (
+      if separateRuns && stdenv.hostPlatform.isLinux && !(builtins.elem (userEnv.__noChroot or false) [true "1" "true"])
+      then
+        import ./separate-runs.nix {
+          inherit pkgs lib stdenv tools override userEnv script singleProgram timeoutSeconds mode pkg src edition isProcMacro;
+          attrs = attrs singleProgram;
+        }
+      else stdenv.mkDerivation (attrs singleProgram)
+    )
     // {
       overrideAttrs = (stdenv.mkDerivation (attrs "")).overrideAttrs;
     };
 in
   mkTest (flag: finalAttrs: let
     runner =
-      if finalAttrs ? BLOOMERY_SCHEDULE
+      if finalAttrs ? programsRunner
+      then finalAttrs.programsRunner
+      else if finalAttrs ? BLOOMERY_SCHEDULE
       then tools.seededRunner
       else tools.bloomery-test-runner;
   in

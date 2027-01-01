@@ -844,3 +844,38 @@ title = "Integration identity"
 manual = false
 design = "design/derivations.md#shared-integration-program"
 ears = { type = "event", trigger = "the file count crosses the combination threshold", system = "Bloomery", action = "preserve check names, test names and duration keys" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-098"
+title = "Separate run policy"
+manual = false
+design = "design/derivations.md#separate-test-runs"
+ears = { type = "event", trigger = "selecting test derivations", system = "Bloomery", action = "honor member test.separateRuns over checks.tests.separateRuns and preserve ordinary paths by default" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-099"
+title = "Reusable test programs"
+manual = false
+design = "design/derivations.md#separate-test-runs"
+ears = { type = "event", trigger = "separate runs are enabled", system = "Bloomery", action = "expose one programs build and its inventory across replay and hunt seeds" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-100"
+title = "Complete test runs"
+manual = false
+design = "design/derivations.md#separate-test-runs"
+ears = { type = "event", trigger = "running built programs", system = "Bloomery", action = "reject missing, duplicate or unknown files and tests in each selected pass" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-101"
+title = "Concurrent test runs"
+manual = false
+design = "design/derivations.md#separate-test-runs"
+ears = { type = "event", trigger = "running separate integration programs", system = "Bloomery", action = "preserve concurrent execution within the core share and the test environment" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-102"
+title = "Program output cutoff"
+manual = false
+design = "design/derivations.md#separate-test-runs"
+ears = { type = "event", trigger = "only irrelevant compilation inputs change", system = "Bloomery", action = "produce identical programs for output cutoff" }

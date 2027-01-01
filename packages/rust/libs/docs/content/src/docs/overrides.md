@@ -108,6 +108,7 @@ integration files, add this table to `.bloomery/config.toml` and run
 ```toml
 [checks.tests]
 combineFrom = 4
+separateRuns = true
 verify = true
 ```
 
@@ -116,11 +117,18 @@ Remove `verify` after comparison to run only the selected programs. Remove
 `tests/*.rs` and `tests/*/main.rs` in each crate's selected test source.
 A threshold has no effect if that source is unavailable during evaluation.
 
-A crate's `test.singleProgram` takes precedence over both settings. Use
+A crate’s `test.singleProgram` takes precedence over `combineFrom` and `verify`. Use
 `test.singleProgram = 4;` for a local threshold or `test.singleProgram = false;`
 to opt out. Check names, test names and duration keys stay the same.
 Calling `overrideAttrs` on a crate test check always gives the wrapper
 separate programs with the usual compile hooks and `_test_*` names.
+
+Set `checks.tests.separateRuns = true` to reuse compiled tests during replay
+and hunting in Linux sandboxes. The default is false. A member can override
+it with `test.separateRuns = true;` or `test.separateRuns = false;`. The test
+check exposes `programs` and `testManifest`. Runs use a writable source copy.
+Executable symlinks resolve to the read-only programs in the Nix store.
+Keep separate runs disabled on hosts without sandboxing.
 
 Before enabling this for a crate, set `test.singleProgram = "verify";` in its
 `overrides.nix` and run the crate's test check once. This runs eligible tests

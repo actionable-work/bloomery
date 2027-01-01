@@ -10,6 +10,11 @@
   # packaging.
   testOverrideOptionModule = {
     options = {
+      separateRuns = lib.mkOption {
+        type = types.nullOr types.bool;
+        default = null;
+        description = "Override checks.tests.separateRuns for this member.";
+      };
       singleProgram = lib.mkOption {
         type = types.nullOr (types.oneOf [types.bool types.ints.positive (types.enum ["verify"])]);
         default = null;
@@ -478,6 +483,11 @@
           type = types.nullOr types.ints.positive;
           default = null;
           description = "Combine integration tests from this many files per crate.";
+        };
+        tests.separateRuns = lib.mkOption {
+          type = types.bool;
+          default = false;
+          description = "Build test programs once for separate runs on sandboxed Linux.";
         };
         tests.verify = lib.mkOption {
           type = types.bool;

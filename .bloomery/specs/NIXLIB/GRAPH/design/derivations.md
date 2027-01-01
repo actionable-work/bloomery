@@ -246,3 +246,15 @@ Reject imports and qualified uses of args. Reject macro path substitutions
 adjacent to std, env or args and bare crate or super passed to any macro.
 Recognize procfs executable literals. Reject unreadable syntax and report
 each reason.
+
+## Separate test runs
+
+Enable one programs build and one test run with `checks.tests.separateRuns`
+(default false). Prefer a member's boolean `test.separateRuns`. Keep ordinary
+paths when disabled and ordinary execution outside Linux sandboxes.
+Expose the programs and their file and test inventory on the check. Reuse
+the build across seeds and replay. Keep programs out of cache uploads and
+use their contents for output cutoff. Require matching manifest directories.
+Preserve the writable source, test environment, core share, selectors and
+timing records. Check every selected file and every test exactly once per
+pass, including ignored results. Keep overrideAttrs on the ordinary form.

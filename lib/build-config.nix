@@ -587,10 +587,12 @@
     devShell = checkTable "devShell" allowedKeys.devShell (config.devShell or {});
     rawChecks = checkCheckProfile (checkTable "checks" allowedKeys.checks (config.checks or {}));
     checkedTests = let
-      tests = checkTable "checks.tests" ["combineFrom" "verify"] (rawChecks.tests or {});
+      tests = checkTable "checks.tests" ["combineFrom" "verify" "separateRuns"] (rawChecks.tests or {});
     in
       if tests ? combineFrom && !(isInt tests.combineFrom && tests.combineFrom > 0)
       then throw "bloomery: checks.tests.combineFrom must be a positive integer"
+      else if tests ? separateRuns && !builtins.isBool tests.separateRuns
+      then throw "bloomery: checks.tests.separateRuns must be a boolean"
       else if tests ? verify && !builtins.isBool tests.verify
       then throw "bloomery: checks.tests.verify must be a boolean"
       else tests;

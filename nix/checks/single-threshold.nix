@@ -44,9 +44,10 @@
     }).checks;
   separate = workspace {combineFrom = 5;};
   combined = workspace threshold;
+  split = workspace (verify // {separateRuns = true;});
 in
   pkgs.runCommand "single-threshold" {
-    passthru.bloomery = ["NIXLIB-GRAPH-DERIVATIONS-093" "NIXLIB-GRAPH-DERIVATIONS-094" "NIXLIB-GRAPH-DERIVATIONS-095" "NIXLIB-GRAPH-DERIVATIONS-097"];
+    passthru.bloomery = ["NIXLIB-GRAPH-DERIVATIONS-093" "NIXLIB-GRAPH-DERIVATIONS-094" "NIXLIB-GRAPH-DERIVATIONS-095" "NIXLIB-GRAPH-DERIVATIONS-097" "NIXLIB-GRAPH-DERIVATIONS-099"];
   } ''
     test "${lib.boolToString (same (build three {} null) (build three threshold null))}" = true
     test "${lib.boolToString (same (build three verify null) (build three {} null))}" = true
@@ -71,5 +72,7 @@ in
     keys ${combined."bin-calc:test"} > after
     test "$(wc -l < before)" -eq 8
     diff -u before after
+    keys ${split."bin-calc:test"} > split
+    diff -u before split
     touch "$out"
   ''

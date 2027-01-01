@@ -140,6 +140,9 @@ and separate programs for crates with at least four integration files. Remove
 `verify` after comparison or remove `combineFrom` to disable the workspace
 threshold. A crate’s `test.singleProgram` override takes precedence.
 
+Set `checks.tests.separateRuns = true` in Linux sandboxes to share compiled
+programs across replay and hunt seeds. Use `test.separateRuns` for one member.
+
 Rust integration binaries run concurrently. If sharing a resource is
 unavoidable, `test.parallelIntegrationTests = false;` in `overrides.nix`
 serializes binaries in that crate. Cases within a binary can still overlap.

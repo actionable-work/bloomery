@@ -625,7 +625,11 @@ impl NixBackend for NixCli {
         budget: &PushBudget,
     ) -> Result<BTreeSet<String>, String> {
         let (outputs, _) = self.recursive_metadata(root, derivations, Some(budget))?;
-        let paths = outputs.into_values().flatten().collect::<Vec<_>>();
+        let paths = outputs
+            .into_iter()
+            .filter(|(drv, _)| !drv.ends_with("-bloomery-test-programs.drv"))
+            .flat_map(|(_, paths)| paths)
+            .collect::<Vec<_>>();
         budget.check()?;
         if paths.is_empty() {
             return Ok(BTreeSet::new());

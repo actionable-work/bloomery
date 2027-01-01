@@ -366,6 +366,7 @@ on stderr. The worker discovers paths and runs the optional `cache.push` argv
 directly in the workspace. `BLOOMERY_PUSH` replaces argv with a JSON string
 array or disables the step with `0`. Send sorted unique locally valid outputs
 of batch derivations and recursive dependencies, if marked `ultimate` or unsigned.
+Exclude outputs of derivations with the reserved `-bloomery-test-programs` suffix.
 Exclude all paths signed by a key in `trusted-public-keys`. Skip empty root
 sets silently. Warn on configuration errors with an override.
 `cache.paths` selects newline-delimited `stdin` by default or appended
