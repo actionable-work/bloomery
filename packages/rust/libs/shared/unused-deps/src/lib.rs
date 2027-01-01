@@ -14,7 +14,9 @@ use bloomery_cargo_metadata::{
     CargoDiscovery, Dependency, DependencyKind, LIBRARY_KINDS, Metadata, Package,
 };
 use bloomery_model::{Diagnostic, sort_diagnostics};
-use bloomery_scanning::{AnalysisSession, ModuleSourceError, prepare_modules};
+use bloomery_scanning::{
+    AnalysisPlan, AnalysisSession, ModuleSourceError, ParsedRustFile, prepare_facts,
+};
 use references::References;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -56,6 +58,7 @@ pub fn check_with_discovery(
         };
         diagnostics.extend(check_package(&inputs));
     }
+    session.release_modules::<References>();
     if diagnostics.is_empty() {
         Ok(())
     } else {
@@ -100,6 +103,16 @@ fn check_package(inputs: &PackageInputs<'_>) -> Vec<Diagnostic> {
         .collect()
 }
 
+pub fn plan_references(plan: &mut AnalysisPlan) {
+    plan.modules(cfg_test::predicate_requires_test, references);
+}
+
+fn references(file: &ParsedRustFile) -> References {
+    let mut names = References::default();
+    names.collect(&file.tokens, false);
+    names
+}
+
 /// Identifiers referenced by the targets visible to each dependency kind.
 fn package_usage(
     root: &Path,
@@ -109,13 +122,16 @@ fn package_usage(
     let mut usage = BTreeMap::<DependencyKind, BTreeSet<String>>::new();
     let mut errors = Vec::new();
     let targets = package.targets.iter().map(|target| {
-        let finish = prepare_modules(
+        let finish = prepare_facts(
             &target.src_path,
             session,
             cfg_test::predicate_requires_test,
-            |parsed, test_only, _| {
-                let mut names = References::default();
-                names.collect(&parsed.tokens, test_only);
+            references,
+            |names, test_only, _| {
+                let mut names = names.clone();
+                if test_only {
+                    names.production.clear();
+                }
                 names
             },
         );

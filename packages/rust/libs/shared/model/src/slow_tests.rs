@@ -124,6 +124,7 @@ impl DurationPolicy {
         })
     }
 }
+#[derive(Clone)]
 pub struct TimedTest {
     pub name: String,
     pub location: crate::SourceLocation,

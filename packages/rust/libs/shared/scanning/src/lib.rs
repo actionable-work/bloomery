@@ -40,16 +40,22 @@ mod tree_tests;
 
 pub use analysis::{AnalysisSession, ParsedRustFile, RustWorkers};
 use bloomery_model::{Context, Diagnostic, Evidence, TestSite};
+pub use bloomery_test_syntax::AnalysisPlan;
 pub use clippy::find_clippy_suppressions;
 pub use health::{
     CompactHealthCrateMetrics, HealthCallable, HealthCrateMetrics, HealthMetrics,
     HealthSourceCrate, HealthTarget, HealthToken, OpaqueSource, analyze_code_health,
     analyze_compact_code_health,
 };
-pub use module_tree::{ModuleSourceError, prepare_modules, project_modules};
+pub use module_tree::{ModuleSourceError, prepare_facts, prepare_modules, project_modules};
+
+pub use clippy::plan as plan_clippy;
+pub use health::plan as plan_health;
+pub use rust::plan as plan_evidence;
+pub use slow_tests::{plan_tests, plan_waits};
 
 /// One scanner pass: requirement references plus discovered test sites.
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ScanOutput {
     pub evidence: Vec<Evidence>,
     pub tests: Vec<TestSite>,
@@ -98,10 +104,7 @@ pub fn scan_all_with_session(
 #[cfg(test)]
 mod tests {
     use super::scan_all;
-    use crate::{
-        AnalysisSession, HealthSourceCrate, HealthTarget, analyze_code_health,
-        scan_all_with_session,
-    };
+    use crate::{AnalysisSession, HealthSourceCrate, HealthTarget, scan_all_with_session};
     use crate::{nix, typescript};
     use bloomery_model::config::{
         NixScannerConfig, PlaywrightScannerConfig, RustScannerConfig, ScannersConfig, SpecsConfig,
@@ -450,9 +453,12 @@ in builtins.seq (builtins.abort "scanner must not evaluate Nix") {
             "#[cfg_attr(any(), bloomery(not_a_string))]\n#[test]\nfn bad_tag() {}\npub fn production() { if true { let _ = 1; } }\n",
         )
         .expect("Rust source");
-        let session = AnalysisSession::new();
+        let mut plan = crate::AnalysisPlan::default();
+        crate::plan_health(&mut plan, root.canonicalize().unwrap());
+        crate::plan_evidence(&mut plan);
+        let session = crate::RustWorkers::planned(4, plan).1.session();
         let before = session.parse_count();
-        let health = analyze_code_health(
+        let health = crate::analyze_compact_code_health(
             &root,
             &[HealthSourceCrate {
                 name: "demo".to_owned(),
@@ -467,7 +473,8 @@ in builtins.seq (builtins.abort "scanner must not evaluate Nix") {
         )
         .expect("health is independent of evidence tag validation");
         let context = context(&root, &["crates/demo/src/**/*.rs"], &[], &[], &[]);
-        assert!(scan_all_with_session(&context, &session).is_err());
+        let errors = scan_all_with_session(&context, &session).unwrap_err();
+        assert_eq!(errors[0].code, "RustReferenceError");
         let parsed = session.parse_count() - before;
         assert_eq!(parsed, 1, "both consumers use the same parsed Rust file");
         assert_eq!(health[0].callables.len(), 1);

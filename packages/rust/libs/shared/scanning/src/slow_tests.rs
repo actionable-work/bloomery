@@ -1,10 +1,43 @@
-use crate::{AnalysisSession, prepare_modules};
+use crate::{AnalysisPlan, AnalysisSession, ParsedRustFile, prepare_facts};
 use bloomery_model::{Diagnostic, slow_tests::SlowTests};
 pub use bloomery_test_syntax::playwright::playwright_waits;
 use std::{
     collections::BTreeSet,
     path::{Path, PathBuf},
 };
+
+struct Waits(Vec<(bool, Diagnostic)>);
+
+pub fn plan_waits(plan: &mut AnalysisPlan, root: PathBuf, policy: SlowTests) {
+    plan.modules(bloomery_test_syntax::test_predicate, waits(root, policy));
+}
+
+fn waits(root: PathBuf, policy: SlowTests) -> impl Fn(&ParsedRustFile) -> Waits + Clone {
+    let policy = std::sync::Arc::new(policy);
+    move |parsed| {
+        let Ok(path) = parsed.path.strip_prefix(&root) else {
+            return Waits(vec![(
+                true,
+                Diagnostic::new(
+                    "SlowTestSourceError",
+                    "Rust source resolves outside the repository",
+                )
+                .at(&parsed.path, None),
+            )]);
+        };
+        if policy.exceptions.contains(path) || !parsed.source.contains("sleep") {
+            return Waits(Vec::new());
+        }
+        #[cfg(test)]
+        crate::tree_tests::WAIT_WALKS.with(|count| count.set(count.get() + 1));
+        Waits(bloomery_test_syntax::scoped_waits(
+            path,
+            &parsed.source,
+            &parsed.syntax,
+            policy.threshold_ms,
+        ))
+    }
+}
 
 pub fn rust_targets(
     root: &Path,
@@ -14,39 +47,21 @@ pub fn rust_targets(
 ) -> Vec<Diagnostic> {
     let mut visited = BTreeSet::new();
     let mut diagnostics = Vec::new();
-    let policy = std::sync::Arc::new(policy.clone());
+    let scan = waits(root.to_owned(), policy.clone());
     let roots = targets.iter().map(|(target, integration)| {
         let integration = *integration;
-        let root = root.to_owned();
-        let policy = policy.clone();
-        prepare_modules(
+        prepare_facts(
             target,
             session,
             bloomery_test_syntax::test_predicate,
-            move |parsed, scoped, _| {
-                let Ok(path) = parsed.path.strip_prefix(&root) else {
-                    return vec![
-                        Diagnostic::new(
-                            "SlowTestSourceError",
-                            "Rust source resolves outside the repository",
-                        )
-                        .at(&parsed.path, None),
-                    ];
-                };
-                // Both sleep and sleep_until contain this identifier fragment.
-                if policy.exceptions.contains(path) || !parsed.source.contains("sleep") {
-                    Vec::new()
-                } else {
-                    #[cfg(test)]
-                    crate::tree_tests::WAIT_WALKS.with(|count| count.set(count.get() + 1));
-                    bloomery_test_syntax::rust(
-                        path,
-                        &parsed.source,
-                        &parsed.syntax,
-                        integration || scoped,
-                        policy.threshold_ms,
-                    )
-                }
+            scan.clone(),
+            move |facts, scoped, _| {
+                facts
+                    .0
+                    .iter()
+                    .filter(|(local, _)| *local || integration || scoped)
+                    .map(|(_, d)| d.clone())
+                    .collect::<Vec<_>>()
             },
         )
     });
@@ -60,45 +75,12 @@ pub fn rust_targets(
             }
         }
     }
+    session.release_modules::<Waits>();
     diagnostics
 }
 
-use bloomery_model::slow_tests::TimedTest;
 pub use bloomery_test_syntax::playwright::{slow_cases, slow_tag};
-pub fn prepare_timed_tests<'a>(
-    root: &Path,
-    entry: &Path,
-    session: &'a AnalysisSession,
-) -> impl FnOnce() -> Result<Vec<TimedTest>, String> + 'a {
-    let root = root.to_owned();
-    let finish = prepare_modules(
-        entry,
-        session,
-        |_| false,
-        move |parsed, _, prefix| {
-            let path = parsed
-                .path
-                .strip_prefix(&root)
-                .map_err(|_| "Test source outside repository")?;
-            let mut found = Vec::new();
-            bloomery_test_syntax::collect_tests(
-                &parsed.syntax.items,
-                prefix,
-                path,
-                &crate::positions::SourceMap::new(&parsed.source),
-                &mut found,
-            );
-            Ok::<_, &str>(found)
-        },
-    );
-    move || {
-        let mut tests = Vec::new();
-        for file in finish(&mut BTreeSet::new()) {
-            tests.extend(file.map_err(|err| err.message)??);
-        }
-        Ok(tests)
-    }
-}
+pub use bloomery_test_syntax::timed::{finish_tests, plan_tests, prepare_timed_tests};
 
 #[cfg(test)]
 mod tests {

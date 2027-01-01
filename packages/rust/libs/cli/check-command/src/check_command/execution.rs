@@ -1,5 +1,5 @@
 use super::catalog::{
-    BatchRealization, CheckPlan, NixBackend, NixTaskResult, RecordedFormatter, SystemCatalog,
+    BatchRealization, CheckPlan, NixBackend, NixTaskResult, RecordedFormatter,
     TREEFMT_CHECK_ATTRIBUTE, nix_check_id,
 };
 use super::command::{
@@ -211,12 +211,13 @@ fn prepare_check_run(
     } else {
         PlannedCatalog::default()
     };
-    let (health_sources, health_baseline_path) = prepare_health_sources(
-        context.root,
-        context.backend,
-        host_catalog.as_ref(),
-        &selected,
-    )?;
+    let (health_sources, health_baseline_path) =
+        bloomery_check_health::health::prepare_health_sources(
+            context.root,
+            context.backend,
+            host_catalog.as_ref(),
+            &selected,
+        )?;
     let formatter = host_catalog
         .as_ref()
         .and_then(|(_, catalog)| catalog.recorded.as_ref())
@@ -259,12 +260,8 @@ fn prepare_check_run(
         store::RunStore::open(context.root, context.cache_base).map_err(CheckError::operational)?;
     let allocation = store.allocate().map_err(CheckError::operational)?;
     let jobs = args.jobs.unwrap_or_else(default_jobs).max(1);
-    let (jobs, parsers) =
-        if selected.contains("static:code-health") || selected.contains("static:traceability") {
-            RustWorkers::reserve(jobs)
-        } else {
-            (jobs, RustWorkers::default())
-        };
+    let plan = policies.analysis_plan(context.root, &selected, selection.partial);
+    let (jobs, parsers) = RustWorkers::planned(jobs, plan);
     Ok(PreparedCheckRun {
         cargo: bloomery_check::CargoDiscovery::new(context.root),
         parsers: parsers.into(),
@@ -286,41 +283,6 @@ fn prepare_check_run(
         started_at: store::timestamp_millis(),
         jobs,
     })
-}
-
-type PreparedHealthSources = (
-    Option<Result<Vec<bloomery_check::HealthSourceCrate>, String>>,
-    Option<String>,
-);
-
-fn prepare_health_sources(
-    root: &Path,
-    backend: &dyn NixBackend,
-    host_catalog: Option<&(String, SystemCatalog)>,
-    selected: &BTreeSet<String>,
-) -> Result<PreparedHealthSources, CheckError> {
-    if !selected.contains("static:code-health") {
-        return Ok((None, None));
-    }
-    let health_report::HealthPolicy {
-        config,
-        raw: raw_json,
-    } = health_report::load_health_policy(root)
-        .map_err(|error| CheckError::operational(error.into_message()))?;
-    let (system, host) = host_catalog.expect("code health selection reads the host catalog");
-    let projection = super::catalog::catalog_health_sources(root, backend, system, host);
-    if let Ok(sources) = &projection {
-        let manifests = sources
-            .iter()
-            .map(|source| source.manifest_path.clone())
-            .collect::<Vec<_>>();
-        config
-            .validate_crate_exception_manifests(&manifests)
-            .map_err(|diagnostic| CheckError::operational(diagnostic.message))?;
-        health_report::validate_health_source_overlap(root, &config, &raw_json, sources)
-            .map_err(CheckError::operational)?;
-    }
-    Ok((Some(projection), Some(config.baseline)))
 }
 
 struct CheckExecution {
@@ -937,6 +899,36 @@ struct StaticPolicies {
 }
 
 impl StaticPolicies {
+    fn analysis_plan(
+        &self,
+        root: &Path,
+        selected: &BTreeSet<String>,
+        partial: bool,
+    ) -> bloomery_check::AnalysisPlan {
+        let mut plan = bloomery_check::AnalysisPlan::default();
+        let root = root.canonicalize().unwrap_or_else(|_| root.to_owned());
+        let health = selected.contains("static:code-health");
+        if health {
+            bloomery_check::plan_health(&mut plan, root.clone());
+        }
+        if selected.contains("static:traceability") {
+            bloomery_check::plan_evidence(&mut plan);
+        }
+        if let Some((policy, _)) = &self.slow {
+            bloomery_check::plan_waits(&mut plan, root.clone(), policy.clone());
+        }
+        if self.duration.is_some() && (health || (!partial && self.slow.is_some())) {
+            bloomery_check::plan_tests(&mut plan, root.clone());
+        }
+        if let Some(policy) = &self.clippy {
+            bloomery_check::plan_clippy(&mut plan, root, &policy.allow);
+        }
+        if self.unused_dependencies.is_some() {
+            bloomery_unused_deps::plan_references(&mut plan);
+        }
+        plan
+    }
+
     fn load(root: &Path, selected: &BTreeSet<String>) -> Result<Self, CheckError> {
         let operational = |diagnostic: Diagnostic| CheckError::operational(diagnostic.message);
         let loaded = bloomery_model::config::load_with_raw(root).map_err(operational)?;
@@ -1071,12 +1063,16 @@ fn static_tasks<'a>(
             std::mem::take(&mut *owner),
         ));
     }
+    if !selected.contains("static:traceability") {
+        *owner = RustWorkers::default();
+    }
     tasks
 }
 
 #[test]
 #[cfg_attr(any(), bloomery("CLI-CHECK-RUN-023"))]
 #[cfg_attr(any(), bloomery("CLI-CHECK-RUN-024"))]
+#[cfg_attr(any(), bloomery("PARSER-SCANNING-PARSING-015"))]
 fn static_policies_share_one_lazy_cargo_result_per_run() {
     use super::test_support::{FakeNix, fixture_without_specs, request};
     use std::fs;
@@ -1110,8 +1106,10 @@ fn static_policies_share_one_lazy_cargo_result_per_run() {
     ];
     let mut args = request();
     args.selectors = policies.iter().map(|(id, _)| id.to_string()).collect();
+    args.jobs = Some(4);
     for fail in [true, false] {
         let prepared = prepare_check_run(&args, &context).unwrap();
+        let observer = prepared.parsers.lock().unwrap().session();
         let tasks = static_tasks(&root, &prepared, true);
         assert_eq!(tasks.len(), policies.len());
         // A discovery before the first task would miss this failure.
@@ -1134,6 +1132,7 @@ fn static_policies_share_one_lazy_cargo_result_per_run() {
             // A second query in this run would see the opposite result.
             fs::write(&manifest, if fail { valid } else { "invalid manifest" }).unwrap();
         }
+        assert_eq!(observer.parse_count(), usize::from(!fail));
     }
     fs::remove_dir_all(root).unwrap();
     fs::remove_dir_all(cache).unwrap();

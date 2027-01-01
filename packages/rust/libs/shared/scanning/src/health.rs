@@ -1,8 +1,9 @@
 //! Source-only Rust metrics used by the static code-health check.
 
 use crate::AnalysisSession;
-use crate::modules::{is_test_fn, module_child_dir, module_paths};
+use crate::modules::{is_test_fn, module_child_dir};
 use bloomery_model::Diagnostic;
+use bloomery_test_syntax::{ModuleCandidates, module_candidates};
 use proc_macro2::{Delimiter, Group, TokenStream, TokenTree};
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -130,7 +131,7 @@ fn analyze<T: TokenProjection>(
         })
         .collect::<Vec<_>>();
     let mut diagnostics = Vec::new();
-    let mut pending = Vec::new();
+    let mut roots = Vec::new();
     for (index, krate) in crates.iter().enumerate() {
         for target in &krate.targets {
             let path = root
@@ -139,14 +140,24 @@ fn analyze<T: TokenProjection>(
                 .unwrap_or(&root)
                 .join(&target.path);
             let dir = path.parent().unwrap_or(&root).to_owned();
-            pending.push((index, submit::<T>(&root, session, path, dir)));
+            roots.push((index, path, dir));
         }
     }
-    // Submit independent roots and siblings together, then consume in the
-    // original depth-first order. The first path to a source wins per crate.
-    pending.reverse();
+    let batch = |paths: Vec<_>| {
+        session.prefetch(
+            paths
+                .into_iter()
+                .map(|(index, path, dir)| (index, submit::<T>(&root, session, path, dir))),
+        )
+    };
+    let mut pending = vec![batch(roots)];
+    let mut measured = Vec::new();
     let mut visited = BTreeSet::new();
-    while let Some((index, task)) = pending.pop() {
+    while let Some(batch_jobs) = pending.last_mut() {
+        let Some((index, task)) = batch_jobs.next() else {
+            pending.pop();
+            continue;
+        };
         let (path, task) = match task {
             Ok(pair) => pair,
             Err(error) => {
@@ -161,18 +172,22 @@ fn analyze<T: TokenProjection>(
             Err(error) => {
                 diagnostics.push(Diagnostic::new("HealthSourceError", error).at(path, Some(1)))
             }
-            Ok(file) => {
-                let metrics = &mut output[index];
-                metrics.sources.push(file.relative);
-                metrics.sloc += file.sloc;
-                metrics.callables.extend(file.callables);
-                metrics.opaque_sources.extend(file.opaque_sources);
-                for (child, dir) in file.children.into_iter().rev() {
-                    pending.push((index, submit::<T>(&root, session, child, dir)));
+            Ok((file, children)) => {
+                measured.push((index, file));
+                if !children.is_empty() {
+                    let children = children
+                        .into_iter()
+                        .map(|path| {
+                            let dir = module_child_dir(&path);
+                            (index, path, dir)
+                        })
+                        .collect();
+                    pending.push(batch(children));
                 }
             }
         }
     }
+    session.release::<Arc<FileMetrics<T>>>();
     if !diagnostics.is_empty() {
         diagnostics.sort_by(|left, right| {
             left.location
@@ -188,6 +203,16 @@ fn analyze<T: TokenProjection>(
                 .then(left.message.cmp(&right.message))
         });
         return Err(diagnostics);
+    }
+    // The cache has relinquished its references. Only files shared across
+    // crates need a copy of the callable token vectors for clone matching.
+    for (index, file) in measured {
+        let file = Arc::unwrap_or_clone(file);
+        let metrics = &mut output[index];
+        metrics.sources.push(file.relative);
+        metrics.sloc += file.sloc;
+        metrics.callables.extend(file.callables);
+        metrics.opaque_sources.extend(file.opaque_sources);
     }
     mark_duplicates(&mut output, duplicate_min_tokens);
     for crate_metrics in &mut output {
@@ -229,20 +254,23 @@ fn analyze<T: TokenProjection>(
     Ok(output)
 }
 
+#[derive(Clone)]
 struct FileMetrics<T> {
     relative: String,
     sloc: usize,
     callables: Vec<CallableMetrics<T>>,
     opaque_sources: Vec<OpaqueSource>,
-    children: Vec<(PathBuf, PathBuf)>,
+    children: Vec<ModuleCandidates>,
 }
+
+type FileJob<T> = crate::analysis::Projection<(Arc<FileMetrics<T>>, Vec<PathBuf>)>;
 
 fn submit<T: TokenProjection>(
     root: &Path,
     session: &AnalysisSession,
     requested: PathBuf,
     module_dir: PathBuf,
-) -> Result<(PathBuf, crate::analysis::Projection<FileMetrics<T>>), Diagnostic> {
+) -> Result<(PathBuf, FileJob<T>), Diagnostic> {
     let canonical = std::fs::canonicalize(&requested).map_err(|error| {
         Diagnostic::new(
             "HealthSourceError",
@@ -262,32 +290,63 @@ fn submit<T: TokenProjection>(
         .to_string_lossy()
         .replace('\\', "/");
     let root = root.to_owned();
-    let job = session.project(&canonical, move |parsed| {
-        let mut result = FileMetrics {
-            relative: String::new(),
-            sloc: 0,
-            callables: Vec::new(),
-            opaque_sources: Vec::new(),
-            children: Vec::new(),
-        };
-        let tokens = FileTokens::new(&parsed.tokens);
-        let mut walker = FileWalker {
-            root: &root,
-            source_path: &parsed.path,
-            source_relative: &relative,
-            module_dir,
-            tokens: &tokens,
-            output: &mut result,
-            module_stack: Vec::new(),
-            callable_ordinal: 0,
-            excluded_ranges: Vec::new(),
-        };
-        walker.walk_items(&parsed.syntax.items);
-        result.sloc = production_token_lines(&tokens.all, &walker.excluded_ranges).len();
-        result.relative = relative;
-        result
-    });
+    let job = session.derive(
+        &canonical,
+        move |_, file| Arc::new(measure::<T>(&root, file, relative)),
+        move |file| {
+            let children = file
+                .children
+                .iter()
+                .flat_map(|child| child.resolve(&module_dir, Path::is_file))
+                .collect();
+            (file.clone(), children)
+        },
+    );
     Ok((canonical, job))
+}
+
+pub fn plan(plan: &mut crate::AnalysisPlan, root: PathBuf) {
+    // The report hashes original bytes in sorted path order.
+    plan.register(|_, file| file.source.clone());
+    plan.register(move |_, file| {
+        let relative = file
+            .path
+            .strip_prefix(&root)
+            .unwrap_or(&file.path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        Arc::new(measure::<CompactToken>(&root, file, relative))
+    });
+}
+
+fn measure<T: TokenProjection>(
+    root: &Path,
+    parsed: &crate::ParsedRustFile,
+    relative: String,
+) -> FileMetrics<T> {
+    let mut result = FileMetrics {
+        relative: String::new(),
+        sloc: 0,
+        callables: Vec::new(),
+        opaque_sources: Vec::new(),
+        children: Vec::new(),
+    };
+    let tokens = FileTokens::new(&parsed.tokens);
+    let mut walker = FileWalker {
+        root,
+        source_path: &parsed.path,
+        source_relative: &relative,
+        module_dir: PathBuf::new(),
+        tokens: &tokens,
+        output: &mut result,
+        module_stack: Vec::new(),
+        callable_ordinal: 0,
+        excluded_ranges: Vec::new(),
+    };
+    walker.walk_items(&parsed.syntax.items);
+    result.sloc = production_token_lines(&tokens.all, &walker.excluded_ranges).len();
+    result.relative = relative;
+    result
 }
 
 #[derive(Clone, Copy)]
@@ -340,10 +399,9 @@ impl<T: TokenProjection> FileWalker<'_, T> {
                         self.walk_items(items);
                         self.module_dir = previous;
                     } else {
-                        for path in module_paths(item, &self.module_dir, Path::is_file) {
-                            let child_dir = module_child_dir(&path);
-                            self.output.children.push((path, child_dir));
-                        }
+                        self.output
+                            .children
+                            .push(module_candidates(item, &self.module_dir));
                     }
                     self.module_stack.pop();
                 }
@@ -496,8 +554,9 @@ impl<T: TokenProjection> FileWalker<'_, T> {
             if reference.name == "include" {
                 if let Some(path) = reference.literal {
                     let include = self.source_path.parent().unwrap_or(self.root).join(path);
-                    let module_dir = module_child_dir(&include);
-                    self.output.children.push((include, module_dir));
+                    self.output
+                        .children
+                        .push(ModuleCandidates::Explicit(vec![include]));
                 } else {
                     self.output.opaque_sources.push(OpaqueSource {
                         path: self.source_relative.to_owned(),
@@ -760,7 +819,7 @@ fn is_test_only(attrs: &[syn::Attribute]) -> bool {
 
 // Keep selection and deduplication identical for both projections. Only
 // callers requesting detailed tokens pay to expand each spelling and span.
-trait TokenProjection: Sized + Send + 'static {
+trait TokenProjection: Clone + Send + Sync + 'static {
     type Key<'a>: Eq + std::hash::Hash;
     fn project(located: &LocatedToken) -> Self;
     fn key(&self) -> Self::Key<'_>;
@@ -1277,6 +1336,45 @@ mod tests {
             Ident("y".into())
         );
         assert_eq!(production_token_lines(&index.all, &[]), [1, 2].into());
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("PARSER-SCANNING-HEALTH-030"))]
+    fn sole_health_owner_receives_the_original_token_buffer() {
+        let root = temp_root();
+        fs::create_dir(&root).unwrap();
+        let path = root.join("lib.rs");
+        fs::write(&path, "fn demo() { let _ = 42; }").unwrap();
+        let mut plan = crate::AnalysisPlan::default();
+        super::plan(&mut plan, root.canonicalize().unwrap());
+        let session = crate::RustWorkers::planned(8, plan).1.session();
+        let original = session
+            .derive(
+                &path,
+                |_, _| unreachable!(),
+                |file: &std::sync::Arc<super::FileMetrics<super::CompactToken>>| {
+                    let body = &file.callables[0].body_tokens;
+                    assert!(!body.is_empty());
+                    body.as_ptr() as usize
+                },
+            )
+            .finish()
+            .unwrap();
+        let sources = [HealthSourceCrate {
+            name: "demo".into(),
+            manifest_path: "Cargo.toml".into(),
+            targets: vec![HealthTarget {
+                kind: "library".into(),
+                path: "lib.rs".into(),
+            }],
+        }];
+        let metrics = super::analyze_compact_code_health(&root, &sources, 16, &session).unwrap();
+        assert_eq!(
+            metrics[0].callables[0].body_tokens.as_ptr() as usize,
+            original
+        );
+        assert_eq!(session.parse_count(), 1);
+        fs::remove_dir_all(root).unwrap();
     }
 
     fn temp_root() -> std::path::PathBuf {

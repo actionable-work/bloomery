@@ -2,7 +2,7 @@ use crate::health_report::{
     HEALTH_ALGORITHM_VERSION, HEALTH_REPORT_SCHEMA_VERSION, HEALTH_SUMMARY_SCHEMA_VERSION,
     HealthInputDigest, HealthPolicy, HealthPolicyError, health_policy_value, load_health_policy,
 };
-use bloomery_check_catalog::catalog::NixBackend;
+use bloomery_check_catalog::catalog::{NixBackend, SystemCatalog};
 use bloomery_check_output::output::{compact_json, display_score, health_page, health_page_text};
 use bloomery_check_output::render::{report_error, write_page};
 use bloomery_check_storage::decisions::{encode, retain_close_floors};
@@ -23,6 +23,41 @@ use std::process::ExitCode;
 
 /// Health retrieval context over the Nix check catalog backend.
 pub type CheckContext<'a> = HealthContext<'a, dyn NixBackend + 'a>;
+
+pub type PreparedHealthSources = (
+    Option<Result<Vec<bloomery_check::HealthSourceCrate>, String>>,
+    Option<String>,
+);
+
+pub fn prepare_health_sources(
+    root: &Path,
+    backend: &dyn NixBackend,
+    host_catalog: Option<&(String, SystemCatalog)>,
+    selected: &BTreeSet<String>,
+) -> Result<PreparedHealthSources, CheckError> {
+    if !selected.contains("static:code-health") {
+        return Ok((None, None));
+    }
+    let HealthPolicy {
+        config,
+        raw: raw_json,
+    } = load_health_policy(root).map_err(|error| CheckError::operational(error.into_message()))?;
+    let (system, host) = host_catalog.expect("code health selection reads the host catalog");
+    let projection =
+        bloomery_check_catalog::catalog::catalog_health_sources(root, backend, system, host);
+    if let Ok(sources) = &projection {
+        let manifests = sources
+            .iter()
+            .map(|source| source.manifest_path.clone())
+            .collect::<Vec<_>>();
+        config
+            .validate_crate_exception_manifests(&manifests)
+            .map_err(|diagnostic| CheckError::operational(diagnostic.message))?;
+        crate::health_report::validate_health_source_overlap(root, &config, &raw_json, sources)
+            .map_err(CheckError::operational)?;
+    }
+    Ok((Some(projection), Some(config.baseline)))
+}
 
 pub fn run_retrieve(
     context: &CheckContext<'_>,

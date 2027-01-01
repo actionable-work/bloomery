@@ -1,5 +1,6 @@
 //! Command-scoped Rust source ingestion shared by the scanners and health pass.
 
+use crate::facts::{AnalysisPlan, Facts};
 use proc_macro2::TokenStream;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -11,7 +12,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
 use std::thread;
 
-/// Owns source reads and Rust syntax trees for one Bloomery command.
+/// An ad hoc session owns syntax. A planned check shares derived facts
+/// and uses one short-lived local session per file.
 ///
 /// The cache includes failures. A second consumer therefore sees the same
 /// source result and cannot trigger another read or parser invocation.
@@ -23,8 +25,8 @@ pub struct AnalysisSession {
     workers: RustWorkers,
 }
 
-/// Parsed data is shared only within a command. Callers derive their compact
-/// projections from it and drop the session when the command finishes.
+/// Parser values never cross threads. Planned checks drop this file as
+/// soon as all selected projections have been extracted.
 pub struct ParsedRustFile {
     pub path: PathBuf,
     pub source: Arc<str>,
@@ -37,13 +39,20 @@ impl AnalysisSession {
         Self::default()
     }
 
+    /// Called by the unique owner of a planned projection after its final query.
+    pub fn release<T: 'static>(&self) {
+        if let Some(cache) = &self.workers.facts {
+            cache.plan.release::<T>();
+        }
+    }
+
     pub fn parse_count(&self) -> usize {
         self.parsed_files.load(Ordering::Relaxed)
     }
 
     /// Share the exact bytes seen by the syntax scanner with report digests.
     pub fn source_text(&self, path: &Path) -> Result<Arc<str>, String> {
-        self.project(path, |file| file.source.clone()).finish()
+        self.source_job(path).finish()
     }
 
     /// Submit work ahead of the consumer without retaining a whole workspace
@@ -51,7 +60,7 @@ impl AnalysisSession {
     pub fn prefetch<T>(&self, mut requests: impl Iterator<Item = T>) -> impl Iterator<Item = T> {
         let width = self
             .workers
-            .0
+            .pool
             .as_ref()
             .map_or(1, |pool| pool.queues.len() * 4);
         let mut queue = std::collections::VecDeque::with_capacity(width);
@@ -67,20 +76,25 @@ impl AnalysisSession {
         paths: impl IntoIterator<Item = String>,
     ) -> impl Iterator<Item = (String, Result<Arc<str>, String>)> {
         let requests = paths.into_iter().map(move |path| {
-            let job = self.project(&root.join(&path), |file| file.source.clone());
+            let job = self.source_job(&root.join(&path));
             (path, job)
         });
         self.prefetch(requests)
             .map(|(path, job)| (path, job.finish()))
     }
 
-    fn rust_file(&self, path: &Path) -> Result<Rc<ParsedRustFile>, String> {
-        let canonical = fs::canonicalize(path)
-            .map_err(|error| format!("Unable to resolve Rust source: {error}"))?;
-        self.read(&canonical)
+    fn source_job(&self, path: &Path) -> Projection<Arc<str>> {
+        self.derive(path, |_, file| file.source.clone(), Arc::clone)
     }
 
-    fn read(&self, canonical: &Path) -> Result<Rc<ParsedRustFile>, String> {
+    pub(crate) fn for_file(owner: &Self) -> Self {
+        Self {
+            parsed_files: owner.parsed_files.clone(),
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn read(&self, canonical: &Path) -> Result<Rc<ParsedRustFile>, String> {
         self.rust_source_file(canonical, || {
             fs::read_to_string(canonical)
                 .map_err(|error| format!("Unable to read Rust source: {error}"))
@@ -120,7 +134,10 @@ impl AnalysisSession {
 type Work = Box<dyn FnOnce(&AnalysisSession) + Send>;
 
 #[derive(Clone, Default)]
-pub struct RustWorkers(Option<Arc<Pool>>);
+pub struct RustWorkers {
+    pool: Option<Arc<Pool>>,
+    facts: Option<Arc<Facts>>,
+}
 
 #[derive(Default)]
 struct Pool {
@@ -146,7 +163,7 @@ impl RustWorkers {
         if jobs < 8 {
             return (jobs, Self::default());
         }
-        for _ in 0..jobs.saturating_sub(6).min(8) {
+        for _ in 0..jobs.saturating_sub(6).min(6) {
             let (tx, rx) = mpsc::channel::<Work>();
             let parsed_files = pool.parsed_files.clone();
             let Ok(worker) = thread::Builder::new().spawn(move || {
@@ -166,16 +183,32 @@ impl RustWorkers {
         if pool.queues.len() < 2 {
             (jobs, Self::default())
         } else {
-            (jobs - pool.queues.len(), Self(Some(Arc::new(pool))))
+            (
+                jobs - pool.queues.len(),
+                Self {
+                    pool: Some(Arc::new(pool)),
+                    facts: None,
+                },
+            )
         }
+    }
+
+    pub fn planned(jobs: usize, plan: AnalysisPlan) -> (usize, Self) {
+        if plan.is_empty() {
+            return (jobs, Self::default());
+        }
+        let (jobs, mut workers) = Self::reserve(jobs);
+        workers.facts = Some(Arc::new(Facts::new(plan)));
+        (jobs, workers)
     }
 
     pub fn session(&self) -> AnalysisSession {
         AnalysisSession {
             parsed_files: self
-                .0
+                .pool
                 .as_ref()
                 .map(|pool| pool.parsed_files.clone())
+                .or_else(|| self.facts.as_ref().map(|facts| facts.parsed.clone()))
                 .unwrap_or_default(),
             workers: self.clone(),
             ..Default::default()
@@ -211,22 +244,47 @@ impl AnalysisSession {
         path: &Path,
         project: impl FnOnce(&Self, &ParsedRustFile) -> T + Send + 'static,
     ) -> Projection<T> {
+        self.dispatch(path, move |local, path| {
+            local.read(path).map(|file| project(local, &file))
+        })
+    }
+
+    /// Direct scanner users may submit arbitrary projections. Check commands
+    /// supply a plan so that even inline workers can share only owned facts.
+    pub fn derive<F: Send + Sync + 'static, T: Send + 'static>(
+        &self,
+        path: &Path,
+        extract: impl FnOnce(&Self, &ParsedRustFile) -> F + Send + 'static,
+        project: impl FnOnce(&F) -> T + Send + 'static,
+    ) -> Projection<T> {
+        if let Some(cache) = self.workers.facts.clone() {
+            self.dispatch(path, move |owner, path| cache.get(owner, path, project))
+        } else {
+            self.project_with_owner(path, move |owner, file| project(&extract(owner, file)))
+        }
+    }
+
+    fn dispatch<T: Send + 'static>(
+        &self,
+        path: &Path,
+        run: impl FnOnce(&Self, &Path) -> Result<T, String> + Send + 'static,
+    ) -> Projection<T> {
         use std::hash::{DefaultHasher, Hash, Hasher};
-        let Some(pool) = &self.workers.0 else {
-            return Projection::Ready(self.rust_file(path).map(|file| project(self, &file)));
-        };
         let path = match fs::canonicalize(path) {
             Ok(path) => path,
             Err(error) => {
                 return Projection::Ready(Err(format!("Unable to resolve Rust source: {error}")));
             }
         };
+        let Some(pool) = &self.workers.pool else {
+            return Projection::Ready(run(self, &path));
+        };
         let mut hash = DefaultHasher::new();
         path.hash(&mut hash);
         let owner = hash.finish() as usize % pool.queues.len();
         let (tx, rx) = mpsc::channel();
         let _ = pool.queues[owner].send(Box::new(move |local| {
-            let _ = tx.send(local.read(&path).map(|file| project(local, &file)));
+            let _ = tx.send(run(local, &path));
         }));
         Projection::Pending(rx)
     }
@@ -296,11 +354,11 @@ mod tests {
     #[test]
     #[cfg_attr(any(), bloomery("PARSER-SCANNING-PARSING-007"))]
     fn workers_respect_available_slots() {
-        for (jobs, remaining) in [(1, 1), (6, 6), (7, 7), (8, 6), (9, 6), (32, 24)] {
+        for (jobs, remaining) in [(1, 1), (6, 6), (7, 7), (8, 6), (9, 6), (32, 26)] {
             let (available, group) = RustWorkers::reserve(jobs);
             assert_eq!(available, remaining);
             assert_eq!(
-                group.0.as_ref().map_or(0, |pool| pool.threads.len()),
+                group.pool.as_ref().map_or(0, |pool| pool.threads.len()),
                 jobs - remaining
             );
         }

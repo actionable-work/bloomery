@@ -612,6 +612,7 @@ fn health_input_digest(
             .map_err(|error| format!("unable to retrieve cached Rust source {path}: {error}"))?;
         digest.source(&path, source.as_bytes());
     }
+    session.release::<std::sync::Arc<str>>();
     digest.finish(policy)
 }
 

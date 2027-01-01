@@ -54,20 +54,134 @@ pub fn prepare_modules<'a, T: Send + 'static>(
         });
         (path, result)
     };
+    traverse(entry, session, submit)
+}
+
+// Scope is computed from the original cfg tokens. Candidate paths remain
+// relative until the consuming target supplies its own module directory.
+struct ModuleFacts<T> {
+    path: PathBuf,
+    confined: bool,
+    children: Vec<(String, Vec<PathBuf>, bool)>,
+    value: T,
+}
+
+fn extract_modules<T>(
+    owner: &AnalysisSession,
+    file: &ParsedRustFile,
+    confines: fn(&TokenStream) -> bool,
+    value: T,
+) -> ModuleFacts<T> {
+    ModuleFacts {
+        path: file.path.clone(),
+        confined: conditions(&file.syntax.attrs).any(confines),
+        children: owner
+            .modules
+            .declarations(file)
+            .iter()
+            .map(|decl| {
+                (
+                    decl.prefix.clone(),
+                    decl.paths.clone(),
+                    decl.conditions.iter().any(confines),
+                )
+            })
+            .collect(),
+        value,
+    }
+}
+
+impl AnalysisSession {
+    pub fn release_modules<T: 'static>(&self) {
+        self.release::<ModuleFacts<T>>();
+    }
+}
+
+impl crate::AnalysisPlan {
+    pub fn modules<T: Send + Sync + 'static>(
+        &mut self,
+        confines: fn(&TokenStream) -> bool,
+        extract: impl Fn(&ParsedRustFile) -> T + Send + Sync + 'static,
+    ) {
+        self.register(move |owner, file| extract_modules(owner, file, confines, extract(file)));
+    }
+}
+
+pub fn prepare_facts<'a, F: Send + Sync + 'static, T: Send + 'static>(
+    entry: &Path,
+    session: &'a AnalysisSession,
+    confines: fn(&TokenStream) -> bool,
+    extract: impl Fn(&ParsedRustFile) -> F + Clone + Send + 'static,
+    project: impl Fn(&F, bool, &str) -> T + Clone + Send + 'static,
+) -> impl FnOnce(&mut BTreeSet<PathBuf>) -> Vec<Result<T, ModuleSourceError>> + 'a {
+    traverse(entry, session, move |(path, dir, inherited, prefix)| {
+        let extract = extract.clone();
+        let project = project.clone();
+        let task = session.derive(
+            &path,
+            move |owner, file| extract_modules(owner, file, confines, extract(file)),
+            move |facts| {
+                let confined = inherited || facts.confined;
+                let mut children = Vec::new();
+                for (suffix, candidates, scoped) in &facts.children {
+                    for candidate in candidates {
+                        let path = dir.join(candidate);
+                        if path.is_file() {
+                            let child_dir = module_child_dir(&path);
+                            children.push((
+                                path,
+                                child_dir,
+                                confined || *scoped,
+                                format!("{prefix}{suffix}"),
+                            ));
+                        }
+                    }
+                }
+                (
+                    facts.path.clone(),
+                    children,
+                    project(&facts.value, confined, &prefix),
+                )
+            },
+        );
+        (path, task)
+    })
+}
+
+type VisitJob<T> = (
+    PathBuf,
+    crate::analysis::Projection<(PathBuf, Vec<Module>, T)>,
+);
+
+fn traverse<'a, T: 'a>(
+    entry: &Path,
+    session: &'a AnalysisSession,
+    submit: impl Fn(Module) -> VisitJob<T> + 'a,
+) -> impl FnOnce(&mut BTreeSet<PathBuf>) -> Vec<Result<T, ModuleSourceError>> + 'a {
     let dir = entry.parent().unwrap_or(Path::new(".")).to_path_buf();
     let root = submit((entry.to_owned(), dir, false, String::new()));
     move |visited| {
         let mut results = Vec::new();
-        let mut pending = vec![root];
-        while let Some((path, job)) = pending.pop() {
+        let mut pending = Vec::new();
+        let mut current = Some(root);
+        while let Some((path, job)) = current.take() {
             match job.finish() {
                 Ok((canonical, children, value)) => {
                     if visited.insert(canonical) {
-                        pending.extend(children.into_iter().rev().map(&submit));
+                        if !children.is_empty() {
+                            pending.push(session.prefetch(children.into_iter().map(&submit)));
+                        }
                         results.push(Ok(value));
                     }
                 }
                 Err(message) => results.push(Err(ModuleSourceError { path, message })),
+            }
+            while let Some(siblings) = pending.last_mut() {
+                current = siblings.next();
+                if current.is_some() {
+                    break;
+                }
+                pending.pop();
             }
         }
         results

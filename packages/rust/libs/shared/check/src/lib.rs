@@ -11,7 +11,10 @@ pub mod slow_tests;
 
 pub use bloomery_cargo_metadata::CargoDiscovery;
 pub use bloomery_scanning::find_clippy_suppressions;
-pub use bloomery_scanning::{AnalysisSession, RustWorkers};
+pub use bloomery_scanning::{
+    AnalysisPlan, AnalysisSession, RustWorkers, plan_clippy, plan_evidence, plan_health,
+    plan_tests, plan_waits,
+};
 pub use bloomery_scanning::{
     CompactHealthCrateMetrics, HealthCrateMetrics, HealthSourceCrate, HealthTarget,
     analyze_code_health as analyze_health, analyze_compact_code_health as analyze_compact_health,
