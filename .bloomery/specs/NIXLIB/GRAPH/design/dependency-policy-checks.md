@@ -43,8 +43,12 @@ only the supplied database.
 
 Bloomery reads RustSec advisory records and compares their package names and
 Cargo SemVer version ranges with registry packages in each member's resolved
-context. It enumerates advisory Markdown files and parses their TOML front
-matter in Rust, including supported RustSec v3 and v4 record shapes.
+context. One derivation reads the database once for all members. It parses
+fenced TOML, takes titles from Markdown and tolerates additional metadata.
+It validates both the crates and rust collections, indexing all
+advisories by package in one file for member checks. Toolchain records cannot match
+same-named registry packages. A repository check compares sorted IDs with
+the filenames of every advisory in both collections of a pinned snapshot.
 The matcher evaluates version selectors with Cargo SemVer rules. RustSec
 records apply to crates.io packages. The check identifies the registry by
 its exact index URL, ignoring a trailing slash.
@@ -60,7 +64,7 @@ categories use
 `unmaintained`, `unsound`, `notice`, and unknown categories default to `warn`.
 If an advisory has more than one informational category, the most severe
 configured outcome applies: `deny`, then `warn`, then `ignore`. An unsupported
-advisory schema or version selector fails the check even if the package
+advisory schema, unreadable record or invalid version selector fails the check by filename even if the package
 is absent from the graph.
 
 ## License compatibility

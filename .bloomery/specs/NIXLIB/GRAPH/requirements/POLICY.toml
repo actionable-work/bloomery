@@ -54,7 +54,7 @@ id = "NIXLIB-GRAPH-POLICY-008"
 title = "Unsupported advisory data fails closed"
 manual = false
 design = "design/dependency-policy-checks.md#vulnerability-scan"
-ears = { type = "unwanted_behavior", trigger = "the advisory database contains an unsupported schema or version selector", system = "the vulnerability check", action = "fail the check even when no dependency matches the advisory" }
+ears = { type = "unwanted_behavior", trigger = "the advisory database contains an unsupported schema or version selector", system = "the vulnerability check", action = "fail the check with the advisory filename even when no dependency matches the advisory" }
 
 [[requirements]]
 id = "NIXLIB-GRAPH-POLICY-009"
@@ -209,3 +209,38 @@ title = "Read expiration records across cache versions"
 manual = false
 design = "design/dependency-policy-checks.md#registry-releases"
 ears = { type = "ubiquitous", system = "Bloomery", action = "enforce yank exception deadlines from line records and legacy cached JSON outputs" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-POLICY-031"
+title = "RustSec Markdown records"
+manual = false
+design = "design/dependency-policy-checks.md#vulnerability-scan"
+ears = { type = "ubiquitous", system = "the vulnerability check", action = "read fenced TOML and Markdown titles in crates and rust, tolerate additional metadata and apply only crate records to registry packages" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-POLICY-032"
+title = "Conservative target matching"
+manual = false
+design = "design/dependency-policy-checks.md#vulnerability-scan"
+ears = { type = "ubiquitous", system = "the vulnerability check", action = "retain matching advisories regardless of affected operating systems, architectures or functions" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-POLICY-033"
+title = "Complete RustSec snapshot"
+manual = false
+design = "design/dependency-policy-checks.md#vulnerability-scan"
+ears = { type = "ubiquitous", system = "the vulnerability check", action = "verify the multiset of parsed advisory IDs against every Markdown filename in both collections of a pinned RustSec snapshot" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-POLICY-034"
+title = "Shared advisory preparation"
+manual = false
+design = "design/dependency-policy-checks.md#vulnerability-scan"
+ears = { type = "ubiquitous", system = "the vulnerability check", action = "parse the supplied database once across selected members and preserve each member’s findings through a shared package index" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-POLICY-035"
+title = "Links in the advisory database"
+manual = false
+design = "design/dependency-policy-checks.md#vulnerability-scan"
+ears = { type = "unwanted_behavior", system = "the vulnerability check", trigger = "the database holds an entry that is neither a directory nor a regular file", action = "fail with the path of that entry" }

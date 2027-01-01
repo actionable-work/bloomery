@@ -1,12 +1,10 @@
 use crate::{Entry, Findings};
 use bloomery_semver::{Range, Version};
 use serde::Deserialize;
-use std::{
-    collections::HashMap,
-    fs,
-    path::{Path, PathBuf},
-};
+use std::{collections::HashMap, path::PathBuf};
 use toml::Value;
+mod index;
+pub(crate) use index::prepare;
 
 #[derive(Deserialize, PartialEq, Eq, PartialOrd, Ord, Clone, Copy)]
 #[serde(rename_all = "lowercase")]
@@ -20,20 +18,23 @@ enum Outcome {
 #[serde(rename_all = "camelCase")]
 pub struct Config {
     database: PathBuf,
+    index: Option<PathBuf>,
     ignore_advisories: Vec<String>,
     informational: HashMap<String, Outcome>,
 }
 
+#[derive(serde::Serialize, Deserialize)]
 struct Advisory {
+    toolchain: bool,
     id: String,
     package: String,
     title: String,
     informational: Vec<String>,
     withdrawn: bool,
-    safe: Vec<Range>,
+    safe: Vec<String>,
 }
 
-fn selectors(versions: &toml::Table) -> Result<Vec<Range>, String> {
+fn selectors(versions: &toml::Table) -> Result<Vec<String>, String> {
     let mut ranges = Vec::new();
     let mut invalid = Vec::new();
     let error = "has unsupported patched or unaffected selectors";
@@ -44,7 +45,7 @@ fn selectors(versions: &toml::Table) -> Result<Vec<Range>, String> {
         for item in value.as_array().ok_or(error)? {
             let s = item.as_str().ok_or(error)?;
             match Range::parse(s) {
-                Some(range) => ranges.push(range),
+                Some(_) => ranges.push(s.to_owned()),
                 None => invalid.push(s),
             }
         }
@@ -75,13 +76,15 @@ fn categories(value: Option<&Value>) -> Result<Vec<String>, String> {
 impl Advisory {
     fn parse(contents: &str) -> Result<Self, String> {
         let mut lines = contents.lines();
-        if lines.next() != Some("---") {
-            return Err("has no TOML front matter".into());
-        }
+        let fence = match lines.next() {
+            Some("```toml") => "```",
+            Some("---") => "---",
+            _ => return Err("has no TOML front matter".into()),
+        };
         let mut front = String::new();
         loop {
             let line = lines.next().ok_or("has unterminated TOML front matter")?;
-            if line == "---" {
+            if line == fence {
                 break;
             }
             front.push_str(line);
@@ -96,7 +99,10 @@ impl Advisory {
         };
         let field = |key: &str| record.get(key).and_then(Value::as_str);
         let id = field("id").ok_or(missing)?.into();
-        let package = field("package").ok_or(missing)?.into();
+        let package = field("package")
+            .filter(|s| !s.is_empty() && !s.contains(['\n', '\r', '\t']))
+            .ok_or(missing)?
+            .into();
         let title = lines
             .find_map(|line| line.strip_prefix("# "))
             .or_else(|| field("title"))
@@ -107,6 +113,7 @@ impl Advisory {
             .and_then(Value::as_table)
             .ok_or("has no supported versions table")?;
         Ok(Self {
+            toolchain: false,
             id,
             package,
             title,
@@ -116,8 +123,19 @@ impl Advisory {
         })
     }
 
+    fn is_safe(&self, version: &Version) -> Result<bool, String> {
+        for selector in &self.safe {
+            let range = Range::parse(selector)
+                .ok_or_else(|| format!("{}: invalid prepared range", self.id))?;
+            if range.matches(version) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     fn outcome(&self, config: &Config) -> Outcome {
-        if self.withdrawn || config.ignore_advisories.contains(&self.id) {
+        if self.withdrawn || self.toolchain || config.ignore_advisories.contains(&self.id) {
             return Outcome::Ignore;
         }
         self.informational
@@ -133,45 +151,6 @@ impl Advisory {
             .max()
             .unwrap_or(Outcome::Deny)
     }
-}
-
-fn advisory_file(name: &str) -> bool {
-    let Some((year, number)) = name
-        .strip_prefix("RUSTSEC-")
-        .and_then(|s| s.strip_suffix(".md"))
-        .and_then(|s| s.split_once('-'))
-    else {
-        return false;
-    };
-    year.len() == 4
-        && !number.is_empty()
-        && year
-            .bytes()
-            .chain(number.bytes())
-            .all(|b| b.is_ascii_digit())
-}
-
-fn load(dir: &Path, records: &mut Vec<Advisory>) -> Result<(), String> {
-    let error = |e: std::io::Error| format!("{}: {e}", dir.display());
-    let mut files = fs::read_dir(dir)
-        .map_err(error)?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(error)?;
-    files.sort_by_key(|file| file.file_name());
-    for file in files {
-        let kind = file.file_type().map_err(error)?;
-        let path = file.path();
-        if kind.is_dir() {
-            load(&path, records)?;
-        } else if kind.is_file() && advisory_file(&file.file_name().to_string_lossy()) {
-            let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-            records.push(
-                Advisory::parse(&text)
-                    .map_err(|e| format!("RustSec advisory '{}' {e}", path.display()))?,
-            );
-        }
-    }
-    Ok(())
 }
 
 pub(crate) fn crates_io(source: Option<&str>) -> bool {
@@ -192,13 +171,10 @@ impl Config {
         entries: &[Entry],
         findings: &mut Findings,
     ) -> Result<(), String> {
-        if !self.database.is_dir() {
-            return Err(
-                "rustsecAdvisoryDb must be a directory containing RustSec advisory records".into(),
-            );
-        }
-        let mut records = Vec::new();
-        load(&self.database, &mut records)?;
+        let records = match &self.index {
+            Some(path) => index::candidates(path, entries)?,
+            None => index::load(&self.database)?,
+        };
         let mut by_package = HashMap::<_, Vec<_>>::new();
         for record in &records {
             let outcome = record.outcome(self);
@@ -215,7 +191,7 @@ impl Config {
             };
             let version = Version::locked(&entry.version)?;
             for (record, outcome) in candidates {
-                if record.safe.iter().any(|r| r.matches(&version)) {
+                if record.is_safe(&version)? {
                     continue;
                 }
                 let message = entry.message(member, &format!("{}: {}", record.id, record.title));

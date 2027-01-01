@@ -11,9 +11,16 @@ in
     family,
     config,
   }: let
+    # The derivation depends only on the database and tool, so all members share it.
+    index = pkgs.runCommand "bloomery-rustsec-index" {} ''
+      ${tool}/bin/bloomery-dependency-policy --prepare-rustsec "${config.database}" "$out"
+    '';
     input = {
       inherit member;
-      policy = {inherit family config;};
+      policy = {
+        inherit family;
+        config = config // pkgs.lib.optionalAttrs (family == "vulnerabilities") {inherit index;};
+      };
       entries =
         map (entry:
           {
@@ -42,7 +49,7 @@ in
     '';
   in
     pkgs.runCommand "bloomery-${name}-dependency-policy" {
-      passthru.policyBuildCommand = buildCommand;
+      passthru = {policyBuildCommand = buildCommand;} // pkgs.lib.optionalAttrs (family == "vulnerabilities") {inherit index;};
       passAsFile = ["policyJSON"];
       policyJSON = builtins.toJSON input;
     }

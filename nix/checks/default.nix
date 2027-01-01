@@ -21,6 +21,7 @@
 // (import ./test-execution.nix {inherit pkgs lib;})
 // (import ./unused-dependencies {inherit pkgs lib;})
 // (import ./lock-format {inherit pkgs lib;})
+// (import ./rustsec.nix {inherit pkgs bloomery;})
 // {
   "core:daemon-contracts" = import ./daemon-contracts.nix {inherit pkgs;};
   "core:build-tools-laziness" = import ../../lib/builders/build-tools.test.nix {inherit pkgs;};
@@ -37,13 +38,15 @@
       checks.enable = true;
       checks.vulnerabilities.enable = true;
       rustsecAdvisoryDb = pkgs.writeTextDir "crates/itoa/RUSTSEC-2024-9999.md" ''
-        ---
+        ```toml
+        [advisory]
+        date = "2024-01-01"
         id = "RUSTSEC-2024-9999"
         package = "itoa"
         informational = "notice"
         [versions]
         patched = []
-        ---
+        ```
         # Fixture notice
       '';
     }).checks."bin-calc:vulnerabilities";
