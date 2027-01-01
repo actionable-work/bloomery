@@ -7,6 +7,8 @@ use std::time::{Duration, Instant};
 use std::{env, thread};
 
 pub struct Run {
+    // Byte boundaries survive partial lines and arbitrary child output.
+    pub pass_ends: Vec<usize>,
     pub log: Vec<u8>,
     pub cpu: Duration,
     pub elapsed: Duration,
@@ -16,13 +18,22 @@ pub struct Run {
 }
 
 impl Run {
+    pub fn passes(&self) -> impl Iterator<Item = &[u8]> {
+        self.pass_ends.iter().scan(0, |start, &end| {
+            let bytes = &self.log[*start..end];
+            *start = end;
+            Some(bytes)
+        })
+    }
+
     pub fn success(&self) -> bool {
         self.exit.is_some_and(|exit| exit.success())
     }
 }
 
-pub fn test(path: &str, limit: Duration) -> io::Result<Run> {
+pub fn test(path: &str, filters: &[String], limit: Duration) -> io::Result<Run> {
     let mut command = Command::new(path);
+    command.args(filters);
     command
         .env("RUSTC_BOOTSTRAP", "1")
         .args(["--report-time", "-Z", "unstable-options"])
@@ -55,6 +66,7 @@ pub fn capture(mut command: Command, limit: Option<Duration>) -> io::Result<Run>
     let mut log = Vec::new();
     file.read_to_end(&mut log)?;
     Ok(Run {
+        pass_ends: vec![log.len()],
         log,
         elapsed,
         exit,

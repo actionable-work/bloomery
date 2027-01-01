@@ -1,5 +1,4 @@
-// Opt-in process module for bloomery-test-runner. Keep the normal tool's
-// sources (and therefore the store paths of its consumers) unchanged.
+// The seeded runner reuses ordinary capture and adds scheduled invocations.
 #[path = "ordinary.rs"]
 mod ordinary;
 pub use ordinary::{Run, capture};
@@ -30,12 +29,12 @@ fn shuffled(path: &str, seed: u64) -> Command {
     command
 }
 
-pub fn test(path: &str, limit: Duration) -> io::Result<Run> {
+pub fn test(path: &str, filters: &[String], limit: Duration) -> io::Result<Run> {
     let settings = std::env::var("BLOOMERY_SCHEDULE").expect("seeded schedule");
     let (mode, value) = settings.split_once(':').expect("mode:value");
     let n: u64 = value.parse().expect("positive schedule value");
     let mut result = if mode == "soak" {
-        Some(ordinary::test(path, limit)?)
+        Some(ordinary::test(path, filters, limit)?)
     } else {
         None
     };
@@ -44,16 +43,21 @@ pub fn test(path: &str, limit: Duration) -> io::Result<Run> {
         if result.as_ref().is_some_and(|run| !run.success()) {
             break;
         }
-        let mut run = capture(shuffled(path, seed), Some(limit))?;
+        let mut command = shuffled(path, seed);
+        command.args(filters);
+        let mut run = capture(command, Some(limit))?;
+        run.pass_ends.clear();
         let mut log = result.take().map_or_else(Vec::new, |previous| {
             run.elapsed += previous.elapsed;
             run.cpu += previous.cpu;
+            run.pass_ends = previous.pass_ends;
             previous.log
         });
         log.extend_from_slice(
             format!("Bloomery {mode} seed {seed} threads {}\n", threads(seed)).as_bytes(),
         );
         log.append(&mut run.log);
+        run.pass_ends.push(log.len());
         run.log = log;
         result = Some(run);
     }

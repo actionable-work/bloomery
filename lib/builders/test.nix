@@ -102,6 +102,16 @@
     else if builtins.isBool value
     then value
     else throw "bloomery: ${pname} test.parallelIntegrationTests must be a boolean";
+  singleProgram = let
+    value = override.test.singleProgram or null;
+  in
+    if value == null || value == false
+    then ""
+    else if value == true
+    then " --single-program"
+    else if value == "verify"
+    then " --verify-single-program"
+    else throw "bloomery: ${pname} test.singleProgram must be a boolean or \"verify\"";
   mode =
     if parallel
     then "parallel"
@@ -230,7 +240,7 @@ in
           if [ -f "$file" ]; then tests+=("$file"); fi
         done
         ${script.environment}${runner}/bin/bloomery-test-runner \
-          ${toString timeoutSeconds} ${mode} \
+          ${toString timeoutSeconds} ${mode}${singleProgram} \
           "''${tests[@]}" -- "$EDITION_FLAG" -L dependency=_deps \
           "''${EXTERN_FLAGS[@]}" "''${BUILD_SCRIPT_FLAGS[@]}" "''${EXTRA_LINK_FLAGS[@]}" \
           ${lib.escapeShellArgs (script.featureFlags ++ extraRustcFlags ++ compilerFlags.target)}

@@ -158,6 +158,7 @@
     overrides.bin-calc.env.SHARED_OVERRIDE_VAR = "explicit";
     overrides.bin-calc.test = {
       parallelIntegrationTests = false;
+      singleProgram = true;
       timeoutSeconds = 42;
     };
   };
@@ -799,6 +800,7 @@ in {
       sharedColocated = overridesWorkspace.packages."bin-calc".SHARED_OVERRIDE_VAR == "colocated";
       sharedExplicit = overridesExplicitWorkspace.packages."bin-calc".SHARED_OVERRIDE_VAR == "explicit";
       serial = lib.hasInfix "42 serial" overridesExplicitWorkspace.checks."bin-calc:test".checkPhase;
+      single = lib.hasInfix "42 serial --single-program" overridesExplicitWorkspace.checks."bin-calc:test".checkPhase;
       timeout = lib.hasInfix "42 " overridesExplicitWorkspace.checks."bin-calc:test".checkPhase;
     };
     expected = {
@@ -806,6 +808,7 @@ in {
       sharedColocated = true;
       sharedExplicit = true;
       serial = true;
+      single = true;
       timeout = true;
     };
   };

@@ -99,6 +99,39 @@ Give each test its own temporary directory and data. For local services, bind to
 
 Rust integration binaries can run concurrently. If an external resource must be shared, `test.parallelIntegrationTests = false;` serializes those binaries within one crate. Cases inside each binary and other crates can still run concurrently.
 
+## Compile integration tests together
+
+Before enabling this for a crate, set `test.singleProgram = "verify";` in its
+`overrides.nix` and run the crate's test check once. This runs eligible tests
+twice, comparing names and statuses with separate programs. A missing, extra
+or changed result fails the check. Review fallback messages to see which
+files actually shared a program. Every combined run checks its own listing
+against the selected tests and their results.
+
+For a crate with many integration files that import the same helpers, add
+`{ test.singleProgram = true; }` to the member's `overrides.nix`, or set
+`overrides.my-crate.test.singleProgram = true;` in the workspace. The default
+is `false`. Bloomery compiles compatible files together and shares modules
+such as `tests/common/mod.rs`. Each file still runs in a fresh process with
+its own timeout, test names and results, including during soak and hunt runs.
+
+Bloomery logs a file and reason when it needs a separate program, for example
+when a file has crate-level attributes or uses `crate::` outside shared helpers.
+If the shared build fails, Bloomery retries the original files individually
+so compiler errors identify the affected target.
+
+Bloomery keeps files separate for visible uses of `module_path!()`, crate
+aliases, process arguments, executable lookup, startup attributes and known
+registration macros such as `inventory::submit!`. It remaps generated paths
+so dependency macros using `file!()` can find saved failures beside the source.
+
+The planner reads source before macro expansion. Dependencies, renamed
+crates and generated code can hide startup hooks, self-invocation or tracing
+targets that depend on module paths. Leave `test.singleProgram = false;`
+when those affect behavior. Shared helpers can change unused-code warnings,
+and a shuffle seed can produce a different order across modes. Reproduce
+failures with the same setting.
+
 ## Native Framework Asset Pipeline
 
 Bloomery automatically detects and forwards static assets for Rust web, GUI, and game engines (such as Topcoat, Dioxus, Bevy, and Leptos):
