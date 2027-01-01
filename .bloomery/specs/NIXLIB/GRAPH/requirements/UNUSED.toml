@@ -147,3 +147,38 @@ title = "Malformed stderr lines do not discard lint diagnostics"
 manual = false
 design = "design/unused-dependency-checks.md#analysis"
 ears = { type = "unwanted_behavior", trigger = "a successful compilation emits a malformed JSON line", system = "the unused dependency analyzer", action = "ignore that line and process the remaining diagnostics" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-UNUSED-022"
+title = "Parallel metadata compilation"
+manual = false
+design = "design/unused-dependency-checks.md#compilation-units"
+ears = { type = "ubiquitous", system = "the unused dependency check", action = "compile independent units in parallel largest source first, report in target order and invoke the analyzer only after every compilation succeeds" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-UNUSED-023"
+title = "Shared compiler reservations"
+manual = false
+design = "design/unused-dependency-checks.md#compilation-units"
+ears = { type = "ubiquitous", system = "the analysis pool", action = "hold shared reservations until worker exit and require available memory covering all reservations at 1536 MiB each plus 512 MiB for each admission beyond the first worker" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-UNUSED-024"
+title = "Limit contention during growth"
+manual = false
+design = "design/unused-dependency-checks.md#compilation-units"
+ears = { type = "ubiquitous", system = "the analysis pool", action = "check CPU and memory eligibility before opening lock directories for growth and wait at least 50 ms between denied attempts while work remains queued" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-UNUSED-025"
+title = "Progress without growth"
+manual = false
+design = "design/unused-dependency-checks.md#compilation-units"
+ears = { type = "ubiquitous", system = "the analysis pool", action = "start one worker unconditionally for nonempty input and finish even without additional slots or readings, cancelling pending work and propagating any worker panic after joining" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-UNUSED-026"
+title = "Isolate analysis tool rebuilds"
+manual = false
+design = "design/unused-dependency-checks.md#generation"
+ears = { type = "event", trigger = "the analysis pool source changes", system = "Bloomery", action = "preserve package and unrelated check derivation paths" }

@@ -6,7 +6,23 @@ When `checks.enable` and `checks.unusedDependencies.compiler` are true, every
 selected workspace member gets a `<crate>:unused-dependencies` check. The check
 is read-only: it changes no manifests, lockfiles, or sources.
 
+Only unused dependency checks depend on the analysis pool executable.
+
 ## Compilation units
+
+Compile independent metadata units largest source first, breaking ties in
+target order. Report in target order and analyze only after all units succeed.
+Start one worker unconditionally for nonempty input. Join all workers,
+cancelling pending work on panic before propagating it.
+
+Bound workers by available parallelism. Hold shared directory locks until
+worker exit. Before growth check CPU and memory, then reserve a slot and
+recheck with all locked slots at 1536 MiB each plus 512 MiB headroom.
+Allow a second worker on busy CPUs. Further workers need idle capacity,
+leaving one CPU free under pressure. After two seconds with at least one
+queued unit per worker and fewer than two runnable tasks per CPU, allow
+growth up to half the CPUs. Missing memory or locks limits the pool to one,
+missing CPU readings to two. Wait 100 ms on denial or until the queue empties.
 
 The check enumerates the member's Cargo targets from its manifest and layout:
 the library or proc-macro, binaries, integration tests, examples, benchmarks,
