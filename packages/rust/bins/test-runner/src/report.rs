@@ -41,6 +41,13 @@ fn parse(line: &str) -> Option<(&str, Event)> {
     Some((name, Event::Result(status, ms)))
 }
 
+pub(crate) fn result(line: &str) -> Option<(&str, &'static str)> {
+    match parse(line)? {
+        (name, Event::Result(status, _)) => Some((name, status)),
+        _ => None,
+    }
+}
+
 impl Run {
     pub fn replay(
         &self,

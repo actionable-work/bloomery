@@ -6,6 +6,10 @@ fn overrides_show_how_to_check_the_test_boundary() {
     let guide = get_page("overrides").unwrap().markdown;
     for example in [
         "tests/common/mod.rs",
+        r#"test.singleProgram = "verify";"#,
+        "test.singleProgram = true;",
+        "module_path!()",
+        "tracing",
         "testOnlyFileset = ./src/tests.rs;",
         "test.fileset = ./fixtures;",
         "checks.x86_64-linux.\"bloomery-content:test\".drvPath",

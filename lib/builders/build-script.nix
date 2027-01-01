@@ -142,7 +142,7 @@
             }''}
         '';
     });
-  # This guard also breaks the bootstrap cycle for the std-only runner.
+  # This guard also breaks the bootstrap cycle for the build-script runner.
   drv =
     if inputs.buildPath == null
     then null

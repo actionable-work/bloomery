@@ -648,3 +648,150 @@ title = "Child wait interval"
 manual = false
 design = "design/derivations.md#checks"
 ears = { type = "ubiquitous", system = "Bloomery", action = "space child status polls by 50 ms capped by the remaining deadline" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-070"
+title = "Combined integration compilation"
+manual = false
+design = "design/derivations.md#shared-integration-program"
+ears = { type = "event", trigger = "a member enables test.singleProgram", system = "Bloomery", action = "compile eligible files and shared helper dependencies in one rustc invocation" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-071"
+title = "Separate integration programs by default"
+manual = false
+design = "design/derivations.md#shared-integration-program"
+ears = { type = "event", trigger = "a member omits test.singleProgram", system = "Bloomery", action = "produce the same derivation paths as explicit false" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-072"
+title = "Independent integration runs"
+manual = false
+design = "design/derivations.md#shared-integration-program"
+ears = { type = "event", trigger = "integration files share a program", system = "Bloomery", action = "run each file in its own process with its exact tests and original result names" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-073"
+title = "Integration fallback diagnostics"
+manual = false
+design = "design/derivations.md#shared-integration-program"
+ears = { type = "event", trigger = "a file cannot share a test program", system = "Bloomery", action = "name the file and reason and compile it separately" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-074"
+title = "Combined compiler failure"
+manual = false
+design = "design/derivations.md#shared-integration-program"
+ears = { type = "event", trigger = "combined compilation fails", system = "Bloomery", action = "retry individual files and report any failing target" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-075"
+title = "Seeded integration selection"
+manual = false
+design = "design/derivations.md#shared-integration-program"
+ears = { type = "event", trigger = "a shared program runs under soak or hunt", system = "Bloomery", action = "apply the file selection to every invocation" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-076"
+title = "Combined process failures"
+manual = false
+design = "design/derivations.md#shared-integration-program"
+ears = { type = "event", trigger = "a shared integration process fails or hangs", system = "Bloomery", action = "report its own failure or timeout and continue the other files" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-077"
+title = "Explicit integration helper paths"
+manual = false
+design = "design/derivations.md#shared-integration-program"
+ears = { type = "event", trigger = "a test declares a helper with a plain relative path attribute", system = "Bloomery", action = "share the helper when its children resolve identically after relocation" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-078"
+title = "Documented integration targets"
+manual = false
+design = "design/derivations.md#shared-integration-program"
+ears = { type = "event", trigger = "an eligible integration target has literal inner documentation", system = "Bloomery", action = "preserve the documentation in the shared program" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-079"
+title = "Integration helper lint scope"
+manual = false
+design = "design/derivations.md#shared-integration-program"
+ears = { type = "event", trigger = "targets share a helper declared with allow(dead_code)", system = "Bloomery", action = "apply the allowance to the shared helper only when all its declarations request it" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-080"
+title = "Shared helper parent paths"
+manual = false
+design = "design/derivations.md#shared-integration-program"
+ears = { type = "event", trigger = "a parent path reaches the crate root", system = "Bloomery", action = "require the referenced module to be shared by the declaring target" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-081"
+title = "Crate aliases"
+manual = false
+design = "design/derivations.md#shared-integration-program"
+ears = { type = "event", trigger = "a target or helper aliases its crate root or passes bare crate or super to any macro", system = "Bloomery", action = "compile it separately and report the root or parent reference" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-082"
+title = "Self invocation"
+manual = false
+design = "design/derivations.md#shared-integration-program"
+ears = { type = "event", trigger = "a target or helper names args_os or current_exe outside a method call, imports or qualifies args, uses bare args without a visible binding, with a potentially shadowing glob anywhere in the target or its helpers, or in macro input containing use, substitutes a macro variable next to std, env or args in a path, or names a procfs executable", system = "Bloomery", action = "compile it separately and identify the process dependency" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-083"
+title = "Integration startup code"
+manual = false
+design = "design/derivations.md#shared-integration-program"
+ears = { type = "event", trigger = "a target or helper has startup attributes or names a registration crate", system = "Bloomery", action = "keep the target separate and report the reason" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-084"
+title = "Complete integration selection"
+manual = false
+design = "design/derivations.md#shared-integration-program"
+ears = { type = "event", trigger = "a combined integration invocation succeeds", system = "Bloomery", action = "check exact selection and each invocation’s summary totals and filtered count, retaining the log and unconfirmed names on mismatch" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-085"
+title = "Integration verification"
+manual = false
+design = "design/derivations.md#shared-integration-program"
+ears = { type = "event", trigger = "a member sets test.singleProgram to verify", system = "Bloomery", action = "report skipped fallback targets and compare names, totals and identifiable statuses for each combined target" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-086"
+title = "Original integration source paths"
+manual = false
+design = "design/derivations.md#shared-integration-program"
+ears = { type = "event", trigger = "a dependency macro expands file! in a rewritten target", system = "Bloomery", action = "preserve the original source path" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-087"
+title = "Visible module identity"
+manual = false
+design = "design/derivations.md#shared-integration-program"
+ears = { type = "event", trigger = "a target uses module_path directly", system = "Bloomery", action = "keep the target separate and report the reason" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-088"
+title = "Integration option validation"
+manual = false
+design = "design/derivations.md#shared-integration-program"
+ears = { type = "event", trigger = "a builder receives an invalid singleProgram value", system = "Bloomery", action = "reject it with an explanation of the accepted settings" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-089"
+title = "Public integration helpers"
+manual = false
+design = "design/derivations.md#shared-integration-program"
+ears = { type = "event", trigger = "a target declares a public shared helper", system = "Bloomery", action = "preserve its public re-export in the combined program" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-090"
+title = "Ordinary integration identifiers"
+manual = false
+design = "design/derivations.md#shared-integration-program"
+ears = { type = "event", trigger = "args denotes a field, method, definition or visible local binding unaffected by glob imports or macro input containing use", system = "Bloomery", action = "keep the target eligible when no other fallback applies" }

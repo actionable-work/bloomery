@@ -1,5 +1,6 @@
 mod process;
 mod report;
+mod single;
 #[cfg(test)]
 mod tests;
 
@@ -14,9 +15,13 @@ use std::time::Duration;
 use process::Run;
 
 fn main() -> io::Result<ExitCode> {
-    let mut args = env::args().skip(1);
+    let mut args = env::args().skip(1).peekable();
     let limit = Duration::from_secs(args.next().unwrap().parse().expect("timeout seconds"));
     let parallel = args.next().unwrap() == "parallel";
+    let verify = args
+        .next_if(|arg| arg == "--verify-single-program")
+        .is_some();
+    let combine = verify || args.next_if(|arg| arg == "--single-program").is_some();
     let mut files: Vec<_> = args.by_ref().take_while(|arg| arg != "--").collect();
     let flags: Vec<_> = args.collect();
     let cores = env::var("NIX_BUILD_CORES")
@@ -36,7 +41,7 @@ fn main() -> io::Result<ExitCode> {
     {
         let name = env::var("CRATE_NAME").expect("CRATE_NAME");
         writeln!(out, "Running unit tests for {name}...")?;
-        let run = process::test("./_unit_test_runner", limit)?;
+        let run = process::test("./_unit_test_runner", &[], limit)?;
         run.replay(&mut out, "unit", &name, limit)?;
         if !run.success() {
             return Ok(ExitCode::FAILURE);
@@ -47,14 +52,32 @@ fn main() -> io::Result<ExitCode> {
     for (file, name) in files.iter().zip(&names) {
         writeln!(out, "Compiling integration test {name} from {file}...")?;
     }
-    let builds = ordered(&files, cores, |file| compile(file, &flags));
-    if !compiled(&mut out, &names, builds)? {
+    let jobs = if parallel { cores } else { 1 };
+    let program = if combine {
+        single::build(&mut out, &files, &flags, limit)?
+    } else {
+        single::Program::default()
+    };
+    if verify {
+        for name in &names {
+            if !program.contains(name) {
+                writeln!(
+                    out,
+                    "Verification skipped for {name} (separate program only)"
+                )?;
+            }
+        }
+    }
+    let separate: Vec<_> = files
+        .iter()
+        .filter(|file| verify || !program.contains(integration_name(file)))
+        .collect();
+    let builds = ordered(&separate, cores, |file| compile(file, &flags));
+    let separate_names: Vec<_> = separate.iter().map(|file| integration_name(file)).collect();
+    if !compiled(&mut out, &separate_names, builds)? {
         return Ok(ExitCode::FAILURE);
     }
-    let jobs = if parallel { cores } else { 1 };
-    let runs = ordered(&names, jobs, |name| {
-        process::test(&format!("./_test_{name}"), limit)
-    });
+    let runs = ordered(&names, jobs, |name| program.run(name, limit, verify));
     replay_suite(&mut out, &names, runs, limit)
 }
 

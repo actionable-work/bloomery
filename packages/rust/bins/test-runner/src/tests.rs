@@ -7,6 +7,7 @@ const LIMIT: Duration = Duration::from_secs(2);
 
 fn run(log: &str, code: Option<i32>) -> Run {
     Run {
+        pass_ends: vec![log.len()],
         log: log.as_bytes().to_vec(),
         cpu: Duration::ZERO,
         elapsed: Duration::from_micros(12007),

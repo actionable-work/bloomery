@@ -10,6 +10,11 @@
   # packaging.
   testOverrideOptionModule = {
     options = {
+      singleProgram = lib.mkOption {
+        type = types.nullOr (types.either types.bool (types.enum ["verify"]));
+        default = null;
+        description = "Compile compatible integration files together and run each in its own process. Use verify to compare with separate programs (default false).";
+      };
       parallelIntegrationTests = lib.mkOption {
         type = types.nullOr types.bool;
         default = null;

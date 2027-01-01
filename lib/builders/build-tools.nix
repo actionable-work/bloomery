@@ -2,7 +2,7 @@
 # ordinary packages, so running their own tests never recurses into checks.
 {pkgs}: let
   # Scripts in tool dependencies (e.g. serde) must reuse this very
-  # workspace. The std-only runner has no script or dependencies of its own.
+  # workspace to avoid recursively constructing the build tools.
   workspace = import ../mk-workspace.nix {
     pkgs = pkgs.buildPackages;
     inherit tools;
@@ -17,19 +17,19 @@
       mkdir -p "$out/bin"
       rustc --edition=2024 -O ${./artifacts.rs} -o "$out/bin/bloomery-artifacts"
     '';
-  packages =
-    (workspace {
-      root = ../..;
-      source.members = [
-        "bloomery-build-script"
-        "bloomery-dependency-policy"
-        "bloomery-test-runner"
-        "bloomery-topcoat-bundler"
-        "bloomery-unused-analyzer"
-      ];
-      checks.enable = false;
-      devShell.enable = false;
-    }).packages;
+  toolWorkspace = workspace {
+    root = ../..;
+    source.members = [
+      "bloomery-build-script"
+      "bloomery-dependency-policy"
+      "bloomery-test-runner"
+      "bloomery-topcoat-bundler"
+      "bloomery-unused-analyzer"
+    ];
+    checks.enable = false;
+    devShell.enable = false;
+  };
+  inherit (toolWorkspace) packages;
   # Selecting the bootstrap binary must not enumerate workspace packages.
   tools = {
     inherit artifacts;

@@ -190,3 +190,49 @@ field inheritance: when a member sets a `[package]` field such as `version` to
 `[workspace.package]` table. The resolved version is compared with the member's
 `Cargo.lock` entry and appears in any mismatch report, so an inherited version
 that matches passes and a mismatch reports readable versions.
+
+## Shared integration program
+
+A member can opt in with `test.singleProgram = true;`. Default and explicit
+false select the ordinary derivations. Both runners accept `--single-program`.
+Use the same compiler limit for separate targets and fallbacks.
+
+Preserve literal inner documentation. Share plain relative helper paths
+only within the crate and with stable child resolution. Keep symlinked
+explicit paths separate. Preserve `#[allow(dead_code)]` on a shared helper
+only when every declaration requests it. Compile eligible files as modules of one test
+crate. Declare common helpers and their dependencies once at its root.
+Keep original inputs available for separate compilation. Name each
+excluded file and its reason. Retry a failed combined compilation separately
+to report errors against the originating target.
+
+List tests once. Select exact names for each file in its own process,
+including empty files, ordinary replays and each soak or hunt seed. Remove
+the enclosing module from libtest names and exclude other files from
+filtered counts. Preserve the existing deadlines, ordering and records.
+Code that requires stable `module_path!` or tracing targets leaves the
+option disabled.
+
+Accept booleans and the string `"verify"`. Reject other non-null settings.
+In verify mode build and run separate references for combined targets.
+Report skipped targets. Compare original listings, totals and identifiable
+statuses in each pass. Match exact filters to the listing. Require a complete
+libtest summary for each invocation including every soak seed. Check the
+selected and filtered counts even when child output splits result lines.
+On mismatch print the log and identify unconfirmed tests.
+
+Resolve parent paths by module depth. Require root references to name a
+declared shared helper. Preserve public helper visibility and remap rewritten
+source paths for macro expansion. Keep targets separate on root aliases,
+visible module identity, executable or argument access, startup attributes
+and registration crate names in targets or helpers. Reject args_os and
+current_exe except as method calls. Allow args for fields, definitions,
+member access and visible local functions, parameters or let bindings.
+A glob anywhere in the target, its helpers or macro input invalidates
+local explanations for bare args. Allow super::* and globs from the
+target's own modules only when their sources are free of other globs.
+Never use local bindings to explain macro input containing use.
+Reject imports and qualified uses of args. Reject macro path substitutions
+adjacent to std, env or args and bare crate or super passed to any macro.
+Recognize procfs executable literals. Reject unreadable syntax and report
+each reason.
