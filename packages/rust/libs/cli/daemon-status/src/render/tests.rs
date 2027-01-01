@@ -2,8 +2,8 @@
 
 use super::render;
 use crate::STATUS_IDENTITY;
-use bloomery_daemon::protocol::{Priority, Version};
-use bloomery_daemon::status::{
+use bloomery_daemon_protocol::protocol::{Priority, Version};
+use bloomery_daemon_protocol::status::{
     CapsReport, CheckRow, Cumulative, DaemonState, KindTotals, PressureState, Snapshot,
     ThresholdsReport, Totals,
 };

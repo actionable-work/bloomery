@@ -1,8 +1,10 @@
 [dependencies]
-bloomery-daemon = { workspace = true }
+bloomery-daemon-protocol = { workspace = true }
+bloomery-daemon-transport = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
+bloomery-daemon = { workspace = true }
 
 [package]
 edition = "2024"

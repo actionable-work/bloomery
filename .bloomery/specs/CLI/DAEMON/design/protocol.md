@@ -153,3 +153,9 @@ lease as a ticket to a remote executor without changing fairness or pressure
 policy. Lease renewal with a maximum hold time can be added later for clients
 that stay connected but stall; connection-scoped reclaim and per-identity
 bounds already limit the damage.
+## Client dependency boundary
+
+The admission and status clients share framing, negotiation, snapshot types and
+bounded socket operations. Production clients exclude the broker and daemon
+configuration. The server converts pressure thresholds into wire values.
+Client integration tests exercise the real server.

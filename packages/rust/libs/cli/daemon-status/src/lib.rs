@@ -9,7 +9,7 @@ mod render;
 pub use exchange::{StatusError, fetch_snapshot};
 pub use render::render;
 
-use bloomery_daemon::status::Snapshot;
+use bloomery_daemon_protocol::status::Snapshot;
 use std::io::Write;
 use std::process::ExitCode;
 

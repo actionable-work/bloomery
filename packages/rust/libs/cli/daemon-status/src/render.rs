@@ -4,8 +4,8 @@
 //! sees itself instead of a phantom check.
 
 use crate::STATUS_IDENTITY;
-use bloomery_daemon::protocol::Priority;
-use bloomery_daemon::status::{CheckRow, DaemonState, PressureState, Snapshot, Totals};
+use bloomery_daemon_protocol::protocol::Priority;
+use bloomery_daemon_protocol::status::{CheckRow, DaemonState, PressureState, Snapshot, Totals};
 use std::fmt::Write as _;
 
 /// One second in seconds-with-one-decimal form, for the human table.
