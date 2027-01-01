@@ -294,3 +294,10 @@ title = "Handle an output collected after lookup"
 manual = false
 design = "design/execution.md#output-cutoff"
 ears = { type = "unwanted_behavior", trigger = "a check's own output disappears after the cutoff probe", system = "the check runner", action = "rebuild it during ordinary admission or report a missing output at final verification" }
+
+[[requirements]]
+id = "CLI-CHECK-CUTOFF-030"
+title = "Declare runtime package inputs"
+manual = false
+design = "design/execution.md#repository-executable-checks"
+ears = { type = "ubiquitous", system = "the repository check suite", action = "declare the executed development CLI as a cutoff for snapshot, IFD and CLI-driven isolation checks" }

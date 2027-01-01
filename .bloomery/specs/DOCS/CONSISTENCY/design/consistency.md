@@ -105,3 +105,7 @@ static diagnostic vocabulary.
 | `MalformedConfigExcerpt` | A tagged configuration excerpt is not valid TOML. |
 | `UnknownConfigKeyInDocumentation` | A `bloomery-config` excerpt uses a key outside the schema catalog. |
 | `UnknownCommandInDocumentation` | A `bloomery-cli` excerpt uses a command path outside the command catalog. |
+
+## Check inputs
+
+The check reads the manifest and configuration, registered surfaces, root matches, linked files and directories, and the configured area and feature directory names. A new root match or missing link target changes the input. The checker executable is an output cutoff.

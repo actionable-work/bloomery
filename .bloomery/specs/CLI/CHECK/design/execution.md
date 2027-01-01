@@ -377,3 +377,7 @@ one warning carrying the first failure reason. On interrupt or timeout stop
 discovery or kill the client process group.
 Discard stdout and drain stderr with a bounded UTF-8 excerpt. Report success,
 skip or warning in the upload log without changing check status.
+
+## Repository executable checks
+
+Planning and isolation checks that run the development CLI declare its package as a cutoff. Isolation checks that use only the evaluator omit it. Documentation checks declare the package under validation or the checker they execute.

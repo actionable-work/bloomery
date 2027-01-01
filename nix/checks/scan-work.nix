@@ -4,10 +4,15 @@
 # on this chain: 791,000 primitive calls and 881,000 function calls, against
 # 251,000 and 343,000 when each crate is judged once). Function and primitive
 # calls are counted, never time.
-{
-  pkgs,
-  source,
-}: let
+{pkgs}: let
+  inherit (pkgs) lib;
+  source = lib.fileset.toSource {
+    root = ../..;
+    fileset = lib.fileset.unions [
+      (import ./evaluator-inputs.nix {inherit lib;})
+      ../../tests/crates-index
+    ];
+  };
   crates = 120;
   maxPrimOps = 400000;
   maxFunctionCalls = 600000;

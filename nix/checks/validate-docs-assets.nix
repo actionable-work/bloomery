@@ -2,7 +2,7 @@
   pkgs,
   docsPackage,
 }:
-pkgs.runCommand "validate-docs-assets" {} ''
+pkgs.runCommand "validate-docs-assets" {passthru.bloomeryCutoff.inputs = [docsPackage];} ''
   echo "Validating docs assets in ${docsPackage}..."
   test -d "${docsPackage}/bin/assets" || { echo "Missing bin/assets"; exit 1; }
   test -f "${docsPackage}/bin/assets/bloomery.css" || { echo "Missing bloomery.css"; exit 1; }

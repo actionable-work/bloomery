@@ -1755,6 +1755,13 @@ in
       then (builtins.head workspaceBinaries).packageDrv
       else null;
   in {
+    # Keep the package identity available to checks that run a dev app.
+    devBinaries = lib.optionalAttrs createDevPackages (lib.listToAttrs (map (b: {
+        inherit (b) name;
+        value = b.devDrv;
+      })
+      workspaceBinaries));
+
     # All compiled rlibs (DAG) - release and dev variants
     inherit crates devCrates;
     cratesDev = devCrates;

@@ -138,3 +138,7 @@ outputs and sub-flakes remain available. Rust checks and locks are omitted.
 Before the first Rust sync the development shell provides Cargo. Named Rust packages and
 apps direct callers to `bloomery sync` until the required locks exist.
 Without a manifest, rustfmt defaults to disabled. Rust checks still enforce lock freshness.
+
+## Development binaries
+
+`devBinaries` maps binary names to the packages used by the corresponding `:dev` apps. The map is empty when development apps are disabled. Checks can declare these packages as cutoff inputs without parsing app program paths.

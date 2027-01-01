@@ -1,6 +1,6 @@
 {
   pkgs,
-  cli,
+  cliPackage,
   treefmtNix,
 }: let
   # The driver imports lib/ from its own tree. Use the same build-tool
@@ -11,16 +11,7 @@
     fileset = fileset.unions [
       ../source-isolation.py
       ../../../tests/source-isolation-workspace/fixtures/base
-      (fileset.fileFilter (file:
-          !(pkgs.lib.hasSuffix ".test.nix" file.name)
-          && !(builtins.elem file.name ["tests.nix" "test-package.nix" "test-lock.nix"]))
-        ../../../lib)
-      ../../../packages/rust/bins/build-script
-      ../../../packages/rust/bins/dependency-policy
-      ../../../packages/rust/bins/test-runner
-      ../../../packages/rust/bins/topcoat-bundler
-      ../../../packages/rust/bins/unused-analyzer
-      ../../../packages/rust/libs/shared/semver
+      (import ../evaluator-inputs.nix {inherit (pkgs) lib;})
     ];
   };
   graph = pkgs.writeText "isolation-graph.nix" ''
@@ -72,13 +63,14 @@
     passthru,
     needsCli ? true,
   }: let
-    program = pkgs.lib.optionalString needsCli cli;
+    program = pkgs.lib.optionalString needsCli "${cliPackage}/bin/bloomery";
     guide = pkgs.lib.optionalString (suite == "test_only_fileset") "${../../../packages/rust/libs/docs/content/src/docs/overrides.md}";
+    tags.passthru.bloomery =
+      passthru.bloomery
+      ++ pkgs.lib.optionals (!needsCli) ["NIX-SOURCES-FILESETS-028" "NIX-SOURCES-FILESETS-029"];
   in
     pkgs.runCommand "isolation-${suite}" {
-      passthru.bloomery =
-        passthru.bloomery
-        ++ pkgs.lib.optionals (!needsCli) ["NIX-SOURCES-FILESETS-028" "NIX-SOURCES-FILESETS-029"];
+      passthru = tags.passthru // pkgs.lib.optionalAttrs needsCli {bloomeryCutoff.inputs = [cliPackage];};
       nativeBuildInputs = [pkgs.nix pkgs.python3 pkgs.cargo pkgs.rustc];
     } ''
       export HOME="$TMPDIR" CARGO_NET_OFFLINE=true CARGO_TARGET_DIR="$TMPDIR/target"

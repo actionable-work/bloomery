@@ -13,6 +13,12 @@
     topcoat-assets-workspace = 723000;
   };
   rootWorkspace = perSystemWorkspace.${system};
+  cliPackage = rootWorkspace.devBinaries.bloomery;
+  cli = "${cliPackage}/bin/bloomery";
+  withCli = file:
+    (import file {inherit pkgs cli;}).overrideAttrs (previous: {
+      passthru = previous.passthru // {bloomeryCutoff.inputs = [cliPackage];};
+    });
   docsPackage = rootWorkspace.packages."bloomery-docs";
   templateWorkspaceChecks = map (name: self.checks.${system}.${name}) [
     "template-basic:checks"
@@ -52,35 +58,23 @@ in
     "billet:diagnostics" = import ../lib/billets-diagnostics.test.nix {inherit pkgs;};
   }
   // lib.optionalAttrs (system == "x86_64-linux") (import ./checks/source-isolation {
-    inherit pkgs;
-    cli = self.apps.${system}."bloomery:dev".program;
+    inherit pkgs cliPackage;
     treefmtNix = self.inputs.treefmt-nix;
   })
-  // lib.optionalAttrs (system == "x86_64-linux") (let
-    snapshot = file:
-      import file {
-        inherit pkgs;
-        cli = self.apps.${system}."bloomery:dev".program;
-      };
-  in {
-    "planning:cache-push" = snapshot ./checks/source-snapshot/cache-push.nix;
-    "planning:snapshot-admission" = snapshot ./checks/source-snapshot/admission.nix;
-    "planning:snapshot-checkout" = snapshot ./checks/source-snapshot/checkout.nix;
-    "planning:snapshot-reuse" = snapshot ./checks/source-snapshot/reuse.nix;
-    "planning:snapshot-source" = snapshot ./checks/source-snapshot/source.nix;
-    "planning:snapshot-safety" = snapshot ./checks/source-snapshot/safety.nix;
-  })
   // lib.optionalAttrs (system == "x86_64-linux") {
-    "planning:scan-work" = import ./checks/scan-work.nix {
-      inherit pkgs;
-      source = self.outPath;
+    "isolation:check-inputs" = import ./checks/check-inputs.test.nix {
+      inherit pkgs lib;
+      workspace = rootWorkspace;
+      checks = self.checks.${system};
     };
-  }
-  // lib.optionalAttrs (system == "x86_64-linux") {
-    "planning:ifd" = import ./checks/ifd.nix {
-      inherit pkgs;
-      cli = self.apps.${system}."bloomery:dev".program;
-    };
+    "planning:cache-push" = withCli ./checks/source-snapshot/cache-push.nix;
+    "planning:snapshot-admission" = withCli ./checks/source-snapshot/admission.nix;
+    "planning:snapshot-checkout" = withCli ./checks/source-snapshot/checkout.nix;
+    "planning:snapshot-reuse" = withCli ./checks/source-snapshot/reuse.nix;
+    "planning:snapshot-source" = withCli ./checks/source-snapshot/source.nix;
+    "planning:snapshot-safety" = withCli ./checks/source-snapshot/safety.nix;
+    "planning:scan-work" = import ./checks/scan-work.nix {inherit pkgs;};
+    "planning:ifd" = withCli ./checks/ifd.nix;
     "benchmarks:quick" =
       (import ./checks/quick-benchmark.nix {
         inherit system;
