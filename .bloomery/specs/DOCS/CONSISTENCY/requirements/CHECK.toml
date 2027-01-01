@@ -43,3 +43,10 @@ design = "design/consistency.md#check-integration"
 type = "ubiquitous"
 system = "the documentation consistency check"
 action = "remain a repository-local check that is not part of the shared Bloomery CLI or static specification pipeline"
+
+[[requirements]]
+id = "DOCS-CONSISTENCY-CHECK-005"
+title = "Isolate documentation consistency inputs"
+manual = false
+design = "design/consistency.md#check-inputs"
+ears = { type = "ubiquitous", system = "the repository consistency check", action = "retain its derivation identity across edits to unrelated source files" }

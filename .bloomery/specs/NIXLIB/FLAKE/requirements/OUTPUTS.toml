@@ -485,3 +485,10 @@ title = "Limit production scans to production inputs"
 manual = false
 design = "design/output-contract.md#checks"
 ears = { type = "event", trigger = "a member declares testOnlyFileset", system = "mkFlake", action = "ignore the declared files when scanning for doctests, macro exports and the clippy cfg in that member or its dependencies" }
+
+[[requirements]]
+id = "NIXLIB-FLAKE-OUTPUTS-051"
+title = "Expose development app packages"
+manual = false
+design = "design/output-contract.md#development-binaries"
+ears = { type = "ubiquitous", system = "the workspace", action = "expose each enabled development app binary derivation by name in devBinaries" }
