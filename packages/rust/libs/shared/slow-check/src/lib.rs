@@ -1,7 +1,9 @@
 //! Static test wait policy over Cargo targets and Playwright suite sources.
 use bloomery_cargo_metadata::{CargoDiscovery, Metadata};
-use bloomery_model::{Diagnostic, slow_tests::SlowTests, sort_diagnostics};
-use bloomery_scanning::{AnalysisSession, FilesystemTree, SourceTree, slow_tests};
+use bloomery_diagnostics::{Diagnostic, sort_diagnostics};
+use bloomery_lint_scanning::{AnalysisSession, slow_tests};
+use bloomery_policy_model::slow_tests::SlowTests;
+use bloomery_workspace::source::{FilesystemTree, SourceTree};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -43,7 +45,10 @@ pub fn check_with_discovery(
         policy,
         &scan.session,
     ));
-    crate::validation_result(diagnostics)?;
+    if !diagnostics.is_empty() {
+        sort_diagnostics(&mut diagnostics);
+        return Err(diagnostics);
+    }
     Ok(scan)
 }
 
@@ -83,8 +88,8 @@ fn playwright_source(path: &Path, policy: &SlowTests, specs: &[String]) -> bool 
                 .any(|pattern| bloomery_glob::path_matches(pattern, path)))
 }
 
-use bloomery_model::slow_tests::DurationSources;
-pub use bloomery_scanning::slow_tests::slow_tag;
+pub use bloomery_lint_scanning::slow_tests::slow_tag;
+use bloomery_test_model::DurationSources;
 use std::collections::BTreeSet;
 
 impl TestScan {

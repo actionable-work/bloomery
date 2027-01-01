@@ -1,5 +1,5 @@
 use super::{ConditionRecord, ConditionState, RustCfg, StageState, StaticReport, cfg};
-use bloomery_scanning::CfgExpression;
+use bloomery_evidence::CfgExpression;
 use bloomery_workspace::{cargo, source::SourceTree};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, path::Path};

@@ -5,10 +5,10 @@ mod ownership;
 #[cfg(test)]
 mod tests;
 
+use bloomery_evidence::ScanOutput;
 use bloomery_glob::path_matches;
 use bloomery_model::specifications::{SpecificationPolicy, UntiedMode};
 use bloomery_model::{Context, Diagnostic, SourceLocation};
-use bloomery_scanning::ScanOutput;
 use bloomery_workspace::source::SourceTree;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};

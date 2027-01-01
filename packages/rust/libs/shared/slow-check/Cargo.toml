@@ -1,0 +1,14 @@
+[dependencies]
+bloomery-cargo-metadata = { workspace = true }
+bloomery-diagnostics = { workspace = true }
+bloomery-glob = { workspace = true }
+bloomery-lint-scanning = { workspace = true }
+bloomery-policy-model = { workspace = true }
+bloomery-test-model = { workspace = true }
+bloomery-workspace = { workspace = true }
+
+[package]
+edition = "2024"
+license.workspace = true
+name = "bloomery-slow-check"
+version = "0.1.0"

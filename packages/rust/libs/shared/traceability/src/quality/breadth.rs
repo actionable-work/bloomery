@@ -1,8 +1,8 @@
 use super::{Assessment, Site, TestLinks};
+use bloomery_evidence::ScanOutput;
 use bloomery_glob::path_matches;
 use bloomery_model::specifications::{SpecificationPolicy, TestException};
 use bloomery_model::{Context, Diagnostic, Requirement, SourceLocation};
-use bloomery_scanning::ScanOutput;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 

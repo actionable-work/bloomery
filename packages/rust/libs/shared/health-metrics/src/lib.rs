@@ -1,13 +1,13 @@
 //! Source-only Rust metrics used by the static code-health check.
 
-use crate::AnalysisSession;
-use crate::modules::{is_test_fn, module_child_dir};
-use bloomery_model::Diagnostic;
+use bloomery_diagnostics::Diagnostic;
+pub use bloomery_test_syntax::AnalysisSession;
 pub use bloomery_test_syntax::tokens::HealthToken;
 use bloomery_test_syntax::tokens::{
     CompactToken, LocatedToken, ReportTokens, SourceRange, TokenProjection, Vocabulary,
 };
 use bloomery_test_syntax::{ModuleCandidates, module_candidates};
+use bloomery_test_syntax::{is_test_fn, module_child_dir};
 use proc_macro2::{Delimiter, Group, TokenStream, TokenTree};
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -259,7 +259,7 @@ struct FileMetrics<T> {
     children: Vec<ModuleCandidates>,
 }
 
-type FileJob<T> = crate::analysis::Projection<(Arc<FileMetrics<T>>, Vec<PathBuf>)>;
+type FileJob<T> = bloomery_test_syntax::analysis::Projection<(Arc<FileMetrics<T>>, Vec<PathBuf>)>;
 
 fn submit<T: TokenProjection>(
     root: &Path,
@@ -301,16 +301,16 @@ fn submit<T: TokenProjection>(
     Ok((canonical, job))
 }
 
-pub fn plan(plan: &mut crate::AnalysisPlan, root: PathBuf) {
+pub fn plan(plan: &mut bloomery_test_syntax::AnalysisPlan, root: PathBuf) {
     plan_metrics::<CompactToken>(plan, root);
 }
 
-pub fn plan_indexed(plan: &mut crate::AnalysisPlan, root: PathBuf) {
+pub fn plan_indexed(plan: &mut bloomery_test_syntax::AnalysisPlan, root: PathBuf) {
     plan_metrics::<u32>(plan, root);
 }
 
 fn plan_metrics<T: TokenProjection + serde::Serialize + serde::de::DeserializeOwned>(
-    plan: &mut crate::AnalysisPlan,
+    plan: &mut bloomery_test_syntax::AnalysisPlan,
     root: PathBuf,
 ) {
     // The report hashes original bytes in sorted path order.
@@ -328,7 +328,7 @@ fn plan_metrics<T: TokenProjection + serde::Serialize + serde::de::DeserializeOw
 
 fn measure<T: TokenProjection>(
     root: &Path,
-    parsed: &crate::ParsedRustFile,
+    parsed: &bloomery_test_syntax::analysis::ParsedRustFile,
     relative: String,
 ) -> FileMetrics<T> {
     let mut result = FileMetrics {
@@ -1271,9 +1271,11 @@ mod tests {
         fs::create_dir(&root).unwrap();
         let path = root.join("lib.rs");
         fs::write(&path, "fn demo() { let _ = 42; }").unwrap();
-        let mut plan = crate::AnalysisPlan::default();
+        let mut plan = bloomery_test_syntax::AnalysisPlan::default();
         super::plan_indexed(&mut plan, root.canonicalize().unwrap());
-        let session = crate::RustWorkers::planned(8, plan).1.session();
+        let session = bloomery_test_syntax::RustWorkers::planned(8, plan)
+            .1
+            .session();
         let original = session
             .derive(
                 &path,
@@ -1413,7 +1415,7 @@ mod tests {
         }];
         let report = analyze_code_health(&root, &crates, 16, &AnalysisSession::new())
             .expect("health analysis");
-        let (_, pool) = crate::RustWorkers::reserve(10);
+        let (_, pool) = bloomery_test_syntax::RustWorkers::reserve(10);
         let parallel = analyze_code_health(&root, &crates, 16, &pool.session()).unwrap();
         assert_eq!(parallel, report);
         let crate_report = &report[0];

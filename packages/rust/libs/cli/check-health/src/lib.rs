@@ -2,10 +2,10 @@ use bloomery_check_storage::store::{matching_replay, replay_rows, validate_desti
 pub mod health;
 pub mod health_report;
 
-use bloomery_check::slow_tests::{TestScan, slow_tag};
 use bloomery_check_support::model::{CheckRecord, FailureDraft, FailureLocation, Notice, Outcome};
 use bloomery_check_support::model::{DurationMeasurement, DurationReview, finding};
 use bloomery_policy_model::slow_tests::DurationPolicy;
+use bloomery_slow_check::{TestScan, slow_tag};
 use bloomery_test_model::DurationSources;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;

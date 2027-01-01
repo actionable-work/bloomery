@@ -1,8 +1,8 @@
 //! Workspace-wide clippy suppression discovery over Cargo targets.
 
 use bloomery_cargo_metadata::CargoDiscovery;
-use bloomery_model::Diagnostic;
-use bloomery_scanning::{AnalysisSession, find_clippy_suppressions};
+use bloomery_diagnostics::Diagnostic;
+use bloomery_lint_scanning::{AnalysisSession, find_clippy_suppressions};
 use std::path::Path;
 
 /// Scan every workspace member target for clippy suppressions not in `allow`.

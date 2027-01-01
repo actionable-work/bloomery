@@ -1,0 +1,13 @@
+[dependencies]
+bloomery-diagnostics = { workspace = true }
+bloomery-source-model = { workspace = true }
+bloomery-test-syntax = { workspace = true }
+proc-macro2 = { workspace = true }
+serde = { features = ["rc"], workspace = true }
+syn = { workspace = true }
+
+[package]
+edition = "2024"
+license.workspace = true
+name = "bloomery-health-metrics"
+version = "0.1.0"

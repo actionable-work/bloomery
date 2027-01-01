@@ -62,4 +62,4 @@ pub(crate) fn root_modules(
     project().map_err(|error| vec![Diagnostic::new("RustModuleRootError", error).at(root, None)])
 }
 
-pub(crate) use bloomery_test_syntax::{is_test_fn, module_child_dir, module_paths};
+pub(crate) use bloomery_test_syntax::{is_test_fn, module_paths};

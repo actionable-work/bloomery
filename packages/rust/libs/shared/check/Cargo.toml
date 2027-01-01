@@ -1,12 +1,11 @@
 [dependencies]
 bloomery-cargo-metadata = { workspace = true }
-bloomery-glob = { workspace = true }
-bloomery-model = { workspace = true }
+bloomery-clippy-check = { workspace = true }
+bloomery-health-scoring = { workspace = true }
 bloomery-nix-cutoff = { workspace = true }
 bloomery-scanning = { workspace = true }
-bloomery-workspace = { workspace = true }
-serde = { workspace = true }
-serde_json = { workspace = true }
+bloomery-slow-check = { workspace = true }
+bloomery-traceability = { workspace = true }
 
 [package]
 edition = "2024"

@@ -1,6 +1,6 @@
 use super::*;
+use bloomery_evidence::scan_tree;
 use bloomery_model::{Config, config::parse_contents};
-use bloomery_scanning::scan_tree;
 use bloomery_workspace::{load_tree, source::MemoryTree};
 
 const ID: &str = "DEMO-TESTS-RULE-001";

@@ -180,3 +180,10 @@ title = "Preserve live scanner outcomes"
 manual = false
 design = "design/health-analysis.md#coordinated-checks"
 ears = { type = "event", trigger = "a coordinated check reuses stored projections", system = "the scanner", action = "produce the same metrics, evidence, test locations and diagnostics as a fresh scan under the current policies" }
+
+[[requirements]]
+id = "PARSER-SCANNING-PARSING-025"
+title = "One parse across consumers"
+manual = false
+design = "design/health-analysis.md#analysis-boundaries"
+ears = { type = "ubiquitous", system = "the analysis session", action = "parse each uncached Rust file once across the planned evidence, lint, timing and health projections" }
