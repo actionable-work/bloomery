@@ -11,18 +11,7 @@ use std::sync::Arc;
 use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HealthTarget {
-    pub kind: String,
-    pub path: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HealthSourceCrate {
-    pub name: String,
-    pub manifest_path: String,
-    pub targets: Vec<HealthTarget>,
-}
+pub use bloomery_source_model::{HealthSourceCrate, HealthTarget};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct HealthToken {
