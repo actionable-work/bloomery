@@ -258,8 +258,8 @@ pub(super) fn run_at_with(
 
 pub(super) fn health_context<'a>(
     context: &CheckContext<'a>,
-) -> bloomery_check_support::context::HealthContext<'a, dyn NixBackend + 'a> {
-    bloomery_check_support::context::HealthContext {
+) -> bloomery_check_output::context::HealthContext<'a, dyn NixBackend + 'a> {
+    bloomery_check_output::context::HealthContext {
         root: context.root,
         json_mode: context.json_mode,
         color: context.color,

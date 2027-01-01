@@ -1,7 +1,8 @@
-use bloomery_check_support::details::normalize_display_text;
-use bloomery_check_support::model::{
+use bloomery_check_details::normalize_display_text;
+use bloomery_check_model::{
     CheckRecord, FailureRecord, OUTPUT_BYTE_LIMIT, RunRecord, RunStatus, page_window, truncate_utf8,
 };
+use bloomery_check_presentation::RunStatusExt;
 use bloomery_cli_output::Status;
 use serde_json::{Map, Value, json};
 
@@ -454,7 +455,7 @@ pub fn failure_summary_json(failure: &FailureRecord) -> Value {
 pub fn list_page(
     ids: &[String],
     systems: &[String],
-    notices: &[bloomery_check_support::model::Notice],
+    notices: &[bloomery_check_model::Notice],
     requested_offset: usize,
     limit: usize,
 ) -> Result<BoundedPage, String> {
@@ -494,7 +495,7 @@ pub fn list_page(
 fn list_page_document(
     ids: &[String],
     systems: &[String],
-    notices: &[bloomery_check_support::model::Notice],
+    notices: &[bloomery_check_model::Notice],
     offset: usize,
     count: usize,
 ) -> Value {
@@ -537,7 +538,7 @@ pub fn run_summary_json(record: &RunRecord) -> BoundedPage {
     let desired_count = record
         .failures
         .len()
-        .min(bloomery_check_support::model::FAILURE_PAGE_LIMIT);
+        .min(bloomery_cli_types::DEFAULT_PAGE_LIMIT);
     let status = record.status.envelope_status();
     let (value, count) = largest_fitting_page("run", status, desired_count, |count| {
         run_summary_document(record, count)
@@ -549,7 +550,7 @@ fn reused_checks(record: &RunRecord) -> impl Iterator<Item = &str> {
     record
         .outcomes
         .iter()
-        .filter(|r| r.outcome == bloomery_check_support::model::Outcome::CachedByOutput)
+        .filter(|r| r.outcome == bloomery_check_model::Outcome::CachedByOutput)
         .take(4)
         .map(|r| r.id.as_str())
 }
@@ -712,7 +713,7 @@ fn run_summary_text_with_count(record: &RunRecord, shown: usize, metrics: Option
             .join(", ");
         output.push_str(&format!(" · {} cached by output ({ids})", record.reused()));
     }
-    if record.mode == bloomery_check_support::model::RunMode::NoWrite {
+    if record.mode == bloomery_check_model::RunMode::NoWrite {
         output.push_str(" · no-write");
     }
     if record.selection.partial {
@@ -1291,7 +1292,7 @@ mod tests {
         DetailPage, details_page, details_text, failure_page, failure_summary_json, failures_text,
         health_page, health_page_text, list_page, list_text, run_summary_json, run_summary_text,
     };
-    use bloomery_check_support::model::{
+    use bloomery_check_model::{
         CheckRecord, FailureLocation, FailureRecord, Notice, OUTPUT_BYTE_LIMIT, Outcome, RunMode,
         RunRecord, RunSelection, RunStatus,
     };
@@ -1303,7 +1304,7 @@ mod tests {
         for (id, duration_ms) in [("fast", 1), ("b", 8), ("a", 8)] {
             run.outcomes.push(CheckRecord {
                 id: id.to_owned(),
-                timing: Some(bloomery_check_support::model::BuildTiming {
+                timing: Some(bloomery_check_model::BuildTiming {
                     build_outcome: Outcome::Passed,
                     derivation: None,
                     started_ms: 2,

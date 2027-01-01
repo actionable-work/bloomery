@@ -1,6 +1,6 @@
 //! Parses Nix internal-json build logs into Bloomery derivation progress.
 
-use bloomery_check_support::progress::{DerivationEvent, ProgressEvent, ProgressSink, TestTiming};
+use bloomery_check_progress::{DerivationEvent, ProgressEvent, ProgressSink, TestTiming};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
@@ -671,7 +671,7 @@ pub fn builder_output(bytes: &[u8], derivation: &str) -> BuilderOutput {
 #[cfg(test)]
 mod tests {
     use super::{AssignedWork, InternalJsonParser, NixProgressCollector, NixRecord, parse_record};
-    use bloomery_check_support::progress::{DerivationEvent, ProgressEvent, ProgressSink};
+    use bloomery_check_progress::{DerivationEvent, ProgressEvent, ProgressSink};
     use std::collections::BTreeMap;
     use std::sync::mpsc::{self, Receiver};
 
@@ -1072,7 +1072,7 @@ mod tests {
     #[cfg_attr(any(), bloomery("CLI-CHECK-PROGRESS-047"))]
     #[cfg_attr(any(), bloomery("CLI-CHECK-PROGRESS-048"))]
     fn nix_3_25_results_count_while_the_batch_is_open() {
-        use bloomery_check_support::progress::ProgressReducer;
+        use bloomery_check_progress::ProgressReducer;
         let (sink, receiver) = sink();
         let collector = NixProgressCollector::new(sink);
         let mut log = String::new();

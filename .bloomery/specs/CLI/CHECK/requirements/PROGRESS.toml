@@ -471,3 +471,10 @@ title = "Show running and waiting builds"
 manual = false
 design = "design/progress.md#plain-progress"
 ears = { type = "state", state = "builds are running or waiting for a free build user", system = "bloomery check", action = "show the running count and the waiting-for-user count in the progress line, separately from to confirm and to build" }
+
+[[requirements]]
+id = "CLI-CHECK-PROGRESS-049"
+title = "Reconcile failure counts"
+manual = false
+design = "design/progress.md#progress-ownership"
+ears = { type = "ubiquitous", system = "the progress reducer", action = "count only checks whose latest final outcome is failed" }

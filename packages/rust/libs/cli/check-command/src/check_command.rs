@@ -6,8 +6,13 @@ pub use bloomery_check_catalog::catalog;
 pub use bloomery_check_health::health;
 pub use bloomery_check_output::output;
 pub use bloomery_check_retrieval::retrieval;
+pub use bloomery_check_scheduler::scheduler;
 pub use bloomery_check_storage::store;
-pub use bloomery_check_support::{interrupt, model, progress, scheduler};
+pub use bloomery_check_support::{interrupt, model};
+pub mod progress {
+    pub use bloomery_check_presentation::progress::ProgressReporter;
+    pub use bloomery_check_support::progress::*;
+}
 
 #[cfg(test)]
 mod test_support;

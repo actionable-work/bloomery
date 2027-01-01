@@ -1,0 +1,5 @@
+[package]
+edition = "2024"
+license.workspace = true
+name = "bloomery-check-files"
+version = "0.1.0"

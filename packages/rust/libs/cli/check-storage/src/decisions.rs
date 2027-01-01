@@ -3,7 +3,7 @@ pub use bloomery_summary::*;
 use serde_json::json;
 use std::path::Path;
 
-use bloomery_check_support::model::EvalCost;
+use bloomery_eval_cost::EvalCost;
 
 pub struct EvaluationCache<'a> {
     pub directory: &'a Path,
@@ -22,7 +22,7 @@ impl EvaluationCache<'_> {
             return Ok(None);
         }
         let path = crate::artifact::existing(self.directory.join(format!("{inputs}.toml")));
-        let access = bloomery_check_support::private_file::sample_age(&path);
+        let access = bloomery_check_files::sample_age(&path);
         if access
             .as_ref()
             .is_some_and(|(_, age)| *age > super::store::SAMPLE_RETENTION)

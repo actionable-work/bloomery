@@ -192,3 +192,11 @@ unknown availability; the status counts against the bounded summary budget.
 
 Outside live mode the completion summary omits work metrics. JSON completion documents never carry a metrics
 field or prose line.
+
+## Progress ownership
+
+The reducer owns check outcomes and progress totals independently of workers
+and terminal output. The reporter maps snapshots and run statuses to human
+and machine output. Command orchestration drains events while workers run.
+Run storage shares records and private file operations without scheduling
+work or rendering progress.

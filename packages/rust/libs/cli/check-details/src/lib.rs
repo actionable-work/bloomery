@@ -1,4 +1,4 @@
-use crate::model::DISPLAY_RECORD_BYTE_LIMIT;
+use bloomery_check_model::DISPLAY_RECORD_BYTE_LIMIT;
 
 #[derive(Clone, Copy)]
 enum EscapeState {
@@ -98,7 +98,7 @@ pub fn display_records(text: &str) -> Vec<String> {
 pub fn diagnostic_detail_text(
     code: &str,
     message: &str,
-    location: Option<&crate::model::FailureLocation>,
+    location: Option<&bloomery_check_model::FailureLocation>,
     notes: &[String],
 ) -> String {
     let mut text = format!("ERROR [{code}]: {message}\n");
@@ -204,7 +204,7 @@ pub fn bounded_process_error(bytes: &[u8]) -> String {
         Some(detail) if !cause.contains(detail) => format!("{cause}; {detail}"),
         _ => cause.to_owned(),
     };
-    crate::model::truncate_utf8(&message, 512).0
+    bloomery_check_model::truncate_utf8(&message, 512).0
 }
 
 fn is_nix_notice(line: &str) -> bool {

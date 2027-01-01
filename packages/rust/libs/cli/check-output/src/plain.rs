@@ -1,6 +1,6 @@
 //! Keep the caller's stderr on its own thread. A scoped worker can block in
 //! discovery, formatting or realization without delaying the next heartbeat.
-use bloomery_check_support::progress::PlainUpdate;
+use bloomery_check_progress::PlainUpdate;
 use std::io::Write;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
@@ -129,7 +129,7 @@ fn format_counts(update: &PlainUpdate) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bloomery_check_support::progress::{DerivationEvent, ProgressEvent, ProgressReducer};
+    use bloomery_check_progress::{DerivationEvent, ProgressEvent, ProgressReducer};
     use bloomery_cli_output::TerminalFacts;
     use std::cell::Cell;
 
@@ -153,7 +153,7 @@ mod tests {
         }));
         reducer.apply(ProgressEvent::CheckFinalized {
             id: "b".into(),
-            outcome: bloomery_check_support::model::Outcome::Failed,
+            outcome: bloomery_check_model::Outcome::Failed,
         });
         lines.metrics = Some(PlainUpdate {
             snapshot: reducer.snapshot(),

@@ -14,10 +14,16 @@ bloomery-cargo-metadata = { default-features = false, path = "packages/rust/libs
 bloomery-check = { default-features = false, path = "packages/rust/libs/shared/check" }
 bloomery-check-catalog = { default-features = false, path = "packages/rust/libs/cli/check-catalog" }
 bloomery-check-command = { default-features = false, path = "packages/rust/libs/cli/check-command" }
+bloomery-check-control = { default-features = false, path = "packages/rust/libs/cli/check-control" }
+bloomery-check-details = { default-features = false, path = "packages/rust/libs/cli/check-details" }
 bloomery-check-eval = { default-features = false, path = "packages/rust/libs/cli/check-eval" }
+bloomery-check-files = { default-features = false, path = "packages/rust/libs/cli/check-files" }
 bloomery-check-graph = { default-features = false, path = "packages/rust/libs/cli/check-graph" }
 bloomery-check-health = { default-features = false, path = "packages/rust/libs/cli/check-health" }
+bloomery-check-model = { default-features = false, path = "packages/rust/libs/cli/check-model" }
 bloomery-check-output = { default-features = false, path = "packages/rust/libs/cli/check-output" }
+bloomery-check-presentation = { default-features = false, path = "packages/rust/libs/cli/check-presentation" }
+bloomery-check-progress = { default-features = false, path = "packages/rust/libs/cli/check-progress" }
 bloomery-check-realization = { default-features = false, path = "packages/rust/libs/cli/check-realization" }
 bloomery-check-retrieval = { default-features = false, path = "packages/rust/libs/cli/check-retrieval" }
 bloomery-check-scheduler = { default-features = false, path = "packages/rust/libs/cli/check-scheduler" }
@@ -41,6 +47,7 @@ bloomery-diagnostics = { default-features = false, path = "packages/rust/libs/sh
 bloomery-disk = { default-features = false, path = "packages/rust/libs/cli/disk" }
 bloomery-docs-consistency = { default-features = false, path = "packages/rust/libs/docs/consistency" }
 bloomery-docs-server = { default-features = false, path = "packages/rust/libs/docs/docs-server" }
+bloomery-eval-cost = { default-features = false, path = "packages/rust/libs/shared/eval-cost" }
 bloomery-glob = { default-features = false, path = "packages/rust/libs/shared/glob" }
 bloomery-init = { default-features = false, path = "packages/rust/libs/cli/init" }
 bloomery-lockfile = { default-features = false, path = "packages/rust/libs/cli/lockfile" }

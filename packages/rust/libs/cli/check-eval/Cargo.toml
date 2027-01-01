@@ -1,5 +1,6 @@
 [dependencies]
 bloomery-check-catalog = { workspace = true }
+bloomery-check-scheduler = { workspace = true }
 bloomery-check-storage = { workspace = true }
 bloomery-check-support = { workspace = true }
 bloomery-cli-types = { workspace = true }

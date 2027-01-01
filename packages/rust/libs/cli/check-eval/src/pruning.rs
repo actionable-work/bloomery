@@ -143,7 +143,7 @@ fn probe_group_batch<'a>(
     let start_seq = *stats_seq;
     *stats_seq += to_probe.len();
     let results = std::sync::Mutex::new(Vec::new());
-    let err = bloomery_check_support::scheduler::try_map(
+    let err = bloomery_check_scheduler::scheduler::try_map(
         &to_probe,
         review.jobs,
         review.tracker,

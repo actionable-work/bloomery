@@ -1,4 +1,5 @@
 [dependencies]
+bloomery-eval-cost = { workspace = true }
 bloomery-system-name = { workspace = true }
 serde_json = { workspace = true }
 

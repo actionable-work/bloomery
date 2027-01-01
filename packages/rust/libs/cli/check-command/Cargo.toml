@@ -5,8 +5,10 @@ bloomery-check-eval = { workspace = true }
 bloomery-check-graph = { workspace = true }
 bloomery-check-health = { workspace = true }
 bloomery-check-output = { workspace = true }
+bloomery-check-presentation = { workspace = true }
 bloomery-check-realization = { workspace = true }
 bloomery-check-retrieval = { workspace = true }
+bloomery-check-scheduler = { workspace = true }
 bloomery-check-selection = { workspace = true }
 bloomery-check-storage = { workspace = true }
 bloomery-check-support = { workspace = true }

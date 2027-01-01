@@ -3,6 +3,7 @@ pub mod edits;
 mod priority;
 
 use bloomery_check_catalog::catalog::{BatchOptions, BatchRealization, CheckPlan, NixBackend};
+use bloomery_check_presentation::progress::ProgressReporter;
 use bloomery_check_selection::cutoff::Cutoff;
 use bloomery_check_selection::selection::{
     Catalog, PlannedCatalog, formatted_plan, realize_observing_checks,
@@ -10,7 +11,7 @@ use bloomery_check_selection::selection::{
 use bloomery_check_storage::store;
 use bloomery_check_support::{
     interrupt::CancellationToken,
-    progress::{DerivationEvent, ProgressEvent, ProgressReporter, ProgressSink},
+    progress::{DerivationEvent, ProgressEvent, ProgressSink},
 };
 use serde_json::Value;
 use std::{

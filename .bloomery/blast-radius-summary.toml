@@ -21,8 +21,17 @@ rdeps = 9
 [crates."bloomery-check-command"]
 rdeps = 3
 
+[crates."bloomery-check-control"]
+rdeps = 13
+
+[crates."bloomery-check-details"]
+rdeps = 12
+
 [crates."bloomery-check-eval"]
 rdeps = 4
+
+[crates."bloomery-check-files"]
+rdeps = 12
 
 [crates."bloomery-check-graph"]
 rdeps = 4
@@ -30,8 +39,17 @@ rdeps = 4
 [crates."bloomery-check-health"]
 rdeps = 4
 
+[crates."bloomery-check-model"]
+rdeps = 17
+
 [crates."bloomery-check-output"]
 rdeps = 6
+
+[crates."bloomery-check-presentation"]
+rdeps = 8
+
+[crates."bloomery-check-progress"]
+rdeps = 14
 
 [crates."bloomery-check-realization"]
 rdeps = 4
@@ -40,7 +58,7 @@ rdeps = 4
 rdeps = 4
 
 [crates."bloomery-check-scheduler"]
-rdeps = 14
+rdeps = 5
 
 [crates."bloomery-check-selection"]
 rdeps = 7
@@ -49,7 +67,7 @@ rdeps = 7
 rdeps = 9
 
 [crates."bloomery-check-support"]
-rdeps = 13
+rdeps = 10
 
 [crates."bloomery-cli"]
 rdeps = 0
@@ -58,16 +76,16 @@ rdeps = 0
 rdeps = 1
 
 [crates."bloomery-cli-output"]
-rdeps = 15
+rdeps = 10
 
 [crates."bloomery-cli-parser"]
 rdeps = 2
 
 [crates."bloomery-cli-types"]
-rdeps = 22
+rdeps = 21
 
 [crates."bloomery-command-paths"]
-rdeps = 25
+rdeps = 24
 
 [crates."bloomery-config"]
 rdeps = 2
@@ -97,7 +115,7 @@ rdeps = 13
 rdeps = 0
 
 [crates."bloomery-diagnostics"]
-rdeps = 32
+rdeps = 30
 
 [crates."bloomery-disk"]
 rdeps = 2
@@ -114,6 +132,9 @@ rdeps = 1
 [crates."bloomery-docs-server"]
 rdeps = 1
 
+[crates."bloomery-eval-cost"]
+rdeps = 15
+
 [crates."bloomery-glob"]
 rdeps = 17
 
@@ -127,7 +148,7 @@ rdeps = 13
 rdeps = 24
 
 [crates."bloomery-nix"]
-rdeps = 16
+rdeps = 13
 
 [crates."bloomery-nix-cutoff"]
 rdeps = 12
@@ -163,13 +184,13 @@ rdeps = 2
 rdeps = 11
 
 [crates."bloomery-summary-model"]
-rdeps = 16
+rdeps = 14
 
 [crates."bloomery-sync"]
 rdeps = 3
 
 [crates."bloomery-system-name"]
-rdeps = 18
+rdeps = 15
 
 [crates."bloomery-test-macros"]
 rdeps = 0

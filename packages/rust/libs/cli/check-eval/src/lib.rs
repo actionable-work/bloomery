@@ -23,7 +23,7 @@ pub struct Review<'a> {
     pub cache: &'a Path,
     pub single_projection: bool,
     pub jobs: usize,
-    pub tracker: &'a bloomery_check_support::scheduler::WorkerTracker,
+    pub tracker: &'a bloomery_check_scheduler::scheduler::WorkerTracker,
     pub root: &'a Path,
     pub directory: &'a Path,
     pub backend: &'a dyn NixBackend,
@@ -88,7 +88,7 @@ impl Review<'_> {
         let start_seq = *stats_seq;
         *stats_seq += requests.len();
         let samples = std::sync::Mutex::new(samples);
-        bloomery_check_support::scheduler::try_map(
+        bloomery_check_scheduler::scheduler::try_map(
             &requests,
             self.jobs,
             self.tracker,

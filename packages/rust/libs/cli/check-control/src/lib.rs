@@ -1,0 +1,39 @@
+//! Cancellation and time budgets independent of worker scheduling.
+pub mod interrupt;
+
+pub mod client {
+    use crate::interrupt::CancellationToken;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::{Duration, Instant};
+    pub struct PushBudget {
+        deadline: Instant,
+        expired: AtomicBool,
+        cancel: CancellationToken,
+    }
+
+    impl PushBudget {
+        pub fn new(timeout: Duration, cancel: CancellationToken) -> Self {
+            Self {
+                deadline: Instant::now() + timeout,
+                expired: AtomicBool::new(false),
+                cancel,
+            }
+        }
+
+        /// End the budget now, as if its deadline had passed, so tests can
+        /// time out a blocked call without racing the wall clock.
+        pub fn expire(&self) {
+            self.expired.store(true, Ordering::SeqCst);
+        }
+
+        pub fn check(&self) -> Result<(), String> {
+            if self.cancel.is_canceled() {
+                Err("canceled".into())
+            } else if self.expired.load(Ordering::SeqCst) || Instant::now() >= self.deadline {
+                Err("timed out".into())
+            } else {
+                Ok(())
+            }
+        }
+    }
+}

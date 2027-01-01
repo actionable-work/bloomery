@@ -1,13 +1,13 @@
 use crate::artifact;
 pub use crate::artifact::encode as encode_artifact;
-use bloomery_check_support::context::CheckError;
-use bloomery_check_support::model::{
-    CheckRecord, FailureLocation, FailureRecord, Notice, Outcome, RunMode, RunRecord, RunSelection,
-    RunStatus,
-};
-use bloomery_check_support::private_file::{
+use bloomery_check_files::{
     create_private_dir, private_open_options, prune_sample_files, restrict_to_owner,
     set_private_directory_permissions, write_private_file,
+};
+use bloomery_check_model::CheckError;
+use bloomery_check_model::{
+    CheckRecord, FailureLocation, FailureRecord, Notice, Outcome, RunMode, RunRecord, RunSelection,
+    RunStatus,
 };
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
@@ -82,10 +82,7 @@ pub fn replay_rows(group: &[&Value], samples: &[Value]) -> Result<Vec<Value>, St
     Ok(replay)
 }
 
-pub fn test_timing_row(
-    check: &str,
-    timing: &bloomery_check_support::progress::TestTiming,
-) -> Value {
+pub fn test_timing_row(check: &str, timing: &bloomery_check_model::TestTiming) -> Value {
     let mut row = serde_json::json!({
         "check": check, "kind": timing.kind, "status": timing.status,
         "duration_ms": timing.duration_ms,
@@ -699,7 +696,7 @@ fn record_from_value(value: &Value) -> Result<RunRecord, String> {
             };
             Ok(CheckRecord {
                 timing: match entry.get("built") {
-                    Some(Value::Bool(true)) => Some(bloomery_check_support::model::BuildTiming {
+                    Some(Value::Bool(true)) => Some(bloomery_check_model::BuildTiming {
                         derivation: optional_string(entry, "derivation")?,
                         build_outcome: match optional_string(entry, "build_outcome")? {
                             Some(raw) => Outcome::parse(&raw).ok_or_else(|| {
@@ -898,7 +895,7 @@ pub fn timestamp_millis() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::{RunStore, source_metadata_from_git_with, timestamp_millis};
-    use bloomery_check_support::model::{
+    use bloomery_check_model::{
         CheckRecord, FailureRecord, Outcome, RunMode, RunRecord, RunSelection, RunStatus,
     };
     use std::fs;
@@ -1192,7 +1189,7 @@ mod tests {
         run.completed_at = run.started_at + 120;
         run.outcomes.push(CheckRecord {
             id: "nix:built".to_owned(),
-            timing: Some(bloomery_check_support::model::BuildTiming {
+            timing: Some(bloomery_check_model::BuildTiming {
                 build_outcome: Outcome::Passed,
                 derivation: Some("/nix/store/example.drv".into()),
                 started_ms: 3,
@@ -1479,7 +1476,7 @@ fi
         let retain = |drv: &str, status: &str, binary: &str| {
             let allocation = store.allocate().unwrap();
             let mut run = sample_record(&store, allocation.id.clone());
-            run.outcomes[0].timing = Some(bloomery_check_support::model::BuildTiming {
+            run.outcomes[0].timing = Some(bloomery_check_model::BuildTiming {
                 build_outcome: Outcome::Failed,
                 derivation: Some(drv.into()),
                 started_ms: 0,

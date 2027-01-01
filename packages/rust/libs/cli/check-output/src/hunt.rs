@@ -1,4 +1,4 @@
-use bloomery_check_support::model::HuntVariant;
+use bloomery_check_model::HuntVariant;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
