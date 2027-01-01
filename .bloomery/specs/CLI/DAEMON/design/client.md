@@ -49,6 +49,10 @@ The client acquires before the run crosses the machine boundary:
   Only pure, cache-enabled evaluations without flake configuration or extra
   evaluator plugins qualify. Acquire the ordinary cancellable lease on any
   miss and for permissive reads, fallback attributes and projections.
+  For a reusable strict miss, hash the local index path and complete record
+  identity into the scheduling hint. After admission, repeat the validated
+  lookup before evaluating. A collision can only delay work. If the publisher
+  failed or its entry is unusable, evaluate under the acquired lease.
   A planner evaluation that finds the eval cap full queues until the cap has
   headroom for the planner weight, and starts no Nix evaluation until then.
   A cutoff evaluation releases its lease before the cutoff build acquires a

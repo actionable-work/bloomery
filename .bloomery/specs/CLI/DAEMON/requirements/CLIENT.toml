@@ -237,3 +237,10 @@ title = "Admit evaluation on record misses"
 manual = false
 design = "design/client.md#admission-points"
 ears = { type = "unwanted_behavior", trigger = "a record lookup misses, is corrupt or names a missing derivation", system = "a coordinated client", action = "acquire the corresponding cancellable evaluation lease before evaluating flake outputs" }
+
+[[requirements]]
+id = "CLI-DAEMON-CLIENT-027"
+title = "Reuse a concurrent strict record"
+manual = false
+design = "design/client.md#admission-points"
+ears = { type = "event", trigger = "a client gains admission after a keyed strict record miss", system = "the client", action = "repeat the validated lookup and skip evaluation on a hit" }

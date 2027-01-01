@@ -1,7 +1,7 @@
 //! Wire protocol: message types and the length-prefixed JSON frame codec.
 //!
 //! Every message carries lease counters, identities, priorities, grants and
-//! estimates only. Unknown fields are ignored on decode, so a field a client
+//! estimates and scheduling hints. Unknown fields are ignored on decode, so a field a client
 //! adds never reaches the daemon's state.
 
 use crate::status::Snapshot;
@@ -11,9 +11,14 @@ use std::io::{self, Read, Write};
 /// The largest frame body either side accepts, in bytes.
 pub const FRAME_LIMIT: usize = 64 * 1024;
 
-/// The protocol version this daemon speaks. Minor 1 adds the status exchange
-/// (`Status` and `Snapshot`); older minors keep every earlier message.
-pub const PROTOCOL: Version = Version { major: 1, minor: 1 };
+/// The latest protocol version supported by this daemon.
+pub const PROTOCOL: Version = Version {
+    major: 1,
+    minor: RECORD_MINOR,
+};
+
+/// Optional scheduling hint for strict record evaluations.
+pub const RECORD_MINOR: u32 = 2;
 
 /// The first minor version carrying the status exchange.
 pub const STATUS_MINOR: u32 = 1;
@@ -121,6 +126,8 @@ pub enum ClientMessage {
         lease: LeaseRequest,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         estimated_memory_bytes: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        record_key: Option<u64>,
     },
     Release {
         lease_id: LeaseId,

@@ -107,6 +107,11 @@ Eval and build requests have independent FIFO queues under a shared bound.
 A head that cannot fit blocks only its own kind. Strain floor requests
 retain precedence over requests held for relief.
 
+Allow one active evaluation per peer uid, catalog or planner kind and record
+key. Skip matching waiters in the bounded queue until the holder releases or
+disconnects. Unrelated work remains eligible. Ignore hints without a verified
+peer uid or negotiated support.
+
 Group held slots and pending build demand by peer uid and check identity.
 Cap each pending request by `maxSlotsPerLease` when set. Divide build capacity
 equally, satisfying smaller demands first and redistributing the remainder.

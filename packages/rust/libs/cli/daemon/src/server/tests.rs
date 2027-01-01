@@ -177,6 +177,7 @@ impl Client {
         self.send(&ClientMessage::Acquire {
             request_id,
             lease,
+            record_key: None,
             estimated_memory_bytes: None,
         });
     }
@@ -434,6 +435,7 @@ fn flood_until_disconnected(client: &mut Client) -> bool {
         let frame = encode(&ClientMessage::Acquire {
             request_id,
             lease: EVAL,
+            record_key: None,
             estimated_memory_bytes: None,
         });
         if client.stream.write_all(&frame).is_err() {

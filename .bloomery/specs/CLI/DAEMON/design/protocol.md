@@ -34,7 +34,7 @@ optional fields never changes the major version.
 | `Hello` | client → daemon | protocol version, opaque check identity, optional priority class |
 | `Welcome` | daemon → client | negotiated protocol version, lease kind summary, heartbeat interval |
 | `Reject` | daemon → client | reason code (`version`, `malformed`, `frameTooLarge`, `protocol`, `helloTimeout` or `identityTooLong`), message; the version message names both majors |
-| `Acquire` | client → daemon | request identifier, lease kind (`eval` or `build`), eval sub-kind or requested build slots, optional estimated memory cost |
+| `Acquire` | client → daemon | request identifier, lease kind (`eval` or `build`), eval sub-kind or requested build slots, optional estimated memory cost and record key |
 | `Admitted` | daemon → client | request identifier, lease identifier, and for build leases the granted job slots |
 | `Busy` | daemon → client | request identifier, reason; the queue or connection bound was exceeded |
 | `Heartbeat` | daemon → client | none; liveness signal while a request is queued or the connection is idle |
@@ -51,6 +51,10 @@ a workspace root and run identifier. The priority class is `interactive` or
 `normal`, default `normal`.
 The estimated memory cost is advisory in bytes; the daemon records it for
 status and never admits on it.
+
+From minor 2, a client may include an unsigned 64-bit `recordKey` for a
+strict catalog or planner evaluation. Omit the field on earlier connections.
+The key is a scheduling hint. It carries neither source paths nor results.
 
 The request identifier is chosen by the client and unique among the requests
 in flight on that connection. One connection multiplexes several concurrent

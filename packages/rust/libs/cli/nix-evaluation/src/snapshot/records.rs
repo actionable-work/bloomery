@@ -4,6 +4,7 @@ use super::{Source, metadata};
 use crate::{CATALOG_RECORD, guard, missing_flake_attribute, parse_record, record_output};
 use serde_json::Value;
 use std::ffi::{OsStr, OsString};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -59,6 +60,21 @@ impl Records<'_> {
             self.remember(&args, &drv, canceled);
         }
         Ok(Some((value, old)))
+    }
+
+    pub fn catalog_key(&self, system: &str, canceled: impl Fn() -> bool) -> Option<u64> {
+        self.record_key(
+            &bloomery_nix::record_args(self.catalog_target(), system),
+            canceled,
+        )
+    }
+
+    /// An opaque scheduling hint. Collisions only serialize unrelated requests.
+    pub fn record_key(&self, args: &[OsString], canceled: impl Fn() -> bool) -> Option<u64> {
+        let slot = self.slot(args, false, &canceled)?;
+        let mut hash = DefaultHasher::new();
+        slot.hash(&mut hash);
+        Some(hash.finish())
     }
 
     pub fn cached_catalog(&self, system: &str, canceled: impl Fn() -> bool) -> Option<Value> {

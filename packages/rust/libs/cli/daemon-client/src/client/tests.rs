@@ -773,3 +773,83 @@ fn every_acquisition_is_recorded_under_its_lease_kind() {
     );
     assert_eq!(waits["lookup"], 12);
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-CLIENT-027"))]
+fn concurrent_record_misses_evaluate_once_even_with_spare_capacity() {
+    let path = socket_path();
+    let daemon = Daemon::start(&path, 8);
+    let warnings = Warnings::default();
+    let leader = super::Leases::new(client(&path, &warnings), None);
+    let follower = super::Leases::new(client(&path, &warnings), None);
+    let published = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        let waiter = leader
+            .with_record(
+                EvalKind::Catalog,
+                NEVER,
+                || None,
+                || Some(42),
+                || {
+                    let waiter = scope.spawn(|| {
+                        follower.with_record(
+                            EvalKind::Catalog,
+                            NEVER,
+                            || published.load(Ordering::Acquire).then_some(17),
+                            || Some(42),
+                            || panic!("duplicate evaluation"),
+                        )
+                    });
+                    daemon.await_count(Decision::Queued, Reason::CapacityExhausted, 1);
+                    published.store(true, Ordering::Release);
+                    waiter
+                },
+            )
+            .unwrap();
+        assert_eq!(waiter.join().unwrap(), Some(17));
+    });
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-DAEMON-PROTOCOL-011"))]
+fn older_daemons_receive_plain_eval_requests() {
+    let path = socket_path();
+    let server = fake_daemon(&path, |mut stream| {
+        let _: ClientMessage = read_message(&mut stream).unwrap();
+        write_message(
+            &mut stream,
+            &ServerMessage::Welcome {
+                version: crate::protocol::Version { major: 1, minor: 1 },
+                lease_kinds: vec![LeaseKind::Eval],
+                heartbeat_interval_ms: 1000,
+            },
+        )
+        .unwrap();
+        let request: ClientMessage = read_message(&mut stream).unwrap();
+        let ClientMessage::Acquire {
+            request_id,
+            record_key: None,
+            ..
+        } = request
+        else {
+            panic!("unexpected request {request:?}")
+        };
+        write_message(
+            &mut stream,
+            &ServerMessage::Admitted {
+                request_id,
+                lease_id: 1,
+                slots: None,
+            },
+        )
+        .unwrap();
+        let _: ClientMessage = read_message(&mut stream).unwrap();
+    });
+    let leases = super::Leases::new(client(&path, &Warnings::default()), None);
+    assert_eq!(
+        leases.with_record(EvalKind::Planner, NEVER, || None, || Some(42), || 17),
+        Some(17)
+    );
+    server.join().unwrap();
+}
