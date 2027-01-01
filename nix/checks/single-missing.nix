@@ -30,5 +30,17 @@ in
     grep -Fx 'Own test program for tests/a.rs: missing combined test a::nested::lost' log
     grep -F '"binary":"a","test":"nested::lost","status":"ignored"' log
     grep -F '"binary":"b","test":"present","status":"ok"' log
+    cat > rename.rs <<'RS'
+    extern crate proc_macro;
+    #[proc_macro_attribute]
+    pub fn test(_: proc_macro::TokenStream, item: proc_macro::TokenStream) -> proc_macro::TokenStream {
+        format!("#[test] {}", item.to_string().replace("async fn lost", "fn renamed")).parse().unwrap()
+    }
+    RS
+    rustc --crate-type proc-macro rename.rs -o librename${pkgs.stdenv.hostPlatform.extensions.sharedLibrary}
+    echo '#[rename::test] async fn lost() {}' > tests/c.rs
+    RUSTC=${pkgs.rustc}/bin/rustc ${runner} 30 serial --single-program tests/b.rs tests/c.rs -- --edition=2021 --extern rename=librename${pkgs.stdenv.hostPlatform.extensions.sharedLibrary} | tee log
+    grep -Fx 'Own test program for tests/c.rs: missing combined test c::lost' log
+    grep -F '"binary":"c","test":"renamed","status":"ok"' log
     touch "$out"
   ''

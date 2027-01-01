@@ -86,8 +86,8 @@ in
         for file in tests/*.rs tests/*/main.rs; do
           if [ -f "$file" ]; then tests+=("$file"); fi
         done
-        BLOOMERY_TEST_MANIFEST=${manifest} ${script.environment}${executable}/bin/bloomery-test-runner \
-          ${toString timeoutSeconds} ${mode}${singleProgram} "''${tests[@]}" --
+        ${lib.optionalString (singleProgram.flag == "") singleProgram.notice}BLOOMERY_TEST_MANIFEST=${manifest} ${script.environment}${executable}/bin/bloomery-test-runner \
+          ${toString timeoutSeconds} ${mode}${singleProgram.flag} "''${tests[@]}" --
         runHook postCheck
       '';
     }

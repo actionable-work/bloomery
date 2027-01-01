@@ -103,6 +103,7 @@ in {
     '';
 
   "core:single-program-missing" = import ./single-missing.nix {inherit pkgs runner nativeBuildInputs;};
+  "core:single-program-count" = import ./single-count.nix {inherit pkgs builders;};
   "core:single-program-threshold" = import ./single-threshold.nix {inherit pkgs lib builders fixture;};
   "core:single-program-override" = import ./single-override.nix {inherit pkgs enabled;};
   "core:separate-runs" = import ./separate-runs.nix {inherit pkgs lib builders fixture;};

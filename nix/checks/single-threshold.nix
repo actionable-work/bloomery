@@ -5,6 +5,10 @@
   fixture,
 }: let
   root = ./combine;
+  four = lib.fileset.toSource {
+    inherit root;
+    fileset = root;
+  };
   three = lib.fileset.toSource {
     inherit root;
     fileset = lib.fileset.difference root ./combine/tests/four;
@@ -51,7 +55,11 @@ in
   } ''
     test "${lib.boolToString (same (build three {} null) (build three threshold null))}" = true
     test "${lib.boolToString (same (build three verify null) (build three {} null))}" = true
+    test "${lib.boolToString (lib.hasInfix " --single-program " (build four threshold null).checkPhase)}" = true
+    test "${lib.boolToString (lib.hasInfix " --single-program " (build three {combineFrom = 3;} null).checkPhase)}" = true
+    test "${lib.boolToString (same (build three {} false) (build three threshold null))}" = true
     test "${lib.boolToString (same (build fixture threshold null) (build fixture {} null))}" = true
+    test "${lib.boolToString (same (build fixture {} false) (build fixture {} null))}" = true
     test "${lib.boolToString (same off (build root {verify = true;} null))}" = true
     test "${lib.boolToString (same off (build root {} false))}" = true
     test "${lib.boolToString (same off (build root verify false))}" = true

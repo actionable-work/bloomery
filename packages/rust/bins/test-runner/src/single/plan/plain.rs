@@ -17,12 +17,17 @@ fn unconditional(attrs: &[Attribute]) -> bool {
     !attrs.iter().any(|attr| conditional(&attr.meta))
 }
 
+fn test_attribute(attr: &Attribute) -> bool {
+    attr.path()
+        .segments
+        .last()
+        .is_some_and(|segment| segment.ident == "test")
+}
+
 pub(super) fn collect(items: &[Item], prefix: &str, names: &mut Vec<String>) {
     for item in items {
         match item {
-            Item::Fn(f)
-                if unconditional(&f.attrs) && f.attrs.iter().any(|a| a.path().is_ident("test")) =>
-            {
+            Item::Fn(f) if unconditional(&f.attrs) && f.attrs.iter().any(test_attribute) => {
                 names.push(format!("{prefix}::{}", f.sig.ident));
             }
             Item::Mod(m) if unconditional(&m.attrs) => {
@@ -45,6 +50,8 @@ fn unconditional_paths_follow_module_and_function_guards() {
                 "#[test] #[ignore]",
                 "#[test] #[cfg_attr(any(), bloomery(\"id\"))]",
                 "#[other::test]",
+                "#[tokio::test(flavor = \"current_thread\")]",
+                "#[test::other]",
             ] {
                 let source = format!(
                     "{module} mod outer {{ mod inner {{ {function} {attr} fn case() {{}} }} }}"
@@ -52,8 +59,7 @@ fn unconditional_paths_follow_module_and_function_guards() {
                 let file = syn::parse_file(&source).unwrap();
                 let mut names = Vec::new();
                 collect(&file.items, "suite", &mut names);
-                let expected =
-                    module.is_empty() && function.is_empty() && attr.starts_with("#[test]");
+                let expected = module.is_empty() && function.is_empty() && attr != "#[test::other]";
                 assert_eq!(
                     names,
                     if expected {

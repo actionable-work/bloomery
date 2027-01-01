@@ -815,7 +815,7 @@ id = "NIXLIB-GRAPH-DERIVATIONS-093"
 title = "Combine threshold"
 manual = false
 design = "design/derivations.md#shared-integration-program"
-ears = { type = "event", trigger = "checks.tests.combineFrom is set", system = "Bloomery", action = "combine from that many visible integration files and preserve ordinary derivation paths below it or for unreadable sources" }
+ears = { type = "event", trigger = "checks.tests.combineFrom is set", system = "Bloomery", action = "count visible integration files including fileset selections and give unset, disabled and below-threshold settings equal derivation paths" }
 
 [[requirements]]
 id = "NIXLIB-GRAPH-DERIVATIONS-094"
@@ -836,7 +836,7 @@ id = "NIXLIB-GRAPH-DERIVATIONS-096"
 title = "Independent test listing"
 manual = false
 design = "design/derivations.md#shared-integration-program"
-ears = { type = "event", trigger = "a plain unconditional test is absent from the combined listing", system = "Bloomery", action = "report the omission and compile its file separately" }
+ears = { type = "event", trigger = "an unconditional function with an attribute ending in test is absent from the combined listing", system = "Bloomery", action = "report the omission and compile its file separately" }
 
 [[requirements]]
 id = "NIXLIB-GRAPH-DERIVATIONS-097"
@@ -879,3 +879,17 @@ title = "Program output cutoff"
 manual = false
 design = "design/derivations.md#separate-test-runs"
 ears = { type = "event", trigger = "only irrelevant compilation inputs change", system = "Bloomery", action = "produce identical programs for output cutoff" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-103"
+title = "Unavailable integration count"
+manual = false
+design = "design/derivations.md#shared-integration-program"
+ears = { type = "event", trigger = "evaluation cannot count a source and the build finds at least the configured number of targets", system = "Bloomery", action = "log why the check uses separate programs" }
+
+[[requirements]]
+id = "NIXLIB-GRAPH-DERIVATIONS-104"
+title = "Verification coverage"
+manual = false
+design = "design/derivations.md#shared-integration-program"
+ears = { type = "event", trigger = "verification skips separate-only targets", system = "Bloomery", action = "list those targets in the final run summary" }

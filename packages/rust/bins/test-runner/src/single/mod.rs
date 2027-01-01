@@ -70,6 +70,22 @@ impl Program {
         self.listed.contains_key(name)
     }
 
+    pub(super) fn verification_summary(
+        &self,
+        out: &mut impl Write,
+        names: &[&str],
+    ) -> io::Result<()> {
+        let skipped: Vec<_> = names
+            .iter()
+            .copied()
+            .filter(|name| !self.contains(name))
+            .collect();
+        if !skipped.is_empty() {
+            writeln!(out, "Verification summary: skipped {}", skipped.join(", "))?;
+        }
+        Ok(())
+    }
+
     pub(super) fn run(&self, name: &str, limit: Duration, verify: bool) -> io::Result<Run> {
         let separate = format!("./_test_{name}");
         let Some(listed) = self.listed.get(name) else {

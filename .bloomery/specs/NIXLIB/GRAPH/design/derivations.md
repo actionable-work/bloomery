@@ -216,16 +216,18 @@ option disabled.
 Accept booleans, positive file thresholds and the string `"verify"`.
 Member settings take precedence over `checks.tests.combineFrom` (off by
 default) and `checks.tests.verify`. Count visible `tests/*.rs` and
-`tests/*/main.rs` in the evaluated test source. Preserve ordinary derivation
-paths below the threshold and for unreadable counts. Keep check names,
+`tests/*/main.rs` in the evaluated test source, including fileset
+outPaths. Keep unset, disabled and below-threshold derivation paths equal.
+Never build a source to count it. If counting is unavailable, run separately
+and log the reason when the build finds enough files to combine. Keep check names,
 test names and duration keys stable across the threshold.
 Give overrideAttrs one derivation with separate programs and ordinary
 compiler steps, names and hooks. Replay and hunt retain the selected mode
 and combined compilation inputs. Replay executes only the selected target.
-Compare plain unconditional test names from source with the combined
-listing. Report missing names and compile affected files separately.
+Compare unconditional functions bearing any attribute whose final path
+segment is `test` with the combined listing. Report missing names and compile affected files separately.
 In verify mode build and run separate references for combined targets.
-Report skipped targets. Compare original listings, totals and identifiable
+List skipped targets in the final summary of both run modes. Compare original listings, totals and identifiable
 statuses in each pass. Match exact filters to the listing. Require a complete
 libtest summary for each invocation including every soak seed. Check the
 selected and filtered counts even when child output splits result lines.

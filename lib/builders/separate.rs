@@ -139,7 +139,11 @@ fn run(
         }
         Ok(result)
     });
-    replay_suite(out, &names, runs, limit)
+    let result = replay_suite(out, &names, runs, limit)?;
+    if verify {
+        program.verification_summary(out, &names)?;
+    }
+    Ok(result)
 }
 
 // Restoring module names changes byte offsets. Delimit restored passes by

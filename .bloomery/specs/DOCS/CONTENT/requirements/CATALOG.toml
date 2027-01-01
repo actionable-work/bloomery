@@ -97,3 +97,17 @@ title = "Design focused tests"
 manual = false
 design = "design/catalog.md"
 ears = { type = "ubiquitous", system = "the documentation content catalog", action = "guide readers through test isolation, model comparisons, planted faults and batch verification" }
+
+[[requirements]]
+id = "DOCS-CONTENT-CATALOG-011"
+title = "Shared dependency effects"
+manual = false
+design = "design/catalog.md"
+ears = { type = "ubiquitous", system = "the overrides guide", action = "explain when to repeat verification after adding dependencies and how to interpret skipped targets" }
+
+[[requirements]]
+id = "DOCS-CONTENT-CATALOG-012"
+title = "Test path stability"
+manual = false
+design = "design/catalog.md"
+ears = { type = "ubiquitous", system = "the overrides guide", action = "explain equivalent combination settings and the one-time rerun caused by a runner update" }

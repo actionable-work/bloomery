@@ -133,9 +133,9 @@
       then
         import ./separate-runs.nix {
           inherit pkgs lib stdenv tools override userEnv script singleProgram timeoutSeconds mode pkg src edition isProcMacro;
-          attrs = attrs singleProgram;
+          attrs = attrs singleProgram.flag;
         }
-      else stdenv.mkDerivation (attrs singleProgram)
+      else stdenv.mkDerivation (attrs singleProgram.flag)
     )
     // {
       overrideAttrs = (stdenv.mkDerivation (attrs "")).overrideAttrs;
@@ -259,7 +259,7 @@ in
         for file in tests/*.rs tests/*/main.rs; do
           if [ -f "$file" ]; then tests+=("$file"); fi
         done
-        ${script.environment}${runner}/bin/bloomery-test-runner \
+        ${lib.optionalString (flag == "") singleProgram.notice}${script.environment}${runner}/bin/bloomery-test-runner \
           ${toString timeoutSeconds} ${mode}${flag} \
           "''${tests[@]}" -- "$EDITION_FLAG" -L dependency=_deps \
           "''${EXTERN_FLAGS[@]}" "''${BUILD_SCRIPT_FLAGS[@]}" "''${EXTRA_LINK_FLAGS[@]}" \

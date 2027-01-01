@@ -115,7 +115,12 @@ verify = true
 Remove `verify` after comparison to run only the selected programs. Remove
 `combineFrom` to turn off workspace combining. Bloomery counts visible
 `tests/*.rs` and `tests/*/main.rs` in each crate's selected test source.
-A threshold has no effect if that source is unavailable during evaluation.
+This includes files selected by a crate's fileset. If Bloomery cannot count
+the files without building the source, it logs this and runs them separately.
+
+With other inputs fixed, leaving combining unset, turning it off and staying
+below the threshold give the same derivation path. This update changes the
+shared test runner, so every crate’s tests run once after the update.
 
 A crate’s `test.singleProgram` takes precedence over `combineFrom` and `verify`. Use
 `test.singleProgram = 4;` for a local threshold or `test.singleProgram = false;`
@@ -133,8 +138,9 @@ Keep separate runs disabled on hosts without sandboxing.
 Before enabling this for a crate, set `test.singleProgram = "verify";` in its
 `overrides.nix` and run the crate's test check once. This runs eligible tests
 twice, comparing names and statuses with separate programs. A missing, extra
-or changed result fails the check. Review fallback messages to see which
-files actually shared a program. Every combined run checks its own listing
+or changed result fails the check. Check the `Verification summary: skipped` line
+before removing `verify`. A passing run only proves that the listed files
+passed separately. They skipped comparison. Every combined run checks its own listing
 against the selected tests and their results.
 
 For a crate with many integration files that import the same helpers, add
@@ -146,8 +152,10 @@ its own timeout, test names and results, including during soak and hunt runs.
 
 Bloomery logs a file and reason when it needs a separate program, for example
 when a file has crate-level attributes or uses `crate::` outside shared helpers.
-If the combined listing omits a plain unconditional `#[test]`, Bloomery
-reports the missing name and compiles that file separately.
+For unconditional functions, Bloomery checks any attribute ending in the
+path segment `test`, including `#[test]` and `#[tokio::test]`. If a macro
+renames a test or the combined listing omits it, Bloomery logs the missing
+name and compiles that file separately.
 If the shared build fails, Bloomery retries the original files individually
 so compiler errors identify the affected target.
 
@@ -155,6 +163,10 @@ Bloomery keeps files separate for visible uses of `module_path!()`, crate
 aliases, process arguments, executable lookup, startup attributes and known
 registration macros such as `inventory::submit!`. It remaps generated paths
 so dependency macros using `file!()` can find saved failures beside the source.
+
+A dependency used by one file can install a global allocator or run startup code
+that affects every file in the combined program. Run `verify` again after adding
+such a dependency or crossing the file threshold.
 
 The planner reads source before macro expansion. Dependencies, renamed
 crates and generated code can hide startup hooks, self-invocation or tracing

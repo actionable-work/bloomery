@@ -81,7 +81,11 @@ fn main() -> io::Result<ExitCode> {
         return Ok(ExitCode::FAILURE);
     }
     let runs = ordered(&names, jobs, |name| program.run(name, limit, verify));
-    replay_suite(&mut out, &names, runs, limit)
+    let result = replay_suite(&mut out, &names, runs, limit)?;
+    if verify {
+        program.verification_summary(&mut out, &names)?;
+    }
+    Ok(result)
 }
 
 fn integration_name(file: &str) -> &str {
