@@ -450,7 +450,7 @@ id = "CLI-CHECK-NIX-053"
 title = "Preserve unattributed Nix failures"
 manual = false
 design = "design/workspace-check.md#batched-realization"
-ears = { type = "unwanted_behavior", trigger = "a Nix build exits unsuccessfully without an attributable derivation failure", system = "bloomery check", action = "retain the batch identity, status and available errors and exit operationally after independent batches finish unless fail-fast stops admission" }
+ears = { type = "unwanted_behavior", trigger = "a Nix build exits unsuccessfully without an attributable derivation failure", system = "bloomery check", action = "retain after any retries the batch identity, status and available errors and exit operationally after independent batches finish unless fail-fast stops admission" }
 
 [[requirements]]
 id = "CLI-CHECK-NIX-054"
@@ -500,3 +500,66 @@ title = "Reject incomplete validity lookups"
 manual = false
 design = "design/workspace-check.md#local-output-reuse"
 ears = { type = "unwanted_behavior", trigger = "a batch fails during a concurrent validity lookup", system = "bloomery check", action = "join the active queries and return the first error in batch order without admitting partial results or launching later batches" }
+
+[[requirements]]
+id = "CLI-CHECK-NIX-061"
+title = "Retry binary cache transfer failures"
+manual = false
+design = "design/workspace-check.md#batched-realization"
+ears = { type = "unwanted_behavior", trigger = "an ordinary batched Nix build exits unsuccessfully, blames no derivation and every error in its output is a listed binary cache or download transfer error", system = "bloomery check", action = "run the same derivations with the same arguments again, at most two more times, retaining the output of every attempt under its own heading and judging each attempt by its own output" }
+
+[[requirements]]
+id = "CLI-CHECK-NIX-062"
+title = "Accept a recovered batch"
+manual = false
+design = "design/workspace-check.md#batched-realization"
+ears = { type = "event", trigger = "a retried batch exits successfully", system = "bloomery check", action = "treat the batch as successful and record a notice naming the earlier cause" }
+
+[[requirements]]
+id = "CLI-CHECK-NIX-063"
+title = "Stop retrying a failing batch"
+manual = false
+design = "design/workspace-check.md#batched-realization"
+ears = { type = "unwanted_behavior", trigger = "both retries of a batch exit unsuccessfully with only transfer errors", system = "bloomery check", action = "exit operationally with the last attempt's message" }
+
+[[requirements]]
+id = "CLI-CHECK-NIX-064"
+title = "Never retry other failures"
+manual = false
+design = "design/workspace-check.md#batched-realization"
+ears = { type = "unwanted_behavior", trigger = "a failed batch blames a derivation, reports no error, reports any error that is not a listed transfer error or holds a record that cannot be read", system = "bloomery check", action = "run that batch exactly once" }
+
+[[requirements]]
+id = "CLI-CHECK-NIX-065"
+title = "Never retry a determinism rebuild"
+manual = false
+design = "design/workspace-check.md#batched-realization"
+ears = { type = "unwanted_behavior", trigger = "a determinism rebuild batch exits unsuccessfully", system = "bloomery check", action = "run that batch exactly once" }
+
+[[requirements]]
+id = "CLI-CHECK-NIX-066"
+title = "Cancel between batch attempts"
+manual = false
+design = "design/workspace-check.md#batched-realization"
+ears = { type = "event", trigger = "the run is canceled after a failed attempt and before its retry", system = "bloomery check", action = "start no further attempt and report the batch as canceled rather than operationally failed" }
+
+[[requirements]]
+id = "CLI-CHECK-NIX-067"
+title = "Keep no timings of a cut off build"
+manual = false
+design = "design/workspace-check.md#batched-realization"
+ears = { type = "event", trigger = "a derivation starts building again or is substituted in the same run", system = "bloomery check", action = "drop the test timings its earlier build reported" }
+
+[[requirements]]
+id = "CLI-CHECK-NIX-068"
+title = "Require proof that no build failed"
+manual = false
+design = "design/workspace-check.md#batched-realization"
+ears = { type = "unwanted_behavior", trigger = "a failed batch counts a failed build, or started builds without a readable count of failures", system = "bloomery check", action = "run that batch exactly once" }
+
+[[requirements]]
+id = "CLI-CHECK-NIX-069"
+title = "Never retry a signalled Nix"
+manual = false
+design = "design/workspace-check.md#batched-realization"
+ears = { type = "unwanted_behavior", trigger = "the Nix process of a batch ends by a signal", system = "bloomery check", action = "run that batch exactly once" }

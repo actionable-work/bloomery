@@ -287,6 +287,7 @@ fn observe_start(state: &mut CollectorState, record: NixRecord) {
                     .sink
                     .work(DerivationEvent::SubstituteFallback { drv: path.clone() });
             }
+            state.sink.forget_tests(&path);
             state.assigned.insert(path.clone(), AssignedWork::Build);
             state.sink.work(DerivationEvent::BuildStarted { drv: path });
         }
@@ -305,6 +306,11 @@ fn observe_start(state: &mut CollectorState, record: NixRecord) {
                 mark_incomplete(state);
                 return;
             };
+            // A substituted output was never built: what an earlier build of it
+            // reported is partial. Copying a remote build back is not this.
+            if record.kind == Some(SUBSTITUTE_ACTIVITY) {
+                state.sink.forget_tests(&drv);
+            }
             state.saw_activity = true;
             if let Some(id) = record.id {
                 state.activity_work.insert(id, drv.clone());
@@ -728,6 +734,51 @@ mod tests {
         assert!(sink.timing("a.drv").is_some());
         assert!(sink.timing("c.drv").is_none());
         assert!(receiver.try_recv().is_err());
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-NIX-067"))]
+    fn only_a_substitution_drops_what_a_build_reported() {
+        let (sink, _) = sink();
+        let sink = sink
+            .with_run_start(std::time::Instant::now())
+            .with_metadata(
+                BTreeMap::from([("a.drv".to_owned(), vec!["a".to_owned()])]),
+                BTreeMap::new(),
+            );
+        let collector = NixProgressCollector::new(sink.clone());
+        collector.set_output_metadata(BTreeMap::from([("out".to_owned(), "a.drv".to_owned())]));
+        collector.consume(frame(105, "a.drv").as_bytes());
+        let line = r#"@nix {"action":"result","id":1,"type":101,"fields":["@bloomery-test {\"kind\":\"unit\",\"binary\":\"b\",\"test\":\"t\",\"status\":\"ok\",\"exec_time_ms\":1}"]}"#;
+        collector.consume(format!("{line}\n").as_bytes());
+        // A remote builder's output being copied back keeps them.
+        collector.consume(frame(100, "out").as_bytes());
+        assert!(sink.has_test_results("a.drv"));
+        collector.consume(frame(108, "out").as_bytes());
+        assert!(!sink.has_test_results("a.drv"));
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-CHECK-NIX-067"))]
+    fn a_build_started_again_counts_its_tests_once() {
+        let (sink, _) = sink();
+        let sink = sink
+            .with_run_start(std::time::Instant::now())
+            .with_metadata(
+                BTreeMap::from([("a.drv".to_owned(), vec!["a".to_owned()])]),
+                BTreeMap::new(),
+            );
+        let collector = NixProgressCollector::new(sink.clone());
+        let line = r#"@nix {"action":"result","id":1,"type":101,"fields":["@bloomery-test {\"kind\":\"unit\",\"binary\":\"b\",\"test\":\"t\",\"status\":\"ok\",\"exec_time_ms\":1}"]}"#;
+        // The first attempt is cut off after the test reported.
+        for id in [1, 2] {
+            let id = format!("\"id\":{id}");
+            collector.consume(frame(105, "a.drv").replace("\"id\":1", &id).as_bytes());
+            collector.consume(format!("{}\n", line.replace("\"id\":1", &id)).as_bytes());
+        }
+        let tests = sink.take_test_timings();
+        assert_eq!(tests.by_derivation["a.drv"].len(), 1);
+        assert!(!tests.incomplete);
     }
 
     fn frame(kind: u64, path: &str) -> String {

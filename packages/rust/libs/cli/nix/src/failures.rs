@@ -102,6 +102,61 @@ fn log_path_from_line(line: &str) -> Option<String> {
     valid_derivation_path(candidate).then(|| candidate.to_owned())
 }
 
+/// Every error diagnostic of a log, unbounded. An internal-JSON line that does
+/// not parse, such as a cut off one, counts as an error of its own.
+pub fn error_diagnostics(log: impl std::io::BufRead) -> std::io::Result<Vec<String>> {
+    let mut errors = Vec::new();
+    for bytes in log.split(b'\n') {
+        let bytes = bytes?;
+        let line = String::from_utf8_lossy(&bytes);
+        let line = line.trim_start();
+        let unreadable = line
+            .strip_prefix("@nix ")
+            .is_some_and(|json| serde_json::from_str::<Value>(json).is_err());
+        if unreadable {
+            errors.push(line.to_owned());
+        } else {
+            errors.extend(build_error(line));
+        }
+    }
+    Ok(errors)
+}
+
+/// Whether the progress records of a log show that no build failed: no count of
+/// failed builds is above zero, and a log with started builds holds a count.
+/// Anything unreadable proves nothing.
+pub fn no_build_failed(log: impl std::io::BufRead) -> std::io::Result<bool> {
+    const BUILDS: u64 = 104;
+    const BUILD: u64 = 105;
+    const PROGRESS: u64 = 105;
+    let mut counters = std::collections::BTreeSet::new();
+    let (mut started, mut counted) = (false, false);
+    for bytes in log.split(b'\n') {
+        let bytes = bytes?;
+        let line = String::from_utf8_lossy(&bytes);
+        let Some(json) = line.trim_start().strip_prefix("@nix ") else {
+            continue;
+        };
+        let Ok(row) = serde_json::from_str::<Value>(json) else {
+            return Ok(false);
+        };
+        let id = row["id"].as_u64();
+        match (row["action"].as_str(), row["type"].as_u64()) {
+            (Some("start"), Some(BUILDS)) => counters.extend(id),
+            (Some("start"), Some(BUILD)) => started = true,
+            (Some("result"), Some(PROGRESS)) if id.is_some_and(|id| counters.contains(&id)) => {
+                // done, expected, running, failed
+                if row["fields"][3].as_u64() != Some(0) {
+                    return Ok(false);
+                }
+                counted = true;
+            }
+            _ => {}
+        }
+    }
+    Ok(!started || counted)
+}
+
 /// Bounded diagnostic excerpt. Builder output and transfer events are not
 /// process errors. The complete original stream stays in the retained log.
 pub fn build_errors(log: impl std::io::BufRead) -> std::io::Result<String> {

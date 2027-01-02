@@ -139,6 +139,14 @@ impl ProgressSink {
         }
     }
 
+    /// Drop the results of a build that is starting again, so a build cut off
+    /// part way does not count its tests twice.
+    pub fn forget_tests(&self, drv: &str) {
+        if let Ok(mut tests) = self.tests.lock() {
+            tests.by_derivation.remove(drv);
+        }
+    }
+
     pub fn has_test_results(&self, drv: &str) -> bool {
         self.tests
             .lock()

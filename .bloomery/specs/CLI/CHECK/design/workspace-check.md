@@ -156,9 +156,25 @@ individual check records and log references; a shared derivation may be
 referenced by several outcomes without duplicating its retained logs.
 
 Keep the status and error evidence of each invocation separate before combining logs.
-Treat exit zero as success even with error diagnostics. On unattributed nonzero
-exits, finish independent batches unless fail-fast is enabled and exit operationally
-even when outputs are valid.
+Treat exit zero as success even with error diagnostics. A nonzero exit is a
+transfer failure only when Nix exits by itself, no derivation has an error
+block, Nix counts no failed build, the output has at least one error and every
+error is a listed one: a download of a named URL that
+failed to resolve, connect, receive or finish in time, or ended in HTTP 5xx, and
+the notices that disable that cache. Any other or unreadable error is final,
+because Nix does not always name the derivation that failed, such as after a
+build timeout, or when a cache query aborts it before it lists the failed
+roots. Its progress records count failed builds: output that started builds but
+holds no readable count proves nothing and is final. A build that was
+still running when Nix stopped has no result and runs again, as after any
+interrupted check. Run a transfer failure of
+an ordinary invocation again with the same arguments, at most twice, keeping its lease; a later clean exit is success,
+with a notice naming the earlier cause. Read only the current attempt's output
+and retain every attempt under its own heading. Do not retry a determinism
+rebuild, a canceled run, or a failure to start Nix or read its log. A derivation
+that starts building again or is substituted drops the test timings reported before.
+If the retries fail too, finish independent batches unless fail-fast is enabled
+and exit operationally even when outputs are valid.
 Retain the batch identity, exit status and available errors in a run notice.
 Only after an uninterrupted, clean ordinary build and a complete validity query,
 announce the retry, keep progress live, retry missing roots once, record their original batch and status in notices,
