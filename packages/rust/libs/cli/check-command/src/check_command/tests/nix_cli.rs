@@ -960,6 +960,7 @@ fn fail_fast_batch_omits_keep_going_and_cancels_its_owned_process() {
     let progress = ProgressSink::new(sender, false).with_run_start(Instant::now());
     let plans = [CheckPlan {
         nested_tests: Default::default(),
+        runs_ignored: Default::default(),
         evidence: Default::default(),
         cutoff: None,
         attribute: "one".into(),
@@ -2453,6 +2454,7 @@ fn cutoff_adapter_realizes_inputs_and_reads_their_nar_hashes() {
         );
         let plan = CheckPlan {
             nested_tests: Default::default(),
+            runs_ignored: Default::default(),
             evidence: Default::default(),
             attribute: "runtime".into(),
             derivation: Some(check),
@@ -3667,6 +3669,7 @@ fn check_cutoff_batch(n: usize, missing: usize, partial: bool, fail: bool) {
             format!("nix:x86_64-linux:{i}"),
             CheckPlan {
                 nested_tests: Default::default(),
+                runs_ignored: Default::default(),
                 evidence: Default::default(),
                 attribute: check,
                 derivation: Some(drv),

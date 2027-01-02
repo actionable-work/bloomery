@@ -13,12 +13,16 @@
       };
     });
     checks = lib.genAttrs systems (system: {
-      "complete:check" = nixpkgs.legacyPackages.${system}.runCommand "complete-check" {passthru.bloomery = ["CLI-SPEC-TRACE-024"];} ''
-        mkdir "$out"
-        echo "ok" > "$out/ok"
-      '';
+      "complete:check" =
+        nixpkgs.legacyPackages.${system}.runCommand "complete-check" {
+          passthru.bloomery = ["CLI-SPEC-TRACE-024"];
+          passthru.bloomeryRunsIgnored = ["demo"];
+        } ''
+          mkdir "$out"
+          echo "ok" > "$out/ok"
+        '';
       "demo:test" = nixpkgs.legacyPackages.${system}.hello;
-      "complete:other" = nixpkgs.legacyPackages.${system}.runCommand "complete-other" {} ''
+      "complete:other" = nixpkgs.legacyPackages.${system}.runCommand "complete-other" {passthru.bloomeryRunsIgnored = ["demo"];} ''
         mkdir "$out"
         echo "ok" > "$out/ok"
       '';

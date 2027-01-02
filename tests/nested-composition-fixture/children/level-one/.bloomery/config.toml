@@ -3,6 +3,10 @@ version = 4
 [devShell]
 enable = false
 
+[flakes.bundle]
+checks = "aggregate"
+path = "children/level-two"
+
 [flakes.level-two]
 checks = "individual"
 path = "children/level-two"

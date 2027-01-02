@@ -265,3 +265,38 @@ title = "Scope child requirements to their own flake"
 manual = false
 design = "design/trace.md#running-evidence"
 ears = { type = "ubiquitous", system = "Bloomery", action = "accept a child-only automated ID on its elevated checks and reject the same unknown ID on unrelated checks" }
+
+[[requirements]]
+id = "CLI-SPEC-TRACE-029"
+title = "Count ignored tests that a check declares to run"
+manual = false
+design = "design/trace.md#running-evidence"
+ears = { type = "event", trigger = "a check in the evaluated plan lists a crate in bloomeryRunsIgnored", system = "Bloomery", action = "count the references on ignored tests of that crate in the declaring flake as running evidence and no others" }
+
+[[requirements]]
+id = "CLI-SPEC-TRACE-030"
+title = "Reject an unknown declared crate"
+manual = false
+design = "design/trace.md#running-evidence"
+ears = { type = "unwanted_behavior", trigger = "a planned check lists a name in bloomeryRunsIgnored that is no workspace crate of its flake", system = "Bloomery", action = "fail static traceability naming the check and the name" }
+
+[[requirements]]
+id = "CLI-SPEC-TRACE-031"
+title = "Reject a declared crate without ignored tests"
+manual = false
+design = "design/trace.md#running-evidence"
+ears = { type = "unwanted_behavior", trigger = "a planned check lists a crate without an ignored test in bloomeryRunsIgnored", system = "Bloomery", action = "fail static traceability naming the check and the crate" }
+
+[[requirements]]
+id = "CLI-SPEC-TRACE-032"
+title = "Suggest the declaration for ignored evidence"
+manual = false
+design = "design/trace.md#running-evidence"
+ears = { type = "event", trigger = "a requirement is inactive because its Rust test is ignored", system = "Bloomery", action = "name the passthru.bloomeryRunsIgnored declaration for its crate in the report" }
+
+[[requirements]]
+id = "CLI-SPEC-TRACE-033"
+title = "Keep the origin of ignored-test declarations"
+manual = false
+design = "design/trace.md#running-evidence"
+ears = { type = "ubiquitous", system = "Bloomery", action = "keep the declaring flake and check of every bloomeryRunsIgnored list through elevation and aggregation" }

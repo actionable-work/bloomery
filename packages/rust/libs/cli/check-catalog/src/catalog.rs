@@ -1993,6 +1993,7 @@ mod tests {
         let output = dir.display().to_string();
         let plan = super::CheckPlan {
             nested_tests: Default::default(),
+            runs_ignored: Default::default(),
             evidence: Default::default(),
             cutoff: None,
             attribute: "workspace:yanked".into(),

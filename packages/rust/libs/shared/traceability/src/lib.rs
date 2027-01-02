@@ -6,7 +6,7 @@ use bloomery_evidence::AnalysisSession;
 pub mod quality;
 pub mod report;
 mod running;
-pub use running::RunningEvidence;
+pub use running::{PlannedCheck, RunningEvidence};
 
 pub fn run(context: &Context) -> Result<(), Vec<Diagnostic>> {
     run_with_session(context, &AnalysisSession::new())

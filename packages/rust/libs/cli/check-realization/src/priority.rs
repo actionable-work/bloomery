@@ -316,6 +316,7 @@ mod tests {
                 id,
                 CheckPlan {
                     nested_tests: Default::default(),
+                    runs_ignored: Default::default(),
                     evidence: Default::default(),
                     cutoff: None,
                     attribute: id.into(),
@@ -403,6 +404,7 @@ fn short_lane_fills_a_batch_from_a_cheap_backlog() {
             &id,
             CheckPlan {
                 nested_tests: Default::default(),
+                runs_ignored: Default::default(),
                 evidence: Default::default(),
                 cutoff: None,
                 attribute: id.clone(),

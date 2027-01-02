@@ -9,6 +9,9 @@ use std::path::Path;
 pub struct CheckPlan {
     pub nested_tests: Vec<String>,
     pub evidence: Vec<String>,
+    /// Crates whose ignored tests this check runs, as
+    /// `(flake path, crate, declaring check)`. The root flake is "".
+    pub runs_ignored: Vec<(String, String, String)>,
     pub cutoff: Option<Vec<String>>,
     pub attribute: String,
     pub derivation: Option<String>,
@@ -88,13 +91,19 @@ pub fn plan_entry(attribute: &str, entry: &Value) -> CheckPlan {
             .map(|ids| serde_json::from_value::<Vec<String>>(ids.clone()))
             .transpose()
     };
+    let runs_ignored = entry
+        .get("runsIgnored")
+        .map(|runs| serde_json::from_value::<Vec<(String, String, String)>>(runs.clone()))
+        .transpose();
     let metadata = read("bloomery").and_then(|ids| {
         Ok((
             ids.unwrap_or_default(),
             read("nestedTests")?.unwrap_or_default(),
+            runs_ignored?.unwrap_or_default(),
         ))
     });
-    if entry["invalidEvidence"] == true || metadata.is_err() {
+    let invalid = &entry["invalidEvidence"];
+    if invalid == true || invalid.is_string() || metadata.is_err() {
         return CheckPlan {
             attribute: attribute.to_owned(),
             derivation: None,
@@ -102,19 +111,28 @@ pub fn plan_entry(attribute: &str, entry: &Value) -> CheckPlan {
             outputs: Vec::new(),
             evidence: Vec::new(),
             nested_tests: Vec::new(),
+            runs_ignored: Vec::new(),
             eval_error: Some(PlanError {
                 code: "EvaluationFailed".into(),
                 message: format!(
-                    "{attribute} has invalid bloomery metadata. Expected a list of strings"
+                    "{attribute} has invalid {}. Expected a list of strings",
+                    invalid.as_str().unwrap_or("bloomery metadata")
                 ),
             }),
         };
     }
-    let (evidence, nested_tests) = metadata.unwrap();
+    let (evidence, nested_tests, mut runs_ignored): (_, _, Vec<(String, String, String)>) =
+        metadata.unwrap();
+    for (_, _, check) in &mut runs_ignored {
+        if check.is_empty() {
+            attribute.clone_into(check);
+        }
+    }
     match evaluated_derivation(entry) {
         (true, Some(derivation)) => CheckPlan {
             evidence,
             nested_tests,
+            runs_ignored,
             cutoff: entry
                 .get("cutoff")
                 .map(|v| serde_json::from_value(v.clone()).unwrap_or_default()),
@@ -125,6 +143,7 @@ pub fn plan_entry(attribute: &str, entry: &Value) -> CheckPlan {
         },
         _ => CheckPlan {
             nested_tests: Vec::new(),
+            runs_ignored: Vec::new(),
             evidence: Vec::new(),
             cutoff: None,
             attribute: attribute.to_owned(),
@@ -155,12 +174,41 @@ pub fn parse_plan(value: &Value) -> Result<(bool, Vec<CheckPlan>), String> {
     Ok((legacy, plans))
 }
 #[test]
+#[cfg_attr(any(), bloomery("CLI-SPEC-TRACE-033"))]
+fn a_declaration_names_the_check_that_wrote_it() {
+    let entry = serde_json::json!({
+        "success": true,
+        "drvPath": "/nix/store/00000000000000000000000000000000-x.drv",
+        "runsIgnored": [["", "own", ""], ["a", "inner", "a:vm"]],
+    });
+    assert_eq!(
+        plan_entry("service", &entry).runs_ignored,
+        [
+            (String::new(), "own".into(), "service".into()),
+            ("a".into(), "inner".into(), "a:vm".into()),
+        ]
+    );
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-SPEC-TRACE-025"))]
+fn an_invalid_declaration_is_named_with_its_inner_check() {
+    let named = serde_json::json!({"invalidEvidence":"bloomeryRunsIgnored of check a:vm"});
+    let error = plan_entry("a:checks", &named).eval_error.unwrap();
+    assert_eq!(
+        error.message,
+        "a:checks has invalid bloomeryRunsIgnored of check a:vm. Expected a list of strings"
+    );
+}
+
+#[test]
 #[cfg_attr(any(), bloomery("CLI-SPEC-TRACE-025"))]
 fn invalid_metadata_names_its_check() {
     for value in [
         serde_json::json!({"invalidEvidence":true}),
         serde_json::json!({"bloomery":[1]}),
         serde_json::json!({"bloomery":"id"}),
+        serde_json::json!({"runsIgnored":"demo"}),
     ] {
         let error = plan_entry("service-vm", &value).eval_error.unwrap();
         assert!(error.message.contains("service-vm"));

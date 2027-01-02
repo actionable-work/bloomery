@@ -113,6 +113,20 @@ check. Scope nested Rust harnesses by flake and crate. Evaluate ignore
 guards with the plan system and Miri disabled. Report uncertain guards
 separately without denial. A service check can supply an ignored test's ID.
 
+A check lists the workspace crates whose ignored tests it runs in
+`passthru.bloomeryRunsIgnored`. While that check is in the evaluated plan,
+references on ignored tests of those crates count as running. A name means
+a crate of the flake that declares it, at any depth. Composing a check
+records that flake and check in `bloomeryRunsIgnoredFrom`; aggregates keep
+every entry. That field is internal to composition, not something a
+repository writes. Nothing is credited when the flake is uncertain. Reject a
+name that is no crate of its flake and a crate without an ignored test in
+the scanned paths. The
+declaration is trusted: evaluation cannot see which tests a check runs, so
+it names a whole crate and has no test filter. A failing declaring check
+fails the run like any other check. An inactive ignored reference names the
+declaration that would count it.
+
 Show budget warnings first and state how many notices were omitted.
 Show planned IDs only for a nonempty backlog. Link the inactive count to
 `bloomery check evidence --run RUN` with offset and limit paging.

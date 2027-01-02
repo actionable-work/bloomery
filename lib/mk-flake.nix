@@ -80,6 +80,35 @@ in
     prefixed = prefix: attrs:
       lib.mapAttrs' (name: value: lib.nameValuePair "${prefix}:${name}" value) attrs;
 
+    # A declaration of ignored tests names crates of the flake that wrote it.
+    # Composing a check records that flake, as a path of [flakes] names, and
+    # the check, so nobody has to guess either from the elevated name. The
+    # crates stay unforced; the check catalog validates them.
+    declarationsOf = name: key: check: let
+      read = field: check.${field} or check.passthru.${field} or [];
+    in
+      lib.optional (check ? bloomeryRunsIgnored || check.passthru or {} ? bloomeryRunsIgnored) {
+        flake = name;
+        check = "${name}:${key}";
+        crates = read "bloomeryRunsIgnored";
+      }
+      ++ map (entry: {
+        flake = "${name}:${entry.flake}";
+        check = "${name}:${entry.check}";
+        inherit (entry) crates;
+      }) (read "bloomeryRunsIgnoredFrom");
+
+    composeCheck = name: key: check: let
+      fields = ["bloomeryRunsIgnored" "bloomeryRunsIgnoredFrom"];
+      declared = {bloomeryRunsIgnoredFrom = declarationsOf name key check;};
+    in
+      if lib.any (field: check ? ${field} || check.passthru or {} ? ${field}) fields
+      then
+        removeAttrs check fields
+        // declared
+        // {passthru = removeAttrs (check.passthru or {}) fields // declared;}
+      else check;
+
     mergeElevated = acc: extra: let
       collisions = lib.intersectLists (lib.attrNames acc) (lib.attrNames extra);
     in
@@ -98,7 +127,12 @@ in
           sub = subOutputs.${name}.${family}.${system} or {};
         in
           if enabled && sub != {}
-          then mergeElevated acc (prefixed name sub)
+          then
+            mergeElevated acc (prefixed name (
+              if family == "checks"
+              then lib.mapAttrs (composeCheck name) sub
+              else sub
+            ))
           else acc
       ) {}
       (lib.attrNames configuredFlakes);
@@ -123,6 +157,7 @@ in
                     if builtins.isList ids
                     then ids
                     else throw "invalid bloomery metadata") (builtins.attrValues sub));
+                  passthru.bloomeryRunsIgnoredFrom = lib.concatLists (lib.mapAttrsToList (declarationsOf name) sub);
                   passthru.bloomeryTests = lib.concatLists (lib.mapAttrsToList (key: check:
                       lib.optional (lib.hasSuffix ":test" key || lib.hasSuffix ":doctest" key) key
                       ++ map (test: "${lib.removeSuffix ":checks" key}:${test}") (check.bloomeryTests or []))
