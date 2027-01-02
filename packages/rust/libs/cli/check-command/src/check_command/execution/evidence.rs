@@ -1,10 +1,11 @@
 //! The scan and planner finish in either order. The second worker assesses
 //! the evidence without waiting for realization or blocking the first worker.
 use super::{Diagnostic, PlannedCatalog, PreparedCheckRun};
-use bloomery_check::RunningEvidence;
+use bloomery_check::{PlannedCheck, RunningEvidence};
 use std::sync::OnceLock;
 
-type Plan = Vec<(String, Vec<String>)>;
+/// Check name, referenced IDs and crates whose ignored tests it runs.
+type Plan = Vec<(String, Vec<String>, Vec<(String, String, String)>)>;
 type Review = (Vec<Diagnostic>, Vec<Diagnostic>);
 
 #[derive(Default)]
@@ -59,10 +60,15 @@ impl PreparedCheckRun {
                 .filter(|p| p.derivation.is_some() && p.eval_error.is_none())
                 .flat_map(|p| {
                     let prefix = p.attribute.strip_suffix(":checks").unwrap_or(&p.attribute);
-                    std::iter::once((p.attribute.clone(), p.evidence.clone())).chain(
+                    let own = (
+                        p.attribute.clone(),
+                        p.evidence.clone(),
+                        p.runs_ignored.clone(),
+                    );
+                    std::iter::once(own).chain(
                         p.nested_tests
                             .iter()
-                            .map(move |name| (format!("{prefix}:{name}"), Vec::new())),
+                            .map(move |name| (format!("{prefix}:{name}"), Vec::new(), Vec::new())),
                     )
                 })
                 .collect()
@@ -82,7 +88,11 @@ impl PreparedCheckRun {
             source.assess(
                 system,
                 plan.iter()
-                    .map(|(name, ids)| (name.as_str(), ids.as_slice())),
+                    .map(|(name, references, runs_ignored)| PlannedCheck {
+                        name,
+                        references,
+                        runs_ignored,
+                    }),
             )
         });
         if errors.is_empty() {

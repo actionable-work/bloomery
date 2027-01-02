@@ -481,10 +481,35 @@ in
         vm = {
           drvPath = pkgs.hello.drvPath;
           bloomery = ["vm"];
+          bloomeryRunsIgnored = ["vm-crate"];
+          bloomeryRunsIgnoredFrom = [
+            {
+              flake = "a:b";
+              check = "a:b:vm";
+              crates = ["deep" "deep"];
+            }
+          ];
         };
         shell = {
           drvPath = pkgs.hello.drvPath;
-          passthru = {bloomery = ["CLI-SPEC-TRACE-025"];};
+          passthru = {
+            bloomery = ["CLI-SPEC-TRACE-025"];
+            bloomeryRunsIgnored = ["shell-crate"];
+          };
+        };
+        misdeclared = {
+          drvPath = pkgs.hello.drvPath;
+          bloomeryRunsIgnored = "crate";
+        };
+        inner = {
+          drvPath = pkgs.hello.drvPath;
+          bloomeryRunsIgnoredFrom = [
+            {
+              flake = "a";
+              check = "a:vm";
+              crates = [1];
+            }
+          ];
         };
         invalid = {
           drvPath = pkgs.hello.drvPath;
@@ -497,8 +522,17 @@ in
       };
       catalog = import ./check-catalog.nix {inherit lib;};
       selected = import ../packages/rust/libs/cli/check-catalog/src/nix/plan.nix;
-      project = p: [(p.vm.bloomery or []) (p.shell.bloomery or []) p.invalid.success p.broken.success];
-      expected = [["vm"] ["CLI-SPEC-TRACE-025"] false false];
+      project = p: [(p.vm.bloomery or []) (p.shell.bloomery or []) (p.vm.runsIgnored or []) (p.shell.runsIgnored or []) p.invalid.success p.misdeclared.invalidEvidence p.inner.invalidEvidence p.broken.success];
+      expected = [
+        ["vm"]
+        ["CLI-SPEC-TRACE-025"]
+        [["" "vm-crate" ""] ["a:b" "deep" "a:b:vm"] ["a:b" "deep" "a:b:vm"]]
+        [["" "shell-crate" ""]]
+        false
+        "bloomeryRunsIgnored"
+        "bloomeryRunsIgnored of check a:vm"
+        false
+      ];
     in {
       passthru.bloomery = ["CLI-SPEC-TRACE-025"];
       expr = map project [
@@ -513,6 +547,7 @@ in
     };
 
     testMkFlakeElevatesIndividualChecksAndAggregate = {
+      passthru.bloomery = ["CLI-SPEC-TRACE-033"];
       expr = let
         flakeOutputs = mkFlake {
           nixpkgs = mockNixpkgs;
@@ -528,6 +563,7 @@ in
         hasAggregate = builtins.hasAttr "aggregate:checks" checks;
         evidence = (builtins.fromJSON (builtins.unsafeDiscardStringContext flakeOutputs.bloomeryPlan.${pkgs.system}.plan)).plan."aggregate:checks".bloomery or [];
         nestedTests = aggregate.bloomeryTests or [];
+        runsIgnored = aggregate.bloomeryRunsIgnoredFrom or [];
         aggregateIsDerivation = aggregate.type == "derivation";
         mainChecksDisabled = !(builtins.hasAttr "workspace:lock" checks);
       };
@@ -537,6 +573,18 @@ in
         hasAggregate = true;
         evidence = ["CLI-SPEC-TRACE-024"];
         nestedTests = ["demo:test"];
+        runsIgnored = [
+          {
+            flake = "aggregate";
+            check = "aggregate:complete:check";
+            crates = ["demo"];
+          }
+          {
+            flake = "aggregate";
+            check = "aggregate:complete:other";
+            crates = ["demo"];
+          }
+        ];
         aggregateIsDerivation = true;
         mainChecksDisabled = true;
       };
@@ -596,6 +644,7 @@ in
     };
 
     testMkFlakeNestedComposition = {
+      passthru.bloomery = ["CLI-SPEC-TRACE-033"];
       expr = let
         flakeOutputs = mkFlake {
           nixpkgs = mockNixpkgs;
@@ -607,10 +656,21 @@ in
       in {
         hasLevelOne = lib.any (name: lib.hasPrefix "level-one:" name) names;
         hasNestedLevelTwo = builtins.hasAttr "level-one:level-two:check" checks;
+        declarations = map (name: checks.${name}.bloomeryRunsIgnoredFrom) [
+          "level-one:level-two:check"
+          "level-one:bundle:checks"
+        ];
       };
       expected = {
         hasLevelOne = true;
         hasNestedLevelTwo = true;
+        declarations = map (flake: [
+          {
+            flake = "level-one:${flake}";
+            check = "level-one:${flake}:check";
+            crates = ["deep"];
+          }
+        ]) ["level-two" "bundle"];
       };
     };
   }

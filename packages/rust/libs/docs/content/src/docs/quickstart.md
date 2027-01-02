@@ -204,6 +204,19 @@ in JSON). A lookup error produces a warning and runs the check normally.
 Use `bloomery check --no-cutoff` to bypass Bloomery's cache for one run.
 Normal Nix store reuse still applies.
 
+### Ignored tests run by another check
+
+A full `bloomery check` does not count a requirement whose only references are
+on `#[ignore]`d tests. When one of your checks runs those tests, for example
+with a database beside them, declare the crate on that check:
+
+```nix
+passthru.bloomeryRunsIgnored = [ "my_crate" ];
+```
+
+Bloomery trusts this declaration, which covers the whole crate. Make sure that
+the check runs all ignored tests of the crate and fails when one does not run.
+
 ### Adopting the template policies
 
 Run `bloomery sync` if external target metadata is missing. Resolve failed

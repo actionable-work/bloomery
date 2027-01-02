@@ -49,6 +49,8 @@ pub(super) struct FakeNix {
     pub(super) planned_attributes: Mutex<Vec<Vec<String>>>,
     pub(super) nested_tests: BTreeMap<String, Vec<String>>,
     pub(super) evidence: BTreeMap<String, Vec<String>>,
+    /// Check attribute to `(flake path, crate)` declarations.
+    pub(super) runs_ignored: BTreeMap<String, Vec<(String, String)>>,
     /// Formatter passed to each formatter gate run.
     pub(super) formatters: Mutex<Vec<Option<RecordedFormatter>>>,
     pub(super) interrupt_after_build: Option<InterruptFlag>,
@@ -320,6 +322,7 @@ impl NixBackend for FakeNix {
             if self.plan_eval_failures.contains(attribute) {
                 plans.push(CheckPlan {
                     nested_tests: Default::default(),
+                    runs_ignored: Default::default(),
                     evidence: Default::default(),
                     cutoff: None,
                     attribute: attribute.clone(),
@@ -344,6 +347,13 @@ impl NixBackend for FakeNix {
                     .cloned()
                     .unwrap_or_default(),
                 evidence: self.evidence.get(attribute).cloned().unwrap_or_default(),
+                runs_ignored: self
+                    .runs_ignored
+                    .get(attribute)
+                    .into_iter()
+                    .flatten()
+                    .map(|(flake, package)| (flake.clone(), package.clone(), attribute.clone()))
+                    .collect(),
                 cutoff: self
                     .cutoff
                     .as_ref()

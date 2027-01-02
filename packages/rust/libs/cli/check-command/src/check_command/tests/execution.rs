@@ -3419,3 +3419,235 @@ fn only_the_declaring_child_can_supply_child_only_ids() {
     fs::remove_dir_all(root).unwrap();
     fs::remove_dir_all(cache).unwrap();
 }
+
+// `demo` has ignored tests only; `plain` has none.
+fn ignored_test_fixture() -> (std::path::PathBuf, std::path::PathBuf) {
+    let (root, cache) = fixture(true);
+    let file = root.join(".bloomery/specs/CLI/CHECK/requirements/CONTRACT.toml");
+    let group = fs::read_to_string(&file).unwrap();
+    fs::write(file, group.replace("manual = true", "manual = false")).unwrap();
+    let config = root.join(".bloomery/config.toml");
+    let settings = fs::read_to_string(&config).unwrap();
+    let deny = settings.replace("enable = true", "enable = true\nnotRun = 'deny'");
+    fs::write(config, deny).unwrap();
+    fs::write(
+        root.join("Cargo.toml"),
+        "[workspace]\nmembers=['packages/rust/demo','packages/rust/plain']\n",
+    )
+    .unwrap();
+    for (name, source) in [
+        (
+            "demo",
+            r#"#[test] #[ignore] #[cfg_attr(any(), bloomery("CLI-CHECK-CONTRACT-001"))] fn proof() {}"#,
+        ),
+        ("plain", "#[test] fn unit() {}"),
+    ] {
+        let dir = root.join("packages/rust").join(name);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("Cargo.toml"),
+            format!("[package]\nname='{name}'\nversion='0.1.0'\n"),
+        )
+        .unwrap();
+        fs::write(dir.join("lib.rs"), source).unwrap();
+    }
+    (root, cache)
+}
+
+fn run_declaring(
+    (root, cache): &(std::path::PathBuf, std::path::PathBuf),
+    mut backend: FakeNix,
+    declared: Option<&str>,
+) -> (std::process::ExitCode, Vec<String>, String) {
+    if let Some(name) = declared {
+        backend
+            .runs_ignored
+            .insert("service".into(), vec![("".into(), name.into())]);
+    }
+    let (status, _, _) = invoke(request(), root, cache, &backend, true);
+    let (record, _) = RunStore::open(root, Some(cache)).unwrap().latest().unwrap();
+    let codes = record.failures.iter().map(|f| f.code.clone()).collect();
+    (status, codes, format!("{:?}", record.notices))
+}
+
+fn service() -> FakeNix {
+    FakeNix {
+        names: vec!["demo:test".into(), "service".into()],
+        unique_derivations: true,
+        ..FakeNix::default()
+    }
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-SPEC-TRACE-029"))]
+#[cfg_attr(any(), bloomery("CLI-SPEC-TRACE-032"))]
+fn ignored_tests_count_only_while_their_declaring_check_is_in_the_run() {
+    let paths = ignored_test_fixture();
+    let success = std::process::ExitCode::SUCCESS;
+    let (status, codes, notices) = run_declaring(&paths, service(), None);
+    assert_ne!(status, success);
+    assert_eq!(codes, ["RequirementNotRun"]);
+    assert!(notices.contains("bloomeryRunsIgnored"), "{notices}");
+    let (status, codes, notices) = run_declaring(&paths, service(), Some("demo"));
+    assert_eq!((status, codes.len()), (success, 0), "{notices}");
+    assert!(!notices.contains("not run"));
+    // Not in the evaluated plan.
+    let absent = FakeNix {
+        names: vec!["demo:test".into()],
+        ..FakeNix::default()
+    };
+    let (status, codes, _) = run_declaring(&paths, absent, Some("demo"));
+    assert_ne!(status, success);
+    assert_eq!(codes, ["RequirementNotRun"]);
+    let mut unevaluated = service();
+    unevaluated.plan_eval_failures = vec!["service".into()];
+    let (status, codes, notices) = run_declaring(&paths, unevaluated, Some("demo"));
+    assert_ne!(status, success);
+    assert!(codes.contains(&"RequirementNotRun".to_owned()), "{codes:?}");
+    assert!(notices.contains("not run"));
+    let mut failed = service();
+    failed.failing_attributes = vec!["service".into()];
+    let (status, codes, _) = run_declaring(&paths, failed, Some("demo"));
+    assert_ne!(status, success);
+    assert_eq!(codes.len(), 1, "{codes:?}");
+    fs::remove_dir_all(paths.0).unwrap();
+    fs::remove_dir_all(paths.1).unwrap();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-SPEC-TRACE-030"))]
+#[cfg_attr(any(), bloomery("CLI-SPEC-TRACE-031"))]
+fn a_declaration_naming_the_wrong_crate_fails_the_run() {
+    let paths = ignored_test_fixture();
+    for (declared, expected) in [
+        ("demmo", "UnknownIgnoredTestCrate"),
+        ("plain", "NoIgnoredTests"),
+    ] {
+        let (status, codes, _) = run_declaring(&paths, service(), Some(declared));
+        assert_ne!(status, std::process::ExitCode::SUCCESS);
+        assert!(codes.contains(&expected.to_owned()), "{codes:?}");
+    }
+    fs::remove_dir_all(paths.0).unwrap();
+    fs::remove_dir_all(paths.1).unwrap();
+}
+
+// The root, child `a` and a's child `b` each have a crate `demo`. Only the
+// ignored test of `owner` carries the ID.
+fn nested_fixture(owner: &str, child_path: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+    let (root, cache) = ignored_test_fixture();
+    let proof = root.join("packages/rust/demo/lib.rs");
+    let traced = fs::read_to_string(&proof).unwrap();
+    let untraced = "#[test] #[ignore] fn proof() {}";
+    let config = root.join(".bloomery/config.toml");
+    let mut settings = fs::read_to_string(&config).unwrap();
+    settings.push_str(&format!(
+        "\n[flakes.a]\npath='{child_path}'\nchecks='individual'\n"
+    ));
+    fs::write(config, settings).unwrap();
+    for (flake, dir) in [("a", "kid"), ("a:b", "kid/kid")] {
+        let package = root.join(dir).join("packages/rust/demo");
+        fs::create_dir_all(&package).unwrap();
+        fs::create_dir_all(root.join(dir).join(".bloomery")).unwrap();
+        fs::write(
+            root.join(dir).join(".bloomery/config.toml"),
+            if flake == "a" {
+                "version = 4\n[flakes.b]\npath='kid'\nchecks='individual'\n"
+            } else {
+                "version = 4\n"
+            },
+        )
+        .unwrap();
+        fs::write(
+            root.join(dir).join("Cargo.toml"),
+            "[workspace]\nmembers=['packages/rust/demo']\n",
+        )
+        .unwrap();
+        fs::write(
+            package.join("Cargo.toml"),
+            "[package]\nname='demo'\nversion='0.1.0'\n",
+        )
+        .unwrap();
+        let source = if flake == owner {
+            traced.as_str()
+        } else {
+            untraced
+        };
+        fs::write(package.join("lib.rs"), source).unwrap();
+    }
+    if !owner.is_empty() {
+        fs::write(proof, untraced).unwrap();
+    }
+    let config = root.join(".bloomery/config.toml");
+    let settings = fs::read_to_string(&config).unwrap();
+    let scanned = "\n[scanners.rust]\npaths=['packages/rust/**/*.rs','kid/**/*.rs']\n";
+    fs::write(config, settings + scanned).unwrap();
+    (root, cache)
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-SPEC-TRACE-028"))]
+#[cfg_attr(any(), bloomery("CLI-SPEC-TRACE-029"))]
+fn a_declaration_credits_the_declaring_flake_only() {
+    for (owner, child_path, declaring, proven) in [
+        ("a", "kid", "a:b", false),
+        ("a", "kid", "a", true),
+        ("a:b", "kid", "a:b", true),
+        ("a:b", "kid", "a", false),
+        ("", "./kid", "a", false),
+        ("", "kid", "a", false),
+        ("a", "./kid", "a", true),
+        ("", "./kid", "", true),
+    ] {
+        let paths = nested_fixture(owner, child_path);
+        let mut backend = service();
+        backend
+            .runs_ignored
+            .insert("service".into(), vec![(declaring.into(), "demo".into())]);
+        let (status, codes, notices) = run_declaring(&paths, backend, None);
+        let expected: &[&str] = if proven { &[] } else { &["RequirementNotRun"] };
+        assert_eq!(
+            codes, expected,
+            "{owner} {child_path} {declaring} {notices}"
+        );
+        assert_eq!(status == std::process::ExitCode::SUCCESS, proven);
+        fs::remove_dir_all(paths.0).unwrap();
+        fs::remove_dir_all(paths.1).unwrap();
+    }
+}
+
+// A flake beside a root package's tests is no crate boundary.
+#[test]
+#[cfg_attr(any(), bloomery("CLI-SPEC-TRACE-028"))]
+fn a_child_without_a_manifest_leaves_files_with_the_parent_crate() {
+    for child in ["tests", "./tests"] {
+        let (root, cache) = ignored_test_fixture();
+        fs::write(
+            root.join("Cargo.toml"),
+            "[package]\nname='app'\nversion='0.1.0'\n",
+        )
+        .unwrap();
+        fs::remove_dir_all(root.join("packages")).unwrap();
+        fs::create_dir_all(root.join("tests")).unwrap();
+        fs::write(
+            root.join("tests/it.rs"),
+            r#"#[test] #[cfg_attr(any(), bloomery("CLI-CHECK-CONTRACT-001"))] fn proof() {}"#,
+        )
+        .unwrap();
+        let config = root.join(".bloomery/config.toml");
+        let mut settings = fs::read_to_string(&config).unwrap();
+        settings.push_str(&format!(
+            "\n[flakes.dev]\npath='{child}'\n[scanners.rust]\npaths=['tests/**/*.rs']\n"
+        ));
+        fs::write(config, settings).unwrap();
+        let backend = FakeNix {
+            names: vec!["app:test".into()],
+            ..FakeNix::default()
+        };
+        let paths = (root, cache);
+        let (status, codes, notices) = run_declaring(&paths, backend, None);
+        assert_eq!(status, std::process::ExitCode::SUCCESS, "{child} {codes:?}");
+        assert!(!notices.contains("RequirementNotRun"), "{notices}");
+        fs::remove_dir_all(paths.0).unwrap();
+        fs::remove_dir_all(paths.1).unwrap();
+    }
+}

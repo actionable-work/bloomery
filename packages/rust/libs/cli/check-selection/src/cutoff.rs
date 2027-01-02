@@ -179,6 +179,7 @@ fn file_cache_hit_never_enters_program_realization() {
         "run".into(),
         CheckPlan {
             nested_tests: Default::default(),
+            runs_ignored: Default::default(),
             evidence: Default::default(),
             attribute: "run".into(),
             derivation: Some("/nix/store/run.drv".into()),

@@ -59,14 +59,33 @@ neither evidence nor requirements toward crate minimums.
 
 Run a full `bloomery check` to see which requirements have references
 but no running evidence. Check the evaluated `passthru.bloomery` IDs and
-the owning crate's `:test` or `:doctest` check. Ignored Rust tests cannot
-supply evidence. Cache hits count. Partial runs leave this rule unevaluated.
+the owning crate's `:test` or `:doctest` check. An ignored Rust test counts
+only when a check declares that it runs it. Cache hits count. Partial runs leave this rule unevaluated.
 Use `checks.specifications.notRun = "report"` (default) during review.
 Set it to `"deny"` to fail on `checks.specifications.notRunSystems`
 (default `["x86_64-linux"]`). Other systems still report.
 
 Page through retained findings with
-`bloomery check evidence --run RUN --offset 0`. A service check running an ignored Rust test must list
-its ID. Unresolved ignore guards appear as “may be ignored” and do not
+`bloomery check evidence --run RUN --offset 0`.
+
+A check that runs a crate's ignored tests, for example beside a database,
+declares the crate by its package name:
+
+```nix
+checks."my_crate:service" = testsWithDatabase.overrideAttrs (old: {
+  passthru = (old.passthru or {}) // {bloomeryRunsIgnored = ["my_crate"];};
+});
+```
+
+References on the ignored tests of `my_crate` then count, so their IDs need
+no list on the check. A name means a crate of the flake that declares it,
+also for nested child flakes. An unknown name and a crate without an ignored
+test in `scanners.rust.paths` fail the run. Bloomery
+cannot see which tests a check runs: a check that declares a crate and does
+not run its ignored tests claims evidence that does not exist. There is no
+test filter, so when several checks share a crate, make them run all of its
+ignored tests between them.
+
+Unresolved ignore guards appear as “may be ignored” and do not
 trigger denial. Feature-disabled Rust tests and skipped Playwright tests
 can still count because this check evaluates the plan before execution.

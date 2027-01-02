@@ -132,6 +132,7 @@ fn each_batch_holds_a_fresh_build_lease_and_passes_its_granted_jobs() {
         .iter()
         .map(|&drv| CheckPlan {
             nested_tests: Default::default(),
+            runs_ignored: Default::default(),
             evidence: Default::default(),
             cutoff: None,
             attribute: "one".into(),

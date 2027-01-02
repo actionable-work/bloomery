@@ -322,6 +322,7 @@ fn a_cut_off_check_that_is_then_downloaded_keeps_no_timings() {
         );
     let plan = CheckPlan {
         nested_tests: Default::default(),
+        runs_ignored: Default::default(),
         evidence: Default::default(),
         cutoff: None,
         attribute: "check".into(),
