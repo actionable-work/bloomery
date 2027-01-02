@@ -1,4 +1,5 @@
 pub use bloomery_check_details as details;
+pub mod batch;
 pub mod task_log;
 pub mod validation;
 

@@ -16,7 +16,10 @@ impl NixCli {
         }
     }
 
-    fn logged_status(&self, task: &LoggedCommand<'_>) -> Result<Option<ExitStatus>, String> {
+    pub(super) fn logged_status(
+        &self,
+        task: &LoggedCommand<'_>,
+    ) -> Result<Option<ExitStatus>, String> {
         let log = open_private_log(task.log_path, false)
             .map_err(|e| format!("unable to open retained task log: {e}"))?;
         let collector = task.progress.cloned();

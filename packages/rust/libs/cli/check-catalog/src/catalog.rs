@@ -21,7 +21,7 @@ use logged::drain_progress_stderr;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};
-use std::fs::{self, File};
+use std::fs;
 use std::io::{self, Read, Write};
 use std::path::Path;
 use std::process::{Command, Output};
@@ -146,45 +146,7 @@ impl PlanRequest<'_> {
 
 pub use bloomery_nix::FailureBlock;
 
-/// Result of one batched realization invocation.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct BatchRealization {
-    pub reused: BTreeSet<String>,
-    pub successful_batches: BTreeMap<String, String>,
-    pub notices: Vec<Notice>,
-    /// Admission ended internally, without a user interrupt.
-    pub stopped: bool,
-    pub failures: BTreeMap<String, FailureBlock>,
-    pub dependencies: BTreeMap<String, Vec<String>>,
-    pub canceled: bool,
-    pub operational_error: Option<String>,
-}
-
-impl BatchRealization {
-    pub fn merge(&mut self, batch: Self) {
-        self.reused.extend(batch.reused);
-        self.successful_batches.extend(batch.successful_batches);
-        self.notices.extend(batch.notices);
-        self.failures.extend(batch.failures);
-        self.dependencies.extend(batch.dependencies);
-        self.canceled |= batch.canceled;
-        self.stopped |= batch.stopped;
-        self.operational_error = self.operational_error.take().or(batch.operational_error);
-    }
-
-    pub fn should_stop(&self, fail_fast: bool) -> bool {
-        self.canceled
-            || self.stopped
-            || (fail_fast && (self.operational_error.is_some() || !self.failures.is_empty()))
-    }
-}
-
-#[derive(Clone, Copy, Default)]
-pub struct BatchOptions {
-    pub unbuilt: Option<usize>,
-    pub fail_fast: bool,
-    pub rebuild: bool,
-}
+pub use bloomery_check_support::batch::{BatchOptions, BatchRealization, segment_failure_blocks};
 
 pub use bloomery_nix::{EvalCost, EvalSamples, Projection, cores_per_job, parallelism_args};
 
@@ -1041,15 +1003,16 @@ impl NixBackend for NixCli {
             return BatchRealization::default();
         }
         let collector = NixProgressCollector::new(progress.clone());
+        // Hidden runs attribute substitutions too: one replaces a cut off build.
+        let mut metadata = progress.output_metadata();
+        for plan in plans {
+            let Some(drv) = &plan.derivation else {
+                continue;
+            };
+            metadata.extend(plan.outputs.iter().map(|out| (out.clone(), drv.clone())));
+        }
+        collector.set_output_metadata(metadata);
         if progress.is_enabled() {
-            let mut metadata = progress.output_metadata();
-            for plan in plans {
-                let Some(drv) = &plan.derivation else {
-                    continue;
-                };
-                metadata.extend(plan.outputs.iter().map(|out| (out.clone(), drv.clone())));
-            }
-            collector.set_output_metadata(metadata);
             collector.defer_unmapped_substitutions();
         }
         let mut result = self.run_waves(
@@ -1491,15 +1454,6 @@ pub fn nix_log_store_path(output: &[u8]) -> Option<String> {
     let text = String::from_utf8_lossy(output);
     bloomery_nix::log_hint_path(&bloomery_check_support::details::normalize_display_text(
         &log_messages(&text),
-    ))
-}
-
-/// Segment retained realization output into one failure block per failed
-/// derivation so details can be attributed without relying on the localized text.
-pub fn segment_failure_blocks(text: &str) -> Vec<FailureBlock> {
-    let extracted = bloomery_nix::log_messages(text);
-    bloomery_nix::failure_blocks(&bloomery_check_support::details::normalize_display_text(
-        &extracted,
     ))
 }
 
