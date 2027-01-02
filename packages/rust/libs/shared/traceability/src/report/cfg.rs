@@ -17,9 +17,10 @@ pub struct RustCfg {
 enum AttributeScope {
     Compilation,
     Harness,
+    Running,
 }
 
-pub(super) type Annotations = BTreeMap<bloomery_model::SourceLocation, ConditionRecord>;
+pub(crate) type Annotations = BTreeMap<bloomery_model::SourceLocation, ConditionRecord>;
 
 impl RustCfg {
     pub fn parse_json(source: &str) -> Result<Self, String> {
@@ -90,6 +91,10 @@ impl RustCfg {
         }
     }
 
+    pub(crate) fn running_harness(&self, expression: &CfgExpression) -> ConditionState {
+        self.gate(expression, AttributeScope::Running).state
+    }
+
     fn gate(&self, expression: &CfgExpression, scope: AttributeScope) -> ConditionRecord {
         use CfgExpression::*;
         match expression {
@@ -129,6 +134,11 @@ impl RustCfg {
                     && name.split("::").last() == Some("test") =>
             {
                 unknown("conditional_test_attribute")
+            }
+            Flag(name) | Value(name, _) | List(name, _)
+                if scope == AttributeScope::Running && name == "ignore" =>
+            {
+                known(false)
             }
             Flag(name) | Value(name, _) | List(name, _)
                 if scope == AttributeScope::Harness && name == "ignore" =>
@@ -227,7 +237,7 @@ pub(super) fn annotations(context: &RustCfg, conditions: &[RustCondition]) -> An
     })
 }
 
-pub(super) fn harness_annotations(
+pub(crate) fn harness_annotations(
     context: Option<&RustCfg>,
     conditions: &[RustCondition],
 ) -> Annotations {

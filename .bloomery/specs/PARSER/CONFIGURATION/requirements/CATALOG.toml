@@ -300,3 +300,10 @@ title = "Opt in to rejecting ignored tests"
 manual = false
 design = "design/schema-catalog.md#checks"
 ears = { type = "ubiquitous", system = "the schema catalog", action = "default checks.tests.forbidIgnored to false, leave it absent on upgrade and preserve recognized sibling test settings during evaluation" }
+
+[[requirements]]
+id = "PARSER-CONFIGURATION-CATALOG-032"
+title = "Running evidence policy"
+manual = false
+design = "design/schema-catalog.md#checks"
+ears = { type = "ubiquitous", system = "the schema catalog", action = "accept report or deny for checks.specifications.notRun with report recommended and default enforcement systems limited to x86_64-linux" }

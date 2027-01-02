@@ -51,3 +51,22 @@ by its scope before changing a test. Look in
 `checks.specifications.testExceptions.<test>` and in
 `checks.specifications.untiedExceptions` for
 `checks.specifications.untiedExceptions.<path>`.
+
+For future work, keep the requirement in its group with `manual = false`
+and `planned = true`. Review the backlog with `bloomery spec list --planned`.
+Remove `planned` when adding the first test. Planned work contributes
+neither evidence nor requirements toward crate minimums.
+
+Run a full `bloomery check` to see which requirements have references
+but no running evidence. Check the evaluated `passthru.bloomery` IDs and
+the owning crate's `:test` or `:doctest` check. Ignored Rust tests cannot
+supply evidence. Cache hits count. Partial runs leave this rule unevaluated.
+Use `checks.specifications.notRun = "report"` (default) during review.
+Set it to `"deny"` to fail on `checks.specifications.notRunSystems`
+(default `["x86_64-linux"]`). Other systems still report.
+
+Page through retained findings with
+`bloomery check evidence --run RUN --offset 0`. A service check running an ignored Rust test must list
+its ID. Unresolved ignore guards appear as “may be ignored” and do not
+trigger denial. Feature-disabled Rust tests and skipped Playwright tests
+can still count because this check evaluates the plan before execution.

@@ -172,7 +172,7 @@ fn granularity(
 ) {
     let declared: BTreeSet<_> = context
         .requirements()
-        .filter(|(_, _, requirement)| !requirement.entry.manual)
+        .filter(|(_, _, requirement)| !requirement.entry.manual && !requirement.entry.planned)
         .map(|(_, _, requirement)| requirement.entry.id.as_str())
         .collect();
     for id in policy.requirement_exceptions.keys() {
@@ -184,7 +184,7 @@ fn granularity(
     }
     for (_, _, requirement) in context
         .requirements()
-        .filter(|(_, _, requirement)| !requirement.entry.manual)
+        .filter(|(_, _, requirement)| !requirement.entry.manual && !requirement.entry.planned)
     {
         let id = &requirement.entry.id;
         let exception = policy.requirement_exceptions.get(id);

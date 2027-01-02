@@ -76,6 +76,14 @@ pub fn scan_all_with_session(
     context: &Context,
     session: &AnalysisSession,
 ) -> Result<ScanOutput, Vec<Diagnostic>> {
+    scan_with_harness(context, session).map(|(output, _)| output)
+}
+
+/// The cached scanner keeps harness conditions for potentially ignored tests.
+pub fn scan_with_harness(
+    context: &Context,
+    session: &AnalysisSession,
+) -> Result<(ScanOutput, Vec<RustCondition>), Vec<Diagnostic>> {
     let mut analysis = tree_scan::scan_with_session(
         &FilesystemTree::new(&context.root),
         &context.config.scanners,
@@ -91,13 +99,18 @@ pub fn scan_all_with_session(
         }
         diagnostics
     })?;
+    for condition in &mut analysis.rust_conditions {
+        for site in std::iter::once(&mut condition.test).chain(&mut condition.references) {
+            site.path = context.root.join(&site.path);
+        }
+    }
     for item in &mut analysis.output.evidence {
         item.location.path = context.root.join(&item.location.path);
     }
     for test in &mut analysis.output.tests {
         test.location.path = context.root.join(&test.location.path);
     }
-    Ok(analysis.output)
+    Ok((analysis.output, analysis.rust_conditions))
 }
 
 #[cfg(test)]

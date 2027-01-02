@@ -1,10 +1,12 @@
-use bloomery_evidence::scan_all_with_session;
+use bloomery_evidence::{RustCondition, ScanOutput, scan_with_harness};
 use bloomery_model::{Context, Diagnostic, Evidence, sort_diagnostics};
 use std::collections::BTreeMap;
 
 use bloomery_evidence::AnalysisSession;
 pub mod quality;
 pub mod report;
+mod running;
+pub use running::RunningEvidence;
 
 pub fn run(context: &Context) -> Result<(), Vec<Diagnostic>> {
     run_with_session(context, &AnalysisSession::new())
@@ -16,8 +18,25 @@ pub fn run_with_session(
     context: &Context,
     session: &AnalysisSession,
 ) -> Result<(), Vec<Diagnostic>> {
-    let discovery = scan_all_with_session(context, session)?;
-    let mut diagnostics = validate_references(context, &discovery.evidence)
+    scan_validated(context, session, None).map(|_| ())
+}
+
+pub fn scan_for_plan(
+    context: &Context,
+    session: &AnalysisSession,
+) -> Result<RunningEvidence, Vec<Diagnostic>> {
+    let mut missing = BTreeMap::new();
+    let discovery = scan_validated(context, session, Some(&mut missing))?;
+    RunningEvidence::collect(context, discovery, missing)
+}
+
+fn scan_validated(
+    context: &Context,
+    session: &AnalysisSession,
+    missing: Option<&mut BTreeMap<String, Diagnostic>>,
+) -> Result<(ScanOutput, Vec<RustCondition>), Vec<Diagnostic>> {
+    let (discovery, harness) = scan_with_harness(context, session)?;
+    let mut diagnostics = check_references(context, &discovery.evidence, missing)
         .err()
         .unwrap_or_default();
     match quality::assess(
@@ -29,7 +48,8 @@ pub fn run_with_session(
         Ok(assessment) => diagnostics.extend(assessment.diagnostics),
         Err(error) => diagnostics.push(error),
     }
-    validation_result(diagnostics)
+    validation_result(diagnostics)?;
+    Ok((discovery, harness))
 }
 
 /// Validate static references against repository specifications. Does not run tests.
@@ -50,6 +70,14 @@ pub fn validate_evidence(
 pub(crate) fn validate_references(
     context: &Context,
     evidence: &[Evidence],
+) -> Result<(), Vec<Diagnostic>> {
+    check_references(context, evidence, None)
+}
+
+fn check_references(
+    context: &Context,
+    evidence: &[Evidence],
+    mut deferred: Option<&mut BTreeMap<String, Diagnostic>>,
 ) -> Result<(), Vec<Diagnostic>> {
     let mut diagnostics = Vec::new();
     let mut declared = BTreeMap::new();
@@ -79,6 +107,17 @@ pub(crate) fn validate_references(
             }
             continue;
         };
+        if requirement.entry.planned {
+            for item in items {
+                diagnostics.push(
+                    Diagnostic::new(
+                        "PlannedAutomation",
+                        format!("Requirement '{id}' has evidence, remove `planned`"),
+                    )
+                    .at_location(item.location.clone()),
+                );
+            }
+        }
         if requirement.entry.manual {
             for item in items {
                 diagnostics.push(
@@ -101,18 +140,24 @@ pub(crate) fn validate_references(
         }
     }
     for (area, feature, requirement) in context.requirements() {
-        if !requirement.entry.manual && !references.contains_key(&requirement.entry.id) {
-            diagnostics.push(
-                bloomery_model::Diagnostic::new(
-                    "MissingAutomatedTest",
-                    format!(
-                        "Automated requirement '{}' has no linked tests",
-                        requirement.entry.id
-                    ),
-                )
-                .at(requirement.path.clone(), Some(requirement.line))
-                .note(format!("Owner: {}/{}", area.id, feature.id)),
-            );
+        if !requirement.entry.manual
+            && !requirement.entry.planned
+            && !references.contains_key(&requirement.entry.id)
+        {
+            let diagnostic = bloomery_model::Diagnostic::new(
+                "MissingAutomatedTest",
+                format!(
+                    "Automated requirement '{}' has no linked tests",
+                    requirement.entry.id
+                ),
+            )
+            .at(requirement.path.clone(), Some(requirement.line))
+            .note(format!("Owner: {}/{}", area.id, feature.id));
+            if let Some(missing) = deferred.as_mut() {
+                missing.insert(requirement.entry.id.clone(), diagnostic);
+            } else {
+                diagnostics.push(diagnostic);
+            }
         }
     }
     validation_result(diagnostics)

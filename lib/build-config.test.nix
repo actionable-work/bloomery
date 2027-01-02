@@ -482,6 +482,8 @@ in {
             maxTests = 9;
             reason = "Valid identifier grammar";
           };
+          notRun = "deny";
+          notRunSystems = ["aarch64-linux"];
           untiedTests = "report";
           maxUntiedTests = 2;
           requireCrateOwnership = false;
@@ -526,6 +528,8 @@ in {
           root = ./.;
           config.checks.specifications = policy;
         })) [
+        {notRun = "off";}
+        {notRunSystems = [false];}
         {untiedTests = "warn";}
         {maxUntiedTests = -1;}
         {maxRequirementsPerTest = 0;}

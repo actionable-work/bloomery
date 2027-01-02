@@ -390,6 +390,9 @@ struct RawSpecArgs {
 enum RawSpecOperation {
     /// List requirement records.
     List {
+        /// Only requirements awaiting implementation.
+        #[arg(long)]
+        planned: bool,
         /// Restrict to one area identifier.
         #[arg(long, value_name = "AREA")]
         area: Option<String>,
@@ -464,10 +467,12 @@ impl From<RawSpecOperation> for SpecOperation {
     fn from(operation: RawSpecOperation) -> Self {
         match operation {
             RawSpecOperation::List {
+                planned,
                 area,
                 feature,
                 group,
             } => Self::List {
+                planned,
                 area,
                 feature,
                 group,
@@ -718,6 +723,8 @@ enum RawCheckOperation {
     List(RawListArgs),
     /// Page through failures from a retained run.
     Failures(RawFailureArgs),
+    /// List inactive requirements and uncertain ignores from a retained run.
+    Evidence(RawFailureArgs),
     /// Retrieve the retained details for one failure ID.
     Details(RawDetailsArgs),
     /// List local flake evidence or hunt Rust tests with --repeat N --check GLOB.
@@ -760,6 +767,7 @@ impl From<RawCheckOperation> for CheckOperation {
         match operation {
             RawCheckOperation::List(args) => Self::List(args.into()),
             RawCheckOperation::Failures(args) => Self::Failures(args.into()),
+            RawCheckOperation::Evidence(args) => Self::Evidence(args.into()),
             RawCheckOperation::Details(args) => Self::Details(args.into()),
             RawCheckOperation::Flakes {
                 repeat: Some(repeat),
@@ -872,10 +880,10 @@ struct RawFailureArgs {
     /// Retained run ID; omitted selects the latest completed run.
     #[arg(long, value_name = "RUN")]
     run: Option<String>,
-    /// Zero-based failure offset.
+    /// Zero-based record offset.
     #[arg(long, default_value_t = 0)]
     offset: usize,
-    /// Maximum number of failure records to return.
+    /// Maximum number of records to return.
     #[arg(long, default_value_t = DEFAULT_PAGE_LIMIT)]
     limit: usize,
 }
@@ -1012,6 +1020,23 @@ mod tests {
         };
         assert!(args.no_cutoff);
         assert_eq!(args.selectors, ["*:runtime"]);
+    }
+
+    #[test]
+    #[cfg_attr(any(), bloomery("CLI-SPEC-TRACE-027"))]
+    fn evidence_accepts_retained_run_and_offset() {
+        let invocation = parse_from([
+            "bloomery", "check", "evidence", "--run", "r123", "--offset", "400",
+        ])
+        .unwrap();
+        let CliCommand::Check(check) = invocation.command else {
+            panic!("expected check")
+        };
+        let Some(CheckOperation::Evidence(args)) = check.operation else {
+            panic!("expected evidence")
+        };
+        assert_eq!(args.run.as_deref(), Some("r123"));
+        assert_eq!(args.offset, 400);
     }
 
     #[test]

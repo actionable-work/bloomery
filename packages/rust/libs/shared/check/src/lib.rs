@@ -3,7 +3,9 @@ pub use bloomery_clippy_check as clippy;
 pub use bloomery_health_scoring as health;
 pub use bloomery_nix_cutoff::cutoff;
 pub use bloomery_slow_check as slow_tests;
-pub use bloomery_traceability::{quality, report, run, run_with_session, validate_evidence};
+pub use bloomery_traceability::{
+    RunningEvidence, quality, report, run, run_with_session, scan_for_plan, validate_evidence,
+};
 
 pub use bloomery_cargo_metadata::CargoDiscovery;
 pub use bloomery_scanning::find_clippy_suppressions;

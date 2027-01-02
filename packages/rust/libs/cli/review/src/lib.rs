@@ -153,6 +153,7 @@ mod tests {
                     id: id.to_string(),
                     title: format!("Requirement {id}"),
                     manual: *manual,
+                    planned: false,
                     design: Some("design/test.md".to_owned()),
                     ears: EarsStatement::Ubiquitous {
                         system: "the review catalogue".to_owned(),

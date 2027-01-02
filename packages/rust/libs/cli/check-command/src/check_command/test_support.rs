@@ -47,6 +47,8 @@ pub(super) struct FakeNix {
     pub(super) recorded: Option<RecordedCatalog>,
     /// Attributes requested by each `plan_checks` call, as `system:attribute`.
     pub(super) planned_attributes: Mutex<Vec<Vec<String>>>,
+    pub(super) nested_tests: BTreeMap<String, Vec<String>>,
+    pub(super) evidence: BTreeMap<String, Vec<String>>,
     /// Formatter passed to each formatter gate run.
     pub(super) formatters: Mutex<Vec<Option<RecordedFormatter>>>,
     pub(super) interrupt_after_build: Option<InterruptFlag>,
@@ -317,6 +319,8 @@ impl NixBackend for FakeNix {
             };
             if self.plan_eval_failures.contains(attribute) {
                 plans.push(CheckPlan {
+                    nested_tests: Default::default(),
+                    evidence: Default::default(),
                     cutoff: None,
                     attribute: attribute.clone(),
                     derivation: None,
@@ -334,6 +338,12 @@ impl NixBackend for FakeNix {
                 "/nix/store/check-out".to_owned()
             };
             plans.push(CheckPlan {
+                nested_tests: self
+                    .nested_tests
+                    .get(attribute)
+                    .cloned()
+                    .unwrap_or_default(),
+                evidence: self.evidence.get(attribute).cloned().unwrap_or_default(),
                 cutoff: self
                     .cutoff
                     .as_ref()

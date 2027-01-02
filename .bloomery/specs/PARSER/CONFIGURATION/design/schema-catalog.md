@@ -372,3 +372,7 @@ a format migration.
 `cache.push` is an optional argv list with a nonempty executable.
 `cache.paths` accepts `stdin` (default) or `args`. Neither key has an
 upgrade recommendation. See [binary cache uploads](../../../CLI/CHECK/design/execution.md#binary-cache-uploads).
+
+Under `checks.specifications`, `notRun` accepts `report` (default and
+recommended) or `deny`. The optional string list `notRunSystems` selects
+enforcement systems and defaults to `["x86_64-linux"]`.

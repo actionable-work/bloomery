@@ -2484,6 +2484,7 @@ fn cutoff_reuses_selected_pass_until_bypassed() {
 #[test]
 #[cfg_attr(any(), bloomery("CLI-CHECK-CUTOFF-010"))]
 #[cfg_attr(any(), bloomery("CLI-CHECK-CUTOFF-011"))]
+#[cfg_attr(any(), bloomery("CLI-SPEC-TRACE-027"))]
 fn cutoff_failure_and_key_errors_never_skip_work() {
     let (root, cache) = fixture(true);
     let mut backend = cutoff_backend();
@@ -2497,6 +2498,13 @@ fn cutoff_failure_and_key_errors_never_skip_work() {
         invoke(request(), &root, &cache, &backend, true).0,
         std::process::ExitCode::SUCCESS
     );
+    let group = root.join(".bloomery/specs/CLI/CHECK/requirements/CONTRACT.toml");
+    let text = fs::read_to_string(&group).unwrap();
+    fs::write(
+        group,
+        text.replace("manual = true", "manual = false\nplanned = true"),
+    )
+    .unwrap();
     backend.cutoff = Some(Err("missing NAR".into()));
     backend.valid_outputs.lock().unwrap().clear();
     let (status, out, _) = invoke(request(), &root, &cache, &backend, true);
@@ -2506,6 +2514,17 @@ fn cutoff_failure_and_key_errors_never_skip_work() {
         json["result"]["notices"]
             .to_string()
             .contains("missing NAR")
+    );
+    assert!(
+        json["result"]["notices"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("missing NAR")
+    );
+    assert!(
+        json["result"]["notices"]
+            .to_string()
+            .contains("PlannedRequirements")
     );
     assert_eq!(backend.build_commands.load(Ordering::SeqCst), 3);
     fs::remove_dir_all(root).unwrap();
@@ -2897,6 +2916,7 @@ fn expanded_stdout_follows_final_metrics() {
         format!(
             "✗ failed · 1 passed · 1 failed · 1 failure record
 partial selection: nix:* · systems x86_64-linux
+notice: Running evidence not evaluated for partial selection
 f1 nix:x86_64-linux:alpha BuildFailed
 details: `bloomery check details f1 --run {id}`
 built 0 · cached 0 · pending 1 · total 1
@@ -3089,4 +3109,313 @@ fn scheduled_duration_scan_reuses_metadata_and_rust_syntax() {
     let index = inventory.load(&root, &duration).unwrap();
     assert!(index.get("demo", "demo", "nested::first", false).is_some());
     fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-SPEC-TRACE-021"))]
+fn planned_without_tests_passes_and_is_counted() {
+    let (root, cache) = fixture(true);
+    let group = root.join(".bloomery/specs/CLI/CHECK/requirements/CONTRACT.toml");
+    let text = fs::read_to_string(&group).unwrap();
+    fs::write(
+        group,
+        text.replace("manual = true", "manual = false\nplanned = true"),
+    )
+    .unwrap();
+    let (status, _, _) = invoke(request(), &root, &cache, &FakeNix::default(), true);
+    assert_eq!(status, std::process::ExitCode::SUCCESS);
+    let (record, _) = RunStore::open(&root, Some(&cache))
+        .unwrap()
+        .latest()
+        .unwrap();
+    assert!(
+        record
+            .notices
+            .iter()
+            .any(|n| n.message == "Planned requirements (1) CLI-CHECK-CONTRACT-001")
+    );
+    let _ = fs::remove_dir_all(root);
+    let _ = fs::remove_dir_all(cache);
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-SPEC-TRACE-022"))]
+#[cfg_attr(any(), bloomery("CLI-SPEC-TRACE-027"))]
+fn full_plan_reports_unused_evidence_without_extra_evaluation() {
+    let (root, cache) = fixture(true);
+    let file = root.join(".bloomery/specs/CLI/CHECK/requirements/CONTRACT.toml");
+    let group = fs::read_to_string(&file).unwrap();
+    fs::write(file, group.replace("manual = true", "manual = false")).unwrap();
+    fs::write(
+        root.join("unused.nix"),
+        "{ passthru.bloomery = [ \"CLI-CHECK-CONTRACT-001\" ]; }",
+    )
+    .unwrap();
+    let backend = FakeNix {
+        names: (0..1000).map(|n| format!("check-{n}")).collect(),
+        ..FakeNix::default()
+    };
+    let (status, _, _) = invoke(request(), &root, &cache, &backend, true);
+    assert_eq!(status, std::process::ExitCode::SUCCESS);
+    let (record, _) = RunStore::open(&root, Some(&cache))
+        .unwrap()
+        .latest()
+        .unwrap();
+    assert!(
+        record
+            .notices
+            .iter()
+            .any(|n| n.message.contains("CLI-CHECK-CONTRACT-001 not run")
+                && n.message.contains("unused.nix:1"))
+    );
+    assert_eq!(
+        backend
+            .planned_attributes
+            .lock()
+            .unwrap()
+            .iter()
+            .map(Vec::len)
+            .collect::<Vec<_>>(),
+        [1000]
+    );
+    assert!(
+        !record
+            .notices
+            .iter()
+            .any(|n| n.code == "PlannedRequirements")
+    );
+    let mut args = request();
+    args.operation = Some(CheckOperation::Evidence(FailureArgs {
+        run: Some(record.id),
+        ..Default::default()
+    }));
+    let (status, text, _) = invoke(args, &root, &cache, &backend, false);
+    assert_eq!(status, std::process::ExitCode::SUCCESS);
+    assert!(String::from_utf8_lossy(&text).contains("CLI-CHECK-CONTRACT-001 not run"));
+    assert_eq!(backend.build_commands.load(Ordering::SeqCst), 1);
+    assert_eq!(backend.build_commands.load(Ordering::SeqCst), 1);
+    let _ = fs::remove_dir_all(root);
+    let _ = fs::remove_dir_all(cache);
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-SPEC-TRACE-023"))]
+fn enforcement_uses_the_full_plan_and_accepts_evaluated_metadata() {
+    let (root, cache) = fixture(true);
+    let file = root.join(".bloomery/specs/CLI/CHECK/requirements/CONTRACT.toml");
+    let group = fs::read_to_string(&file).unwrap();
+    fs::write(&file, group.replace("manual = true", "manual = false")).unwrap();
+    let config = root.join(".bloomery/config.toml");
+    let settings = fs::read_to_string(&config).unwrap();
+    fs::write(
+        config,
+        settings.replace("enable = true", "enable = true\nnotRun = 'deny'"),
+    )
+    .unwrap();
+    let id = "CLI-CHECK-CONTRACT-001";
+    let unused = root.join("unused.nix");
+    fs::write(&unused, format!("{{ passthru.bloomery = [ \"{id}\" ]; }}")).unwrap();
+    let mut backend = FakeNix {
+        names: vec!["proof".into()],
+        ..Default::default()
+    };
+    let run = |args, backend: &FakeNix| {
+        let (status, _, _) = invoke(args, &root, &cache, backend, true);
+        let (record, _) = RunStore::open(&root, Some(&cache))
+            .unwrap()
+            .latest()
+            .unwrap();
+        (status, record)
+    };
+    let (status, full) = run(request(), &backend);
+    assert_eq!(status, std::process::ExitCode::FAILURE);
+    assert_eq!(full.failures[0].code, "RequirementNotRun");
+    let mut partial = request();
+    partial.selectors = vec!["static:*".into()];
+    let (status, part) = run(partial, &backend);
+    assert_eq!(status, std::process::ExitCode::SUCCESS);
+    assert!(
+        part.notices
+            .iter()
+            .any(|n| n.code == "EvidenceNotEvaluated")
+    );
+    backend.evidence.insert("proof".into(), vec![id.into()]);
+    fs::remove_file(unused).unwrap();
+    assert_eq!(run(request(), &backend).0, std::process::ExitCode::SUCCESS);
+    fs::write(
+        file,
+        group.replace("manual = true", "manual = false\nplanned = true"),
+    )
+    .unwrap();
+    assert_eq!(
+        run(request(), &backend).1.failures[0].code,
+        "IllegalPlanReference"
+    );
+    let _ = fs::remove_dir_all(root);
+    let _ = fs::remove_dir_all(cache);
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-SPEC-TRACE-023"))]
+#[cfg_attr(any(), bloomery("CLI-SPEC-TRACE-026"))]
+fn rust_evidence_needs_an_eligible_harness_and_an_active_crate() {
+    let (root, cache) = fixture(true);
+    let file = root.join(".bloomery/specs/CLI/CHECK/requirements/CONTRACT.toml");
+    let group = fs::read_to_string(&file).unwrap();
+    fs::write(file, group.replace("manual = true", "manual = false")).unwrap();
+    fs::write(
+        root.join("Cargo.toml"),
+        "[package]\nname='demo'\nversion='0.1.0'\n",
+    )
+    .unwrap();
+    fs::create_dir_all(root.join("packages/rust")).unwrap();
+    for (guard, ignored) in [
+        ("miri", false),
+        ("windows", false),
+        ("unix", true),
+        ("target_os = \"linux\"", true),
+        ("feature = \"slow\"", false),
+        ("all()", true),
+        ("any()", false),
+    ] {
+        fs::write(root.join("packages/rust/a.rs"),format!("#[cfg_attr({guard},ignore)] #[cfg_attr(any(), bloomery(\"CLI-CHECK-CONTRACT-001\"))] #[test] fn proof() {{}}")).unwrap();
+        for check in ["demo:test", "demo:doctest", "other:test"] {
+            let backend = FakeNix {
+                names: vec![check.into()],
+                ..Default::default()
+            };
+            let (status, _, _) = invoke(request(), &root, &cache, &backend, true);
+            assert_eq!(status, std::process::ExitCode::SUCCESS);
+            let (record, _) = RunStore::open(&root, Some(&cache))
+                .unwrap()
+                .latest()
+                .unwrap();
+            let notice = record
+                .notices
+                .iter()
+                .find(|n| n.code == "RequirementNotRun");
+            assert_eq!(
+                notice.is_some(),
+                ignored || check == "other:test",
+                "{ignored} {check}"
+            );
+            if guard.starts_with("feature") && check != "other:test" {
+                assert!(
+                    record
+                        .notices
+                        .iter()
+                        .any(|n| n.code == "EvidenceUncertain"
+                            && n.message.contains("may be ignored"))
+                );
+            }
+            if ignored {
+                assert!(notice.unwrap().message.contains("ignored"));
+                assert!(notice.unwrap().message.contains("service check"));
+            }
+        }
+    }
+    let _ = fs::remove_dir_all(root);
+    let _ = fs::remove_dir_all(cache);
+}
+#[test]
+#[cfg_attr(any(), bloomery("CLI-SPEC-TRACE-024"))]
+fn nested_rust_tests_require_the_matching_workspace_and_harness() {
+    let (root, cache) = fixture(true);
+    let file = root.join(".bloomery/specs/CLI/CHECK/requirements/CONTRACT.toml");
+    let group = fs::read_to_string(&file).unwrap();
+    fs::write(file, group.replace("manual = true", "manual = false")).unwrap();
+    let config = root.join(".bloomery/config.toml");
+    let settings = fs::read_to_string(&config).unwrap();
+    let child = root.join("packages/rust/child");
+    fs::create_dir_all(&child).unwrap();
+    fs::write(
+        child.join("Cargo.toml"),
+        "[package]\nname='demo'\nversion='0.1.0'\n",
+    )
+    .unwrap();
+    fs::write(
+        child.join("lib.rs"),
+        r#"#[cfg_attr(any(), bloomery("CLI-CHECK-CONTRACT-001"))] #[test] fn proof() {}"#,
+    )
+    .unwrap();
+    for (mode, name, nested, covered) in [
+        ("individual", "child:demo:test", vec![], true),
+        (
+            "aggregate",
+            "child:checks",
+            vec!["demo:test".to_owned()],
+            true,
+        ),
+        (
+            "aggregate",
+            "child:checks",
+            vec!["other:test".to_owned()],
+            false,
+        ),
+        ("individual", "demo:test", vec![], false),
+    ] {
+        fs::write(
+            &config,
+            format!("{settings}\n[flakes.child]\npath='packages/rust/child'\nchecks='{mode}'\n"),
+        )
+        .unwrap();
+        let backend = FakeNix {
+            names: vec![name.into()],
+            nested_tests: [(name.into(), nested)].into(),
+            ..Default::default()
+        };
+        let (status, _, _) = invoke(request(), &root, &cache, &backend, true);
+        assert_eq!(status, std::process::ExitCode::SUCCESS);
+        let (record, _) = RunStore::open(&root, Some(&cache))
+            .unwrap()
+            .latest()
+            .unwrap();
+        assert_eq!(
+            !record.notices.iter().any(|n| n.code == "RequirementNotRun"),
+            covered
+        );
+    }
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(cache).unwrap();
+}
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-SPEC-TRACE-028"))]
+fn only_the_declaring_child_can_supply_child_only_ids() {
+    let (root, cache) = fixture(true);
+    let (child, _) = fixture(true);
+    let group = child.join(".bloomery/specs/CLI/CHECK/requirements/CONTRACT.toml");
+    let text = fs::read_to_string(&group).unwrap();
+    let id = "CLI-CHECK-CONTRACT-002";
+    fs::write(
+        group,
+        text.replace("manual = true", "manual = false")
+            .replace("CLI-CHECK-CONTRACT-001", id),
+    )
+    .unwrap();
+    fs::rename(child, root.join("child")).unwrap();
+    let config = root.join(".bloomery/config.toml");
+    let settings = fs::read_to_string(&config).unwrap();
+    fs::write(
+        config,
+        format!("{settings}\n[flakes.child]\npath='child'\nchecks='aggregate'\n"),
+    )
+    .unwrap();
+    for (name, expected) in [
+        ("child:checks", std::process::ExitCode::SUCCESS),
+        ("other:checks", std::process::ExitCode::FAILURE),
+    ] {
+        let backend = FakeNix {
+            names: vec![name.into()],
+            evidence: [(name.into(), vec![id.into()])].into(),
+            ..Default::default()
+        };
+        let (status, out, _) = invoke(request(), &root, &cache, &backend, true);
+        assert_eq!(status, expected, "{}", String::from_utf8_lossy(&out));
+        if status == std::process::ExitCode::FAILURE {
+            assert!(String::from_utf8_lossy(&out).contains("OrphanTestReference"));
+        }
+    }
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(cache).unwrap();
 }

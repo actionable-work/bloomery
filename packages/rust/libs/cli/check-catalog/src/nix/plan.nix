@@ -11,9 +11,18 @@ selected: checks: let
   plan =
     builtins.mapAttrs (name: value: let
       attempt = builtins.tryEval value.drvPath;
+      ids = value.bloomery or value.passthru.bloomery or [];
+      tests = value.bloomeryTests or [];
+      valid = xs: builtins.isList xs && builtins.all builtins.isString xs;
+      metadata = builtins.tryEval (valid ids && valid tests);
       entry = builtins.addErrorContext "Bloomery check ${builtins.toJSON name}" (builtins.deepSeq result result);
       result =
-        if attempt.success
+        if attempt.success && !(metadata.success && metadata.value)
+        then {
+          success = false;
+          invalidEvidence = true;
+        }
+        else if attempt.success
         then
           (
             if value ? bloomeryCutoff
@@ -43,6 +52,16 @@ selected: checks: let
             success = true;
             drvPath = attempt.value;
           }
+          // (
+            if ids != []
+            then {bloomery = ids;}
+            else {}
+          )
+          // (
+            if tests != []
+            then {nestedTests = tests;}
+            else {}
+          )
         else {success = false;};
     in
       builtins.trace ("bloomery-selected " + builtins.toJSON {inherit name entry;}) entry)

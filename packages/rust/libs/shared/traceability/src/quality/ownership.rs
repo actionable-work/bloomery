@@ -55,7 +55,7 @@ pub(super) fn assess(
     }
     let owners: BTreeMap<_, _> = context
         .requirements()
-        .filter(|(_, _, requirement)| !requirement.entry.manual)
+        .filter(|(_, _, requirement)| !requirement.entry.manual && !requirement.entry.planned)
         .map(|(area, feature, requirement)| {
             (
                 requirement.entry.id.as_str(),

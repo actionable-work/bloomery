@@ -315,6 +315,8 @@ mod tests {
             queue.push(
                 id,
                 CheckPlan {
+                    nested_tests: Default::default(),
+                    evidence: Default::default(),
                     cutoff: None,
                     attribute: id.into(),
                     derivation: Some(id.into()),
@@ -400,6 +402,8 @@ fn short_lane_fills_a_batch_from_a_cheap_backlog() {
         queue.push(
             &id,
             CheckPlan {
+                nested_tests: Default::default(),
+                evidence: Default::default(),
                 cutoff: None,
                 attribute: id.clone(),
                 derivation: Some(id.clone()),

@@ -1,5 +1,6 @@
 //! Admit selected derivations while the formatter-approved plan is evaluated.
 pub mod edits;
+pub mod outcomes;
 mod priority;
 
 use bloomery_check_catalog::catalog::{BatchOptions, BatchRealization, CheckPlan, NixBackend};
@@ -346,6 +347,7 @@ impl Realization<'_> {
         refreshed: &mut PlannedCatalog,
         ready: mpsc::Sender<ProfilePlan>,
         cancellation: CancellationToken,
+        review: impl Fn(&PlannedCatalog) -> bool,
     ) -> BatchRealization {
         let run = self;
         let fail_fast = run.options.fail_fast;
@@ -411,6 +413,9 @@ impl Realization<'_> {
                             Ok(plan) => {
                                 *refreshed = plan;
                                 let planned = run.preflight.unwrap_or(refreshed);
+                                if review(planned) && fail_fast {
+                                    builds.cancel();
+                                }
                                 let checks = run.pending_checks(planned, sink);
                                 complete_plan(
                                     planned,

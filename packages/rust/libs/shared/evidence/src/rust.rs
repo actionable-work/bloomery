@@ -30,17 +30,31 @@ fn evidence(
 }
 
 pub fn plan(plan: &mut crate::AnalysisPlan) {
-    plan.cacheable((), |_, file| file_evidence(file));
+    plan.cacheable("harness-v2", |_, file| file_evidence(file));
 }
 
 fn file_evidence(file: &crate::ParsedRustFile) -> RustEvidence {
-    let (output, _, diagnostics) = evidence(file, Path::new(""), false);
-    RustEvidence::new(output.evidence, output.tests, diagnostics)
+    let (output, conditions, diagnostics) = evidence(file, Path::new(""), false);
+    let mut facts = RustEvidence::new(output.evidence, output.tests, diagnostics);
+    for c in conditions {
+        facts.add_harness(c.test, c.references, c.harness);
+    }
+    facts
 }
 
 fn at_path(facts: &RustEvidence, path: &Path) -> EvidenceFacts {
     let (evidence, tests, diagnostics) = facts.at_path(path);
-    (ScanOutput { evidence, tests }, Vec::new(), diagnostics)
+    let conditions = facts
+        .harness(path)
+        .into_iter()
+        .map(|(test, references, harness)| RustCondition {
+            test,
+            references,
+            harness,
+            expression: CfgExpression::Unsupported("unscoped".into()),
+        })
+        .collect();
+    (ScanOutput { evidence, tests }, conditions, diagnostics)
 }
 
 pub fn scan(
@@ -78,7 +92,9 @@ pub fn scan(
         match task.finish() {
             Ok((found, cfg, messages)) => {
                 output.absorb(found);
-                conditions.extend(cfg);
+                if collect_conditions || filesystem_root.is_some() {
+                    conditions.extend(cfg);
+                }
                 diagnostics.extend(messages);
             }
             Err(error) => {
@@ -134,7 +150,7 @@ impl<'ast> Visit<'ast> for Visitor<'_> {
             let location = self
                 .positions
                 .location(self.path, item.sig.ident.span().byte_range());
-            if self.collect_conditions {
+            if self.collect_conditions || conditions::conditional_attribute(&attributes, "ignore") {
                 let test_kind = if is_test {
                     CfgExpression::All(Vec::new())
                 } else {

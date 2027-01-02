@@ -7,6 +7,8 @@ use std::path::Path;
 /// One discovered check attribute and the evaluation result for its derivation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CheckPlan {
+    pub nested_tests: Vec<String>,
+    pub evidence: Vec<String>,
     pub cutoff: Option<Vec<String>>,
     pub attribute: String,
     pub derivation: Option<String>,
@@ -80,8 +82,39 @@ fn check_yank_expiry(outputs: &[String]) -> Result<(), String> {
 }
 
 pub fn plan_entry(attribute: &str, entry: &Value) -> CheckPlan {
+    let read = |field| {
+        entry
+            .get(field)
+            .map(|ids| serde_json::from_value::<Vec<String>>(ids.clone()))
+            .transpose()
+    };
+    let metadata = read("bloomery").and_then(|ids| {
+        Ok((
+            ids.unwrap_or_default(),
+            read("nestedTests")?.unwrap_or_default(),
+        ))
+    });
+    if entry["invalidEvidence"] == true || metadata.is_err() {
+        return CheckPlan {
+            attribute: attribute.to_owned(),
+            derivation: None,
+            cutoff: None,
+            outputs: Vec::new(),
+            evidence: Vec::new(),
+            nested_tests: Vec::new(),
+            eval_error: Some(PlanError {
+                code: "EvaluationFailed".into(),
+                message: format!(
+                    "{attribute} has invalid bloomery metadata. Expected a list of strings"
+                ),
+            }),
+        };
+    }
+    let (evidence, nested_tests) = metadata.unwrap();
     match evaluated_derivation(entry) {
         (true, Some(derivation)) => CheckPlan {
+            evidence,
+            nested_tests,
             cutoff: entry
                 .get("cutoff")
                 .map(|v| serde_json::from_value(v.clone()).unwrap_or_default()),
@@ -91,6 +124,8 @@ pub fn plan_entry(attribute: &str, entry: &Value) -> CheckPlan {
             outputs: Vec::new(),
         },
         _ => CheckPlan {
+            nested_tests: Vec::new(),
+            evidence: Vec::new(),
             cutoff: None,
             attribute: attribute.to_owned(),
             derivation: None,
@@ -118,4 +153,17 @@ pub fn parse_plan(value: &Value) -> Result<(bool, Vec<CheckPlan>), String> {
         .map(|(attribute, entry)| plan_entry(attribute, entry))
         .collect();
     Ok((legacy, plans))
+}
+#[test]
+#[cfg_attr(any(), bloomery("CLI-SPEC-TRACE-025"))]
+fn invalid_metadata_names_its_check() {
+    for value in [
+        serde_json::json!({"invalidEvidence":true}),
+        serde_json::json!({"bloomery":[1]}),
+        serde_json::json!({"bloomery":"id"}),
+    ] {
+        let error = plan_entry("service-vm", &value).eval_error.unwrap();
+        assert!(error.message.contains("service-vm"));
+        assert!(error.message.contains("list of strings"));
+    }
 }

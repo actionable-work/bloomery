@@ -468,3 +468,61 @@ fn missing_content_and_path_collisions_fail_before_downstream_analysis() {
     assert!(report.spec_set.is_none());
     assert!(tree.reads.borrow().is_empty());
 }
+
+#[test]
+#[cfg_attr(any(), bloomery("CLI-SPEC-TRACE-020"))]
+fn requirement_states_and_evidence_places() {
+    for manual in [false, true] {
+        for planned in [false, true] {
+            for mask in 0..8 {
+                let mut tree = files();
+                let group = tree
+                    .get_mut(&format!("{ROOT}/requirements/BIND.toml"))
+                    .unwrap();
+                *group = group.replace(
+                    "manual = false",
+                    &format!("manual = {manual}\nplanned = {planned}"),
+                );
+                for (i, path) in ["tests/a.rs", "e2e/a.ts", "checks/a.test.nix"]
+                    .iter()
+                    .enumerate()
+                {
+                    if mask & (1 << i) == 0 {
+                        tree.insert((*path).into(), String::new());
+                    }
+                }
+                let result = report(tree, config());
+                if manual && planned {
+                    assert!(
+                        result
+                            .diagnostics
+                            .iter()
+                            .any(|d| d.code == "ConflictingRequirementModes")
+                    );
+                    continue;
+                }
+                let expected = match (manual, planned, mask != 0) {
+                    (true, _, _) => Coverage::Manual,
+                    (_, true, _) => Coverage::Planned,
+                    (_, _, true) => Coverage::Bound,
+                    _ => Coverage::Missing,
+                };
+                assert_eq!(result.requirements[0].coverage, expected);
+                assert_eq!(
+                    result.diagnostics.is_empty(),
+                    (manual || planned) == (mask == 0),
+                    "{:?}",
+                    result.diagnostics
+                );
+                if planned && mask != 0 {
+                    assert!(
+                        result
+                            .diagnostics
+                            .iter()
+                            .any(|d| d.message.contains("remove `planned`"))
+                    );
+                }
+            }
+        }
+    }
+}

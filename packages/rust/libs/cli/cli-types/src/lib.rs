@@ -73,6 +73,7 @@ pub struct SpecArgs {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SpecOperation {
     List {
+        planned: bool,
         area: Option<String>,
         feature: Option<String>,
         group: Option<String>,
@@ -251,6 +252,7 @@ impl CheckArgs {
 pub enum CheckOperation {
     List(ListArgs),
     Failures(FailureArgs),
+    Evidence(FailureArgs),
     Details(DetailsArgs),
     Hunt {
         check: String,
@@ -412,6 +414,7 @@ impl CheckOperation {
         match self {
             Self::List(_) => paths::CHECK_LIST,
             Self::Failures(_) => paths::CHECK_FAILURES,
+            Self::Evidence(_) => paths::CHECK_EVIDENCE,
             Self::Details(_) => paths::CHECK_DETAILS,
             Self::Hunt { .. } | Self::Flakes { .. } => paths::CHECK_FLAKES,
             Self::Timings(_) => paths::CHECK_TIMINGS,

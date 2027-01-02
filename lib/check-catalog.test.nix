@@ -20,7 +20,7 @@
     };
     extraOutputs = {eachSystem, ...}: {
       checks = eachSystem (_: {
-        custom = pkgs.cowsay;
+        custom = pkgs.cowsay // {passthru.bloomery = ["NIXLIB-FLAKE-OUTPUTS-031"];};
         broken = throw "broken check";
         "bloomery:check" = pkgs.hello;
       });
@@ -89,6 +89,7 @@ in {
     == {
       success = true;
       drvPath = pkgs.cowsay.drvPath;
+      bloomery = ["NIXLIB-FLAKE-OUTPUTS-031"];
     };
     assert plan.plan.broken == {success = false;};
     # Composed, elevated, and Billet checks are cataloged.

@@ -109,6 +109,7 @@ impl From<Diagnostic> for Finding {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Coverage {
+    Planned,
     Manual,
     Bound,
     Missing,

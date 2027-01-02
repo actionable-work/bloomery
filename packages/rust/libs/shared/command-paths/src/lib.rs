@@ -12,6 +12,7 @@ command_paths! {
     BUILD = "build",
     CHECK = "check",
     CHECK_DETAILS = "check details",
+    CHECK_EVIDENCE = "check evidence",
     CHECK_FAILURES = "check failures",
     CHECK_FLAKES = "check flakes",
     CHECK_HEALTH = "check health",

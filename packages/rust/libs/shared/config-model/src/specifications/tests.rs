@@ -11,6 +11,19 @@ fn parse(policy: &str) -> Result<Config, Diagnostic> {
 }
 
 #[test]
+#[cfg_attr(any(), bloomery("PARSER-CONFIGURATION-CATALOG-032"))]
+fn running_evidence_is_advisory_by_default() {
+    let policy = from_config(&parse("").unwrap()).unwrap();
+    assert_eq!(policy.not_run, NotRun::Report);
+    assert_eq!(policy.not_run_systems, ["x86_64-linux"]);
+    assert!(parse("notRun = 'off'").is_err());
+    let deny =
+        from_config(&parse("notRun = 'deny'\nnotRunSystems = ['aarch64-linux']").unwrap()).unwrap();
+    assert_eq!(deny.not_run, NotRun::Deny);
+    assert_eq!(deny.not_run_systems, ["aarch64-linux"]);
+}
+
+#[test]
 #[cfg_attr(any(), bloomery("PARSER-CONFIGURATION-GRANULARITY-001"))]
 #[cfg_attr(any(), bloomery("PARSER-CONFIGURATION-GRANULARITY-002"))]
 #[cfg_attr(any(), bloomery("PARSER-CONFIGURATION-QUALITY-001"))]

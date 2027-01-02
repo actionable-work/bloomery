@@ -77,6 +77,7 @@ pub struct RecordSummary {
     pub id: String,
     pub title: String,
     pub manual: bool,
+    pub planned: bool,
     pub design_ref: String,
 }
 
@@ -89,6 +90,7 @@ pub struct RecordDetail {
     pub id: String,
     pub title: String,
     pub manual: bool,
+    pub planned: bool,
     pub design_ref: String,
     pub statement: String,
 }
@@ -188,12 +190,14 @@ pub fn run_at(operation: &SpecOperation, root: &Path) -> Result<SpecReport, Spec
     }
     let outcome = match operation {
         SpecOperation::List {
+            planned,
             area,
             feature,
             group,
         } => SpecOutcome::List {
             records: editing::list(
                 &context,
+                *planned,
                 area.as_deref(),
                 feature.as_deref(),
                 group.as_deref(),
@@ -674,7 +678,29 @@ mod tests {
     #[cfg_attr(any(), bloomery("CLI-SPEC-EDITING-017"))]
     #[cfg_attr(any(), bloomery("CLI-SPEC-EDITING-018"))]
     #[cfg_attr(any(), bloomery("CLI-SPEC-EDITING-019"))]
+    #[cfg_attr(any(), bloomery("CLI-SPEC-TRACE-021"))]
     fn list_orders_and_filters_records() {
+        let planned_root = workspace("planned-list");
+        group_file(
+            &planned_root,
+            "ALPHA",
+            &record("CLI-SPEC-ALPHA-010", "Ten", false)
+                .replace("manual = false", "manual = false\nplanned = true"),
+        );
+        let filtered = run(
+            SpecOperation::List {
+                planned: true,
+                area: None,
+                feature: None,
+                group: None,
+            },
+            &planned_root,
+        )
+        .unwrap();
+        assert!(
+            matches!(filtered.outcome,SpecOutcome::List {records} if records.len()==1 && records[0].planned)
+        );
+        let _ = fs::remove_dir_all(planned_root);
         let root = workspace("list");
         group_file(
             &root,
@@ -687,6 +713,7 @@ mod tests {
         );
         let report = run(
             SpecOperation::List {
+                planned: false,
                 area: None,
                 feature: None,
                 group: None,
@@ -709,6 +736,7 @@ mod tests {
 
         let filtered = run(
             SpecOperation::List {
+                planned: false,
                 area: Some("CLI".to_owned()),
                 feature: Some("SPEC".to_owned()),
                 group: Some("ALPHA".to_owned()),
@@ -723,6 +751,7 @@ mod tests {
 
         let empty = run(
             SpecOperation::List {
+                planned: false,
                 area: None,
                 feature: None,
                 group: Some("NOPE".to_owned()),
@@ -878,6 +907,7 @@ mod tests {
         );
         let report = run(
             SpecOperation::List {
+                planned: false,
                 area: None,
                 feature: None,
                 group: None,
@@ -904,6 +934,7 @@ mod tests {
         write(&root.join("packages/rust/broken.rs"), "fn broken( {");
         run(
             SpecOperation::List {
+                planned: false,
                 area: None,
                 feature: None,
                 group: None,
@@ -961,6 +992,7 @@ mod tests {
             );
             let error = run(
                 SpecOperation::List {
+                    planned: false,
                     area: None,
                     feature: None,
                     group: None,

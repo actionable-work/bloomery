@@ -1,16 +1,7 @@
 use bloomery_model::SourceLocation;
 use syn::{Attribute, Meta, punctuated::Punctuated};
 
-/// Owned local syntax; interpretation belongs to the report's explicit context.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CfgExpression {
-    Flag(String),
-    Value(String, String),
-    List(String, Vec<Self>),
-    Attributes(Vec<Self>),
-    All(Vec<Self>),
-    Unsupported(String),
-}
+pub use bloomery_test_syntax::stored::CfgExpression;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RustCondition {

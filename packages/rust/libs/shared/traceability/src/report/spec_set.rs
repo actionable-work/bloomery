@@ -28,7 +28,7 @@ pub(super) fn revision(requirement: &Requirement, feature: &Path) -> String {
         .path
         .strip_prefix(feature)
         .expect("loader resolves feature-local design references");
-    identity(&serde_json::json!({
+    let mut payload = serde_json::json!({
         "version": 1,
         "id": entry.id,
         "title": entry.title,
@@ -38,7 +38,11 @@ pub(super) fn revision(requirement: &Requirement, feature: &Path) -> String {
             "path": design.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/"),
             "anchor": requirement.design.anchor,
         },
-    }))
+    });
+    if entry.planned {
+        payload["planned"] = true.into();
+    }
+    identity(&payload)
 }
 
 pub(super) fn project(report: &StaticReport, config: &Config) -> Option<SpecSetManifest> {

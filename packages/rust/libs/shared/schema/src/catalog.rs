@@ -66,7 +66,9 @@ impl CatalogEntry {
     /// Value applied when this key is omitted. Check controls are opt-in even
     /// though config upgrade recommends explicitly enabling them.
     pub fn effective_default(&self) -> Option<DefaultValue> {
-        if self.path == ["cache", "paths"] {
+        if self.path == ["checks", "specifications", "notRunSystems"] {
+            Some(DefaultValue::StringList(&["x86_64-linux"]))
+        } else if self.path == ["cache", "paths"] {
             Some(DefaultValue::String("stdin"))
         } else if is_check_control(self.path) {
             Some(DefaultValue::Bool(false))
@@ -103,7 +105,7 @@ impl KeySpec {
 }
 
 /// Increment when the catalog changes.
-pub const CATALOG_VERSION: u32 = 34;
+pub const CATALOG_VERSION: u32 = 35;
 
 fn is_check_control(path: &[&str]) -> bool {
     matches!(
@@ -688,6 +690,18 @@ pub const CATALOG: &[CatalogEntry] = &[
         value_type: ValueType::PositiveInteger,
         recommended: Some(DefaultValue::Integer(5)),
         documentation: "Maximum distinct automated requirement IDs per authored validating site.",
+    },
+    CatalogEntry {
+        path: &["checks", "specifications", "notRun"],
+        value_type: ValueType::StringEnum(&["report", "deny"]),
+        recommended: Some(DefaultValue::String("report")),
+        documentation: "Report requirements with only inactive references, or deny on notRunSystems during full checks.",
+    },
+    CatalogEntry {
+        path: &["checks", "specifications", "notRunSystems"],
+        value_type: ValueType::StringList,
+        recommended: None,
+        documentation: "Systems enforcing notRun deny (default x86_64-linux). Other systems report.",
     },
     CatalogEntry {
         path: &["checks", "specifications", "untiedTests"],

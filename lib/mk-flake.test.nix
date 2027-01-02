@@ -450,6 +450,68 @@ in
       };
     };
 
+    testBenchmarkIncludesComponents = let
+      component = id: pkgs.hello // {bloomery = [id];};
+      check = import ../nix/checks/quick/edits.nix {
+        inherit pkgs lib;
+        tool = component "tool";
+        matrix = component "matrix";
+        components = [(component "fixture") (component "decision")];
+      };
+    in {
+      passthru.bloomery = ["CLI-SPEC-TRACE-024"];
+      expr = lib.all (id: builtins.elem id check.bloomery) ["tool" "matrix" "fixture" "decision"];
+      expected = true;
+    };
+
+    testUnitCheckExtendsSuite = let
+      ids = builtins.genList (i: "suite-${toString i}") 400;
+      wrapped = import ../nix/checks/unit-tests.nix {
+        bloomery.tests.testCases.testCase.passthru.bloomery = ["CLI-SPEC-TRACE-024"];
+        bloomery.tests.check = pkgs.runCommand "suite" {passthru.bloomery = ids;} "mkdir $out";
+      };
+    in {
+      passthru.bloomery = ["CLI-SPEC-TRACE-024"];
+      expr = lib.all (id: builtins.elem id wrapped.bloomery) (ids ++ ["CLI-CHECK-NIX-004" "CLI-SPEC-TRACE-024"]);
+      expected = true;
+    };
+
+    testEvidenceProjections = let
+      checks = {
+        vm = {
+          drvPath = pkgs.hello.drvPath;
+          bloomery = ["vm"];
+        };
+        shell = {
+          drvPath = pkgs.hello.drvPath;
+          passthru = {bloomery = ["CLI-SPEC-TRACE-025"];};
+        };
+        invalid = {
+          drvPath = pkgs.hello.drvPath;
+          bloomery = [42];
+        };
+        broken = {
+          drvPath = pkgs.hello.drvPath;
+          bloomery = [(throw "broken")];
+        };
+      };
+      catalog = import ./check-catalog.nix {inherit lib;};
+      selected = import ../packages/rust/libs/cli/check-catalog/src/nix/plan.nix;
+      project = p: [(p.vm.bloomery or []) (p.shell.bloomery or []) p.invalid.success p.broken.success];
+      expected = [["vm"] ["CLI-SPEC-TRACE-025"] false false];
+    in {
+      passthru.bloomery = ["CLI-SPEC-TRACE-025"];
+      expr = map project [
+        (builtins.fromJSON (builtins.unsafeDiscardStringContext
+          (catalog.plan {
+            inherit checks;
+            inherit (pkgs) system;
+          }).plan)).plan
+        (selected (builtins.attrNames checks) checks).plan
+      ];
+      expected = [expected expected];
+    };
+
     testMkFlakeElevatesIndividualChecksAndAggregate = {
       expr = let
         flakeOutputs = mkFlake {
@@ -464,6 +526,8 @@ in
         hasCheck = builtins.hasAttr "complete:complete:check" checks;
         hasOther = builtins.hasAttr "complete:complete:other" checks;
         hasAggregate = builtins.hasAttr "aggregate:checks" checks;
+        evidence = (builtins.fromJSON (builtins.unsafeDiscardStringContext flakeOutputs.bloomeryPlan.${pkgs.system}.plan)).plan."aggregate:checks".bloomery or [];
+        nestedTests = aggregate.bloomeryTests or [];
         aggregateIsDerivation = aggregate.type == "derivation";
         mainChecksDisabled = !(builtins.hasAttr "workspace:lock" checks);
       };
@@ -471,6 +535,8 @@ in
         hasCheck = true;
         hasOther = true;
         hasAggregate = true;
+        evidence = ["CLI-SPEC-TRACE-024"];
+        nestedTests = ["demo:test"];
         aggregateIsDerivation = true;
         mainChecksDisabled = true;
       };

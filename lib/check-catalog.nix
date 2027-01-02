@@ -13,8 +13,17 @@
 
   evaluatedDerivation = value: let
     attempt = builtins.tryEval value.drvPath;
+    ids = value.bloomery or value.passthru.bloomery or [];
+    tests = value.bloomeryTests or [];
+    valid = xs: builtins.isList xs && builtins.all builtins.isString xs;
+    metadata = builtins.tryEval (valid ids && valid tests);
   in
-    if attempt.success
+    if attempt.success && !(metadata.success && metadata.value)
+    then {
+      success = false;
+      invalidEvidence = true;
+    }
+    else if attempt.success
     then
       (
         if value ? bloomeryCutoff
@@ -44,6 +53,16 @@
         success = true;
         drvPath = derivationReference attempt.value;
       }
+      // (
+        if ids != []
+        then {bloomery = ids;}
+        else {}
+      )
+      // (
+        if tests != []
+        then {nestedTests = tests;}
+        else {}
+      )
     else {success = false;};
 
   record = {

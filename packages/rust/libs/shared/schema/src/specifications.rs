@@ -13,10 +13,20 @@ pub enum UntiedMode {
     Deny,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NotRun {
+    #[default]
+    Report,
+    Deny,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct SpecificationPolicy {
     pub enable: bool,
+    pub not_run: NotRun,
+    pub not_run_systems: Vec<String>,
     pub max_tests_per_requirement: usize,
     pub max_requirements_per_test: usize,
     pub untied_tests: UntiedMode,
@@ -32,6 +42,8 @@ impl Default for SpecificationPolicy {
     fn default() -> Self {
         Self {
             enable: false,
+            not_run: NotRun::Report,
+            not_run_systems: vec!["x86_64-linux".into()],
             max_tests_per_requirement: 5,
             max_requirements_per_test: 5,
             untied_tests: UntiedMode::Report,

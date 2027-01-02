@@ -26,6 +26,8 @@ pub struct RequirementEntry {
     pub id: String,
     pub title: String,
     pub manual: bool,
+    #[serde(default)]
+    pub planned: bool,
     pub design: Option<String>,
     pub ears: EarsStatement,
 }

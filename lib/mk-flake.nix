@@ -116,12 +116,23 @@ in
           in
             if spec.checks == "aggregate" && sub != {}
             then [
-              (lib.nameValuePair "${name}:checks" (pkgs.runCommand "bloomery-${name}-aggregate-check" {} ''
-                echo "Aggregate check for ${name} passed."
-                ${checkInputs}
-                mkdir "$out"
-                echo "passed" > "$out/success"
-              ''))
+              (lib.nameValuePair "${name}:checks" (pkgs.runCommand "bloomery-${name}-aggregate-check" {
+                  passthru.bloomery = lib.unique (lib.concatMap (check: let
+                    ids = check.bloomery or check.passthru.bloomery or [];
+                  in
+                    if builtins.isList ids
+                    then ids
+                    else throw "invalid bloomery metadata") (builtins.attrValues sub));
+                  passthru.bloomeryTests = lib.concatLists (lib.mapAttrsToList (key: check:
+                      lib.optional (lib.hasSuffix ":test" key || lib.hasSuffix ":doctest" key) key
+                      ++ map (test: "${lib.removeSuffix ":checks" key}:${test}") (check.bloomeryTests or []))
+                    sub);
+                } ''
+                  echo "Aggregate check for ${name} passed."
+                  ${checkInputs}
+                  mkdir "$out"
+                  echo "passed" > "$out/success"
+                ''))
             ]
             else []
         )

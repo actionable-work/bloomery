@@ -88,3 +88,35 @@ carries the payload as the `result` of the shared
 record per requested requirement with its tied test references, and candidates
 carries an array of test-site records. JSON is deterministic and contains no ANSI
 escapes.
+
+## Planned requirements
+
+A requirement may set `planned = true` alongside `manual = false`.
+The default is false. Validate its design and wording, reject automated
+references and exclude it from coverage and crate minimums. List planned
+IDs and their count when checking specifications. Filter the catalogue
+with `bloomery spec list --planned`.
+
+## Running evidence
+
+A full check joins the source inventory with successfully evaluated checks
+before filtering cache hits. Accept IDs from check metadata and eligible
+Rust references from crates with a test or doctest check. Combined and
+split runs share the test attribute. Keep Playwright bindings in scope.
+Report each inactive requirement once with its locations and reasons.
+Apply denial only on configured systems. Partial selections leave running
+evidence unevaluated. Static reports describe bindings and harness eligibility.
+
+Preserve suite and component IDs through wrappers and aggregate checks.
+Read direct metadata first, then passthru. Isolate malformed evidence to its
+check. Scope nested Rust harnesses by flake and crate. Evaluate ignore
+guards with the plan system and Miri disabled. Report uncertain guards
+separately without denial. A service check can supply an ignored test's ID.
+
+Show budget warnings first and state how many notices were omitted.
+Show planned IDs only for a nonempty backlog. Link the inactive count to
+`bloomery check evidence --run RUN` with offset and limit paging.
+
+Resolve parent IDs first. For an unknown reference on an elevated check,
+consult the named child's specifications. Accept only automated, unplanned
+requirements there and keep them out of the parent coverage total.
